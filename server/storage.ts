@@ -61,6 +61,7 @@ export class FileStore {
   }
   async requireAsset(id: string, role?: Asset['role']) { const asset = await this.get<Asset>('assets', id); if (role && asset.role !== role) throw new AppError(400, 'ASSET_ROLE', `Expected a ${role} asset.`); return asset; }
   async references(project: Project) {
+    if (project.skybox) await this.requireAsset(project.skybox.assetId, 'skybox');
     const ids = [...new Set(project.objects.flatMap(o => o.referenceAssetIds))];
     await Promise.all(ids.map(id => this.requireAsset(id, 'reference')));
     if (project.generation) {

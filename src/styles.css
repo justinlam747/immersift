@@ -256,6 +256,12 @@ kbd { font: inherit; font-size: 11px; padding: 3px 6px; border: 1px solid var(--
 .shortcut-grid span { display: flex; align-items: center; gap: 7px; }
 .modal .help-disclosure { margin: 8px 0 0; font-size: 11px; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 9px; }
+.skybox-controls { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; gap: 12px; }
+.skybox-controls > label { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; }
+.skybox-controls input[type="number"] { width: 85px; padding: 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); color: var(--text); }
+.skybox-controls input[type="checkbox"] { accent-color: #438872; }
+.skybox-panel .panel-copy { overflow-wrap: anywhere; }
+.skybox-status { position: absolute; left: 16px; bottom: 16px; max-width: calc(100% - 32px); padding: 10px 14px; border-radius: 8px; background: var(--raised); color: var(--text); z-index: 4; font-size: 12px; }
 @media (max-width: 700px) {
   .app-header { top: 10px; left: 12px; right: 12px; height: 32px; padding: 0; gap: 8px; }
   .brand { font-size: 15px; gap: 6px; height: 32px; }

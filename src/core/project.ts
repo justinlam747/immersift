@@ -1,4 +1,5 @@
 import { Euler, MathUtils, Matrix4, Quaternion, Vector3 } from 'three';
+import type { Skybox } from './skybox';
 import { validateVelocityKeys, velocitySceneTime, velocityTime, type VelocityKey, type VelocityTrack, type VelocityWindow } from './velocity';
 import { validateValueHandles, valueProgress, type Axis, type ValueHandles } from './valueGraph';
 import { propGeometrySchema, type PropGeometry } from './propGeometry';
@@ -41,6 +42,7 @@ export interface Generation {
 }
 export interface ShotCamera { position: Vec3; rotation: Vec3 }
 export interface Project {
+  skybox?: Skybox;
   version: 2;
   id: string;
   rig: 'take-one-mannequin-v1';
@@ -281,6 +283,12 @@ export function validateProject(input: unknown): Project {
     !Number.isFinite(p.duration) || p.duration < 2 || p.duration > 10 || typeof p.demo !== 'boolean' ||
     !Array.isArray(p.objects) || p.objects.length > 32 || !Array.isArray(p.tracks) || p.tracks.length > 115) throw new Error('This file is not a compatible composition scene.');
   if (p.camera !== undefined && (!p.camera || !validVec(p.camera.position) || !validVec(p.camera.rotation))) throw new Error('Invalid camera pose.');
+  if (p.skybox !== undefined) {
+    const s = p.skybox;
+    if (!s || !validId(s.assetId) || typeof s.name !== 'string' || !s.name.trim() || s.name.length > 255 ||
+      !Number.isFinite(s.rotation) || s.rotation < 0 || s.rotation > 360 || !Number.isFinite(s.brightness) || s.brightness < 0 || s.brightness > 5 ||
+      typeof s.lighting !== 'boolean' || typeof s.showFloor !== 'boolean') throw new Error('Invalid skybox settings.');
+  }
   const objects = new Map<string, SceneObject>();
   for (const o of p.objects) {
     if (o?.geometry !== undefined && (o.kind !== 'box' || !propGeometrySchema.safeParse(o.geometry).success)) throw new Error('Invalid prop geometry.');

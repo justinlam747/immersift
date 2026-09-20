@@ -117,6 +117,11 @@ function tryClipEdit(operation: () => Project, message: string) {
   catch (error) { emit({ status: (error as Error).message }); return false; }
 }
 export const studio = {
+  setSkybox: (skybox: Project['skybox']) => {
+    if (state.exporting) throw new Error('Wait for capture to finish before changing the skybox.');
+    const project = { ...state.project }; if (skybox) project.skybox = skybox; else delete project.skybox;
+    commit(validateProject(project), skybox ? 'Skybox updated.' : 'Skybox removed.');
+  },
   get: () => state,
   subscribe: (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
   patch: emit,

@@ -118,3 +118,9 @@ No `CLAUDE.md` was found in the workspace or its ancestors during this review, s
 ## Independent Director microphone controls - 2026-09-20
 
 - Keep explicit microphone mute separate from session lifetime and temporary input locks during planning or playback. Derive track enablement from both mute and lock state so finishing speech cannot undo the user's mute, and flush input without closing the connection or cancelling output. Preserve the assistant response's turn identity when new input arrives; microphone activity must not discard planning work, while approval still requires its own utterance checks. Verify an in-flight request, playback, mute/unmute, and final track release together. See `src/core/directorVoice.ts`, `src/core/directorSession.ts`, `server/directorLive.ts`, and `tests/browser/director.spec.ts`.
+
+## Panoramic skybox imports - 2026-09-20
+
+- Decoder success does not establish complete uploaded pixel data. Three.js HDRLoader accepts truncated HDR streams; validate raw or RLE scanline completeness and dimensions before decoding, and test truncated payloads through the actual upload endpoint. See `src/core/skybox.ts`, `server/skybox.ts`, and `tests/skybox.test.ts`.
+- Recheck capture prerequisites after the final asynchronous load, including project identity and resource readiness. A scene can change while humanoids load after the skybox becomes ready; reject that capture rather than rendering mismatched resources. See `src/scene/Viewport.tsx`.
+- Share the source panorama across scene consumers and let each Three.js renderer filter its own environment. Abort superseded downloads, dispose textures that finish decoding after replacement, and block captures when the requested environment is unavailable. See `src/scene/skybox.ts` and `tests/skybox-scene.test.ts`.

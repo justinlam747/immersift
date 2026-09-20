@@ -16,6 +16,7 @@ import { cameraPreviewFrame, createShotCamera, MIN_PREVIEW_SCALE } from './shotC
 import { changeCameraView, registerCameraNavigation } from './cameraNavigation';
 import { phoneCamera } from './phoneCamera';
 import { createWebLine } from './webLine';
+import { createSkyboxController } from './skybox';
 
 export default function Viewport({ active = true }: { active?: boolean }) {
   const activeView = useRef(active);
@@ -24,6 +25,7 @@ export default function Viewport({ active = true }: { active?: boolean }) {
   const matchCamera = useRef<() => void>(() => {});
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const [skyboxStatus, setSkyboxStatus] = useState('');
   const [frameScale, setFrameScale] = useState(1);
   const resizeCameraPreview = useRef<(scale: number, resetPosition?: boolean) => void>(() => {});
   const state = useStudio();
@@ -62,6 +64,7 @@ export default function Viewport({ active = true }: { active?: boolean }) {
     const groundMaterial = new THREE.MeshStandardMaterial({ color: '#e6e4df', roughness: 1 });
     const ground = new THREE.Mesh(groundGeometry, groundMaterial); ground.rotation.x = -Math.PI / 2; ground.position.y = -.015; ground.receiveShadow = true; scene.add(ground);
     const grid = new THREE.GridHelper(40, 80, '#b5b4ae', '#d1d0c9'); grid.position.y = -.009; scene.add(grid);
+    const skybox = createSkyboxController(scene, ground, setSkyboxStatus);
     const placement = new THREE.Mesh(new THREE.RingGeometry(.1, .15, 40), new THREE.MeshBasicMaterial({ color: '#9c652f', side: THREE.DoubleSide, depthTest: false }));
     placement.rotation.x = -Math.PI / 2; placement.renderOrder = 100; placement.visible = false; scene.add(placement);
     const models = new Map<string, Mannequin>();
@@ -317,7 +320,8 @@ export default function Viewport({ active = true }: { active?: boolean }) {
       placement.visible = !!marker;
       if (marker) placement.position.set(marker[0], .005, marker[2]);
       if (piloting && (!inShot || s.phoneControl || s.playing || s.exporting || s.preview)) blur();
-      grid.visible = s.showGrid;
+      skybox.update(project.skybox);
+      grid.visible = s.showGrid && (!project.skybox || project.skybox.showFloor);
       const poseChanged = phoneReleased || s.time !== lastTime || project !== lastProject;
       if (poseChanged && !dragging) { syncObjects(project, s.time); shot.sync(project, s.time); lastTime = s.time; lastProject = project; }
       const phonePose = s.phoneControl ? phoneCamera.pose() : undefined;
@@ -367,12 +371,13 @@ export default function Viewport({ active = true }: { active?: boolean }) {
         renderer.setViewport(frame.x, height - frame.y - frame.height, frame.width, frame.height);
         renderer.setScissor(frame.x, height - frame.y - frame.height, frame.width, frame.height); renderer.setScissorTest(true);
         renderer.render(scene, shot.camera); renderer.setScissorTest(false); renderer.setViewport(0, 0, width, height);
-        phoneCamera.preview(renderer.domElement, frame, width);
+        if (skybox.isReady()) phoneCamera.preview(renderer.domElement, frame, width);
       } else renderer.render(scene, camera);
     });
     let directorRenderer: THREE.WebGLRenderer | undefined;
     const unregisterDirector = registerDirectorCapture(() => {
       const current = studio.get();
+      skybox.assertReady(current.project.skybox);
       const visibleHumanoidsReady = current.project.objects.filter(object => object.kind === 'humanoid' && !object.hidden).every(object => models.has(object.id));
       if (disposed || !visibleHumanoidsReady || dragging || current.exporting || current.phoneControl || !activeView.current) throw new Error('Finish loading, dragging or capture before asking the director.');
       directorRenderer ??= new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
@@ -393,7 +398,11 @@ export default function Viewport({ active = true }: { active?: boolean }) {
       if (studio.get().phoneControl) throw new Error('Stop phone control before exporting a guide.');
       if (dragging || studio.get().preview || studio.get().exporting) throw new Error('Finish loading or close the suggestion preview before exporting.');
       const snapshot = structuredClone(studio.get().project), previousTime = studio.get().time;
+      const sourceProject = studio.get().project;
+      await skybox.ready(snapshot.skybox);
       await Promise.all(snapshot.objects.filter(object => object.kind === 'humanoid' && !object.hidden).map(object => ensureModel(object.id)));
+      if (disposed || studio.get().project !== sourceProject || studio.get().preview || studio.get().exporting || studio.get().phoneControl || dragging) throw new Error('The scene changed while preparing capture. Try again.');
+      skybox.assertReady(snapshot.skybox);
       const captureCamera = snapshot.camera ? shot.camera.clone() : camera.clone();
       const capture = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
       capture.setPixelRatio(1); capture.setSize(1280, 720); capture.shadowMap.enabled = true; capture.shadowMap.type = renderer.shadowMap.type;
@@ -420,7 +429,7 @@ export default function Viewport({ active = true }: { active?: boolean }) {
       }
     });
     return () => {
-      disposed = true; blur(); unregisterNavigation(); unregisterExport(); unregisterDirector(); directorRenderer?.dispose(); placement.geometry.dispose(); placement.material.dispose(); renderer.setAnimationLoop(null); resize.disconnect(); shot.dispose(); webLine.dispose(); renderer.dispose();
+      disposed = true; skybox.dispose(); blur(); unregisterNavigation(); unregisterExport(); unregisterDirector(); directorRenderer?.dispose(); placement.geometry.dispose(); placement.material.dispose(); renderer.setAnimationLoop(null); resize.disconnect(); shot.dispose(); webLine.dispose(); renderer.dispose();
       renderer.domElement.removeEventListener('pointerdown', pointerDown); renderer.domElement.removeEventListener('pointermove', pointerMove); renderer.domElement.removeEventListener('pointerup', pointerUp); renderer.domElement.removeEventListener('pointercancel', blur);
       renderer.domElement.removeEventListener('wheel', wheel);
       window.removeEventListener('keydown', keyDown); window.removeEventListener('keyup', keyUp); window.removeEventListener('blur', blur); document.removeEventListener('visibilitychange', visibility);
@@ -432,6 +441,7 @@ export default function Viewport({ active = true }: { active?: boolean }) {
     <div ref={host} className="canvas-host"><div className="shot-frame" hidden={state.camera !== 'shot'} aria-label="Camera frame"><span>Camera · 16:9 · {Math.round(frameScale * 100)}%</span></div></div>
     {state.camera === 'shot' && <button className="camera-frame-toggle icon-button" title={frameScale < 1 ? 'Reset camera preview' : 'Shrink camera preview'} aria-label={frameScale < 1 ? 'Reset camera preview' : 'Shrink camera preview'} aria-pressed={frameScale < 1} onClick={() => resizeCameraPreview.current(frameScale < 1 ? 1 : .72, frameScale < 1)}>{frameScale < 1 ? <Maximize2 size={18} /> : <Minimize2 size={18} />}</button>}
     {error && <div className="viewport-error" role="alert">{error}</div>}
+    {skyboxStatus && <div className="skybox-status" role="status">{skyboxStatus}</div>}
     {state.directorPicking && <div className="director-placement-hint" role="status">Click the floor to place your marker <button onClick={() => studio.patch({ directorPicking: false })}>Cancel</button></div>}
     <div className="viewport-top">{state.camera !== 'shot' && <button className="frame-button icon-button" title="Frame selection (F)" aria-label="Frame character" onClick={() => studio.patch({ frameRequest: state.frameRequest + 1 })}><Focus size={19} /></button>}</div>
     {!state.preview && !state.exporting && !error && <div className="viewport-tools">

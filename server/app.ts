@@ -1,4 +1,5 @@
 import express from 'express';
+import { saveSkybox } from './skybox';
 import path from 'node:path';
 import { z } from 'zod';
 import { parseProject, uid, validId } from '../src/core/project';
@@ -36,8 +37,9 @@ export async function createApp(options: { dataDir?: string; providers?: (store:
   });
   app.get('/api/phone', (_req, res) => res.json({ enabled: !!options.phone }));
   options.phone?.routes(app);
-  app.post('/api/assets', express.raw({ type: ['image/*', 'video/*'], limit: '50mb' }), async (req, res) => {
+  app.post('/api/assets', express.raw({ type: ['image/*', 'video/*', 'application/octet-stream'], limit: '50mb' }), async (req, res) => {
     if (!Buffer.isBuffer(req.body) || !req.body.length) throw new AppError(400, 'EMPTY_ASSET', 'Upload an image or guide video.');
+    if (req.query.role === 'skybox') return res.status(201).json(await saveSkybox(store, req.body));
     if (req.query.role === 'guide') return res.status(201).json(await saveGuide(store, req.body, Number(req.query.duration)));
     if (req.query.role !== 'reference' || req.body.length > 30_000_000) throw new AppError(400, 'INVALID_ASSET', 'Reference images must be under 30 MB.');
     res.status(201).json(await store.asset(req.body, imageMime(req.body), 'reference'));

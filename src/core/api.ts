@@ -3,7 +3,7 @@ import type { AnimationAsset, ImageRequest, Project, SceneObject } from './proje
 import type { ObjectSpec, Proposal, ProposalKind } from './proposals';
 import type { ProjectPreview } from './projectPreview';
 import type { DirectorDecision, DirectorExecution, DirectorInput, DirectorProposal, DirectorTurn } from './director';
-export interface Asset { id: string; mimeType: string; size: number; role: 'reference' | 'guide' | 'output'; createdAt: string; duration?: number; width?: number; height?: number; firstFrameAssetId?: string; lastFrameAssetId?: string }
+export interface Asset { id: string; mimeType: string; size: number; role: 'reference' | 'guide' | 'output' | 'skybox'; createdAt: string; duration?: number; width?: number; height?: number; firstFrameAssetId?: string; lastFrameAssetId?: string }
 export interface Job { id: string; projectId: string; status: 'preparing' | 'queued' | 'running' | 'completed' | 'failed'; mode: 'live'; guideAssetId: string; referenceAssetIds: string[]; prompt: string; duration: number; resolution: '720p'; createdAt: string; outputAssetId?: string; error?: string; requestId?: string }
 export interface SavedObject { id: string; object: ObjectSpec; createdAt: string }
 export interface ImageJob extends ImageRequest { projectId: string; status: 'running' | 'completed' | 'failed'; createdAt: string; assetId?: string; assetIds?: string[]; imagePairs?: Record<string, string>; error?: string }
@@ -34,7 +34,7 @@ export const api = {
   directorDecision: (proposal: DirectorProposal, decision: DirectorDecision, project: Project) => request<DirectorExecution>(`/director/proposals/${proposal.id}/decision`, json({ sessionId: proposal.sessionId, revision: proposal.revision, decision, project })),
   directorExecution: (id: string) => request<DirectorExecution>(`/director/executions/${id}`),
   directorSpeech: (text: string, signal?: AbortSignal) => requestAudio('/director/speech', { ...json({ text }), signal }),
-  upload: (blob: Blob, role: 'reference' | 'guide', duration?: number) => request<Asset>(`/assets?role=${role}${duration ? `&duration=${duration}` : ''}`, { method: 'POST', headers: { 'Content-Type': blob.type }, body: blob }),
+  upload: (blob: Blob, role: 'reference' | 'guide' | 'skybox', duration?: number) => request<Asset>(`/assets?role=${role}${duration ? `&duration=${duration}` : ''}`, { method: 'POST', headers: { 'Content-Type': role === 'skybox' ? 'application/octet-stream' : blob.type }, body: blob }),
   saveProject: (project: Project) => request<Project>(`/projects/${project.id}`, { ...json(project), method: 'PUT' }),
   projects: () => request<ProjectSummary[]>('/projects'),
   project: (id: string) => request<Project>(`/projects/${id}`),

@@ -5,6 +5,7 @@ import { HUMANOID_DIMENSIONS, toQuaternion } from '../core/project';
 import { createMannequin, type Mannequin } from './mannequin';
 import { SHOT_ASPECT, SHOT_FOV } from './shotCamera';
 import { createWebLine } from './webLine';
+import { createSkyboxController } from './skybox';
 
 function createPreviewRenderer() {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -23,11 +24,13 @@ function createPreviewRenderer() {
   const rim = new THREE.DirectionalLight('#b0c7ba', 2); rim.position.set(-3, 3, -3); scene.add(rim);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(500, 500), new THREE.MeshStandardMaterial({ color: '#e6e4df', roughness: 1 }));
   ground.rotation.x = -Math.PI / 2; ground.position.y = -.015; ground.receiveShadow = true; scene.add(ground);
+  const skybox = createSkyboxController(scene, ground);
   let props: ReturnType<typeof createProp>[] = [];
   const mannequins = new Map<string, Mannequin>();
 
   return {
     async capture(preview: ProjectPreview) {
+      await skybox.ready(preview.skybox);
       props.forEach(prop => prop.dispose()); props = [];
       content.clear();
       const humanoidIds = new Set(preview.objects.filter(object => object.kind === 'humanoid').map(object => object.id));
@@ -71,6 +74,7 @@ function createPreviewRenderer() {
       return renderer.domElement.toDataURL('image/jpeg', .85);
     },
     dispose() {
+      skybox.dispose();
       mannequins.forEach(mannequin => mannequin.dispose()); webLine.dispose(); props.forEach(prop => prop.dispose()); ground.geometry.dispose(); ground.material.dispose();
       light.shadow.map?.dispose(); renderer.dispose(); renderer.forceContextLoss();
     },
