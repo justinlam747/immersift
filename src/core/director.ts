@@ -41,7 +41,7 @@ export const directorContextSchema = z.object({
 }).strict();
 export type DirectorContext = z.infer<typeof directorContextSchema>;
 export const directorInputSchema = z.object({ sessionId: id, project: z.unknown(), context: directorContextSchema,
-  executionId: id.optional(),
+  executionId: id.optional(), yolo: z.boolean().optional(),
   messages: z.array(directorMessageSchema).max(30), text: z.string().trim().min(1).max(4000),
   image: z.string().max(1_400_000).regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/).optional(),
 }).strict();

@@ -49,3 +49,7 @@
 .director-placement-hint button { border: 0; background: transparent; margin-left: 10px; font-size: 10px; text-decoration: underline; color: #8e7750; }
 @media (max-width: 1050px) { .assistant-panel.director-panel { width: 320px; flex-basis: 320px; } }
 @media (max-width: 700px) { .assistant-panel.director-panel { width: 100%; max-height: 65dvh; height: 65dvh; padding: 14px 18px; } .director-welcome { padding-top: 4px; } .director-examples { margin-top: 10px; } .director-dock { top: 70px; right: 10px; } }
+
+.director-yolo { display: flex; align-items: center; gap: 6px; font-size: 11px; margin-bottom: 12px; }
+.director-yolo input { accent-color: #79501f; }
+.director-yolo span { color: #847965; font-size: 10px; }

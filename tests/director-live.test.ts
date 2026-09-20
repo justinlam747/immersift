@@ -68,6 +68,7 @@ describe('director voice relay', () => {
     const relay = await setup();
     relay.client.send(JSON.stringify({ type: 'activity', active: true }));
     await vi.waitFor(() => expect(relay.incoming.some(message => message.type === 'input-start')).toBe(true));
+    relay.remote().send(JSON.stringify({ serverContent: { inputTranscription: { text: 'Add a desk' } } }));
     relay.remote().send(JSON.stringify({ toolCall: { functionCalls: [{ id: 'keep-planning', name: 'director_request', args: { request: 'Add a desk' } }] } }));
     await vi.waitFor(() => expect(relay.incoming.some(message => message.type === 'tool' && message.id === 'keep-planning')).toBe(true));
     relay.client.send(JSON.stringify({ type: 'tool-result', id: 'keep-planning', result: 'Ready for review.' }));
@@ -80,6 +81,41 @@ describe('director voice relay', () => {
     await vi.waitFor(() => expect(relay.remoteMessages.filter(message => message.setup)).toHaveLength(2));
     expect(relay.remoteMessages.filter(message => message.setup)[1].setup.sessionResumption.handle).toBe('private-resume-token');
     expect(JSON.stringify(relay.incoming)).not.toContain('private-resume-token');
+  });
+  it('allows an initial reply and user replies but suppresses idle chatter and tools', async () => {
+    const relay = await setup();
+    const reply = (text: string) => relay.remote().send(JSON.stringify({ serverContent: { outputTranscription: { text }, turnComplete: true } }));
+    reply('Hello.');
+    await vi.waitFor(() => expect(relay.incoming.filter(message => message.type === 'turn-complete')).toHaveLength(1));
+    relay.client.send(JSON.stringify({ type: 'context', context: '{"yolo":true}' }));
+    reply('Still here?');
+    relay.remote().send(JSON.stringify({ toolCall: { functionCalls: [{ id: 'idle-tool', name: 'director_status' }] } }));
+    await vi.waitFor(() => expect(relay.remoteMessages.some(message => message.toolResponse?.functionResponses[0].id === 'idle-tool')).toBe(true));
+    expect(relay.incoming.some(message => message.text === 'Still here?' || message.id === 'idle-tool')).toBe(false);
+    relay.client.send(JSON.stringify({ type: 'text', text: 'Hello Director' }));
+    await vi.waitFor(() => expect(relay.incoming.some(message => message.type === 'input-start')).toBe(true));
+    reply('Hi again.');
+    await vi.waitFor(() => expect(relay.incoming.filter(message => message.type === 'turn-complete')).toHaveLength(2));
+    reply('Anything else?');
+    relay.client.send(JSON.stringify({ type: 'activity', active: true }));
+    await vi.waitFor(() => expect(relay.incoming.some(message => message.type === 'input-start' && message.turn === 2)).toBe(true));
+    reply('Noise is not a message.');
+    await new Promise(resolve => setTimeout(resolve, 80));
+    expect(relay.incoming.filter(message => message.type === 'turn-complete')).toHaveLength(2);
+  });
+  it('waits for delayed transcription and keeps silent results scoped to their original turn', async () => {
+    const relay = await setup();
+    relay.client.send(JSON.stringify({ type: 'activity', active: true }));
+    await vi.waitFor(() => expect(relay.incoming.some(message => message.type === 'input-start')).toBe(true));
+    relay.remote().send(JSON.stringify({ toolCall: { functionCalls: [{ id: 'early-tool', name: 'director_request', args: { request: 'Add a desk' } }] } }));
+    await new Promise(resolve => setTimeout(resolve, 80));
+    relay.remote().send(JSON.stringify({ serverContent: { inputTranscription: { text: 'Add a desk' } } }));
+    await vi.waitFor(() => expect(relay.incoming.some(message => message.type === 'tool' && message.id === 'early-tool')).toBe(true));
+    relay.client.send(JSON.stringify({ type: 'text', text: 'What is next?' }));
+    relay.client.send(JSON.stringify({ type: 'tool-result', id: 'early-tool', result: 'Handled locally.', silent: true }));
+    await vi.waitFor(() => expect(relay.remoteMessages.some(message => message.toolResponse?.functionResponses[0].response.scheduling === 'SILENT')).toBe(true));
+    relay.remote().send(JSON.stringify({ serverContent: { outputTranscription: { text: 'Your next reply.' }, turnComplete: true } }));
+    await vi.waitFor(() => expect(relay.incoming.some(message => message.type === 'turn-complete' && message.text === 'Your next reply.' && message.turn === 2)).toBe(true));
   });
   it('bounds browser payloads and declares only closed tools', () => {
     expect(liveClientMessageSchema.safeParse({ type: 'text', text: 'x'.repeat(4001) }).success).toBe(false);
