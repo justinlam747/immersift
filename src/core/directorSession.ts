@@ -11,11 +11,11 @@ import { DirectorVoice, type VoiceEvent, type VoiceStatus } from './directorVoic
 import { DirectorSpeech, type DirectorSpeechStatus } from './directorSpeech';
 
 interface ChatMessage extends DirectorMessage { id: string }
-interface DirectorState { messages: ChatMessage[]; proposal: DirectorProposal | null; execution: DirectorExecution | null; busy: boolean; error: string; voice: VoiceStatus; speech: DirectorSpeechStatus; needsReview: boolean }
+interface DirectorState { messages: ChatMessage[]; proposal: DirectorProposal | null; execution: DirectorExecution | null; busy: boolean; error: string; voice: VoiceStatus; microphoneMuted: boolean; speech: DirectorSpeechStatus; needsReview: boolean }
 const RECOVERY = 'composition-director-execution';
 export class DirectorSession {
   readonly id: string;
-  private state: DirectorState = { messages: [], proposal: null, execution: null, busy: false, error: '', voice: 'off', speech: 'idle', needsReview: false };
+  private state: DirectorState = { messages: [], proposal: null, execution: null, busy: false, error: '', voice: 'off', microphoneMuted: false, speech: 'idle', needsReview: false };
   private listeners = new Set<() => void>();
   private voice?: DirectorVoice;
   private speech: DirectorSpeech;
@@ -34,7 +34,7 @@ export class DirectorSession {
   private pendingTool?: string;
   constructor(readonly projectId: string) {
     this.speech = new DirectorSpeech(status => {
-      this.voice?.setInputLocked(status !== 'idle'); this.update({ speech: status });
+      this.update({ speech: status });
     }, error => this.update({ error }));
     let recovery: { sessionId?: string; projectId?: string; executionId?: string } | undefined;
     try { recovery = JSON.parse(localStorage.getItem(RECOVERY) ?? 'null'); } catch { /* Storage is optional. */ }
@@ -52,7 +52,9 @@ export class DirectorSession {
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   private update(patch: Partial<DirectorState>) {
     if (Object.entries(patch).every(([key, value]) => this.state[key as keyof DirectorState] === value)) return;
-    this.state = { ...this.state, ...patch }; this.listeners.forEach(listener => listener());
+    this.state = { ...this.state, ...patch };
+    this.voice?.setInputLocked(this.state.busy || this.state.speech !== 'idle');
+    this.listeners.forEach(listener => listener());
   }
   private message(role: DirectorMessage['role'], text: string) { this.update({ messages: [...this.state.messages, { id: uid(), role, text }].slice(-100) }); }
   private reply(text: string, speak = true, demoFallback = false) {
@@ -77,7 +79,7 @@ export class DirectorSession {
     this.cancelledTools.clear(); this.voiceApprovals.clear();
     try { localStorage.removeItem(RECOVERY); } catch { /* Recovery storage is optional. */ }
     studio.patch({ preview: null, directorPreviewPlacement: null, directorPicking: false });
-    this.update({ messages: [], proposal: null, execution: null, busy: false, error: '', voice: 'off', speech: 'idle', needsReview: false });
+    this.update({ messages: [], proposal: null, execution: null, busy: false, error: '', voice: 'off', microphoneMuted: false, speech: 'idle', needsReview: false });
   };
   checkProgress = async () => {
     const expected = this.state.execution; if (!expected) return;
@@ -210,12 +212,19 @@ export class DirectorSession {
       const frame = captureDirectorFrame(); this.speech.resume(); this.update({ error: '' }); this.cancelledTools.clear(); this.voiceApprovals.clear(); const epoch = ++this.voiceEpoch;
       const voice = new DirectorVoice(event => { if (epoch === this.voiceEpoch) void this.voiceEvent(event).catch(error => this.update({ error: error.message })); }, status => { if (epoch === this.voiceEpoch) this.update({ voice: status }); }, error => { this.autoApply = false; this.update({ error, needsReview: !!this.state.execution }); });
       this.voice = voice;
+      voice.setInputLocked(this.state.busy || this.state.speech !== 'idle');
+      this.update({ microphoneMuted: false });
       await voice.start({ sessionId: this.id, context: this.voiceContext(), image: frame.image, demo: studio.get().project.demo, messages: this.state.messages.slice(-30).map(({ role, text }) => ({ role, text: text.slice(0, 4000) })) });
     } catch (error) { this.update({ error: (error as Error).message, voice: 'off' }); }
   }
-  stopVoice = () => { this.voice?.stop(); this.voice = undefined; this.speech.stop(); if (this.speechEnabled) this.speech.resume(); this.voiceEpoch++; this.update({ voice: 'off', speech: 'idle' }); };
+  toggleMicrophone = () => {
+    if (!this.voice || this.state.voice === 'off') return;
+    const microphoneMuted = !this.state.microphoneMuted;
+    this.voice.setMicrophoneMuted(microphoneMuted); this.update({ microphoneMuted });
+  };
+  stopVoice = () => { this.voice?.stop(); this.voice = undefined; this.speech.stop(); if (this.speechEnabled) this.speech.resume(); this.voiceEpoch++; this.update({ voice: 'off', microphoneMuted: false, speech: 'idle' }); };
   private async voiceEvent(event: VoiceEvent) {
-    if (event.type === 'speech-start') { this.voiceInputRevision++; this.voiceUpdate(true); return; }
+    if (event.type === 'speech-start') { this.voiceUpdate(true); return; }
     if (event.type === 'input-start' && typeof event.turn === 'number' && Number.isInteger(event.turn)) {
       const proposal = this.state.proposal;
       this.voiceApprovals.set(event.turn, { proposalId: proposal?.id, revision: proposal?.revision, consumed: false });

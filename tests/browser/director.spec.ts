@@ -194,7 +194,7 @@ test.describe('director voice', () => {
     await openDirector(page);
     await page.evaluate(async () => { const path = '/src/core/store.ts'; (await import(path)).studio.demo(); });
     await page.getByRole('button', { name: 'Start director voice' }).click();
-    await expect(page.getByRole('button', { name: 'Stop director voice' })).toContainText('listening');
+    await expect(page.getByRole('button', { name: 'Mute director microphone' })).toContainText('listening');
     socket.send(JSON.stringify({ type: 'input-start', turn: 1 }));
     socket.send(JSON.stringify({ type: 'transcript', role: 'user', text: 'Create a classroom with a long table, projector screen, four chairs and humanoids', turn: 1 }));
     socket.send(JSON.stringify({ type: 'tool', id: 'demo-plan', name: 'director_request', args: { request: 'Create a classroom with a long table, projector screen, four chairs and humanoids' }, utterance: 'Create a classroom with a long table, projector screen, four chairs and humanoids', turn: 1 }));
@@ -209,7 +209,7 @@ test.describe('director voice', () => {
     socket.send(JSON.stringify({ type: 'transcript', role: 'assistant', text: 'Here is my improvised version.', turn: 1 }));
     await page.waitForTimeout(50);
     await expect(page.getByRole('log')).not.toContainText('improvised version');
-    await page.getByRole('button', { name: 'Stop director voice' }).click();
+    await page.getByRole('button', { name: 'Close director', exact: true }).click();
   });
 
   test('spoken approval uses the current proposal and stopping releases the microphone', async ({ page }) => {
@@ -226,7 +226,7 @@ test.describe('director voice', () => {
     }); });
     await openDirector(page); await markFloor(page);
     await page.getByRole('button', { name: 'Start director voice' }).click();
-    await expect(page.getByRole('button', { name: 'Stop director voice' })).toContainText('listening');
+    await expect(page.getByRole('button', { name: 'Mute director microphone' })).toContainText('listening');
     socket.send(JSON.stringify({ type: 'transcript', role: 'user', text: 'Add a desk here', turn: 1 }));
     socket.send(JSON.stringify({ type: 'tool', id: 'plan1', name: 'director_request', args: { request: 'Add a desk here' }, utterance: 'Add a desk here', turn: 1 }));
     await expect.poll(() => replies.find(reply => reply.id === 'plan1')).toBeTruthy();
@@ -256,6 +256,71 @@ test.describe('director voice', () => {
     await page.getByRole('button', { name: 'Stop director voice' }).click();
     await expect.poll(() => page.evaluate(() => (window as unknown as { directorTracks: MediaStreamTrack[] }).directorTracks.every(track => track.readyState === 'ended'))).toBe(true);
   });
+  test('muting keeps an in-flight director request and connection alive, including in the dock', async ({ page }) => {
+    await page.addInitScript(() => {
+      class TestAudio {
+        onended: (() => void) | null = null; onerror: (() => void) | null = null;
+        constructor(_src: string) { (window as unknown as { directorAudio: TestAudio }).directorAudio = this; }
+        play() { return Promise.resolve(); }
+        pause() { (window as unknown as { speechPaused: boolean }).speechPaused = true; }
+      }
+      Object.defineProperty(window, 'Audio', { configurable: true, value: TestAudio });
+      const original = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      navigator.mediaDevices.getUserMedia = async constraints => {
+        const stream = await original(constraints);
+        (window as unknown as { directorTracks: MediaStreamTrack[] }).directorTracks = stream.getTracks();
+        return stream;
+      };
+    });
+    await page.route('**/api/capabilities', async route => { const response = await route.fetch(); await route.fulfill({ json: { ...await response.json(), directorVoice: true, elevenLabsTts: true } }); });
+    await page.route('**/api/director/speech', route => route.fulfill({ contentType: 'audio/mpeg', body: 'speech' }));
+    let socket!: WebSocketRoute;
+    const replies: { type: string; id?: string }[] = [];
+    await page.routeWebSocket('**/api/director/live', ws => { socket = ws; ws.onMessage(raw => {
+      if (typeof raw !== 'string') return;
+      const data = JSON.parse(raw); replies.push(data);
+      if (data.type === 'start') ws.send(JSON.stringify({ type: 'ready' }));
+    }); });
+    let release!: () => void, started = false;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    await page.route('**/api/director/turns', async route => { const response = await route.fetch(); started = true; await gate; await route.fulfill({ response }); });
+    const tracks = () => page.evaluate(() => (window as unknown as { directorTracks: MediaStreamTrack[] }).directorTracks.map(track => ({ enabled: track.enabled, state: track.readyState })));
+    await openDirector(page);
+    await page.getByRole('button', { name: 'Start director voice' }).click();
+    await expect(page.getByRole('button', { name: 'Mute director microphone' })).toContainText('listening');
+    socket.send(JSON.stringify({ type: 'tool', id: 'muted-plan', name: 'director_request', args: { request: 'Frame the character with the camera' }, turn: 1 }));
+    await expect.poll(() => started).toBe(true);
+    await expect.poll(tracks).toEqual([{ enabled: false, state: 'live' }]);
+    await page.getByRole('button', { name: 'Mute director microphone' }).click();
+    release();
+    await expect(page.getByRole('region', { name: 'Director proposal' })).toBeVisible();
+    await expect.poll(() => replies.some(reply => reply.id === 'muted-plan')).toBe(true);
+    await expect(page.getByRole('button', { name: 'Unmute director microphone' })).toContainText('Mic muted');
+    expect(await tracks()).toEqual([{ enabled: false, state: 'live' }]);
+    socket.send(JSON.stringify({ type: 'transcript', role: 'assistant', text: 'Ready while muted.', turn: 1 }));
+    await expect(page.getByRole('log')).toContainText('Ready while muted.');
+    socket.send(JSON.stringify({ type: 'turn-complete', text: 'Ready while muted.', turn: 1 }));
+    await expect(page.getByText('Director is speaking...')).toBeVisible();
+    await page.getByRole('button', { name: 'Unmute director microphone' }).click();
+    expect(await tracks()).toEqual([{ enabled: false, state: 'live' }]);
+    await page.getByRole('button', { name: 'Mute director microphone' }).click();
+    await expect(page.getByText('Director is speaking...')).toBeVisible();
+    expect(await page.evaluate(() => (window as unknown as { speechPaused?: boolean }).speechPaused)).not.toBe(true);
+    await page.evaluate(() => (window as unknown as { directorAudio: { onended(): void } }).directorAudio.onended());
+    await expect(page.getByText('Director is speaking...')).toHaveCount(0);
+    expect(await tracks()).toEqual([{ enabled: false, state: 'live' }]);
+    await page.getByRole('button', { name: 'Unmute director microphone' }).click();
+    await expect.poll(tracks).toEqual([{ enabled: true, state: 'live' }]);
+    await page.getByRole('button', { name: 'Minimize director' }).click();
+    await page.getByRole('button', { name: 'Mute director microphone' }).click();
+    expect(await tracks()).toEqual([{ enabled: false, state: 'live' }]);
+    await page.getByRole('button', { name: 'Unmute director microphone' }).click();
+    expect(await tracks()).toEqual([{ enabled: true, state: 'live' }]);
+    expect(replies.filter(reply => reply.type === 'start')).toHaveLength(1);
+    await page.getByRole('button', { name: 'Stop director voice' }).click();
+    await expect.poll(tracks).toEqual([{ enabled: true, state: 'ended' }]);
+  });
+
   test('microphone denial leaves typed chat usable', async ({ page }) => {
     await page.addInitScript(() => { navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('Denied', 'NotAllowedError'); }; });
     await page.route('**/api/capabilities', async route => { const response = await route.fetch(); await route.fulfill({ json: { ...await response.json(), directorVoice: true } }); });
@@ -276,13 +341,13 @@ test.describe('director voice', () => {
       if (route.request().postDataJSON().decision !== 'approve') { await route.continue(); return; }
       const response = await route.fetch(); started = true; await gate; await route.fulfill({ response });
     });
-    await page.getByRole('button', { name: 'Start director voice' }).click(); await expect(page.getByRole('button', { name: 'Stop director voice' })).toContainText('listening');
+    await page.getByRole('button', { name: 'Start director voice' }).click(); await expect(page.getByRole('button', { name: 'Mute director microphone' })).toContainText('listening');
     socket.send(JSON.stringify({ type: 'input-start', turn: 1 }));
     socket.send(JSON.stringify({ type: 'tool', id: 'interrupt-approval', name: 'director_decision', args: { decision: 'approve', proposalId: pending.id, revision: pending.revision }, utterance: 'Yes please', turn: 1 }));
     await expect.poll(() => started).toBe(true);
     socket.send(JSON.stringify({ type: 'tool-cancelled', id: 'interrupt-approval' })); await page.waitForTimeout(80); release();
     await expect(page.getByRole('log')).toContainText('Cancelled. Your scene has not changed.');
     expect((await scene(page)).camera).toBeUndefined();
-    await page.getByRole('button', { name: 'Stop director voice' }).click();
+    await page.getByRole('button', { name: 'Close director', exact: true }).click();
   });
 });

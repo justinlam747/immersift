@@ -114,3 +114,7 @@ No `CLAUDE.md` was found in the workspace or its ancestors during this review, s
 ## Selectable video providers - 2026-09-20
 
 - Provider selection must change prompt refinement as well as submission. Veo receives direction and images but no motion guide, so refined prompts must describe movement explicitly. Keep first/last-frame inputs distinct from appearance references when validating capabilities: reference-image mode requires 8 seconds, while 720p frame interpolation supports 4, 6, or 8. See `server/promptRefinement.ts`, `server/veo.ts`, and `src/core/videoModels.ts`.
+
+## Independent Director microphone controls - 2026-09-20
+
+- Keep explicit microphone mute separate from session lifetime and temporary input locks during planning or playback. Derive track enablement from both mute and lock state so finishing speech cannot undo the user's mute, and flush input without closing the connection or cancelling output. Preserve the assistant response's turn identity when new input arrives; microphone activity must not discard planning work, while approval still requires its own utterance checks. Verify an in-flight request, playback, mute/unmute, and final track release together. See `src/core/directorVoice.ts`, `src/core/directorSession.ts`, `server/directorLive.ts`, and `tests/browser/director.spec.ts`.

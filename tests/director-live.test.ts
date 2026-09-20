@@ -32,6 +32,23 @@ describe('director voice relay', () => {
     relay.remote().send(JSON.stringify({ serverContent: { interrupted: true } }));
     await vi.waitFor(() => expect(relay.incoming.some(message => message.type === 'interrupted')).toBe(true));
   });
+  it('keeps the response intact when microphone activity arrives and flushes muted input', async () => {
+    const relay = await setup();
+    expect(relay.remoteMessages.find(message => message.setup)?.setup.realtimeInputConfig.activityHandling).toBe('NO_INTERRUPTION');
+    relay.remote().send(JSON.stringify({ serverContent: { outputTranscription: { text: 'Still ' } } }));
+    await vi.waitFor(() => expect(relay.incoming.some(message => message.text === 'Still ')).toBe(true));
+    relay.client.send(JSON.stringify({ type: 'activity', active: true }));
+    await vi.waitFor(() => expect(relay.incoming.some(message => message.type === 'input-start')).toBe(true));
+    relay.client.send(JSON.stringify({ type: 'activity', active: false }));
+    relay.client.send(JSON.stringify({ type: 'audio-end' }));
+    await vi.waitFor(() => expect(relay.remoteMessages.some(message => message.realtimeInput?.audioStreamEnd)).toBe(true));
+    relay.client.send(JSON.stringify({ type: 'text', text: 'Keep going' }));
+    await vi.waitFor(() => expect(relay.incoming.some(message => message.type === 'input-start' && message.turn === 2)).toBe(true));
+    relay.remote().send(JSON.stringify({ serverContent: { outputTranscription: { text: 'working.' }, turnComplete: true } }));
+    await vi.waitFor(() => expect(relay.incoming.some(message => message.type === 'turn-complete' && message.text === 'Still working.')).toBe(true));
+    expect(relay.incoming.some(message => message.type === 'interrupted')).toBe(false);
+    expect(relay.incoming.filter(message => message.role === 'assistant').map(message => message.turn)).toEqual([0, 0]);
+  });
   it('does not dispatch a cancelled deferred tool and deduplicates tool IDs', async () => {
     const relay = await setup();
     relay.client.send(JSON.stringify({ type: 'activity', active: true }));
@@ -46,6 +63,15 @@ describe('director voice relay', () => {
     await vi.waitFor(() => expect(relay.incoming.filter(message => message.type === 'tool' && message.id === 'status1')).toHaveLength(1));
     relay.client.send(JSON.stringify({ type: 'tool-result', id: 'status1', result: '{"status":"ready"}' }));
     await vi.waitFor(() => expect(relay.remoteMessages.some(message => message.toolResponse?.functionResponses[0].id === 'status1')).toBe(true));
+  });
+  it('dispatches scene planning despite ongoing microphone activity', async () => {
+    const relay = await setup();
+    relay.client.send(JSON.stringify({ type: 'activity', active: true }));
+    await vi.waitFor(() => expect(relay.incoming.some(message => message.type === 'input-start')).toBe(true));
+    relay.remote().send(JSON.stringify({ toolCall: { functionCalls: [{ id: 'keep-planning', name: 'director_request', args: { request: 'Add a desk' } }] } }));
+    await vi.waitFor(() => expect(relay.incoming.some(message => message.type === 'tool' && message.id === 'keep-planning')).toBe(true));
+    relay.client.send(JSON.stringify({ type: 'tool-result', id: 'keep-planning', result: 'Ready for review.' }));
+    await vi.waitFor(() => expect(relay.remoteMessages.some(message => message.toolResponse?.functionResponses[0].id === 'keep-planning')).toBe(true));
   });
   it('resumes a long session without exposing its handle to the browser', async () => {
     const relay = await setup();
