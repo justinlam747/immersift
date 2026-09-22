@@ -30,6 +30,7 @@ export interface SceneObject {
   hidden?: boolean;
   appearance?: 'spider';
   geometry?: PropGeometry;
+  modelAssetId?: string;
 }
 export interface ImageRequest { id: string; prompt: string; guideAssetId?: string; count?: number; paired?: boolean; referenceAssetIds?: string[] }
 export interface Generation {
@@ -292,6 +293,7 @@ export function validateProject(input: unknown): Project {
   const objects = new Map<string, SceneObject>();
   for (const o of p.objects) {
     if (o?.geometry !== undefined && (o.kind !== 'box' || !propGeometrySchema.safeParse(o.geometry).success)) throw new Error('Invalid prop geometry.');
+    if (o?.modelAssetId !== undefined && (o.kind !== 'box' || !validId(o.modelAssetId) || o.geometry !== undefined)) throw new Error('Invalid prop model.');
     if (!o || !validId(o.id) || o.id === CAMERA_ID || objects.has(o.id) || !['humanoid', 'box'].includes(o.kind) ||
       (o.kind === 'box' && o.id === HUMANOID_ID) || typeof o.name !== 'string' || !o.name.trim() || o.name.length > 120 ||
       !validVec(o.dimensions, .05, 20) || !validVec(o.position) || !validVec(o.rotation) || !validVec(o.scale, .05, 10) ||

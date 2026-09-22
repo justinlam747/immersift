@@ -1,14 +1,15 @@
+import type { ObjectJob, ObjectJobInput } from './objectGeneration';
 import type { PromptTarget, RefinedPrompt } from './outputPrompts';
 import type { AnimationAsset, ImageRequest, Project, SceneObject } from './project';
 import type { ObjectSpec, Proposal, ProposalKind } from './proposals';
 import type { ProjectPreview } from './projectPreview';
 import type { DirectorDecision, DirectorExecution, DirectorInput, DirectorProposal, DirectorTurn } from './director';
-export interface Asset { id: string; mimeType: string; size: number; role: 'reference' | 'guide' | 'output' | 'skybox'; createdAt: string; duration?: number; width?: number; height?: number; firstFrameAssetId?: string; lastFrameAssetId?: string }
+export interface Asset { id: string; mimeType: string; size: number; role: 'reference' | 'guide' | 'output' | 'skybox' | 'model'; createdAt: string; duration?: number; width?: number; height?: number; firstFrameAssetId?: string; lastFrameAssetId?: string }
 export interface Job { id: string; projectId: string; status: 'preparing' | 'queued' | 'running' | 'completed' | 'failed'; mode: 'live'; guideAssetId: string; referenceAssetIds: string[]; prompt: string; duration: number; resolution: '720p'; createdAt: string; outputAssetId?: string; error?: string; requestId?: string }
 export interface SavedObject { id: string; object: ObjectSpec; createdAt: string }
 export interface ImageJob extends ImageRequest { projectId: string; status: 'running' | 'completed' | 'failed'; createdAt: string; assetId?: string; assetIds?: string[]; imagePairs?: Record<string, string>; error?: string }
 export interface MotionJob { id: string; projectId: string; status: 'running' | 'completed' | 'failed'; createdAt: string; prompt: string; duration: number; model: 'fal-ai/hunyuan-motion'; baseSignature: string; animation?: AnimationAsset; error?: string }
-export interface Capabilities { gemini: boolean; fal: boolean; hunyuanMotion: boolean; director: boolean; elevenLabsTts: boolean; directorVoice: boolean; videoExport: boolean }
+export interface Capabilities { stableFast3d?: boolean; gemini: boolean; fal: boolean; hunyuanMotion: boolean; director: boolean; elevenLabsTts: boolean; directorVoice: boolean; videoExport: boolean }
 export interface ProjectSummary { id: string; name: string; updatedAt: string; duration: number; objectCount: number; hasMotion: boolean; preview?: ProjectPreview }
 export const assetUrl = (id: string, download = false) => `/api/assets/${encodeURIComponent(id)}/file${download ? '?download=1' : ''}`;
 export class ApiError extends Error { constructor(public status: number, public code: string, message: string) { super(message); } }
@@ -29,6 +30,9 @@ async function requestAudio(path: string, init: RequestInit = {}): Promise<Blob>
 }
 const json = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 export const api = {
+  createObjectJob: (input: ObjectJobInput) => request<ObjectJob>('/object-jobs', json(input)),
+  objectJob: (id: string) => request<ObjectJob>(`/object-jobs/${encodeURIComponent(id)}`),
+  objectJobs: (projectId: string) => request<ObjectJob[]>(`/object-jobs?projectId=${encodeURIComponent(projectId)}`),
   capabilities: () => request<Capabilities>('/capabilities'),
   directorTurn: (input: DirectorInput, signal?: AbortSignal) => request<DirectorTurn>('/director/turns', { ...json(input), signal }),
   directorDecision: (proposal: DirectorProposal, decision: DirectorDecision, project: Project) => request<DirectorExecution>(`/director/proposals/${proposal.id}/decision`, json({ sessionId: proposal.sessionId, revision: proposal.revision, decision, project })),
@@ -40,7 +44,7 @@ export const api = {
   project: (id: string) => request<Project>(`/projects/${id}`),
   deleteProject: (id: string) => request<void>(`/projects/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   propose: (kind: ProposalKind, prompt: string, project: Project, objectId: string, signal: AbortSignal) => request<Proposal>('/proposals', { ...json({ kind, prompt, project, objectId, mode: 'live' }), signal }),
-  saveObject: (object: ObjectSpec | SceneObject) => request<SavedObject>('/objects', json({ name: object.name, kind: object.kind, dimensions: object.dimensions, scale: object.scale, referenceAssetIds: object.referenceAssetIds, geometry: object.geometry })),
+  saveObject: (object: ObjectSpec | SceneObject) => request<SavedObject>('/objects', json({ name: object.name, kind: object.kind, dimensions: object.dimensions, scale: object.scale, referenceAssetIds: object.referenceAssetIds, geometry: object.geometry, modelAssetId: object.modelAssetId })),
   objects: () => request<SavedObject[]>('/objects'),
   generate: (project: Project, prompt: string, id: string) => request<Job>('/jobs', json({ project, prompt, id, mode: 'live' })),
   job: (id: string) => request<Job>(`/jobs/${id}`),

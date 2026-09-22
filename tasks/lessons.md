@@ -128,3 +128,7 @@ No `CLAUDE.md` was found in the workspace or its ancestors during this review, s
 ## Director YOLO and quiet replies - 2026-09-20
 
 - A quiet assistant needs one reply owner per user turn across local acknowledgements and provider responses. Suppress background completion messages and mark locally spoken tool results silent at the live bridge; prompt instructions alone do not prevent duplicate replies or idle tool calls. Keep execution progress visible in application state and verify that deferred application adds no extra chat message. See `src/core/directorSession.ts`, `server/directorLive.ts`, and the Director browser and live tests.
+
+## Generated model assets - 2026-09-22
+
+- Extending a shared persistence schema can unintentionally expand agent capabilities. Preserve model references through saved objects and project previews, while explicitly excluding unsupported asset creation from agent-facing schemas. Verify both boundaries. See `src/core/proposals.ts`, `src/core/director.ts`, and `server/app.ts`.

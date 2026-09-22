@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { createProp } from './prop';
+import { createProp, propSignature } from './prop';
 import { registerDirectorCapture } from './directorCapture';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -25,6 +25,7 @@ export default function Viewport({ active = true }: { active?: boolean }) {
   const matchCamera = useRef<() => void>(() => {});
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const [propStatus, setPropStatus] = useState('');
   const [skyboxStatus, setSkyboxStatus] = useState('');
   const [frameScale, setFrameScale] = useState(1);
   const resizeCameraPreview = useRef<(scale: number, resetPosition?: boolean) => void>(() => {});
@@ -97,9 +98,10 @@ export default function Viewport({ active = true }: { active?: boolean }) {
         if (object.kind === 'humanoid') { root = model?.root; if (!model && !modelLoads.has(object.id) && !failedModels.has(object.id)) { void ensureModel(object.id).catch(() => setError('A humanoid could not load. Reload to try again.')); } }
         else {
           let prop = props.get(object.id);
-          if (!prop || prop.signature !== JSON.stringify(object.geometry)) {
+          if (!prop || prop.signature !== propSignature(object)) {
             if (prop) { content.remove(prop.root); prop.dispose(); }
             prop = createProp(object); content.add(prop.root); props.set(object.id, prop);
+            void prop.ready.then(() => { if (!disposed && props.get(object.id) === prop) { lastProject = null; lastSelection = ''; sizedSelection = ''; } }).catch(() => { if (!disposed) lastProject = null; });
             lastSelection = ''; sizedSelection = '';
           }
           prop.resize(object.dimensions); root = prop.root;
@@ -115,6 +117,8 @@ export default function Viewport({ active = true }: { active?: boolean }) {
           for (const id of model.bones.keys()) model.setJointPose(id, sample(project, id, 'rotation', time, object.id));
         }
       }
+      const visibleProps = project.objects.filter(object => object.kind === 'box' && !object.hidden).map(object => props.get(object.id)!);
+      setPropStatus(visibleProps.find(prop => prop.error)?.error ?? (visibleProps.some(prop => !prop.loaded) ? 'Loading object models...' : ''));
       webLine.update(project, time, models.get(HUMANOID_ID) ?? null);
     }
     function selectedModel() { return models.get(studio.get().objectId); }
@@ -333,7 +337,7 @@ export default function Viewport({ active = true }: { active?: boolean }) {
         model.helper.visible = model.root.visible && !s.preview && selected && s.showRig;
         model.markers.forEach((marker, joint) => { marker.visible = model.root.visible && !s.preview && selected && s.showRig; marker.scale.setScalar(joint === s.selected ? 1.8 : 1); });
       });
-      props.forEach((prop, id) => prop.meshes.forEach(mesh => mesh.material.emissive.set(!s.preview && s.selectionActive && s.objectId === id && !s.playing ? '#372315' : '#000000')));
+      props.forEach((prop, id) => prop.highlight(!s.preview && s.selectionActive && s.objectId === id && !s.playing));
       const selection = !inShot && !s.preview && s.selectionActive && hasTarget(project, s.objectId) && !s.playing ? `${s.objectId}:${s.selected}` : '';
       if (selection !== lastSelection) {
         const object = s.selected === 'model' ? selectedRoot() : selectedModel()?.bones.get(s.selected);
@@ -378,6 +382,8 @@ export default function Viewport({ active = true }: { active?: boolean }) {
     const unregisterDirector = registerDirectorCapture(() => {
       const current = studio.get();
       skybox.assertReady(current.project.skybox);
+      syncObjects(current.project, current.time);
+      if (current.project.objects.some(object => object.kind === 'box' && !object.hidden && !props.get(object.id)?.loaded)) throw new Error('Wait for object models to load before capturing the scene.');
       const visibleHumanoidsReady = current.project.objects.filter(object => object.kind === 'humanoid' && !object.hidden).every(object => models.has(object.id));
       if (disposed || !visibleHumanoidsReady || dragging || current.exporting || current.phoneControl || !activeView.current) throw new Error('Finish loading, dragging or capture before asking the director.');
       directorRenderer ??= new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
@@ -387,7 +393,7 @@ export default function Viewport({ active = true }: { active?: boolean }) {
       const visible = hidden.map(object => object.visible);
       try {
         syncObjects(current.project, current.time); hidden.forEach(object => { object.visible = false; }); models.forEach(model => model.highlightJoint(null));
-        props.forEach(prop => prop.meshes.forEach(mesh => mesh.material.emissive.set(0)));
+        props.forEach(prop => prop.highlight(false));
         directorRenderer.render(scene, view);
         return { image: directorRenderer.domElement.toDataURL('image/jpeg', .75), view: { position: view.position.toArray() as Vec3, rotation: fromQuaternion(view.quaternion), fov: view.fov } };
       } finally { hidden.forEach((object, index) => { object.visible = visible[index]; }); lastProject = null; }
@@ -399,6 +405,8 @@ export default function Viewport({ active = true }: { active?: boolean }) {
       if (dragging || studio.get().preview || studio.get().exporting) throw new Error('Finish loading or close the suggestion preview before exporting.');
       const snapshot = structuredClone(studio.get().project), previousTime = studio.get().time;
       const sourceProject = studio.get().project;
+      syncObjects(snapshot, previousTime);
+      await Promise.all(snapshot.objects.filter(object => object.kind === 'box' && !object.hidden).map(object => props.get(object.id)!.ready));
       await skybox.ready(snapshot.skybox);
       await Promise.all(snapshot.objects.filter(object => object.kind === 'humanoid' && !object.hidden).map(object => ensureModel(object.id)));
       if (disposed || studio.get().project !== sourceProject || studio.get().preview || studio.get().exporting || studio.get().phoneControl || dragging) throw new Error('The scene changed while preparing capture. Try again.');
@@ -413,7 +421,7 @@ export default function Viewport({ active = true }: { active?: boolean }) {
       try {
         shot.show(false);
         grid.visible = false; placement.visible = false; models.forEach(model => { model.helper.visible = false; model.highlightJoint(null); model.markers.forEach(marker => marker.visible = false); });
-        props.forEach(prop => prop.meshes.forEach(mesh => mesh.material.emissive.set(0)));
+        props.forEach(prop => prop.highlight(false));
         const blob = await recordCanvas(capture.domElement, snapshot.duration, time => {
           syncObjects(snapshot, time);
           if (snapshot.camera) {
@@ -442,6 +450,7 @@ export default function Viewport({ active = true }: { active?: boolean }) {
     {state.camera === 'shot' && <button className="camera-frame-toggle icon-button" title={frameScale < 1 ? 'Reset camera preview' : 'Shrink camera preview'} aria-label={frameScale < 1 ? 'Reset camera preview' : 'Shrink camera preview'} aria-pressed={frameScale < 1} onClick={() => resizeCameraPreview.current(frameScale < 1 ? 1 : .72, frameScale < 1)}>{frameScale < 1 ? <Maximize2 size={18} /> : <Minimize2 size={18} />}</button>}
     {error && <div className="viewport-error" role="alert">{error}</div>}
     {skyboxStatus && <div className="skybox-status" role="status">{skyboxStatus}</div>}
+    {propStatus && <div className="viewport-notice" role="status">{propStatus}</div>}
     {state.directorPicking && <div className="director-placement-hint" role="status">Click the floor to place your marker <button onClick={() => studio.patch({ directorPicking: false })}>Cancel</button></div>}
     <div className="viewport-top">{state.camera !== 'shot' && <button className="frame-button icon-button" title="Frame selection (F)" aria-label="Frame character" onClick={() => studio.patch({ frameRequest: state.frameRequest + 1 })}><Focus size={19} /></button>}</div>
     {!state.preview && !state.exporting && !error && <div className="viewport-tools">

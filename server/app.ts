@@ -1,3 +1,5 @@
+import { ObjectJobs } from './objectJobs';
+import { objectJobInputSchema } from '../src/core/objectGeneration';
 import express from 'express';
 import { saveSkybox } from './skybox';
 import path from 'node:path';
@@ -20,6 +22,7 @@ import { elevenLabsSpeechConfigured, synthesizeDirectorSpeech } from './elevenLa
 export async function createApp(options: { dataDir?: string; providers?: (store: FileStore) => Providers; phone?: PhoneRelay } = {}) {
   const store = new FileStore(path.resolve(options.dataDir ?? process.env.DATA_DIR ?? 'data/studio')); await store.init();
   const providers = options.providers?.(store) ?? liveProviders(store), jobs = new Jobs(store, providers); await jobs.recover();
+  const objectJobs = new ObjectJobs(store, providers); await objectJobs.recover();
   const imageJobs = new ImageJobs(store, providers); await imageJobs.recover();
   const motionJobs = new MotionJobs(store, providers); await motionJobs.recover();
   const director = new Director(store, providers, motionJobs); await director.recover();
@@ -46,7 +49,7 @@ export async function createApp(options: { dataDir?: string; providers?: (store:
   });
   app.get('/api/assets/:id/file', async (req, res) => {
     const asset = await store.requireAsset(req.params.id);
-    const extension = asset.mimeType.split('/')[1].replace('jpeg', 'jpg');
+    const extension = asset.role === 'model' ? 'glb' : asset.mimeType.split('/')[1].replace('jpeg', 'jpg');
     res.setHeader('Content-Type', asset.mimeType); res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
     res.setHeader('Content-Disposition', `${req.query.download === '1' ? 'attachment' : 'inline'}; filename="${asset.role}-${asset.id.slice(0, 10)}.${extension}"`);
     res.sendFile(store.file('assets', asset.id, 'bin'));
@@ -86,6 +89,7 @@ export async function createApp(options: { dataDir?: string; providers?: (store:
   app.get('/api/objects', async (_req, res) => res.json(await store.list<SavedObject>('objects')));
   app.post('/api/objects', async (req, res) => {
     const object = objectSpecSchema.parse(req.body); await Promise.all(object.referenceAssetIds.map(id => store.requireAsset(id, 'reference')));
+    if (object.modelAssetId) await store.requireAsset(object.modelAssetId, 'model');
     const record: SavedObject = { id: uid(), object, createdAt: new Date().toISOString() }; await store.put('objects', record.id, record); res.status(201).json(record);
   });
   app.post('/api/proposals', async (req, res) => {
@@ -93,6 +97,7 @@ export async function createApp(options: { dataDir?: string; providers?: (store:
     const project = parseProject(JSON.stringify(input.project));
     const proposal = await providers.propose(project, input.kind, input.prompt, input.objectId);
     applyProposal(project, proposal);
+    if (proposal.content.kind === 'object' && proposal.content.object.modelAssetId) throw new AppError(400, 'MODEL_GENERATION_UNSUPPORTED', 'Generate model objects from the Objects panel.');
     if (proposal.content.kind === 'object') await Promise.all(proposal.content.object.referenceAssetIds.map(id => store.requireAsset(id, 'reference')));
     await store.put('proposals', proposal.id, proposal); res.status(201).json(proposal);
   });
@@ -101,6 +106,9 @@ export async function createApp(options: { dataDir?: string; providers?: (store:
     res.status(202).json(await jobs.create(input.id, parseProject(JSON.stringify(input.project)), input.prompt));
   });
   app.get('/api/jobs/:id', async (req, res) => res.json(await jobs.refresh(req.params.id)));
+  app.post('/api/object-jobs', async (req, res) => res.status(202).json(await objectJobs.create(objectJobInputSchema.parse(req.body))));
+  app.get('/api/object-jobs', async (req, res) => res.json(await objectJobs.list(z.string().refine(validId).parse(req.query.projectId))));
+  app.get('/api/object-jobs/:id', async (req, res) => res.json(await objectJobs.get(req.params.id)));
   app.post('/api/image-jobs', async (req, res) => {
     const { projectId, ...input } = z.object({ id: z.string().refine(validId), projectId: z.string().refine(validId), prompt: z.string().trim().min(1).max(4000), guideAssetId: z.string().refine(validId).optional(), count: z.number().int().positive().optional(), paired: z.boolean().optional(), referenceAssetIds: z.array(z.string().refine(validId)).optional() }).strict().parse(req.body);
     res.status(202).json(await imageJobs.create(projectId, input));

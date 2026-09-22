@@ -120,3 +120,7 @@ Image jobs contain `{id,projectId,prompt,status,createdAt,assetId?,error?}`. Sta
 6. Play/download the output, then reopen the project and verify persistent media.
 
 Automated tests run this flow using actual browser capture/encoding and mocked external providers. They verify integration and persistence, not provider account access or generation quality.
+
+## Generated objects
+
+See [Generated 3D objects](object-generation.md) for object jobs, Stability configuration, model asset references, and recovery behavior. Optional `modelAssetId` on a box prop references a self-contained GLB asset and is mutually exclusive with `geometry`.

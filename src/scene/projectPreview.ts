@@ -45,6 +45,7 @@ function createPreviewRenderer() {
         const root = prop ? prop.root : mannequin!.root;
         if (object.kind === 'box') {
           props.push(prop!);
+          await prop!.ready;
         } else {
           mannequin!.setHeroAppearance(object.appearance === 'spider');
           for (const [id, rotation] of Object.entries(preview.poses[object.id] ?? {})) mannequin!.setJointPose(id, rotation);
