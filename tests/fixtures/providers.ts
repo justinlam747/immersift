@@ -10,7 +10,7 @@ import { uid } from '../../src/core/project';
 export const referencePng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j2ioAAAAASUVORK5CYII=', 'base64');
 export function mockProviders(store: FileStore): Providers {
   return {
-    configured: { gemini: true, fal: true, hunyuanMotion: true, stableFast3d: true }, model: 'mock-seedance-test-only',
+    configured: { gemini: true, fal: true, hunyuanMotion: true, stableFast3d: true },
     async objectModel() { return modelFixture(true); },
     async director(input) {
       if (input.text === 'FAIL_DIRECTOR_TEST') throw new AppError(502, 'MOCK_FAILURE', 'Test director failed.');

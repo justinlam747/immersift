@@ -1,6 +1,11 @@
-export function veoInputError(duration: number, references: string[], baseline?: string, lastFrame?: string): string | undefined {
-  if (![4, 6, 8].includes(duration)) return 'Veo needs a timeline of 4, 6 or 8 seconds. Update the timeline and create a new preview.';
-  if (baseline && references.some(id => id !== baseline && id !== lastFrame)) return 'Veo uses either baseline frames or up to three reference images. Remove supporting references to use your baseline.';
-  if (!baseline && references.length > 3) return 'Veo accepts up to three reference images. Remove extra references.';
-  if ((!baseline && references.length > 0) && duration !== 8) return 'Veo needs 8 seconds when using reference images. Update the timeline and create a new preview.';
-}
+export const VIDEO_MODELS = [
+  { id: 'seedance-fast', name: 'Seedance 2.0 Fast', label: 'Lower latency', model: 'bytedance/seedance-2.0/fast/reference-to-video', description: 'Lower latency for quick iterations, with the same motion-guide inputs.' },
+  { id: 'seedance-mini', name: 'Seedance 2.0 Mini', label: 'Lightweight', model: 'bytedance/seedance-2.0/mini/reference-to-video', description: 'A smaller, faster version of Seedance for economical iterations.' },
+  { id: 'seedance', name: 'Seedance 2.0 Standard', label: 'Full model', model: 'bytedance/seedance-2.0/reference-to-video', description: 'The full Seedance model. Allow more time for generation.' },
+] as const;
+export type VideoModelId = typeof VIDEO_MODELS[number]['id'];
+export type VideoResolution = '480p' | '720p';
+export const DEFAULT_VIDEO_MODEL: VideoModelId = 'seedance-fast';
+export const DEFAULT_VIDEO_RESOLUTION: VideoResolution = '480p';
+// Older projects omitted these fields and used Standard at 720p.
+export function videoModel(id: VideoModelId = 'seedance') { return VIDEO_MODELS.find(model => model.id === id)!; }

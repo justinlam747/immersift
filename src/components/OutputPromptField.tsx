@@ -4,9 +4,9 @@ import { api } from '../core/api';
 import type { PromptTarget } from '../core/outputPrompts';
 import { studio, useStudio } from '../core/store';
 
-export default function OutputPromptField({ target, title, value, onChange, configured, disabled, context = '', children, onBusyChange }: {
+export default function OutputPromptField({ target, title, value, onChange, configured, disabled, optimizeDisabled = false, context = '', children, onBusyChange }: {
   target: PromptTarget; title: ReactNode; value: string; onChange: (value: string) => void;
-  configured: boolean; disabled: boolean; context?: string; children?: ReactNode; onBusyChange?: (busy: boolean) => void;
+  configured: boolean; disabled: boolean; optimizeDisabled?: boolean; context?: string; children?: ReactNode; onBusyChange?: (busy: boolean) => void;
 }) {
   const s = useStudio(), [optimizedPrompt, setOptimizedPrompt] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('');
   const request = useRef<AbortController | null>(null);
@@ -18,7 +18,7 @@ export default function OutputPromptField({ target, title, value, onChange, conf
     return () => { request.current?.abort(); request.current = null; };
   }, [s.project.id, s.project.generation?.guideAssetId]);
   async function optimize() {
-    if (disabled || !configured || request.current) return;
+    if (disabled || optimizeDisabled || !configured || request.current) return;
     const reoptimize = !!optimizedPrompt;
     const prompt = reoptimize ? original.current : (value.trim() || context.trim());
     if (!prompt) return;
@@ -36,7 +36,7 @@ export default function OutputPromptField({ target, title, value, onChange, conf
     <label className="sr-only" htmlFor={`output-${target}-prompt`}>{target === 'video' ? 'Video instructions' : 'Image prompt'}</label>
     <div className="output-prompt-input">
       <textarea id={`output-${target}-prompt`} rows={7} maxLength={4000} value={value} disabled={disabled || busy} onChange={event => onChange(event.target.value)} placeholder={target === 'video' ? 'Describe the video and visual style you have in mind…' : 'Describe a character, setting or style…'} />
-      <button className="output-prompt-optimize" aria-label={`${optimizedPrompt ? 'Reoptimize' : 'Optimize'} ${name} prompt`} disabled={disabled || busy || !configured || !(value.trim() || context.trim())} onClick={() => void optimize()}><Sparkles size={14} />{busy ? 'Optimizing…' : optimizedPrompt ? 'Reoptimize' : 'Optimize'}</button>
+      <button className="output-prompt-optimize" aria-label={`${optimizedPrompt ? 'Reoptimize' : 'Optimize'} ${name} prompt`} disabled={disabled || optimizeDisabled || busy || !configured || !(value.trim() || context.trim())} onClick={() => void optimize()}><Sparkles size={14} />{busy ? 'Optimizing…' : optimizedPrompt ? 'Reoptimize' : 'Optimize'}</button>
     </div>
     {!configured && <p className="output-note">Connect Gemini on the server to optimize prompts.</p>}
     {error && <p className="inline-error" role="alert">{error}</p>}

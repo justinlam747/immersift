@@ -96,11 +96,16 @@ Composition offsets the whole object path relative to its time-zero pose. Moveme
 
 ## Generation
 
-Jobs contain `{id,projectId,mode,status,guideAssetId,referenceAssetIds,prompt,duration,resolution,createdAt,requestId?,outputAssetId?,error?}`. Internal records also retain model, input fingerprint, and source signature.
+Jobs contain `{id,projectId,mode,status,guideAssetId,referenceAssetIds,prompt,duration,resolution,videoModel?,createdAt,requestId?,outputAssetId?,error?}`. Internal records also retain model, input fingerprint, and source signature.
+
+`project.generation.videoModel` accepts `seedance-fast`, `seedance-mini`, or `seedance` (Standard); `videoResolution` accepts `480p` or `720p`. New Output guides default to Fast at 480p. Omitted legacy fields retain Standard at 720p. The selected endpoint and resolution are persisted with the job and included in duplicate-request checks. All tiers send the motion guide and selected images via fal. Retired-provider selections migrate to Fast while retaining assets and job IDs; unfinished retired jobs report an explicit failure without polling or resubmitting.
+
+Google Live is the sole voice connection. `/director/live` sends `audio` events with `{data, mimeType: "audio/pcm;rate=24000", turn}` for every native output chunk, plus transcripts and turn completion. Clients queue signed 16-bit little-endian PCM and wait for the audio tail before enabling input. `directorVoice` requires only the server Gemini key.
+
 
 States: preparing → queued/running → completed or failed. The server stores an application ID before submission. Reusing that ID with identical scene/guide/prompt returns the same job; changed input returns 409. Automatic provider submission retries are disabled. Poll errors retry separately; known provider rejections fail explicitly. Completed MP4 files are downloaded to local asset storage.
 
-Guide and image uploads use fal storage, keeping this server on loopback. The request references `@Video1` and `@Image1`, etc. Defaults: five seconds, 720p, 16:9, audio off. Output requires a whole duration of 4–10 seconds. Clients persist the application job ID and instructions before sending POST, then poll about every three seconds. If a response is lost, the same ID survives reload. A missing server record offers an explicit retry using that ID and the saved instructions; it never silently starts another request.
+Guide and image uploads use fal storage, keeping this server on loopback. The request references `@Video1` and `@Image1`, etc. New Output defaults: Seedance Fast, five seconds, 480p, 16:9, audio off. Output requires a whole duration of 4–10 seconds. Clients persist the application job ID and instructions before sending POST, then poll about every three seconds. If a response is lost, the same ID survives reload. A missing server record offers an explicit retry using that ID and the saved instructions; it never silently starts another request.
 
 After restart, jobs with provider IDs resume polling. A preparing job without one fails with an ambiguity message: check fal before manually retrying because it may have accepted the request. Atomic JSON writes serialize record access to avoid Windows read/rename races. Run one server process per data directory and back up the whole directory, including `.bin` assets.
 
@@ -116,7 +121,7 @@ Image jobs contain `{id,projectId,prompt,status,createdAt,assetId?,error?}`. Sta
 2. In a five-second non-Demo scene, request a live object, inspect the image/dimensions, preview, and Spawn.
 3. Request Movement, preview/play/apply, and verify editable/undoable keys.
 4. Save/open the project and confirm objects/images return.
-5. Frame, export, play/review the guide, enter instructions, and generate live.
+5. Open Output, wait for automatic guide preparation, enter instructions, choose a Seedance tier and resolution, and generate live.
 6. Play/download the output, then reopen the project and verify persistent media.
 
 Automated tests run this flow using actual browser capture/encoding and mocked external providers. They verify integration and persistence, not provider account access or generation quality.

@@ -221,19 +221,8 @@ test('delayed recovery cannot replace or apply over a newer approved request', a
 });
 
 test.describe('director voice', () => {
-  test('cached demo voice uses ElevenLabs speech and suppresses Gemini paraphrases', async ({ page }) => {
-    await page.addInitScript(() => {
-      class TestAudio {
-        onended: (() => void) | null = null; onerror: (() => void) | null = null;
-        constructor(_src: string) {}
-        play() { queueMicrotask(() => this.onended?.()); return Promise.resolve(); }
-        pause() {}
-      }
-      Object.defineProperty(window, 'Audio', { configurable: true, value: TestAudio });
-    });
-    await page.route('**/api/capabilities', async route => { const response = await route.fetch(); await route.fulfill({ json: { ...await response.json(), directorVoice: true, elevenLabsTts: true } }); });
-    const spoken: string[] = [];
-    await page.route('**/api/director/speech', async route => { spoken.push(route.request().postDataJSON().text); await route.fulfill({ contentType: 'audio/mpeg', body: 'speech' }); });
+  test('cached demo tools return their reply to Google Live for native speech', async ({ page }) => {
+    await page.route('**/api/capabilities', async route => { const response = await route.fetch(); await route.fulfill({ json: { ...await response.json(), directorVoice: true } }); });
     let socket!: WebSocketRoute; const replies: { type: string; id?: string; result?: string }[] = [];
     await page.routeWebSocket('**/api/director/live', ws => { socket = ws; ws.onMessage(raw => {
       if (typeof raw !== 'string') return; const data = JSON.parse(raw); replies.push(data);
@@ -248,15 +237,21 @@ test.describe('director voice', () => {
     socket.send(JSON.stringify({ type: 'tool', id: 'demo-plan', name: 'director_request', args: { request: 'Create a classroom with a long table, projector screen, four chairs and humanoids' }, utterance: 'Create a classroom with a long table, projector screen, four chairs and humanoids', turn: 1 }));
     await expect.poll(() => replies.find(reply => reply.id === 'demo-plan')).toBeTruthy();
     const pending = JSON.parse(replies.find(reply => reply.id === 'demo-plan')!.result!).proposal;
-    await expect.poll(() => spoken[0]).toBe('I’ll stage a classroom with a long table, a projector screen, four evenly spaced chairs with seated humanoids, and one presenter standing in front. Review the preview, then apply it.');
+    const message = JSON.parse(replies.find(reply => reply.id === 'demo-plan')!.result!).message;
+    expect(message).toContain('classroom');
+    expect(replies.find(reply => reply.id === 'demo-plan')).not.toHaveProperty('silent', true);
+    socket.send(JSON.stringify({ type: 'transcript', role: 'assistant', text: message, turn: 1 }));
+    socket.send(JSON.stringify({ type: 'audio', mimeType: 'audio/pcm;rate=24000', data: Buffer.alloc(48000).toString('base64'), turn: 1 }));
+    socket.send(JSON.stringify({ type: 'turn-complete', text: message, turn: 1 }));
+    await expect(page.getByRole('log')).toContainText(message);
+    await expect(page.getByText('Director is speaking...')).toBeVisible();
+    await expect(page.getByRole('textbox', { name: 'Message director' })).toBeDisabled();
+    await expect(page.getByText('Director is speaking...')).toHaveCount(0);
     socket.send(JSON.stringify({ type: 'input-start', turn: 2 }));
     socket.send(JSON.stringify({ type: 'tool', id: 'demo-approval', name: 'director_decision', args: { decision: 'approve', proposalId: pending.id, revision: pending.revision }, utterance: 'Yes', turn: 2 }));
     await expect.poll(() => replies.find(reply => reply.id === 'demo-approval')).toBeTruthy();
     await expect.poll(async () => (await scene(page)).objects.length).toBe(11);
-    expect(spoken).toHaveLength(2);
-    socket.send(JSON.stringify({ type: 'transcript', role: 'assistant', text: 'Here is my improvised version.', turn: 1 }));
-    await page.waitForTimeout(50);
-    await expect(page.getByRole('log')).not.toContainText('improvised version');
+    expect(replies.find(reply => reply.id === 'demo-approval')).not.toHaveProperty('silent', true);
     await page.getByRole('button', { name: 'Close director', exact: true }).click();
   });
 
@@ -306,13 +301,6 @@ test.describe('director voice', () => {
   });
   test('muting keeps an in-flight director request and connection alive, including in the dock', async ({ page }) => {
     await page.addInitScript(() => {
-      class TestAudio {
-        onended: (() => void) | null = null; onerror: (() => void) | null = null;
-        constructor(_src: string) { (window as unknown as { directorAudio: TestAudio }).directorAudio = this; }
-        play() { return Promise.resolve(); }
-        pause() { (window as unknown as { speechPaused: boolean }).speechPaused = true; }
-      }
-      Object.defineProperty(window, 'Audio', { configurable: true, value: TestAudio });
       const original = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
       navigator.mediaDevices.getUserMedia = async constraints => {
         const stream = await original(constraints);
@@ -320,8 +308,7 @@ test.describe('director voice', () => {
         return stream;
       };
     });
-    await page.route('**/api/capabilities', async route => { const response = await route.fetch(); await route.fulfill({ json: { ...await response.json(), directorVoice: true, elevenLabsTts: true } }); });
-    await page.route('**/api/director/speech', route => route.fulfill({ contentType: 'audio/mpeg', body: 'speech' }));
+    await page.route('**/api/capabilities', async route => { const response = await route.fetch(); await route.fulfill({ json: { ...await response.json(), directorVoice: true } }); });
     let socket!: WebSocketRoute;
     const replies: { type: string; id?: string }[] = [];
     await page.routeWebSocket('**/api/director/live', ws => { socket = ws; ws.onMessage(raw => {
@@ -347,14 +334,13 @@ test.describe('director voice', () => {
     expect(await tracks()).toEqual([{ enabled: false, state: 'live' }]);
     socket.send(JSON.stringify({ type: 'transcript', role: 'assistant', text: 'Ready while muted.', turn: 1 }));
     await expect(page.getByRole('log')).toContainText('Ready while muted.');
+    socket.send(JSON.stringify({ type: 'audio', mimeType: 'audio/pcm;rate=24000', data: Buffer.alloc(48000 * 3).toString('base64'), turn: 1 }));
     socket.send(JSON.stringify({ type: 'turn-complete', text: 'Ready while muted.', turn: 1 }));
     await expect(page.getByText('Director is speaking...')).toBeVisible();
     await page.getByRole('button', { name: 'Unmute director microphone' }).click();
     expect(await tracks()).toEqual([{ enabled: false, state: 'live' }]);
     await page.getByRole('button', { name: 'Mute director microphone' }).click();
     await expect(page.getByText('Director is speaking...')).toBeVisible();
-    expect(await page.evaluate(() => (window as unknown as { speechPaused?: boolean }).speechPaused)).not.toBe(true);
-    await page.evaluate(() => (window as unknown as { directorAudio: { onended(): void } }).directorAudio.onended());
     await expect(page.getByText('Director is speaking...')).toHaveCount(0);
     expect(await tracks()).toEqual([{ enabled: false, state: 'live' }]);
     await page.getByRole('button', { name: 'Unmute director microphone' }).click();

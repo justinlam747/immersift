@@ -21,16 +21,52 @@ describe('director voice relay', () => {
     await vi.waitFor(() => expect(incoming.some(message => message.type === 'ready')).toBe(true));
     return { client, incoming, remoteMessages, remote: () => remote };
   }
-  it('forwards PCM and transcripts but keeps native Gemini audio out of browser playback', async () => {
+  it('forwards microphone PCM and every native Gemini audio part with transcripts', async () => {
     const relay = await setup(); relay.client.send(Buffer.from([0, 0, 1, 0]));
     await vi.waitFor(() => expect(relay.remoteMessages.some(message => message.realtimeInput?.audio?.data === 'AAABAA==')).toBe(true));
     relay.remote().send(JSON.stringify({ serverContent: { inputTranscription: { text: 'Hello' }, outputTranscription: { text: 'Hi there' }, modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data: 'AAA=' } }, { inlineData: { mimeType: 'audio/pcm;rate=24000', data: 'AQA=' } }] }, turnComplete: true } }));
     await vi.waitFor(() => expect(relay.incoming.some(message => message.type === 'turn-complete')).toBe(true));
-    expect(relay.incoming.filter(message => message.type === 'audio')).toHaveLength(0);
+    expect(relay.incoming.filter(message => message.type === 'audio').map(message => message.data)).toEqual(['AAA=', 'AQA=']);
     expect(relay.incoming.find(message => message.type === 'turn-complete')).toMatchObject({ text: 'Hi there', turn: 0 });
     expect(relay.incoming.some(message => message.type === 'transcript' && message.text === 'Hello')).toBe(true);
     relay.remote().send(JSON.stringify({ serverContent: { interrupted: true } }));
     await vi.waitFor(() => expect(relay.incoming.some(message => message.type === 'interrupted')).toBe(true));
+  });
+  it('completes audio-only replies and suppresses subsequent idle audio', async () => {
+    const relay = await setup();
+    const audio = { modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data: 'AAA=' } }] }, turnComplete: true };
+    relay.remote().send(JSON.stringify({ serverContent: audio }));
+    await vi.waitFor(() => expect(relay.incoming.some(message => message.type === 'turn-complete')).toBe(true));
+    relay.remote().send(JSON.stringify({ serverContent: audio }));
+    await new Promise(resolve => setTimeout(resolve, 80));
+    expect(relay.incoming.filter(message => message.type === 'audio')).toHaveLength(1);
+    expect(relay.incoming.filter(message => message.type === 'turn-complete')).toHaveLength(1);
+  });
+  it.each([false, true])('buffers native output until delayed input transcription, completed=%s', async completed => {
+    const relay = await setup();
+    relay.client.send(JSON.stringify({ type: 'activity', active: true }));
+    await vi.waitFor(() => expect(relay.incoming.some(message => message.type === 'input-start')).toBe(true));
+    relay.remote().send(JSON.stringify({ serverContent: { modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data: 'AAA=' } }] }, outputTranscription: { text: 'Hello back.' }, turnComplete: completed } }));
+    await new Promise(resolve => setTimeout(resolve, 80));
+    expect(relay.incoming.some(message => message.type === 'audio' || message.type === 'turn-complete')).toBe(false);
+    relay.remote().send(JSON.stringify({ serverContent: { inputTranscription: { text: 'Hello' } } }));
+    if (!completed) relay.remote().send(JSON.stringify({ serverContent: { modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data: 'AQA=' } }] }, turnComplete: true } }));
+    await vi.waitFor(() => expect(relay.incoming.filter(message => message.type === 'turn-complete')).toHaveLength(1));
+    expect(relay.incoming.filter(message => message.type === 'audio').map(message => message.data)).toEqual(completed ? ['AAA='] : ['AAA=', 'AQA=']);
+    expect(relay.incoming.find(message => message.type === 'turn-complete')).toMatchObject({ turn: 1, text: 'Hello back.' });
+  });
+  it('seals the deferred reply at completion so delayed transcription cannot release idle chatter', async () => {
+    const relay = await setup();
+    relay.client.send(JSON.stringify({ type: 'activity', active: true }));
+    await vi.waitFor(() => expect(relay.incoming.some(message => message.type === 'input-start')).toBe(true));
+    const reply = (data: string, complete: boolean) => relay.remote().send(JSON.stringify({ serverContent: { modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data } }] }, turnComplete: complete } }));
+    reply('AAA=', true); reply('AQA=', false);
+    relay.remote().send(JSON.stringify({ serverContent: { inputTranscription: { text: 'Hello' } } }));
+    reply('AgA=', true);
+    await vi.waitFor(() => expect(relay.incoming.filter(message => message.type === 'turn-complete')).toHaveLength(1));
+    await new Promise(resolve => setTimeout(resolve, 80));
+    expect(relay.incoming.filter(message => message.type === 'audio').map(message => message.data)).toEqual(['AAA=']);
+    expect(relay.incoming.filter(message => message.type === 'turn-complete')).toHaveLength(1);
   });
   it('keeps the response intact when microphone activity arrives and flushes muted input', async () => {
     const relay = await setup();

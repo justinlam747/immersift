@@ -9,6 +9,7 @@ import { BONES, CAMERA_ID, HUMANOID_DIMENSIONS, HUMANOID_ID, clipAt, clipSourceT
 import { clipPreview } from '../core/clips';
 import { studio, useStudio } from '../core/store';
 import { refineRotationPath } from '../core/rotationPath';
+import { sceneSignature } from '../core/proposals';
 import { createMannequin, type Mannequin } from './mannequin';
 import { registerGuideExporter, recordCanvas } from './guideExport';
 import { gizmoSizeForPart } from './gizmoSize';
@@ -32,6 +33,7 @@ export default function Viewport({ active = true }: { active?: boolean }) {
   const state = useStudio();
   useEffect(() => {
     const container = host.current!;
+    let viewed = false;
     setLoading(true); setError('');
     let renderer: THREE.WebGLRenderer;
     try { renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true }); }
@@ -315,6 +317,7 @@ export default function Viewport({ active = true }: { active?: boolean }) {
       const s = studio.get();
       if (s.exporting) return;
       if (!activeView.current) { blur(); return; }
+      viewed = true;
       const phoneReleased = wasPhoneControlled && !s.phoneControl;
       wasPhoneControlled = s.phoneControl;
       if (editSource !== s.project || editId !== s.editingClip) { editSource = s.project; editId = s.editingClip; editView = clipPreview(s.project, s.editingClip); }
@@ -398,20 +401,22 @@ export default function Viewport({ active = true }: { active?: boolean }) {
         return { image: directorRenderer.domElement.toDataURL('image/jpeg', .75), view: { position: view.position.toArray() as Vec3, rotation: fromQuaternion(view.quaternion), fov: view.fov } };
       } finally { hidden.forEach((object, index) => { object.visible = visible[index]; }); lastProject = null; }
     });
+    const exportView = () => studio.get().project.camera ? undefined : JSON.stringify([...camera.position.toArray(), ...camera.quaternion.toArray(), camera.fov, camera.aspect].map(value => Number(value.toFixed(5))));
     const unregisterExport = registerGuideExporter(async () => {
       await modelReady;
       if (disposed) throw new Error('The scene was closed. Return to the editor and try again.');
       if (studio.get().phoneControl) throw new Error('Stop phone control before exporting a guide.');
       if (dragging || studio.get().preview || studio.get().exporting) throw new Error('Finish loading or close the suggestion preview before exporting.');
       const snapshot = structuredClone(studio.get().project), previousTime = studio.get().time;
-      const sourceProject = studio.get().project;
+      const sourceSignature = sceneSignature(snapshot);
       syncObjects(snapshot, previousTime);
       await Promise.all(snapshot.objects.filter(object => object.kind === 'box' && !object.hidden).map(object => props.get(object.id)!.ready));
       await skybox.ready(snapshot.skybox);
       await Promise.all(snapshot.objects.filter(object => object.kind === 'humanoid' && !object.hidden).map(object => ensureModel(object.id)));
-      if (disposed || studio.get().project !== sourceProject || studio.get().preview || studio.get().exporting || studio.get().phoneControl || dragging) throw new Error('The scene changed while preparing capture. Try again.');
+      if (disposed || sceneSignature(studio.get().project) !== sourceSignature || studio.get().preview || studio.get().exporting || studio.get().phoneControl || dragging) throw new Error('The scene changed while preparing capture. Try again.');
       skybox.assertReady(snapshot.skybox);
       const captureCamera = snapshot.camera ? shot.camera.clone() : camera.clone();
+      const viewSignature = exportView();
       const capture = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
       capture.setPixelRatio(1); capture.setSize(1280, 720); capture.shadowMap.enabled = true; capture.shadowMap.type = renderer.shadowMap.type;
       capture.toneMapping = renderer.toneMapping; capture.toneMappingExposure = renderer.toneMappingExposure;
@@ -430,12 +435,13 @@ export default function Viewport({ active = true }: { active?: boolean }) {
           }
           capture.render(scene, captureCamera); studio.patch({ time });
         });
-        return { blob, project: snapshot };
+        return { blob, project: snapshot, viewSignature };
       } finally {
         capture.dispose(); syncObjects(studio.get().project, previousTime); lastProject = null; lastTime = -1;
         studio.patch({ exporting: false, time: previousTime });
       }
-    });
+    // Opening a saved Output directly has no new Orbit framing to compare yet.
+    }, () => viewed ? exportView() : undefined);
     return () => {
       disposed = true; skybox.dispose(); blur(); unregisterNavigation(); unregisterExport(); unregisterDirector(); directorRenderer?.dispose(); placement.geometry.dispose(); placement.material.dispose(); renderer.setAnimationLoop(null); resize.disconnect(); shot.dispose(); webLine.dispose(); renderer.dispose();
       renderer.domElement.removeEventListener('pointerdown', pointerDown); renderer.domElement.removeEventListener('pointermove', pointerMove); renderer.domElement.removeEventListener('pointerup', pointerUp); renderer.domElement.removeEventListener('pointercancel', blur);

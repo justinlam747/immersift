@@ -1,5 +1,4 @@
 import { stableFast3d } from './stableFast3d';
-import { submitVeo, pollVeo } from './veo';
 import { createFalClient } from '@fal-ai/client';
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
@@ -17,7 +16,6 @@ import { directorProviderSchema, parseDirectorResponse } from './directorSchema'
 export interface Providers {
   configured: { gemini: boolean; fal: boolean; hunyuanMotion: boolean; stableFast3d?: boolean };
   objectModel?(sourceAssetId: string): Promise<Buffer>;
-  model: string;
   director(input: DirectorInput): Promise<DirectorResponse>;
   image(prompt: string, sourceAssetId?: string, styleAssetId?: string, referenceAssetIds?: string[]): Promise<Asset>;
   refinePrompt(project: Project, target: PromptTarget, prompt: string, previous?: string): Promise<RefinedPrompt>;
@@ -28,7 +26,6 @@ export interface Providers {
 }
 export function liveProviders(store: FileStore): Providers {
   const geminiKey = process.env.GEMINI_API_KEY, falKey = process.env.FAL_KEY;
-  const model = process.env.SEEDANCE_MODEL || 'bytedance/seedance-2.0/reference-to-video';
   const fal = createFalClient({ credentials: falKey, retry: { maxRetries: 0 }, fetch: (input, init) => fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(120_000)]) : AbortSignal.timeout(120_000) }) });
   async function gemini(prompt: string, kind: ProposalKind | 'image', source?: { data: string; mimeType: string }, style?: { data: string; mimeType: string }, references: { data: string; mimeType: string }[] = []): Promise<{ text: string; image?: { data: string; mimeType: string } }> {
     const image = kind === 'image';
@@ -55,7 +52,7 @@ export function liveProviders(store: FileStore): Providers {
     return store.asset(bytes, imageMime(bytes), 'reference');
   }
   return {
-    configured: { gemini: Boolean(geminiKey), fal: Boolean(falKey), hunyuanMotion: Boolean(falKey), stableFast3d: Boolean(process.env.STABILITY_API_KEY) }, model,
+    configured: { gemini: Boolean(geminiKey), fal: Boolean(falKey), hunyuanMotion: Boolean(falKey), stableFast3d: Boolean(process.env.STABILITY_API_KEY) },
     objectModel: sourceAssetId => stableFast3d(store, sourceAssetId),
     async director(input) {
       if (!geminiKey) throw new AppError(503, 'GEMINI_NOT_CONFIGURED', 'Configure GEMINI_API_KEY on the server to talk to the director.');
@@ -122,18 +119,16 @@ Use generate_motion only for body performances on the primary humanoid ID humano
       return bytes;
     },
     async submit(job) {
-      if (job.model.startsWith('veo-')) return submitVeo(store, job, geminiKey);
       if (!falKey) throw new AppError(503, 'FAL_NOT_CONFIGURED', 'Live video is unavailable: configure FAL_KEY on the server.');
       async function upload(id: string) { const asset = await store.requireAsset(id); return fal.storage.upload(new Blob([new Uint8Array(await readFile(store.file('assets', id, 'bin')))], { type: asset.mimeType })); }
       const [guide, images] = await Promise.all([upload(job.guideAssetId), Promise.all(job.referenceAssetIds.map(upload))]);
       const appearance = job.baselineAssetId ? `Use @Image1 as the chosen visual baseline for the scene's characters, environment, materials, lighting and color. Preserve this look throughout the video while following the motion in @Video1. ` : '';
       const endpoint = job.lastBaselineAssetId ? 'Use @Image1 as the first-frame appearance and @Image2 as the last-frame appearance. Transition between their poses following @Video1, maintaining the same character identity, materials and lighting. ' : '';
       const supporting = images.map((_, i) => `@Image${i + 1}`).slice(job.lastBaselineAssetId ? 2 : job.baselineAssetId ? 1 : 0);
-      const result = await fal.queue.submit(job.model, { input: { prompt: `Follow the animation, staging and camera framing in @Video1. ${appearance}${endpoint}${supporting.length ? 'Use ' + supporting.join(', ') + ' as supporting object appearance references. ' : ''}${job.prompt}`, video_urls: [guide], image_urls: images, duration: String(job.duration), resolution: '720p', aspect_ratio: '16:9', generate_audio: false } });
+      const result = await fal.queue.submit(job.model, { input: { prompt: `Follow the animation, staging and camera framing in @Video1. ${appearance}${endpoint}${supporting.length ? 'Use ' + supporting.join(', ') + ' as supporting object appearance references. ' : ''}${job.prompt}`, video_urls: [guide], image_urls: images, duration: String(job.duration), resolution: job.resolution, aspect_ratio: '16:9', generate_audio: false } });
       return result.request_id;
     },
     async poll(job) {
-      if (job.model.startsWith('veo-')) return pollVeo(job, geminiKey);
       const status = await fal.queue.status(job.model, { requestId: job.requestId!, logs: false });
       if (status.status === 'IN_QUEUE') return { status: 'queued' };
       if (status.status === 'IN_PROGRESS') return { status: 'running' };

@@ -1,7 +1,9 @@
 import type { Project } from '../core/project';
-type Exporter = () => Promise<{ blob: Blob; project: Project }>;
+type Exporter = () => Promise<{ blob: Blob; project: Project; viewSignature?: string }>;
 let exporter: Exporter | undefined;
-export function registerGuideExporter(fn: Exporter) { exporter = fn; return () => { if (exporter === fn) exporter = undefined; }; }
+let exportView: (() => string | undefined) | undefined;
+export function registerGuideExporter(fn: Exporter, view?: () => string | undefined) { exporter = fn; exportView = view; return () => { if (exporter === fn) { exporter = undefined; exportView = undefined; } }; }
+export function guideViewSignature() { return exportView?.(); }
 export function exportGuide() { if (!exporter) return Promise.reject(new Error('The scene is not ready.')); return exporter(); }
 
 // Real-time browser capture. The renderer supplies a clean view at each timeline time.

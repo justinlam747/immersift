@@ -132,3 +132,8 @@ No `CLAUDE.md` was found in the workspace or its ancestors during this review, s
 ## Generated model assets - 2026-09-22
 
 - Extending a shared persistence schema can unintentionally expand agent capabilities. Preserve model references through saved objects and project previews, while explicitly excluding unsupported asset creation from agent-facing schemas. Verify both boundaries. See `src/core/proposals.ts`, `src/core/director.ts`, and `server/app.ts`.
+
+## Native voice playback and automatic motion guides - 2026-09-22
+
+- Streaming audio, transcription, and playback completion have separate timelines. A reply can finish arriving before its input transcript; buffer it with bounded size and lifetime, seal it at turn completion, and release it only for the matching user turn. Keep microphone input locked until scheduled audio drains, including across reconnects that omit turn completion. Verify audio-only replies, delayed transcripts, duplicate idle output, and the playback tail. See `server/directorLive.ts`, `src/core/directorVoice.ts`, and their tests.
+- Automatic guide reuse must compare every input that affects rendered frames. Camera-less scenes also depend on transient Orbit framing, so persist a separate view signature; project scene data alone cannot establish freshness. Conversely, compare scene signatures rather than project object identity while assets load, so unrelated output metadata updates do not abort a valid capture. Verify both changed framing and concurrent metadata updates. See `src/components/OutputPage.tsx`, `src/scene/Viewport.tsx`, and `tests/browser/output.spec.ts`.

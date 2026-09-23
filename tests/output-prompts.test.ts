@@ -35,11 +35,11 @@ describe('Gemini output prompt refinement', () => {
     expect(body.contents[0].parts[1].inlineData.data).toBe(referencePng.toString('base64'));
     expect(body.contents[0].parts[3].inlineData.data).toBe(uploaded.toString('base64'));
     expect(project.generation!.instructions).toBeUndefined();
-    project.generation!.videoModel = 'veo';
+    project.generation!.videoModel = 'seedance-fast';
     await refineOutputPrompt(context.store, project, 'video', 'toy hero');
-    const veoInstruction = JSON.parse(fetchMock.mock.calls[1][1].body).systemInstruction.parts[0].text;
-    expect(veoInstruction).toContain('Veo, which receives no motion guide');
-    expect(veoInstruction).not.toContain('motion following the guide');
+    const videoInstruction = JSON.parse(fetchMock.mock.calls[1][1].body).systemInstruction.parts[0].text;
+    expect(videoInstruction).toContain('The saved motion guide controls movement and timing');
+    expect(videoInstruction).toContain('motion following the guide');
   });
   it('rejects malformed or blocked responses and stale guides without overwriting the user prompt', async () => {
     const project = await prepared(); project.generation!.instructions = 'Original';

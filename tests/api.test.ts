@@ -1,3 +1,4 @@
+import { VIDEO_MODELS } from '../src/core/videoModels';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -89,6 +90,37 @@ describe('server contracts and file persistence', () => {
     const fresh = await createApp({ dataDir: directory, providers: mockProviders });
     expect((await request(fresh.app).get(`/api/projects/${project.id}`)).body.generation).toEqual(project.generation);
   }, 30000);
+  it.each(VIDEO_MODELS)('persists $name and rejects model or resolution changes on the same paid request', async selected => {
+    const guide = await context.store.asset(Buffer.from('video-model-test-guide'), 'video/mp4', 'guide', { duration: 5 });
+    const project = makeProject(); project.generation = { guideAssetId: guide.id, sourceSignature: sceneSignature(project), videoModel: selected.id, videoResolution: '480p' };
+    const id = uid(), body = { id, project, prompt: 'Model test', mode: 'live' };
+    await request(context.app).post('/api/jobs').send(body).expect(202);
+    await expect.poll(() => submits.mock.calls.filter(([job]) => job.id === id).length).toBe(1);
+    const saved = await context.store.get<StoredJob>('jobs', id);
+    expect(saved).toMatchObject({ model: selected.model, videoModel: selected.id, resolution: '480p' });
+    await request(context.app).post('/api/jobs').send(body).expect(202);
+    project.generation.videoResolution = '720p';
+    await request(context.app).post('/api/jobs').send(body).expect(409);
+    project.generation.videoResolution = '480p'; project.generation.videoModel = selected.id === 'seedance-fast' ? 'seedance-mini' : 'seedance-fast';
+    await request(context.app).post('/api/jobs').send(body).expect(409);
+    expect(submits.mock.calls.filter(([job]) => job.id === id)).toHaveLength(1);
+  });
+  it('migrates retired model selections, preserves finished video and does not poll retired jobs', async () => {
+    const guide = await context.store.asset(Buffer.from('legacy-guide'), 'video/mp4', 'guide', { duration: 5 });
+    const output = await context.store.asset(Buffer.from('legacy-output'), 'video/mp4', 'output');
+    const project = makeProject();
+    const legacy = { ...project, generation: { guideAssetId: guide.id, sourceSignature: sceneSignature(project), videoModel: 'veo', jobId: uid(), outputAssetId: output.id } };
+    const migrated = await request(context.app).put(`/api/projects/${project.id}`).send(legacy).expect(200);
+    expect(migrated.body.generation).toMatchObject({ videoModel: 'seedance-fast', jobId: legacy.generation.jobId, outputAssetId: output.id });
+    const job: StoredJob = { id: uid(), projectId: project.id, model: 'veo-3.1-generate-preview', status: 'queued', mode: 'live', guideAssetId: guide.id, referenceAssetIds: [], prompt: 'Legacy request', duration: 5, resolution: '720p', createdAt: new Date().toISOString(), sourceSignature: sceneSignature(project), fingerprint: 'legacy', requestId: 'legacy-operation' };
+    await context.store.put('jobs', job.id, job);
+    const failed = await request(context.app).get(`/api/jobs/${job.id}`).expect(200);
+    expect(failed.body.status).toBe('failed'); expect(failed.body.error).toContain('retired video integration');
+    const invalid = { ...project, generation: { ...legacy.generation, videoModel: 'arbitrary-provider' } };
+    await request(context.app).put(`/api/projects/${project.id}`).send(invalid).expect(400);
+    invalid.generation.videoModel = 'seedance-fast';
+    await request(context.app).put(`/api/projects/${project.id}`).send({ ...invalid, generation: { ...invalid.generation, videoResolution: '1080p' } }).expect(400);
+  });
   it('reports provider failure without substituting output and resumes queued jobs after restart', async () => {
     const assets = await context.store.list<{ id: string; role: string }>('assets'), guide = assets.find(a => a.role === 'guide')!;
     const project = makeProject(); project.generation = { guideAssetId: guide.id, sourceSignature: sceneSignature(project) };

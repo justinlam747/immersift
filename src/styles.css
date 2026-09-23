@@ -424,8 +424,6 @@ summary { font-size: 11px; color: var(--muted); cursor: pointer; padding: 6px 0;
 .regenerate-result .panel-copy { font-size: 11px; }
 .regenerate-panel .panel-actions .button { min-width: 0; }
 .regenerate-panel .panel-actions .primary { flex: 1.2; }
-.review-check { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--muted); }
-.review-check input { accent-color: var(--accent); }
 .text-link { color: var(--muted); font-size: 11px; }
 .download-link { text-decoration: none; }
 .job-status { display: flex; flex-direction: column; gap: 9px; padding: 16px; border: 1px solid var(--line); border-radius: 14px; font-size: 12px; }
@@ -611,7 +609,7 @@ summary { font-size: 11px; color: var(--muted); cursor: pointer; padding: 6px 0;
 .output-title { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
 .output-title h1 { font-size: 24px; font-weight: 650; letter-spacing: -.7px; margin: 0 0 5px; }
 .output-title p { font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
-.output-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: center; list-style: none; padding: 0; margin: 32px 0 36px; }
+.output-steps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: center; list-style: none; padding: 0; margin: 32px 0 36px; }
 .output-steps li { min-width: 0; }
 .output-steps button { display: flex; align-items: center; justify-content: center; gap: 11px; width: 100%; padding: 10px 0; min-height: 48px; font-size: 13px; line-height: 1; color: var(--muted); }
 .output-steps li:first-child button { justify-content: flex-start; }
@@ -639,7 +637,6 @@ summary { font-size: 11px; color: var(--muted); cursor: pointer; padding: 6px 0;
 .output-step-content .field-label { gap: 10px; }
 .output-step-content textarea { width: 100%; resize: vertical; min-height: 88px; padding: 11px; border: 1px solid var(--line); border-radius: 10px; color: var(--text); background: var(--panel); font-size: 11px; line-height: 1.7; }
 .output-step-content textarea:focus-visible, .output-shell a:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
-.output-step-content .review-check { font-size: 11px; padding: 5px 0; }
 .output-step-content .text-link { align-self: flex-start; }
 .output-references h3, .output-direction h3 { font-size: 11px; font-weight: 650; margin-bottom: 12px; }
 .output-references h3 > span { font-size: 10px; font-weight: 400; color: var(--muted); margin-left: 8px; }

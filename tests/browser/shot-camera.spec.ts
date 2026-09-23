@@ -154,7 +154,7 @@ test('guide export replays the scene camera while the editor is in Orbit view', 
   expect((await cameraState(page)).camera).toBe('orbit');
   await page.getByRole('button', { name: 'Scene menu', exact: true }).click();
   await page.getByRole('button', { name: 'Output', exact: true }).click();
-  await page.getByRole('button', { name: 'Create preview', exact: true }).click();
+
   const guide = page.getByLabel('Guide preview', { exact: true });
   await expect(guide).toBeVisible({ timeout: 90000 });
   await expect.poll(() => guide.evaluate(node => (node as HTMLVideoElement).readyState)).toBeGreaterThanOrEqual(2);

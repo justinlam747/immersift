@@ -1,4 +1,4 @@
-import { veoInputError } from '../src/core/videoModels';
+import { videoModel } from '../src/core/videoModels';
 import { createHash } from 'node:crypto';
 import type { Project } from '../src/core/project';
 import { sceneSignature, videoReferences } from '../src/core/proposals';
@@ -17,32 +17,27 @@ export class Jobs {
     }
   }
   async create(id: string, project: Project, prompt: string) {
-    const veo = project.generation?.videoModel === 'veo';
+    const selected = videoModel(project.generation?.videoModel), resolution = project.generation?.videoResolution ?? '720p';
     const extraReferences = project.generation?.referenceAssetIds;
     const baselineAssetId = project.generation?.baselineAssetId;
     const lastBaselineAssetId = baselineAssetId ? project.generation?.imagePairs?.[baselineAssetId] : undefined;
-    const fingerprint = createHash('sha256').update(JSON.stringify({ ...(veo ? { videoModel: 'veo' } : {}), projectId: project.id, signature: sceneSignature(project), guide: project.generation?.guideAssetId, prompt, ...(extraReferences?.length ? { extraReferences } : {}), ...(baselineAssetId ? { baselineAssetId } : {}), ...(lastBaselineAssetId ? { lastBaselineAssetId } : {}), ...(project.generation?.excludedReferenceAssetIds?.length ? { excludedReferenceAssetIds: project.generation.excludedReferenceAssetIds } : {}) })).digest('hex');
+    const fingerprint = createHash('sha256').update(JSON.stringify({ ...(selected.id !== 'seedance' ? { videoModel: selected.id } : {}), ...(resolution !== '720p' ? { resolution } : {}), projectId: project.id, signature: sceneSignature(project), guide: project.generation?.guideAssetId, prompt, ...(extraReferences?.length ? { extraReferences } : {}), ...(baselineAssetId ? { baselineAssetId } : {}), ...(lastBaselineAssetId ? { lastBaselineAssetId } : {}), ...(project.generation?.excludedReferenceAssetIds?.length ? { excludedReferenceAssetIds: project.generation.excludedReferenceAssetIds } : {}) })).digest('hex');
     if (this.submissions.has(id)) throw new AppError(409, 'SUBMITTING', 'This request is already being submitted. Check its status.');
     this.submissions.add(id);
     try {
       try { const existing = await this.store.get<StoredJob>('jobs', id); if (existing.fingerprint !== fingerprint) throw new AppError(409, 'ID_CONFLICT', 'That request ID already belongs to a different generation.'); return existing; }
       catch (error) { if (!(error instanceof AppError && error.status === 404)) throw error; }
-      if (veo && !this.providers.configured.gemini) throw new AppError(503, 'GEMINI_NOT_CONFIGURED', 'Configure GEMINI_API_KEY on the server to generate with Veo.');
-      if (!veo && !this.providers.configured.fal) throw new AppError(503, 'FAL_NOT_CONFIGURED', 'Live video is unavailable: configure FAL_KEY on the server.');
+      if (!this.providers.configured.fal) throw new AppError(503, 'FAL_NOT_CONFIGURED', 'Live video is unavailable: configure FAL_KEY on the server.');
       if (!project.generation || project.generation.sourceSignature !== sceneSignature(project)) throw new AppError(400, 'STALE_GUIDE', 'Export and preview a guide of the current scene first.');
       if (baselineAssetId && project.generation.imageSources?.[baselineAssetId] !== project.generation.guideAssetId) throw new AppError(400, 'STALE_BASELINE', 'Choose a baseline made from the current composition preview.');
-      if (!veo && (!Number.isInteger(project.duration) || project.duration < 4 || project.duration > 10)) throw new AppError(400, 'VIDEO_DURATION', 'Seedance output needs a whole duration of 4–10 seconds. Set the timeline and export again.');
+      if ((!Number.isInteger(project.duration) || project.duration < 4 || project.duration > 10)) throw new AppError(400, 'VIDEO_DURATION', 'Seedance output needs a whole duration of 4–10 seconds. Set the timeline and export again.');
       const guide = await this.store.requireAsset(project.generation.guideAssetId, 'guide');
       if (!guide.duration || Math.abs(guide.duration - project.duration) > .25) throw new AppError(400, 'GUIDE_DURATION', 'The guide duration does not match the scene. Export again.');
       const references = videoReferences(project);
-      if (veo) {
-        const issue = veoInputError(project.duration, references, baselineAssetId, lastBaselineAssetId);
-        if (issue) throw new AppError(400, 'VEO_INPUT', issue);
-      }
       if (references.length > 9) throw new AppError(400, 'REFERENCE_LIMIT', 'Seedance accepts up to nine reference images. Remove extra references before generating.');
       await this.store.references(project);
       const job: StoredJob = { id, projectId: project.id, status: 'preparing', mode: 'live', guideAssetId: guide.id, referenceAssetIds: references, prompt,
-        duration: project.duration, resolution: '720p', createdAt: new Date().toISOString(), model: veo ? 'veo-3.1-generate-preview' : this.providers.model, sourceSignature: sceneSignature(project), fingerprint, ...(baselineAssetId ? { baselineAssetId } : {}), ...(lastBaselineAssetId ? { lastBaselineAssetId } : {}), ...(project.generation?.excludedReferenceAssetIds?.length ? { excludedReferenceAssetIds: project.generation.excludedReferenceAssetIds } : {}) };
+        duration: project.duration, resolution, videoModel: selected.id, createdAt: new Date().toISOString(), model: selected.model, sourceSignature: sceneSignature(project), fingerprint, ...(baselineAssetId ? { baselineAssetId } : {}), ...(lastBaselineAssetId ? { lastBaselineAssetId } : {}), ...(project.generation?.excludedReferenceAssetIds?.length ? { excludedReferenceAssetIds: project.generation.excludedReferenceAssetIds } : {}) };
       await this.store.put('jobs', id, job);
       void this.submit(job).catch(() => console.error(`Could not persist generation ${job.id}. Check the data directory before restarting.`));
       return job;
@@ -57,6 +52,10 @@ export class Jobs {
   async refresh(id: string) {
     const job = await this.store.get<StoredJob>('jobs', id);
     if (!job.requestId || ['completed', 'failed'].includes(job.status) || this.active.has(id)) return job;
+    if (job.model.startsWith('veo-')) {
+      job.status = 'failed'; job.error = 'This request used a retired video integration. Check the original request in your Google account before starting a new Seedance request.';
+      await this.store.put('jobs', id, job); return job;
+    }
     this.active.add(id);
     try {
       const update = await this.providers.poll(job);

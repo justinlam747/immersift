@@ -112,7 +112,7 @@ test('the saved AI sequence exports a real guide video and renders its three act
     await page.getByRole('region', { name: 'Scene editor', exact: true }).screenshot({ path: `test-results-blocks/demo-${name}.png` });
   }
   await openOutput(page);
-  await page.getByRole('button', { name: 'Create preview', exact: true }).click();
+
   const guide = page.getByLabel('Guide preview', { exact: true }); await expect(guide).toBeVisible({ timeout: 90000 });
   await expect.poll(() => guide.evaluate(node => (node as HTMLVideoElement).readyState)).toBeGreaterThanOrEqual(2);
   expect(await guide.evaluate(node => (node as HTMLVideoElement).videoWidth)).toBe(1280);
