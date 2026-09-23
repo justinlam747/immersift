@@ -6,7 +6,7 @@ import { attachDirectorLive, directorLiveSetup, liveClientMessageSchema } from '
 
 describe('director voice relay', () => {
   const cleanup: (() => Promise<unknown> | void)[] = [];
-  afterEach(async () => { for (const close of cleanup.reverse()) await close(); cleanup.length = 0; });
+  afterEach(async () => { for (const close of cleanup.reverse()) await close(); cleanup.length = 0; vi.unstubAllEnvs(); });
   async function setup() {
     const upstream = new WebSocketServer({ port: 0 }); await once(upstream, 'listening');
     cleanup.push(async () => { upstream.clients.forEach(client => client.terminate()); await new Promise<void>(resolve => upstream.close(() => resolve())); });
@@ -110,11 +110,13 @@ describe('director voice relay', () => {
     relay.client.send(JSON.stringify({ type: 'tool-result', id: 'keep-planning', result: 'Ready for review.' }));
     await vi.waitFor(() => expect(relay.remoteMessages.some(message => message.toolResponse?.functionResponses[0].id === 'keep-planning')).toBe(true));
   });
-  it('resumes a long session without exposing its handle to the browser', async () => {
+  it('resumes a long session with the same configured voice without exposing its handle to the browser', async () => {
+    vi.stubEnv('GEMINI_LIVE_VOICE', 'Aoede');
     const relay = await setup();
     relay.remote().send(JSON.stringify({ sessionResumptionUpdate: { resumable: true, newHandle: 'private-resume-token' } }));
     relay.remote().send(JSON.stringify({ goAway: { timeLeft: '5s' } }));
     await vi.waitFor(() => expect(relay.remoteMessages.filter(message => message.setup)).toHaveLength(2));
+    expect(relay.remoteMessages.filter(message => message.setup).map(message => message.setup.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName)).toEqual(['Aoede', 'Aoede']);
     expect(relay.remoteMessages.filter(message => message.setup)[1].setup.sessionResumption.handle).toBe('private-resume-token');
     expect(JSON.stringify(relay.incoming)).not.toContain('private-resume-token');
   });
@@ -154,8 +156,10 @@ describe('director voice relay', () => {
     await vi.waitFor(() => expect(relay.incoming.some(message => message.type === 'turn-complete' && message.text === 'Your next reply.' && message.turn === 2)).toBe(true));
   });
   it('bounds browser payloads and declares only closed tools', () => {
+    vi.stubEnv('GEMINI_LIVE_VOICE', undefined);
     expect(liveClientMessageSchema.safeParse({ type: 'text', text: 'x'.repeat(4001) }).success).toBe(false);
     const setup = directorLiveSetup('{}'); expect(setup.setup.generationConfig.responseModalities).toEqual(['AUDIO']);
+    expect(setup.setup.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName).toBe('Kore');
     expect(setup.setup.tools[0].functionDeclarations.map(tool => tool.name)).toEqual(['director_request', 'director_decision', 'director_status']);
     expect(JSON.stringify(setup)).not.toContain('apiKey');
     const demoInstruction = JSON.stringify(directorLiveSetup('{}', undefined, true));

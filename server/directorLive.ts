@@ -14,7 +14,10 @@ export const liveClientMessageSchema = z.discriminatedUnion('type', [
 export function directorLiveSetup(context: string, handle?: string, demo = false) {
   return { setup: {
     model: `models/${process.env.GEMINI_LIVE_MODEL || 'gemini-3.8-live'}`,
-    generationConfig: { responseModalities: ['AUDIO'] },
+    generationConfig: {
+      responseModalities: ['AUDIO'],
+      speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: process.env.GEMINI_LIVE_VOICE?.trim() || 'Kore' } } },
+    },
     inputAudioTranscription: {}, outputAudioTranscription: {},
     sessionResumption: handle ? { handle } : {}, contextWindowCompression: { slidingWindow: {} },
     realtimeInputConfig: { activityHandling: 'NO_INTERRUPTION', automaticActivityDetection: { silenceDurationMs: 900 } },
