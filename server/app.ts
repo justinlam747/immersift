@@ -1,3 +1,5 @@
+import { saveHumanoidTexture } from './humanoidTexture';
+import { skinSettings } from '../src/core/humanoidAppearance';
 import { ObjectJobs } from './objectJobs';
 import { objectJobInputSchema } from '../src/core/objectGeneration';
 import express from 'express';
@@ -40,6 +42,7 @@ export async function createApp(options: { dataDir?: string; providers?: (store:
   options.phone?.routes(app);
   app.post('/api/assets', express.raw({ type: ['image/*', 'video/*', 'application/octet-stream'], limit: '50mb' }), async (req, res) => {
     if (!Buffer.isBuffer(req.body) || !req.body.length) throw new AppError(400, 'EMPTY_ASSET', 'Upload an image or guide video.');
+    if (req.query.role === 'texture') return res.status(201).json(await saveHumanoidTexture(store, req.body));
     if (req.query.role === 'skybox') return res.status(201).json(await saveSkybox(store, req.body));
     if (req.query.role === 'guide') return res.status(201).json(await saveGuide(store, req.body, Number(req.query.duration)));
     if (req.query.role !== 'reference' || req.body.length > 30_000_000) throw new AppError(400, 'INVALID_ASSET', 'Reference images must be under 30 MB.');
@@ -83,6 +86,8 @@ export async function createApp(options: { dataDir?: string; providers?: (store:
   app.post('/api/objects', async (req, res) => {
     const object = objectSpecSchema.parse(req.body); await Promise.all(object.referenceAssetIds.map(id => store.requireAsset(id, 'reference')));
     if (object.modelAssetId) await store.requireAsset(object.modelAssetId, 'model');
+    const texture = skinSettings(object.appearance).textureAssetId;
+    if (texture) await store.requireAsset(texture, 'texture');
     const record: SavedObject = { id: uid(), object, createdAt: new Date().toISOString() }; await store.put('objects', record.id, record); res.status(201).json(record);
   });
   app.post('/api/proposals', async (req, res) => {

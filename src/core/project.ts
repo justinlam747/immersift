@@ -1,3 +1,4 @@
+import { humanoidAppearanceSchema, type HumanoidAppearance } from './humanoidAppearance';
 import { VIDEO_MODELS, DEFAULT_VIDEO_MODEL, type VideoModelId, type VideoResolution } from './videoModels';
 import { Euler, MathUtils, Matrix4, Quaternion, Vector3 } from 'three';
 import type { Skybox } from './skybox';
@@ -29,7 +30,7 @@ export interface SceneObject {
   id: string; kind: 'humanoid' | 'box'; name: string;
   dimensions: Vec3; position: Vec3; rotation: Vec3; scale: Vec3; referenceAssetIds: string[];
   hidden?: boolean;
-  appearance?: 'spider';
+  appearance?: HumanoidAppearance;
   geometry?: PropGeometry;
   modelAssetId?: string;
 }
@@ -302,7 +303,7 @@ export function validateProject(input: unknown): Project {
       !validVec(o.dimensions, .05, 20) || !validVec(o.position) || !validVec(o.rotation) || !validVec(o.scale, .05, 10) ||
       !Array.isArray(o.referenceAssetIds) || o.referenceAssetIds.length > 9 || !o.referenceAssetIds.every(validId) ||
       (o.hidden !== undefined && typeof o.hidden !== 'boolean') ||
-      (o.appearance !== undefined && (o.appearance !== 'spider' || o.kind !== 'humanoid'))) throw new Error('Invalid scene object.');
+      (o.appearance !== undefined && (!humanoidAppearanceSchema.safeParse(o.appearance).success || o.kind !== 'humanoid'))) throw new Error('Invalid scene object.');
     objects.set(o.id, o);
   }
   // Retain saved assets and job IDs from retired-provider projects. New requests use Seedance.

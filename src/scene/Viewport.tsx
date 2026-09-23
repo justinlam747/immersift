@@ -27,6 +27,7 @@ export default function Viewport({ active = true }: { active?: boolean }) {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [propStatus, setPropStatus] = useState('');
+  const [appearanceStatus, setAppearanceStatus] = useState('');
   const [skyboxStatus, setSkyboxStatus] = useState('');
   const [frameScale, setFrameScale] = useState(1);
   const resizeCameraPreview = useRef<(scale: number, resetPosition?: boolean) => void>(() => {});
@@ -115,7 +116,7 @@ export default function Viewport({ active = true }: { active?: boolean }) {
         root.scale.fromArray(sample(project, 'model', 'scale', time, object.id));
         if (object.kind === 'humanoid' && model) {
           root.scale.multiply(new THREE.Vector3(...object.dimensions.map((value, index) => value / HUMANOID_DIMENSIONS[index]) as Vec3));
-          model.setHeroAppearance(object.appearance === 'spider');
+          model.appearance.update(object.appearance);
           for (const id of model.bones.keys()) model.setJointPose(id, sample(project, id, 'rotation', time, object.id));
         }
       }
@@ -331,6 +332,8 @@ export default function Viewport({ active = true }: { active?: boolean }) {
       grid.visible = s.showGrid && (!project.skybox || project.skybox.showFloor);
       const poseChanged = phoneReleased || s.time !== lastTime || project !== lastProject;
       if (poseChanged && !dragging) { syncObjects(project, s.time); shot.sync(project, s.time); lastTime = s.time; lastProject = project; }
+      const visibleSkins = project.objects.filter(object => object.kind === 'humanoid' && !object.hidden).map(object => models.get(object.id)?.appearance);
+      setAppearanceStatus(visibleSkins.find(skin => skin?.error)?.error ?? (visibleSkins.some(skin => skin && !skin.loaded) ? 'Loading humanoid textures...' : ''));
       const phonePose = s.phoneControl ? phoneCamera.pose() : undefined;
       if (phonePose) { shot.camera.position.fromArray(phonePose.position); shot.camera.quaternion.fromArray(phonePose.quaternion); }
       shot.show(!!project.camera && !inShot);
@@ -387,6 +390,7 @@ export default function Viewport({ active = true }: { active?: boolean }) {
       skybox.assertReady(current.project.skybox);
       syncObjects(current.project, current.time);
       if (current.project.objects.some(object => object.kind === 'box' && !object.hidden && !props.get(object.id)?.loaded)) throw new Error('Wait for object models to load before capturing the scene.');
+      current.project.objects.filter(object => object.kind === 'humanoid' && !object.hidden).forEach(object => models.get(object.id)?.appearance.assertReady());
       const visibleHumanoidsReady = current.project.objects.filter(object => object.kind === 'humanoid' && !object.hidden).every(object => models.has(object.id));
       if (disposed || !visibleHumanoidsReady || dragging || current.exporting || current.phoneControl || !activeView.current) throw new Error('Finish loading, dragging or capture before asking the director.');
       directorRenderer ??= new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
@@ -412,7 +416,7 @@ export default function Viewport({ active = true }: { active?: boolean }) {
       syncObjects(snapshot, previousTime);
       await Promise.all(snapshot.objects.filter(object => object.kind === 'box' && !object.hidden).map(object => props.get(object.id)!.ready));
       await skybox.ready(snapshot.skybox);
-      await Promise.all(snapshot.objects.filter(object => object.kind === 'humanoid' && !object.hidden).map(object => ensureModel(object.id)));
+      await Promise.all(snapshot.objects.filter(object => object.kind === 'humanoid' && !object.hidden).map(async object => { const model = await ensureModel(object.id); await model.appearance.ready(object.appearance); }));
       if (disposed || sceneSignature(studio.get().project) !== sourceSignature || studio.get().preview || studio.get().exporting || studio.get().phoneControl || dragging) throw new Error('The scene changed while preparing capture. Try again.');
       skybox.assertReady(snapshot.skybox);
       const captureCamera = snapshot.camera ? shot.camera.clone() : camera.clone();
@@ -455,6 +459,7 @@ export default function Viewport({ active = true }: { active?: boolean }) {
     <div ref={host} className="canvas-host"><div className="shot-frame" hidden={state.camera !== 'shot'} aria-label="Camera frame"><span>Camera · 16:9 · {Math.round(frameScale * 100)}%</span></div></div>
     {state.camera === 'shot' && <button className="camera-frame-toggle icon-button" title={frameScale < 1 ? 'Reset camera preview' : 'Shrink camera preview'} aria-label={frameScale < 1 ? 'Reset camera preview' : 'Shrink camera preview'} aria-pressed={frameScale < 1} onClick={() => resizeCameraPreview.current(frameScale < 1 ? 1 : .72, frameScale < 1)}>{frameScale < 1 ? <Maximize2 size={18} /> : <Minimize2 size={18} />}</button>}
     {error && <div className="viewport-error" role="alert">{error}</div>}
+    {appearanceStatus && <div role="status" className="skybox-status humanoid-status">{appearanceStatus}</div>}
     {skyboxStatus && <div className="skybox-status" role="status">{skyboxStatus}</div>}
     {propStatus && <div className="viewport-notice" role="status">{propStatus}</div>}
     {state.directorPicking && <div className="director-placement-hint" role="status">Click the floor to place your marker <button onClick={() => studio.patch({ directorPicking: false })}>Cancel</button></div>}

@@ -5,6 +5,7 @@ import { BONES, CAMERA_ID, clipAt, clipSourceTime, type Channel, type Vec3, samp
 import { clipPreview } from '../core/clips';
 import { studio, useStudio } from '../core/store';
 import { changeCameraView } from '../scene/cameraNavigation';
+import HumanoidAppearanceControls from './HumanoidAppearanceControls';
 
 function AxisInput({ axis, value, channel, onCommit }: { axis: number; value: number; channel: Channel; onCommit: (value: number) => void }) {
   const [draft, setDraft] = useState(value.toFixed(2));
@@ -45,6 +46,7 @@ export default function Inspector({ onClose }: { onClose: () => void }) {
     <div className="axis-fields">{value.map((v, i) => <AxisInput key={`${s.selected}:${s.channel}:${i}`} axis={i} value={v} channel={s.channel} onCommit={n => { const current = studio.get(); const updated = [...sample(clipPreview(current.project, current.editingClip), s.selected, s.channel, current.time, s.objectId)] as Vec3; updated[i] = n; studio.setValue(updated); }} />)}</div>
     <div className="pose-time"><label>Time <input aria-label="Pose time" type="number" min="0" max={s.project.duration} step={1 / 30} value={Number(s.time.toFixed(2))} onChange={e => { const n = Number(e.target.value); if (Number.isFinite(n)) studio.seek(n); }} />s</label><button className="button primary save-key" disabled={(!object && !isCamera) || s.playing} onClick={studio.addKey}><Diamond size={14} fill={onKey ? 'currentColor' : 'none'} />{onKey ? 'Update key' : 'Add key'}</button></div>
     {isCamera && <div className="panel-actions"><button className="button secondary" onClick={() => changeCameraView(s.camera === 'shot' ? 'orbit' : 'shot')}>{s.camera === 'shot' ? 'Scene view' : 'Camera view'}</button><button className="button danger-text" onClick={() => studio.removeObject(CAMERA_ID)}>Delete camera</button></div>}
+    {object?.kind === 'humanoid' && <HumanoidAppearanceControls key={`${s.project.id}:${object.id}`} />}
     {s.selected === 'model' && object && <details className="object-details"><summary>Object details</summary>
       <label className="field-label">Name<input aria-label="Object name" key={object.id + object.name} defaultValue={object.name} maxLength={120} onBlur={e => { if (e.target.value.trim() && e.target.value !== object.name) studio.object({ name: e.target.value.trim() }); }} /></label>
       <div className="dimension-fields">{['Width', 'Height', 'Depth'].map((label, axis) => <label key={label}>{label}<input aria-label={label} key={object.id + object.dimensions.join(',')} type="number" defaultValue={object.dimensions[axis]} min="0.05" max="20" step="0.05" onBlur={e => { const n = Number(e.target.value); if (Number.isFinite(n) && n >= .05 && n <= 20) { const dimensions = [...object.dimensions] as Vec3; dimensions[axis] = n; if (n !== object.dimensions[axis]) studio.object({ dimensions }); } else e.target.value = String(object.dimensions[axis]); }} /><small>m</small></label>)}</div>

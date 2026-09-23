@@ -90,6 +90,8 @@ See [docs/api.md](docs/api.md) for contracts and live acceptance steps. JSON exp
 
 The bundled [Quaternius Universal Animation Library humanoid](https://quaternius.com/packs/universalanimationlibrary.html) is CC0; source/license details are in `public/models/`. Its 17 controls and rest-pose adapter retain legacy compatibility. New rig generation and automatic collision avoidance are excluded. The Swift companion is limited to camera tracking and a virtual-shot monitor.
 
+Select a humanoid and open **Appearance** in its pose controls to choose Mannequin, Graphite, Clay or Spider, adjust body/accent colors, or upload a body texture. Each character keeps its own appearance through undo/redo, project saves, and **Save object**. PNG, JPEG and WebP textures are limited to 10 MB and 4096 pixels per side. Use **Download texture layout** to paint a texture fitted to the mannequin; an ordinary photograph is not automatically fitted. Uploading starts with a white body tint; color controls can tint it afterward. Joint accents remain separately colored. **Remove texture** keeps colors; **Reset appearance** restores the original mannequin. Textures load before thumbnails, Director captures and video guides; a missing texture blocks capture until removed or replaced. Appearance changes preserve the rig and existing Hunyuan animation and do not call an AI provider.
+
 ## Verification
 
 ```powershell

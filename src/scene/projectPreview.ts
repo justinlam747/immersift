@@ -35,9 +35,10 @@ function createPreviewRenderer() {
       content.clear();
       const humanoidIds = new Set(preview.objects.filter(object => object.kind === 'humanoid').map(object => object.id));
       for (const [id, mannequin] of mannequins) if (!humanoidIds.has(id)) { mannequin.dispose(); mannequins.delete(id); }
-      await Promise.all([...humanoidIds].map(async id => {
-        if (mannequins.has(id)) return;
-        const mannequin = await createMannequin(); mannequin.markers.forEach(marker => { marker.visible = false; }); mannequins.set(id, mannequin);
+      await Promise.all(preview.objects.filter(object => object.kind === 'humanoid').map(async object => {
+        let mannequin = mannequins.get(object.id);
+        if (!mannequin) { mannequin = await createMannequin(); mannequin.markers.forEach(marker => { marker.visible = false; }); mannequins.set(object.id, mannequin); }
+        await mannequin.appearance.ready(object.appearance);
       }));
       for (const object of preview.objects) {
         const prop = object.kind === 'box' ? createProp(object) : undefined;
@@ -47,7 +48,6 @@ function createPreviewRenderer() {
           props.push(prop!);
           await prop!.ready;
         } else {
-          mannequin!.setHeroAppearance(object.appearance === 'spider');
           for (const [id, rotation] of Object.entries(preview.poses[object.id] ?? {})) mannequin!.setJointPose(id, rotation);
         }
         root.position.fromArray(object.position); root.quaternion.copy(toQuaternion(object.rotation)); root.scale.fromArray(object.scale);

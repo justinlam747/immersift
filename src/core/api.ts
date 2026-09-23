@@ -5,7 +5,7 @@ import type { AnimationAsset, ImageRequest, Project, SceneObject } from './proje
 import type { ObjectSpec, Proposal, ProposalKind } from './proposals';
 import type { ProjectPreview } from './projectPreview';
 import type { DirectorDecision, DirectorExecution, DirectorInput, DirectorProposal, DirectorTurn } from './director';
-export interface Asset { id: string; mimeType: string; size: number; role: 'reference' | 'guide' | 'output' | 'skybox' | 'model'; createdAt: string; duration?: number; width?: number; height?: number; firstFrameAssetId?: string; lastFrameAssetId?: string }
+export interface Asset { id: string; mimeType: string; size: number; role: 'reference' | 'guide' | 'output' | 'skybox' | 'model' | 'texture'; createdAt: string; duration?: number; width?: number; height?: number; firstFrameAssetId?: string; lastFrameAssetId?: string }
 export interface Job { id: string; projectId: string; status: 'preparing' | 'queued' | 'running' | 'completed' | 'failed'; mode: 'live'; guideAssetId: string; referenceAssetIds: string[]; prompt: string; duration: number; resolution: VideoResolution; videoModel?: VideoModelId; createdAt: string; outputAssetId?: string; error?: string; requestId?: string }
 export interface SavedObject { id: string; object: ObjectSpec; createdAt: string }
 export interface ImageJob extends ImageRequest { projectId: string; status: 'running' | 'completed' | 'failed'; createdAt: string; assetId?: string; assetIds?: string[]; imagePairs?: Record<string, string>; error?: string }
@@ -29,13 +29,13 @@ export const api = {
   directorTurn: (input: DirectorInput, signal?: AbortSignal) => request<DirectorTurn>('/director/turns', { ...json(input), signal }),
   directorDecision: (proposal: DirectorProposal, decision: DirectorDecision, project: Project) => request<DirectorExecution>(`/director/proposals/${proposal.id}/decision`, json({ sessionId: proposal.sessionId, revision: proposal.revision, decision, project })),
   directorExecution: (id: string) => request<DirectorExecution>(`/director/executions/${id}`),
-  upload: (blob: Blob, role: 'reference' | 'guide' | 'skybox', duration?: number) => request<Asset>(`/assets?role=${role}${duration ? `&duration=${duration}` : ''}`, { method: 'POST', headers: { 'Content-Type': role === 'skybox' ? 'application/octet-stream' : blob.type }, body: blob }),
+  upload: (blob: Blob, role: 'reference' | 'guide' | 'skybox' | 'texture', duration?: number) => request<Asset>(`/assets?role=${role}${duration ? `&duration=${duration}` : ''}`, { method: 'POST', headers: { 'Content-Type': role === 'skybox' ? 'application/octet-stream' : blob.type }, body: blob }),
   saveProject: (project: Project) => request<Project>(`/projects/${project.id}`, { ...json(project), method: 'PUT' }),
   projects: () => request<ProjectSummary[]>('/projects'),
   project: (id: string) => request<Project>(`/projects/${id}`),
   deleteProject: (id: string) => request<void>(`/projects/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   propose: (kind: ProposalKind, prompt: string, project: Project, objectId: string, signal: AbortSignal) => request<Proposal>('/proposals', { ...json({ kind, prompt, project, objectId, mode: 'live' }), signal }),
-  saveObject: (object: ObjectSpec | SceneObject) => request<SavedObject>('/objects', json({ name: object.name, kind: object.kind, dimensions: object.dimensions, scale: object.scale, referenceAssetIds: object.referenceAssetIds, geometry: object.geometry, modelAssetId: object.modelAssetId })),
+  saveObject: (object: ObjectSpec | SceneObject) => request<SavedObject>('/objects', json({ name: object.name, kind: object.kind, dimensions: object.dimensions, scale: object.scale, referenceAssetIds: object.referenceAssetIds, appearance: object.appearance, geometry: object.geometry, modelAssetId: object.modelAssetId })),
   objects: () => request<SavedObject[]>('/objects'),
   generate: (project: Project, prompt: string, id: string) => request<Job>('/jobs', json({ project, prompt, id, mode: 'live' })),
   job: (id: string) => request<Job>(`/jobs/${id}`),

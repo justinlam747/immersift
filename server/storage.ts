@@ -1,3 +1,4 @@
+import { skinSettings } from '../src/core/humanoidAppearance';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, unlink, writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -61,6 +62,7 @@ export class FileStore {
   }
   async requireAsset(id: string, role?: Asset['role']) { const asset = await this.get<Asset>('assets', id); if (role && asset.role !== role) throw new AppError(400, 'ASSET_ROLE', `Expected a ${role} asset.`); return asset; }
   async references(project: Project) {
+    await Promise.all(project.objects.map(o => skinSettings(o.appearance).textureAssetId).filter((id): id is string => !!id).map(id => this.requireAsset(id, 'texture')));
     await Promise.all(project.objects.filter(o => o.modelAssetId).map(o => this.requireAsset(o.modelAssetId!, 'model')));
     if (project.skybox) await this.requireAsset(project.skybox.assetId, 'skybox');
     const ids = [...new Set(project.objects.flatMap(o => o.referenceAssetIds))];

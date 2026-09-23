@@ -1,0 +1,126 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import path from 'node:path';
+import os from 'node:os';
+import request from 'supertest';
+import { MeshStandardMaterial, Texture } from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { makeObject, makeProject, parseProject, validateProject } from '../src/core/project';
+import { objectFromSpec, objectSpecSchema, sceneSignature } from '../src/core/proposals';
+import { projectPreview } from '../src/core/projectPreview';
+import { skinSettings } from '../src/core/humanoidAppearance';
+import { studio } from '../src/core/store';
+import { buildMannequin } from '../src/scene/mannequin';
+import { createHumanoidAppearance } from '../src/scene/humanoidAppearance';
+import { createApp } from '../server/app';
+import { mockProviders } from './fixtures/providers';
+import { panoramaPng } from './fixtures/skybox';
+
+async function mannequin() {
+  const bytes = await readFile('public/models/humanoid.glb');
+  return buildMannequin((await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '')).scene);
+}
+describe('humanoid appearance', () => {
+  it('preserves independent appearances through history, previews, JSON and object reuse', () => {
+    const project = makeProject(); project.objects.push({ ...makeObject('humanoid'), id: 'second' });
+    project.objects[0].appearance = 'spider';
+    studio.openProject(project); studio.selectObject('second');
+    studio.object({ appearance: { preset: 'clay', bodyColor: '#abcdef' } });
+    const changed = studio.get().project;
+    expect(changed.objects[0].appearance).toBe('spider');
+    expect(parseProject(JSON.stringify(changed))).toEqual(changed);
+    expect(projectPreview(changed).objects[1].appearance).toEqual(changed.objects[1].appearance);
+    expect(sceneSignature(changed)).not.toBe(sceneSignature(project));
+    const { id: _id, position: _position, rotation: _rotation, ...spec } = changed.objects[1];
+    expect(objectFromSpec(spec, makeProject()).appearance).toEqual(spec.appearance);
+    studio.undo(); expect(studio.get().project.objects[1].appearance).toBeUndefined();
+    studio.redo(); expect(studio.get().project.objects[1].appearance).toEqual(spec.appearance);
+    for (const appearance of [{ preset: 'unknown' }, { preset: 'clay', bodyColor: 'red' }, { preset: 'clay', textureAssetId: '../bad' }])
+      expect(() => parseProject(JSON.stringify({ ...project, objects: [{ ...project.objects[0], appearance }] }))).toThrow();
+    const prop = { ...makeObject('box'), appearance: { preset: 'clay' as const } };
+    expect(() => validateProject({ ...makeProject(), objects: [prop] })).toThrow();
+    expect(objectSpecSchema.safeParse({ name: prop.name, kind: prop.kind, dimensions: prop.dimensions, referenceAssetIds: [], appearance: prop.appearance }).success).toBe(false);
+  });
+  it('retains the rig and has a usable body UV atlas, with reversible color changes', async () => {
+    const model = await mannequin(), other = await mannequin();
+    try {
+      const body = model.meshes.find(mesh => (mesh.material as MeshStandardMaterial).name === 'M_Main')!;
+      const uv = body.geometry.getAttribute('uv');
+      expect(new Set(Array.from(uv.array)).size).toBeGreaterThan(100);
+      expect(Math.max(...Array.from(uv.array))).toBeLessThanOrEqual(1);
+      const positions = Array.from(body.geometry.getAttribute('position').array), weights = Array.from(body.geometry.getAttribute('skinWeight').array);
+      const original = (body.material as MeshStandardMaterial).color.getHexString();
+      model.appearance.update({ preset: 'clay', bodyColor: '#ff0000' });
+      expect((body.material as MeshStandardMaterial).color.getHexString()).toBe('ff0000');
+      expect((other.meshes.find(mesh => (mesh.material as MeshStandardMaterial).name === 'M_Main')!.material as MeshStandardMaterial).color.getHexString()).toBe(original);
+      model.appearance.update('spider'); expect(body.geometry.getAttribute('color')).toBeDefined();
+      model.appearance.update();
+      expect((body.material as MeshStandardMaterial).color.getHexString()).toBe(original);
+      expect((body.material as MeshStandardMaterial).vertexColors).toBe(false);
+      const colors = body.geometry.getAttribute('color');
+      model.appearance.update({ preset: 'spider', bodyColor: '#ff0000' });
+      expect(body.geometry.getAttribute('color')).toBe(colors);
+      expect(Array.from(body.geometry.getAttribute('position').array)).toEqual(positions);
+      expect(Array.from(body.geometry.getAttribute('skinWeight').array)).toEqual(weights);
+    } finally { model.dispose(); other.dispose(); }
+  });
+  it('discards stale textures, blocks incomplete captures and disposes texture resources', async () => {
+    const model = await mannequin();
+    const requests = new Map<string, { resolve: (texture: Texture) => void; reject: () => void }>();
+    const appearance = createHumanoidAppearance(model.meshes, () => undefined, id => new Promise((resolve, reject) => requests.set(id, { resolve, reject: () => reject(new Error('missing')) })));
+    const first = new Texture(), latest = new Texture();
+    const disposeFirst = vi.spyOn(first, 'dispose'), disposeLatest = vi.spyOn(latest, 'dispose');
+    try {
+      appearance.update({ preset: 'clay', textureAssetId: 'old' });
+      expect(() => appearance.assertReady()).toThrow('Wait');
+      const ready = appearance.ready({ preset: 'clay', textureAssetId: 'new' });
+      requests.get('old')!.resolve(first); requests.get('new')!.resolve(latest); await ready;
+      expect(disposeFirst).toHaveBeenCalledOnce(); expect(appearance.loaded).toBe(true); expect(latest.flipY).toBe(false);
+      const body = model.meshes.find(mesh => (mesh.material as MeshStandardMaterial).name === 'M_Main')!;
+      expect((body.material as MeshStandardMaterial).map).toBe(latest);
+      const failure = appearance.ready({ preset: 'clay', textureAssetId: 'missing' });
+      requests.get('missing')!.reject(); await expect(failure).rejects.toThrow('could not load');
+      expect(appearance.loaded).toBe(false); expect(disposeLatest).toHaveBeenCalledOnce();
+      await appearance.ready(); expect(appearance.loaded).toBe(true); expect((body.material as MeshStandardMaterial).map).toBeNull();
+      const late = new Texture(), disposeLate = vi.spyOn(late, 'dispose');
+      appearance.update({ preset: 'clay', textureAssetId: 'late' }); appearance.dispose(); requests.get('late')!.resolve(late);
+      await Promise.resolve(); expect(disposeLate).toHaveBeenCalledOnce();
+    } finally { appearance.dispose(); model.dispose(); }
+  });
+});
+
+describe('humanoid texture storage', () => {
+  let context: Awaited<ReturnType<typeof createApp>>, directory: string;
+  beforeAll(async () => { directory = await mkdtemp(path.join(os.tmpdir(), 'composition-texture-')); context = await createApp({ dataDir: directory, providers: mockProviders }); });
+  afterAll(async () => { if (path.resolve(directory).startsWith(path.join(os.tmpdir(), 'composition-texture-'))) await rm(directory, { recursive: true, force: true }); });
+  it('decodes textures and preserves them in saved scenes and reusable characters', async () => {
+    const response = await request(context.app).post('/api/assets?role=texture').set('Content-Type', 'image/png').send(panoramaPng()).expect(201);
+    expect(response.body).toMatchObject({ role: 'texture', width: 4, height: 2 });
+    const project = makeProject(); project.objects[0].appearance = { preset: 'clay', textureAssetId: response.body.id };
+    await request(context.app).put(`/api/projects/${project.id}`).send(project).expect(200);
+    expect((await request(context.app).get(`/api/projects/${project.id}`)).body.objects[0].appearance).toEqual(project.objects[0].appearance);
+    const { id: _id, position: _position, rotation: _rotation, ...spec } = project.objects[0];
+    const saved = await request(context.app).post('/api/objects').send(spec).expect(201);
+    expect(saved.body.object.appearance).toEqual(spec.appearance);
+    const reference = await request(context.app).post('/api/assets?role=reference').set('Content-Type', 'image/png').send(panoramaPng()).expect(201);
+    spec.appearance = { ...skinSettings(spec.appearance), textureAssetId: reference.body.id };
+    await request(context.app).post('/api/objects').send(spec).expect(400);
+    project.objects[0].appearance = spec.appearance;
+    await request(context.app).put(`/api/projects/${project.id}`).send(project).expect(400);
+    project.objects[0].appearance.textureAssetId = 'missing';
+    await request(context.app).put(`/api/projects/${project.id}`).send(project).expect(404);
+  });
+  it('rejects corrupt, oversized and unsupported texture uploads', async () => {
+    for (const bytes of [Buffer.from('broken'), panoramaPng().subarray(0, 40), panoramaPng(4097, 1), Buffer.alloc(10_000_001)]) {
+      const response = await request(context.app).post('/api/assets?role=texture').set('Content-Type', 'image/png').send(bytes).expect(400);
+      expect(response.body.error.code).toBe('INVALID_TEXTURE');
+    }
+  });
+  it('keeps storage failures distinct from invalid texture data', async () => {
+    const save = vi.spyOn(context.store, 'asset').mockRejectedValueOnce(new Error('disk unavailable'));
+    try {
+      const response = await request(context.app).post('/api/assets?role=texture').set('Content-Type', 'image/png').send(panoramaPng()).expect(500);
+      expect(response.body.error.code).not.toBe('INVALID_TEXTURE');
+    } finally { save.mockRestore(); }
+  });
+});

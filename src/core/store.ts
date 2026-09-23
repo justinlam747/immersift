@@ -401,7 +401,7 @@ export const studio = {
     const project = validateProject({ ...state.project, objects: [...state.project.objects, object] });
     commit(project, `${object.name} added. It starts static.`); studio.selectObject(object.id);
   },
-  object: (patch: Partial<Pick<SceneObject, 'name' | 'dimensions' | 'referenceAssetIds'>>) => {
+  object: (patch: Partial<Pick<SceneObject, 'name' | 'dimensions' | 'referenceAssetIds' | 'appearance'>>) => {
     commit(validateProject({ ...state.project, objects: state.project.objects.map(o => o.id === state.objectId ? { ...o, ...patch } : o) }), 'Object updated.');
   },
   previewProposal: (proposal: Proposal) => { const preview = applyProposal(state.project, proposal); emit({ preview, playing: false, selectionActive: false, time: 0 }); },

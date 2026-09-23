@@ -387,6 +387,17 @@ summary { font-size: 11px; color: var(--muted); cursor: pointer; padding: 6px 0;
 .library-item span { flex: 1; overflow-wrap: anywhere; }
 .library-item .button { padding: 8px; }
 .object-details { margin-top: 10px; border-top: 1px solid var(--line); }
+.humanoid-appearance { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.humanoid-appearance summary { cursor: pointer; font-size: 12px; font-weight: 650; }
+.humanoid-appearance fieldset { border: 0; padding: 12px 0 0; margin: 0; min-width: 0; display: grid; gap: 12px; }
+.humanoid-appearance fieldset:disabled { opacity: .65; }
+.humanoid-appearance .panel-copy { margin: 0; font-size: 11px; }
+.humanoid-appearance a { color: var(--text); text-decoration: underline; }
+.skin-colors { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.skin-colors label { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 11px; }
+.skin-colors input { width: 36px; height: 30px; padding: 3px; cursor: pointer; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); }
+.skin-texture { display: flex; align-items: center; gap: 12px; }
+.skin-texture img { width: 52px; height: 52px; border: 1px solid var(--line); border-radius: 8px; object-fit: cover; }
 .object-details[open] { display: flex; flex-direction: column; gap: 12px; }
 .object-details .field-label, .object-details .dimension-fields, .object-details .reference-strip, .object-details .upload-label, .object-details .panel-actions { margin-top: 12px; }
 .inspector { max-height: calc(100% - var(--timeline-overlay-height, 0px) - 100px); overflow-y: auto; }

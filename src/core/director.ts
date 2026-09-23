@@ -18,7 +18,7 @@ export const directorActionSchema = z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('absolute'), position: floorPoint }).strict(),
     z.object({ kind: z.literal('relative'), objectId: id, offset: floorOffset, time }).strict(),
   ]) }).strict(),
-  z.object({ kind: z.literal('create_object'), objectId: id, spec: z.object(objectSpecSchema.shape).omit({ modelAssetId: true }).strict(), position: vector, rotation: vector }).strict(),
+  z.object({ kind: z.literal('create_object'), objectId: id, spec: z.object(objectSpecSchema.shape).omit({ modelAssetId: true, appearance: true }).strict(), position: vector, rotation: vector }).strict(),
   z.object({ kind: z.literal('update_object'), objectId: id, name: z.string().trim().min(1).max(120).optional(), dimensions: vector.optional(), geometry: propGeometrySchema.optional(), position: vector.optional(), rotation: vector.optional(), scale: vector.optional() }).strict(),
   z.object({ kind: z.literal('delete_object'), objectId: id }).strict(),
   z.object({ kind: z.literal('camera_pose'), position: vector, rotation: vector }).strict(),

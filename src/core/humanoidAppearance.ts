@@ -1,0 +1,26 @@
+import { z } from 'zod';
+
+const color = z.string().regex(/^#[\da-f]{6}$/i);
+export const humanoidSkinSchema = z.object({
+  preset: z.enum(['mannequin', 'graphite', 'clay', 'spider']),
+  bodyColor: color.optional(), accentColor: color.optional(),
+  textureAssetId: z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/).optional(),
+}).strict();
+export const humanoidAppearanceSchema = z.union([z.literal('spider'), humanoidSkinSchema]);
+export type HumanoidSkin = z.infer<typeof humanoidSkinSchema>;
+export type HumanoidAppearance = z.infer<typeof humanoidAppearanceSchema>;
+export const HUMANOID_PRESETS = [
+  { id: 'mannequin', name: 'Mannequin', body: '#d8dce2', accent: '#526f9b' },
+  { id: 'graphite', name: 'Graphite', body: '#444c56', accent: '#a3b8c2' },
+  { id: 'clay', name: 'Clay', body: '#cb987e', accent: '#785442' },
+  { id: 'spider', name: 'Spider', body: '#b92134', accent: '#16498e' },
+] as const;
+export const skinSettings = (appearance?: HumanoidAppearance): HumanoidSkin => typeof appearance === 'string' ? { preset: appearance } : appearance ?? { preset: 'mannequin' };
+export function skinColors(skin: HumanoidSkin) {
+  const preset = HUMANOID_PRESETS.find(item => item.id === skin.preset)!;
+  return { body: skin.bodyColor ?? preset.body, accent: skin.accentColor ?? preset.accent };
+}
+export const MAX_TEXTURE_BYTES = 10_000_000;
+export function textureDimensions(width: number, height: number) {
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || width > 4096 || height > 4096) throw new Error('Use a texture no larger than 4096 pixels on either side.');
+}

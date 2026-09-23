@@ -4,7 +4,7 @@ import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { BONES, type Vec3 } from '../core/project';
 import { createJointAdapter } from './rigAdapter';
 import { createSelectionHighlighter } from './selectionHighlight';
-import { createHeroAppearance } from './heroAppearance';
+import { createHumanoidAppearance } from './humanoidAppearance';
 
 const SOURCE_BONES: Record<string, string> = {
   hips: 'DEF-hips', spine: 'DEF-spine.001', chest: 'DEF-spine.003', neck: 'DEF-neck', head: 'DEF-head',
@@ -76,9 +76,10 @@ export function buildMannequin(asset: THREE.Group) {
   }
   const partVertices = new Map<string, number[][]>();
   const point = new THREE.Vector3();
+  const appearance = createHumanoidAppearance(meshes, majorJoint);
   return {
     root, bones, meshes, markers, helper,
-    setHeroAppearance: createHeroAppearance(meshes, majorJoint),
+    appearance,
     highlightJoint: createSelectionHighlighter(meshes, majorJoint),
     getPartBounds(id: string, target = new THREE.Box3()) {
       let vertices = partVertices.get(id);
@@ -123,6 +124,7 @@ export function buildMannequin(asset: THREE.Group) {
       return [...scores].sort((a, b) => b[1] - a[1])[0]?.[0];
     },
     dispose() {
+      appearance.dispose();
       const geometries = new Set(meshes.map(mesh => mesh.geometry));
       const materials = new Set(meshes.flatMap(mesh => Array.isArray(mesh.material) ? mesh.material : [mesh.material]));
       const skeletons = new Set(meshes.map(mesh => mesh.skeleton));
