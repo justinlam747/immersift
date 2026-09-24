@@ -81,7 +81,13 @@ export class PhoneRelay {
   }
   pair(): PhonePairing {
     this.end();
-    const hosts = [...new Set(Object.values(networkInterfaces()).flat().filter(net => net && !net.internal && net.family === 'IPv4').map(net => net!.address))];
+    // Enumeration order is not reachability: Windows often lists WSL before Wi-Fi.
+    // Keep every adapter selectable, but prefer LAN over link-local and virtual links.
+    const hosts = [...new Set(Object.entries(networkInterfaces()).flatMap(([name, entries]) =>
+      (entries ?? []).filter(net => !net.internal && net.family === 'IPv4').map(net => ({ address: net.address,
+        priority: /vethernet|wsl|hyper-v|vmware|virtualbox|docker|loopback|^veth|^virbr|^utun|^tun\d|^tap\d|^wg\d|tailscale|zerotier/i.test(name)
+          ? 2 : net.address.startsWith('169.254.') ? 1 : 0,
+      }))).sort((a, b) => a.priority - b.priority).map(net => net.address))];
     const session: Session = { id: randomBytes(24).toString('hex'), code: String(randomInt(10_000_000, 100_000_000)),
       addresses: hosts.map(host => `${host}:${this.port}`), expiresAt: Date.now() + 10 * 60_000, viewers: new Set(), lastSeq: -1, lastTime: -1 };
     this.session = session;

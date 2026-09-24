@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { once } from 'node:events';
+import { networkInterfaces, type NetworkInterfaceInfoIPv4 } from 'node:os';
 import express from 'express';
 import { WebSocket } from 'ws';
 import request from 'supertest';
@@ -8,7 +9,14 @@ import { PhoneRelay } from '../server/phoneRelay';
 import { AppError } from '../server/storage';
 
 const relays: PhoneRelay[] = [];
-afterEach(async () => { await Promise.all(relays.splice(0).map(relay => relay.close())); });
+vi.mock('node:os', async importOriginal => {
+  const original = await importOriginal<typeof import('node:os')>();
+  return { ...original, networkInterfaces: vi.fn(original.networkInterfaces) };
+});
+afterEach(async () => {
+  await Promise.all(relays.splice(0).map(relay => relay.close()));
+  vi.mocked(networkInterfaces).mockImplementation((await vi.importActual<typeof import('node:os')>('node:os')).networkInterfaces);
+});
 async function setup() {
   const relay = new PhoneRelay(); relays.push(relay); const port = await relay.listen(0, '127.0.0.1');
   const app = express(); relay.routes(app);
@@ -18,6 +26,19 @@ async function setup() {
   return { relay, port, app, pairing: relay.pair() };
 }
 describe('phone relay', () => {
+  it('offers Wi-Fi before WSL and refreshes addresses after changing networks', async () => {
+    const net = (address: string): NetworkInterfaceInfoIPv4 => ({ address, family: 'IPv4', internal: false,
+      netmask: '255.255.255.0', mac: '00:00:00:00:00:00', cidr: `${address}/24` });
+    vi.mocked(networkInterfaces).mockReturnValue({
+      'vEthernet (WSL (Hyper-V firewall))': [net('172.23.224.1')],
+      'USB Ethernet': [net('169.254.20.144')],
+      'Wi-Fi': [net('172.20.10.3')],
+    });
+    const { relay, port, pairing } = await setup();
+    expect(pairing.addresses).toEqual([`172.20.10.3:${port}`, `169.254.20.144:${port}`, `172.23.224.1:${port}`]);
+    vi.mocked(networkInterfaces).mockReturnValue({ 'Wi-Fi': [net('10.0.0.159')] });
+    expect(relay.pair().addresses).toEqual([`10.0.0.159:${port}`]);
+  });
   it('serves only the paired receiver on the LAN listener and revokes it on re-pairing', async () => {
     const { relay, pairing, port } = await setup();
     const url = `http://127.0.0.1:${port}`;
