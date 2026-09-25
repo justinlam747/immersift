@@ -87,10 +87,6 @@ kbd { font: inherit; font-size: 11px; padding: 3px 6px; border: 1px solid var(--
 .viewport { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; background: var(--raised); border-radius: 0; }
 .canvas-host { position: absolute; inset: 0; }
 .canvas-host canvas { display: block; width: 100%; height: 100%; touch-action: none; outline: none; }
-.viewport-top { position: absolute; top: 56px; left: 12px; right: 12px; display: flex; justify-content: space-between; align-items: center; pointer-events: none; }
-.viewport-top button { pointer-events: auto; }
-.selection-pill { min-height: 30px; display: inline-flex; align-items: center; gap: 6px; background: oklch(100% 0 0 / .9); border: 1px solid oklch(100% 0 0 / .65); color: var(--muted); border-radius: 9px; padding: 5px 9px; font-size: 10px; }
-.frame-button { width: 32px; height: 32px; background: oklch(100% 0 0 / .9); }
 .viewport-tools { position: absolute; top: 220px; left: 12px; display: flex; flex-direction: column; padding: 3px; border: 1px solid var(--line); border-radius: 11px; background: var(--panel); gap: 2px; box-shadow: 0 3px 10px oklch(25% .01 90 / .025); }
 .viewport-tools button { width: 32px; height: 32px; display: grid; place-items: center; color: var(--muted); border-radius: 8px; }
 .viewport-tools button:hover { background: var(--raised); }
@@ -103,9 +99,8 @@ kbd { font: inherit; font-size: 11px; padding: 3px 6px; border: 1px solid var(--
 .shot-frame span { position: absolute; left: 8px; bottom: 6px; color: var(--muted); font-size: 9px; font-weight: 500; }
 .camera-frame-toggle { position: absolute; z-index: 3; top: 56px; right: 12px; width: 32px; height: 32px; background: oklch(100% 0 0 / .9); }
 .camera-match { position: absolute; left: 50%; bottom: calc(var(--timeline-overlay-height, 0px) + 76px); transform: translateX(-50%); }
-.shot-active .viewport-top, .shot-active .viewport-bottom, .shot-active .viewport-tools { z-index: 2; }
+.shot-active .viewport-bottom, .shot-active .viewport-tools { z-index: 2; }
 @media (max-width: 700px) { .camera-match { left: auto; right: 52px; top: 96px; bottom: auto; transform: none; font-size: 10px; min-height: 32px; padding: 6px 10px; } }
-.shot-active .selection-pill { display: none; }
 .empty-scene, .viewport-error { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); text-align: center; width: min(85%, 300px); padding: 28px; border: 1px solid var(--line); border-radius: 22px; background: var(--panel); }
 .empty-scene > svg { color: var(--muted); }
 .empty-scene h2 { font-size: 20px; font-weight: 600; margin: 14px 0 20px; }
@@ -270,7 +265,6 @@ kbd { font: inherit; font-size: 11px; padding: 3px 6px; border: 1px solid var(--
   .redo-button { display: none; }
   .stage-area { padding: 0; }
   .viewport { border-radius: 0; }
-  .viewport-top { top: 96px; left: 12px; right: 12px; }
   .viewport-tools { top: 220px; left: 12px; }
   .viewport-bottom { bottom: calc(var(--timeline-overlay-height, 0px) + var(--timeline-tools-gap)); left: 12px; right: 12px; }
   .camera-switch button { min-height: 32px; }
