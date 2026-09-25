@@ -1,0 +1,1081 @@
+{
+  "metadata": {
+    "as_of": "2026-09-25T00:58:22+00:00",
+    "role_scope": "Software engineering internships and software co-ops, including frontend, backend, full-stack, mobile, embedded/firmware, platform, DevOps and SRE. Excludes pure research, data science, product, design and hardware-only roles.",
+    "source_count": 65,
+    "exhaustive": false,
+    "note": "Discovery sources have different coverage and overlap. Login-restricted university portals were listed but not accessed."
+  },
+  "sources": {
+    "curated_internship_feed": [
+      {
+        "name": "Simplify / Pitt CSC Summer 2027",
+        "url": "https://github.com/SimplifyJobs/Summer2027-Internships",
+        "geographies": [
+          "United States",
+          "Canada",
+          "Remote"
+        ],
+        "access": "public",
+        "notes": "Large internship feed; software category ingested with source-reported terms and status.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://github.com/SimplifyJobs/Summer2027-Internships",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "Vansh / CSCareers Summer 2027",
+        "url": "https://github.com/vanshb03/Summer2027-Internships",
+        "geographies": [
+          "United States",
+          "Canada",
+          "Remote"
+        ],
+        "access": "public",
+        "notes": "Direct applications and sponsorship labels; main and off-season tables ingested.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://github.com/vanshb03/Summer2027-Internships",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "Canadian Tech Internships 2027 (negarprh)",
+        "url": "https://github.com/negarprh/Canadian-Tech-Internships-2027",
+        "geographies": [
+          "Canada"
+        ],
+        "access": "public",
+        "notes": "Canada-specific software internship and co-op listings; table ingested.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://github.com/negarprh/Canadian-Tech-Internships-2027",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "Canada Summer 2027 (michelleokolie)",
+        "url": "https://github.com/michelleokolie/canada-tech-internships-summer-2027",
+        "geographies": [
+          "Canada"
+        ],
+        "access": "public",
+        "notes": "Canada-specific summer list; table ingested.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://github.com/michelleokolie/canada-tech-internships-summer-2027",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "Canada SDE Intern Positions (hanzili)",
+        "url": "https://github.com/hanzili/canada_sde_intern_position",
+        "geographies": [
+          "Canada"
+        ],
+        "access": "public",
+        "notes": "Canadian software internship discovery feed; inspect linked current listings.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://github.com/hanzili/canada_sde_intern_position",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "SpeedyApply 2027 SWE College Jobs",
+        "url": "https://github.com/speedyapply/2027-SWE-College-Jobs",
+        "geographies": [
+          "United States",
+          "Canada",
+          "Remote"
+        ],
+        "access": "public",
+        "notes": "Software internships and new-grad roles; only internship rows ingested.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://github.com/speedyapply/2027-SWE-College-Jobs",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "Dreamwork Tech Internships 2027",
+        "url": "https://github.com/dreamworkhq/Tech-Internships-2027",
+        "geographies": [
+          "United States",
+          "Canada",
+          "Remote"
+        ],
+        "access": "public; destination features may require account",
+        "notes": "Internship links point to an aggregator; retained as unverified leads.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://github.com/dreamworkhq/Tech-Internships-2027",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "ApplyGuy 2027 Internships",
+        "url": "https://github.com/ApplyGuy/2027-Internships",
+        "geographies": [
+          "United States",
+          "Canada",
+          "Remote"
+        ],
+        "access": "public",
+        "notes": "Internship table includes original employer links and season labels; ingested.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://github.com/ApplyGuy/2027-Internships",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      }
+    ],
+    "startup_directory": [
+      {
+        "name": "startups.gallery company directory",
+        "url": "https://startups.gallery/",
+        "geographies": [
+          "Global"
+        ],
+        "access": "public",
+        "notes": "All company URLs in the public sitemap collected; not an internship-only directory.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://startups.gallery/",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "startups.gallery jobs",
+        "url": "https://startups.gallery/jobs",
+        "geographies": [
+          "Global"
+        ],
+        "access": "public",
+        "notes": "Startup job discovery; use intern and software searches.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://startups.gallery/jobs",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "Wellfound Startup Directory",
+        "url": "https://wellfound.com/discover/startups",
+        "geographies": [
+          "United States",
+          "Canada",
+          "Global"
+        ],
+        "access": "public browsing; account features",
+        "notes": "Additional startup company and hiring discovery.",
+        "link_check": {
+          "link_status": "http_error_or_access_blocked",
+          "http_status": 403,
+          "resolved_url": "https://wellfound.com/discover/startups",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      }
+    ],
+    "startup_job_board": [
+      {
+        "name": "Y Combinator Jobs",
+        "url": "https://www.ycombinator.com/jobs",
+        "geographies": [
+          "United States",
+          "Canada",
+          "Global"
+        ],
+        "access": "public browsing; application/account requirements vary",
+        "notes": "Search YC startups for software internship roles.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://www.ycombinator.com/jobs",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "Y Combinator Internship Jobs",
+        "url": "https://www.ycombinator.com/jobs/role/intern",
+        "geographies": [
+          "United States",
+          "Canada",
+          "Global"
+        ],
+        "access": "public browsing; application/account requirements vary",
+        "notes": "Internship discovery across YC companies.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://www.ycombinator.com/jobs/role/intern",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "Work at a Startup",
+        "url": "https://www.workatastartup.com/",
+        "geographies": [
+          "United States",
+          "Canada",
+          "Global"
+        ],
+        "access": "account may be required",
+        "notes": "YC startup recruiting platform; overlaps Y Combinator Jobs.",
+        "link_check": {
+          "link_status": "http_error_or_access_blocked",
+          "http_status": 406,
+          "resolved_url": "https://www.workatastartup.com/",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "Wellfound",
+        "url": "https://wellfound.com/jobs",
+        "geographies": [
+          "United States",
+          "Canada",
+          "Global"
+        ],
+        "access": "account may be required",
+        "notes": "Startup listings; filter engineering and internship.",
+        "link_check": {
+          "link_status": "http_error_or_access_blocked",
+          "http_status": 403,
+          "resolved_url": "https://wellfound.com/jobs",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "Welcome to the Jungle",
+        "url": "https://www.welcometothejungle.com/en/jobs",
+        "geographies": [
+          "United States",
+          "Canada",
+          "Global"
+        ],
+        "access": "public browsing; account features",
+        "notes": "Startup and technology jobs; formerly includes Otta listings.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://www.welcometothejungle.com/en/jobs",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "Built In",
+        "url": "https://builtin.com/jobs",
+        "geographies": [
+          "United States",
+          "Canada",
+          "Remote"
+        ],
+        "access": "public browsing",
+        "notes": "Technology employers; search software engineer intern and location.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://builtin.com/jobs",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      }
+    ],
+    "canadian_ecosystem": [
+      {
+        "name": "Work in Tech / Communitech",
+        "url": "https://www1.communitech.ca/jobs",
+        "geographies": [
+          "Canada"
+        ],
+        "access": "public",
+        "notes": "Canadian startup jobs; filter intern or co-op and software.",
+        "link_check": {
+          "link_status": "http_error_or_access_blocked",
+          "http_status": 403,
+          "resolved_url": "https://www1.communitech.ca/jobs",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "MaRS Discovery District",
+        "url": "https://techjobs.marsdd.com/jobs",
+        "geographies": [
+          "Canada"
+        ],
+        "access": "public",
+        "notes": "Technology jobs across MaRS companies.",
+        "link_check": {
+          "link_status": "http_error_or_access_blocked",
+          "http_status": 403,
+          "resolved_url": "https://techjobs.marsdd.com/jobs",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "StartupsNorth",
+        "url": "https://startupsnorth.ca/",
+        "geographies": [
+          "Canada"
+        ],
+        "access": "public",
+        "notes": "Canadian startup job discovery.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://startupsnorth.ca/",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "BC Tech Jobs",
+        "url": "https://www.bctechjobs.ca/",
+        "geographies": [
+          "Canada"
+        ],
+        "access": "public browsing",
+        "notes": "British Columbia technology jobs and co-ops.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://www.bctechjobs.ca/",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "Invest Ottawa jobs",
+        "url": "https://workinottawa.investottawa.ca/jobs",
+        "geographies": [
+          "Canada"
+        ],
+        "access": "public",
+        "notes": "Ottawa startup and technology ecosystem jobs.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://workinottawa.investottawa.ca/jobs",
+          "checked_at": "2026-09-25T00:44:27+00:00"
+        }
+      }
+    ],
+    "general_job_board": [
+      {
+        "name": "Canada Job Bank",
+        "url": "https://www.jobbank.gc.ca/jobsearch/jobsearch?searchstring=software+intern",
+        "geographies": [
+          "Canada"
+        ],
+        "access": "public",
+        "notes": "Government job board; search software internship and co-op variants.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://www.jobbank.gc.ca/jobsearch/jobsearch?searchstring=software+intern",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "LinkedIn US software internships",
+        "url": "https://www.linkedin.com/jobs/search/?keywords=software%20engineer%20intern&location=United%20States&f_E=1",
+        "geographies": [
+          "United States"
+        ],
+        "access": "account or login may be required",
+        "notes": "Internship seniority filter and software engineer keywords.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://www.linkedin.com/jobs/search/?keywords=software%20engineer%20intern&location=United%20States&f_E=1",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "LinkedIn Canada software internships",
+        "url": "https://www.linkedin.com/jobs/search/?keywords=software%20engineer%20intern&location=Canada&f_E=1",
+        "geographies": [
+          "Canada"
+        ],
+        "access": "account or login may be required",
+        "notes": "Also search software developer co-op for Canadian programs.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://www.linkedin.com/jobs/search/?keywords=software%20engineer%20intern&location=Canada&f_E=1",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "Indeed US",
+        "url": "https://www.indeed.com/jobs?q=software+engineer+intern",
+        "geographies": [
+          "United States"
+        ],
+        "access": "public browsing may be restricted",
+        "notes": "Broad aggregator; confirm dates and applications with employers.",
+        "link_check": {
+          "link_status": "http_error_or_access_blocked",
+          "http_status": 403,
+          "resolved_url": "https://www.indeed.com/jobs?q=software+engineer+intern",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "Indeed Canada",
+        "url": "https://ca.indeed.com/jobs?q=software+developer+intern",
+        "geographies": [
+          "Canada"
+        ],
+        "access": "public browsing may be restricted",
+        "notes": "Search software developer co-op as well as intern.",
+        "link_check": {
+          "link_status": "http_error_or_access_blocked",
+          "http_status": 403,
+          "resolved_url": "https://ca.indeed.com/jobs?q=software+developer+intern",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "Glassdoor",
+        "url": "https://www.glassdoor.com/Job/index.htm",
+        "geographies": [
+          "United States",
+          "Canada"
+        ],
+        "access": "login may be required",
+        "notes": "Job discovery and employer information.",
+        "link_check": {
+          "link_status": "http_error_or_access_blocked",
+          "http_status": 403,
+          "resolved_url": "https://www.glassdoor.com/Job/index.htm",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      }
+    ],
+    "student_platform": [
+      {
+        "name": "Handshake",
+        "url": "https://joinhandshake.com/",
+        "geographies": [
+          "United States",
+          "Canada"
+        ],
+        "access": "student account; school access may apply",
+        "notes": "Student recruiting platform; some roles are institution restricted.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://joinhandshake.com/",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "RippleMatch",
+        "url": "https://ripplematch.com/",
+        "geographies": [
+          "United States"
+        ],
+        "access": "account required",
+        "notes": "Early-career recruiting and matching.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://ripplematch.com/",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "WayUp",
+        "url": "https://www.wayup.com/",
+        "geographies": [
+          "United States"
+        ],
+        "access": "account may be required",
+        "notes": "Student internships and early-career jobs.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://www.wayup.com/",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      }
+    ],
+    "internship_discovery": [
+      {
+        "name": "Levels.fyi SWE internships",
+        "url": "https://www.levels.fyi/jobs/title/software-engineer/level/internship",
+        "geographies": [
+          "United States",
+          "Canada",
+          "Global"
+        ],
+        "access": "public browsing; some features may require account",
+        "notes": "Software internship search; verify employer term.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://www.levels.fyi/jobs/title/software-engineer/level/internship",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "Levels.fyi internship compensation",
+        "url": "https://www.levels.fyi/internships/",
+        "geographies": [
+          "United States",
+          "Canada",
+          "Global"
+        ],
+        "access": "public",
+        "notes": "Pay and historical internship leads; compensation records are not proof of an opening.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://www.levels.fyi/internships/",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "Simplify Jobs",
+        "url": "https://simplify.jobs/",
+        "geographies": [
+          "United States",
+          "Canada"
+        ],
+        "access": "public browsing; account features",
+        "notes": "Internship discovery and company job profiles.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://simplify.jobs/",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "SWELIST",
+        "url": "https://swelist.com/",
+        "geographies": [
+          "United States",
+          "Canada",
+          "Remote"
+        ],
+        "access": "public",
+        "notes": "Software internship and early-career listing interface.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://swelist.com/",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "WantAnInternship",
+        "url": "https://wantaninternship.com/",
+        "geographies": [
+          "United States",
+          "Canada",
+          "Global"
+        ],
+        "access": "public browsing",
+        "notes": "Internship links and discovery resources.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://wantaninternship.com/",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      }
+    ],
+    "government": [
+      {
+        "name": "USAJOBS students",
+        "url": "https://www.usajobs.gov/Search/Results?k=software%20intern",
+        "geographies": [
+          "United States"
+        ],
+        "access": "public browsing; application account required",
+        "notes": "US government software internships; role-specific eligibility applies.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://www.usajobs.gov/Search/Results?k=software%20intern",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "Government of Canada student jobs",
+        "url": "https://www.canada.ca/en/public-service-commission/jobs/services/recruitment/students.html",
+        "geographies": [
+          "Canada"
+        ],
+        "access": "public browsing; application account required",
+        "notes": "Federal student and co-op recruiting programs; search technical roles.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://www.canada.ca/en/public-service-commission/jobs/services/recruitment/students.html",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      }
+    ],
+    "university_portal": [
+      {
+        "name": "WaterlooWorks",
+        "url": "https://waterlooworks.uwaterloo.ca/",
+        "geographies": [
+          "Canada",
+          "United States"
+        ],
+        "access": "eligible University of Waterloo account",
+        "notes": "School-restricted co-op listings; not ingested or accessed.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://waterlooworks.uwaterloo.ca/",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "UBC CareersOnline",
+        "url": "https://ubc-csm.symplicity.com/students/",
+        "geographies": [
+          "Canada",
+          "United States"
+        ],
+        "access": "eligible UBC account",
+        "notes": "School career portal; not ingested or accessed.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://authentication.ubc.ca/idp/profile/SAML2/Redirect/SSO?execution=e1s1",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "SFU myExperience",
+        "url": "https://myexperience.sfu.ca/",
+        "geographies": [
+          "Canada",
+          "United States"
+        ],
+        "access": "eligible SFU account",
+        "notes": "School career and co-op portal; not ingested or accessed.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://myexperience.sfu.ca/",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "McGill myFuture",
+        "url": "https://myfuture.mcgill.ca/",
+        "geographies": [
+          "Canada",
+          "United States"
+        ],
+        "access": "eligible McGill account",
+        "notes": "School career portal; not ingested or accessed.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://myfuture.mcgill.ca/",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "University of Toronto CLNx",
+        "url": "https://clnx.utoronto.ca/",
+        "geographies": [
+          "Canada",
+          "United States"
+        ],
+        "access": "eligible University of Toronto account",
+        "notes": "School career listings; not ingested or accessed.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://clnx.utoronto.ca/",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "Carleton mySuccess",
+        "url": "https://mysuccess.carleton.ca/",
+        "geographies": [
+          "Canada",
+          "United States"
+        ],
+        "access": "eligible Carleton account",
+        "notes": "School career and co-op listings; not ingested or accessed.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://mysuccess.carleton.ca/",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      }
+    ],
+    "venture_portfolio": [
+      {
+        "name": "Andreessen Horowitz portfolio jobs",
+        "url": "https://jobs.a16z.com/jobs",
+        "geographies": [
+          "United States",
+          "Canada",
+          "Global"
+        ],
+        "access": "public",
+        "notes": "Search portfolio employers for software internships.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://jobs.a16z.com/jobs",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "Sequoia portfolio jobs",
+        "url": "https://jobs.sequoiacap.com/jobs",
+        "geographies": [
+          "United States",
+          "Canada",
+          "Global"
+        ],
+        "access": "public",
+        "notes": "Search portfolio companies and internships.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://jobs.sequoiacap.com/jobs",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "Accel portfolio jobs",
+        "url": "https://jobs.accel.com/jobs",
+        "geographies": [
+          "United States",
+          "Canada",
+          "Global"
+        ],
+        "access": "public",
+        "notes": "Search portfolio companies and internships.",
+        "link_check": {
+          "link_status": "http_error_or_access_blocked",
+          "http_status": 403,
+          "resolved_url": "https://jobs.accel.com/jobs",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "Index Ventures portfolio jobs",
+        "url": "https://www.indexventures.com/startup-jobs/",
+        "geographies": [
+          "United States",
+          "Canada",
+          "Global"
+        ],
+        "access": "public",
+        "notes": "Startup job discovery across Index companies.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://www.indexventures.com/startup-jobs/",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "General Catalyst portfolio jobs",
+        "url": "https://jobs.generalcatalyst.com/jobs",
+        "geographies": [
+          "United States",
+          "Canada",
+          "Global"
+        ],
+        "access": "public",
+        "notes": "Search portfolio companies and internships.",
+        "link_check": {
+          "link_status": "http_error_or_access_blocked",
+          "http_status": 403,
+          "resolved_url": "https://jobs.generalcatalyst.com/jobs",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "Lightspeed portfolio jobs",
+        "url": "https://jobs.lsvp.com/jobs",
+        "geographies": [
+          "United States",
+          "Canada",
+          "Global"
+        ],
+        "access": "public",
+        "notes": "Search portfolio companies and internships.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://jobs.lsvp.com/jobs",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "Greylock portfolio jobs",
+        "url": "https://jobs.greylock.com/jobs",
+        "geographies": [
+          "United States",
+          "Canada",
+          "Global"
+        ],
+        "access": "public",
+        "notes": "Search portfolio companies and internships.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://greylock.com/jobs/portfolio-jobs/",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "Bessemer portfolio jobs",
+        "url": "https://jobs.bvp.com/jobs",
+        "geographies": [
+          "United States",
+          "Canada",
+          "Global"
+        ],
+        "access": "public",
+        "notes": "Search portfolio companies and internships.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://jobs.bvp.com/jobs",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "Kleiner Perkins portfolio jobs",
+        "url": "https://jobs.kleinerperkins.com/jobs",
+        "geographies": [
+          "United States",
+          "Canada",
+          "Global"
+        ],
+        "access": "public",
+        "notes": "Search portfolio companies and internships.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://jobs.kleinerperkins.com/jobs",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "Khosla Ventures portfolio jobs",
+        "url": "https://jobs.khoslaventures.com/jobs",
+        "geographies": [
+          "United States",
+          "Canada",
+          "Global"
+        ],
+        "access": "public",
+        "notes": "Search portfolio companies and internships.",
+        "link_check": {
+          "link_status": "http_error_or_access_blocked",
+          "http_status": 403,
+          "resolved_url": "https://jobs.khoslaventures.com/jobs",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "First Round portfolio jobs",
+        "url": "https://jobs.firstround.com/jobs",
+        "geographies": [
+          "United States",
+          "Canada",
+          "Global"
+        ],
+        "access": "public",
+        "notes": "Search portfolio companies and internships.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://jobs.firstround.com/talent-network/login",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "Insight Partners portfolio jobs",
+        "url": "https://jobs.insightpartners.com/jobs",
+        "geographies": [
+          "United States",
+          "Canada",
+          "Global"
+        ],
+        "access": "public",
+        "notes": "Search portfolio companies and internships.",
+        "link_check": {
+          "link_status": "http_error_or_access_blocked",
+          "http_status": 403,
+          "resolved_url": "https://jobs.insightpartners.com/jobs",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "Techstars portfolio jobs",
+        "url": "https://jobs.techstars.com/jobs",
+        "geographies": [
+          "United States",
+          "Canada",
+          "Global"
+        ],
+        "access": "public",
+        "notes": "Search accelerator companies and internships.",
+        "link_check": {
+          "link_status": "http_error_or_access_blocked",
+          "http_status": 403,
+          "resolved_url": "https://jobs.techstars.com/jobs",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "Initialized portfolio jobs",
+        "url": "https://jobs.initialized.com/jobs",
+        "geographies": [
+          "United States",
+          "Canada",
+          "Global"
+        ],
+        "access": "public",
+        "notes": "Search portfolio companies and internships.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://jobs.initialized.com/jobs",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "Radical Ventures portfolio companies",
+        "url": "https://radical.vc/companies/",
+        "geographies": [
+          "Canada",
+          "United States",
+          "Global"
+        ],
+        "access": "public",
+        "notes": "Portfolio directory for discovering AI employers; follow each company careers page.",
+        "link_check": {
+          "link_status": "http_error_or_access_blocked",
+          "http_status": 403,
+          "resolved_url": "https://radical.vc/companies/",
+          "checked_at": "2026-09-25T00:44:27+00:00"
+        }
+      }
+    ],
+    "internship_program": [
+      {
+        "name": "Kleiner Perkins Fellows",
+        "url": "https://www.kleinerperkins.com/fellows/",
+        "geographies": [
+          "United States"
+        ],
+        "access": "public information; application cycle dependent",
+        "notes": "Fellowship discovery; confirm current cycle and engineering eligibility.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://www.kleinerperkins.com/fellows/",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      }
+    ],
+    "applicant_tracking_system": [
+      {
+        "name": "Greenhouse public job boards",
+        "url": "https://developers.greenhouse.io/job-board.html",
+        "geographies": [
+          "Global"
+        ],
+        "access": "public employer job board APIs",
+        "notes": "Employer-authoritative postings; boards-api.greenhouse.io/v1/boards/{board}/jobs.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://docs.greenhouse.io/job-board.html",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "Lever public job boards",
+        "url": "https://github.com/lever/postings-api",
+        "geographies": [
+          "Global"
+        ],
+        "access": "public employer postings API",
+        "notes": "Employer-authoritative postings; api.lever.co/v0/postings/{company}?mode=json.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://github.com/lever/postings-api",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "Ashby public job boards",
+        "url": "https://developers.ashbyhq.com/docs/public-job-posting-api",
+        "geographies": [
+          "Global"
+        ],
+        "access": "public employer job posting API",
+        "notes": "Employer-authoritative postings; api.ashbyhq.com/posting-api/job-board/{board}.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://developers.ashbyhq.com/docs/public-job-posting-api",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      },
+      {
+        "name": "Workday employer career sites",
+        "url": "https://www.workday.com/en-us/products/talent-management/talent-acquisition.html",
+        "geographies": [
+          "Global"
+        ],
+        "access": "public employer pages; interactive site requirements vary",
+        "notes": "Common platform for large employers; use the specific employer career URL in company records.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://www.workday.com/en-us/products/talent-management/talent-acquisition.html",
+          "checked_at": "2026-09-25T00:44:27+00:00"
+        }
+      },
+      {
+        "name": "SmartRecruiters employer career sites",
+        "url": "https://jobs.smartrecruiters.com/",
+        "geographies": [
+          "Global"
+        ],
+        "access": "public employer pages",
+        "notes": "Another employer ATS; discover jobs from employer career pages.",
+        "link_check": {
+          "link_status": "reachable",
+          "http_status": 200,
+          "resolved_url": "https://jobs.smartrecruiters.com/",
+          "checked_at": "2026-09-25T00:36:37+00:00"
+        }
+      }
+    ]
+  }
+}
