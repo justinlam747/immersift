@@ -60,6 +60,22 @@ describe('director backend', () => {
     await vi.waitFor(async () => expect((await director.get(proposal.id)).status).toBe('ready'));
     expect(create).toHaveBeenCalledTimes(1);
   });
+  it('passes the named Human to YOLO planning and binds an omitted motion target to that custom ID', async () => {
+    const store = new FileStore(directory); await store.init();
+    const provider = mockProviders(store), body = input();
+    body.text = 'make the human dance'; body.yolo = true;
+    body.project.objects[0].id = 'custom-human'; body.project.objects[0].name = 'Human';
+    const plan = vi.fn(async (): Promise<import('../src/core/director').DirectorResponse> => ({ kind: 'proposal', message: 'Make Human dance.', actions: [{ kind: 'generate_motion', prompt: 'Dance', start: 0, duration: 2 }] }));
+    provider.director = plan;
+    const create = vi.fn(async (project: Project, args: { id: string; prompt: string; duration: number; objectId?: string }) => ({ ...args, project, projectId: project.id, status: 'completed' as const, createdAt: '', model: 'fal-ai/hunyuan-motion' as const, baseSignature: sceneSignature(project), animation: wave }));
+    const director = new Director(store, provider, { create, get: async () => { throw new Error('Not needed'); } });
+    const proposal = (await director.turn(body)).proposal!;
+    expect(plan).toHaveBeenCalledWith(expect.objectContaining({ context: expect.objectContaining({ objectId: 'custom-human' }) }));
+    expect(proposal.actions[0]).toMatchObject({ objectId: 'custom-human' }); expect(create).not.toHaveBeenCalled();
+    await director.decide(proposal.id, decision(proposal, body.project));
+    await vi.waitFor(async () => expect((await director.get(proposal.id)).status).toBe('ready'));
+    expect(create).toHaveBeenCalledWith(body.project, expect.objectContaining({ objectId: 'custom-human' }));
+  });
   it('cancels a running generation without applying its late result', async () => {
     const store = new FileStore(directory); await store.init(); const provider = mockProviders(store);
     provider.director = async () => ({ kind: 'proposal', message: 'Wave.', actions: [{ kind: 'generate_motion', prompt: 'Wave', start: 0, duration: 2 }] });

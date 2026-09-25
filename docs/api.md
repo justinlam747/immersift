@@ -84,6 +84,8 @@ When `project.demo` is true, Director checks the deterministic classroom intent 
 
 `generate_motion` accepts `{objectId?,prompt,start,duration,replaceClipId?}`. The target may be a character generated earlier in the same plan or an existing visible humanoid. `pose_character` takes `{objectId,time,joints:[{target,rotation}]}` and edits only the named joint keys inside the active block or manual tracks, preserving unrelated motion and velocity timing. `animate` creates or replaces blocks using canonical joint IDs from `humanoidControls`; scene context includes each humanoid's `jointPose` at the playhead and optional selected `jointId`.
 
+The Director target picker supplies `context.objectId` independently of viewport gizmo visibility. YOLO human requests resolve a compatible selected character, then a matching name, then a visible humanoid in scene order. Missing or invalid motion target IDs are resolved before proposal validation and approval; ambiguous normal requests ask for the picker. Names are labels, never substitutes for actual object IDs. Existing valid action targets and characters generated earlier in a plan are preserved.
+
 Execution responses keep model results in `generatedObjects[actionIndex] = {modelAssetId,referenceAssetIds}` and performances in `animations[actionIndex]`. `preparation` identifies the active action and stage (`object-concept`, `object-mesh`, `character`, `rig`, `motion`). Private job IDs are persisted before submission, retained through retries and refresh, and omitted from responses. Generation does not overwrite a saved project or apply a partial scene. Cancellation prevents later submissions and application; known character jobs resume recoverable failures without paying for completed stages again.
 
 ## Proposals

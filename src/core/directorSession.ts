@@ -2,18 +2,19 @@ import { useSyncExternalStore } from 'react';
 import { z } from 'zod';
 import { api } from './api';
 import { studio } from './store';
-import { uid } from './project';
+import { hasTarget, uid } from './project';
 import { sceneSignature } from './proposals';
 import { prepareDirectorActions, directorSceneContext, explicitDirectorDecision, type DirectorContext, type DirectorExecution, type DirectorMessage, type DirectorProposal, type DirectorTurn } from './director';
 import { captureDirectorFrame } from '../scene/directorCapture';
 import { DirectorVoice, type VoiceEvent, type VoiceStatus } from './directorVoice';
 
 interface ChatMessage extends DirectorMessage { id: string }
-interface DirectorState { messages: ChatMessage[]; proposal: DirectorProposal | null; execution: DirectorExecution | null; busy: boolean; error: string; voice: VoiceStatus; microphoneMuted: boolean; needsReview: boolean; yolo: boolean }
+interface DirectorState { messages: ChatMessage[]; proposal: DirectorProposal | null; execution: DirectorExecution | null; busy: boolean; error: string; voice: VoiceStatus; microphoneMuted: boolean; needsReview: boolean; yolo: boolean; targetObjectId: string | null }
 const RECOVERY = 'composition-director-execution';
 export class DirectorSession {
   readonly id: string;
-  private state: DirectorState = { messages: [], proposal: null, execution: null, busy: false, error: '', voice: 'off', microphoneMuted: false, needsReview: false, yolo: false };
+  private state: DirectorState = { messages: [], proposal: null, execution: null, busy: false, error: '', voice: 'off', microphoneMuted: false, needsReview: false, yolo: false, targetObjectId: null };
+  private lastRequest?: string;
   private listeners = new Set<() => void>();
   private voice?: DirectorVoice;
   private voiceEpoch = 0;
@@ -51,6 +52,12 @@ export class DirectorSession {
   private message(role: DirectorMessage['role'], text: string) { this.update({ messages: [...this.state.messages, { id: uid(), role, text }].slice(-100) }); }
   private reply(text: string) { this.message('assistant', text); }
   setYolo = (yolo: boolean) => { this.update({ yolo }); this.voiceUpdate(); };
+  setTarget = (targetObjectId: string | null) => { this.update({ targetObjectId }); this.voiceUpdate(); };
+  useTarget = async () => {
+    const text = this.lastRequest ?? this.state.proposal?.summary;
+    if (!text || this.state.busy || this.state.execution?.status === 'running') return;
+    try { await this.plan(text); } catch { /* The session displays planning errors. */ }
+  };
   clearError = () => this.update({ error: '' });
   clear = () => {
     if (this.state.busy) return;
@@ -60,6 +67,7 @@ export class DirectorSession {
     }
     this.stopVoice(); this.abort?.abort(); this.abort = undefined; clearTimeout(this.poll); this.poll = undefined;
     this.requestRevision++; this.voiceInputRevision++; this.autoApply = false; this.pendingTool = undefined;
+    this.lastRequest = undefined;
     this.cancelledTools.clear(); this.voiceApprovals.clear();
     try { localStorage.removeItem(RECOVERY); } catch { /* Recovery storage is optional. */ }
     studio.patch({ preview: null, directorPreviewPlacement: null, directorPicking: false });
@@ -82,7 +90,11 @@ export class DirectorSession {
   }
   private context(): DirectorContext {
     const current = this.current();
-    return { objectId: current.selectionActive ? current.objectId : null, jointId: current.selectionActive ? current.selected : undefined, clipId: current.selectedClip, time: current.time, placement: current.directorPlacement };
+    const target = this.state.targetObjectId;
+    const objectId = target && hasTarget(current.project, target)
+      ? target : current.selectionActive || current.selectedClip ? current.objectId : null;
+    const clipId = current.project.clips?.find(clip => clip.id === current.selectedClip && clip.objectId === objectId)?.id ?? null;
+    return { objectId, jointId: current.selectionActive && current.objectId === objectId ? current.selected : undefined, clipId, time: current.time, placement: current.directorPlacement };
   }
   private input(text: string) {
     const current = this.current(), frame = captureDirectorFrame();
@@ -125,11 +137,13 @@ export class DirectorSession {
   private async requestPlan(text: string, yolo: boolean): Promise<DirectorTurn> {
     if (this.state.busy) throw new Error('Wait for the current director response before sending another request.');
     this.requestRevision++;
+    this.lastRequest = text;
     this.update({ busy: true, error: '' }); const controller = new AbortController(); this.abort = controller;
     try {
       const result = await api.directorTurn(this.input(text), controller.signal);
       if (controller.signal.aborted || !this.active || studio.get().project.id !== this.projectId) return { message: 'Request stopped.' };
       if (result.proposal) { studio.patch({ preview: null }); this.update({ proposal: result.proposal, execution: null, needsReview: false }); }
+      else if (this.state.execution && ['applied', 'cancelled'].includes(this.state.execution.status)) this.update({ proposal: null, execution: null, needsReview: false });
       if (!(yolo && result.proposal) && !this.voice) this.reply(result.message);
       this.voiceUpdate(); return result;
     } catch (error) {

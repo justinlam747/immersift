@@ -21,6 +21,12 @@ export function mockProviders(store: FileStore): Providers {
     async objectModel() { return modelFixture(true); },
     async director(input) {
       if (input.text === 'FAIL_DIRECTOR_TEST') throw new AppError(502, 'MOCK_FAILURE', 'Test director failed.');
+      if (input.text === 'make the human dance' || input.text === 'Make someone dance') {
+        const target = input.project.objects.find(object => object.id === input.context.objectId && !object.hidden && object.kind === 'humanoid');
+        if (!target) return { kind: 'message', message: 'Choose a character in Target object, then use it for this request.' };
+        return { kind: 'proposal', message: `Make ${target.name} dance for two seconds.`, actions: [{ kind: 'animate', objectId: target.id, name: 'Dance', start: 0, duration: 2,
+          tracks: [{ target: 'arm.L', channel: 'rotation', keys: [{ time: 0, value: [0, 0, 0], ease: 'linear' }, { time: 2, value: [0, 0, 70], ease: 'linear' }] }] }] };
+      }
       if (input.text === 'Bend the generated astronaut right elbow at one second') return { kind: 'proposal', message: 'Bend only the astronaut’s right elbow at one second, keeping the rest of the take.', actions: [
         { kind: 'pose_character', objectId: 'director-actor', time: 1, joints: [{ target: 'forearm.R', rotation: [-60, 0, 0] }] },
       ] };

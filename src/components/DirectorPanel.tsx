@@ -4,6 +4,7 @@ import { studio, useStudio } from '../core/store';
 import { directorSession, useDirector } from '../core/directorSession';
 import { sceneSignature } from '../core/proposals';
 import { api, type Capabilities } from '../core/api';
+import { CAMERA_ID, hasTarget } from '../core/project';
 import './director.css';
 
 export default function DirectorPanel({ open, active, onOpen, onClose }: { open: boolean; active: boolean; onOpen: () => void; onClose: () => void }) {
@@ -22,6 +23,8 @@ export default function DirectorPanel({ open, active, onOpen, onClose }: { open:
   const pending = proposal && !['applied', 'cancelled'].includes(proposal.status);
   const stale = pending && (state.needsReview || proposal.baseSignature !== signature);
   const working = execution?.status === 'running';
+  const objects = editor.project.objects.filter(object => !object.hidden);
+  const targetId = state.targetObjectId && hasTarget(editor.project, state.targetObjectId) ? state.targetObjectId : '';
   const voiceOn = state.voice !== 'off', micOn = voiceOn && !state.microphoneMuted, speechLocked = state.voice === 'speaking';
   const canPreview = pending && !stale && !working && proposal.actions.every((action, index) => action.kind === 'generate_motion' ? !!execution?.animations[index] : action.kind === 'generate_object' || action.kind === 'generate_character' ? !!execution?.generatedObjects?.[index] : true);
   async function send(value = text) {
@@ -37,6 +40,7 @@ export default function DirectorPanel({ open, active, onOpen, onClose }: { open:
   return <aside className="assistant-panel director-panel" aria-label="Director">
     <div className="panel-heading"><div><span className="eyebrow"><Sparkles size={12} />{editor.project.demo ? 'Demo cache' : 'Gemini'}</span><h2>Director</h2></div><div className="director-heading-actions"><button className="icon-button" aria-label="Clear director chat" title="Clear conversation and pending proposal" disabled={state.busy || (!state.messages.length && !proposal && !execution && !state.error && !voiceOn)} onClick={() => { setText(''); session.clear(); input.current?.focus(); }}><Trash2 size={16} /></button><button className="icon-button" aria-label="Minimize director" onClick={onClose}><Minus size={18} /></button><button className="icon-button" aria-label="Close director" onClick={() => { session.stopVoice(); studio.patch({ preview: null, directorPicking: false }); onClose(); }}><X size={19} /></button></div></div>
     <label className="director-yolo"><input type="checkbox" checked={state.yolo} onChange={event => session.setYolo(event.target.checked)} /> YOLO mode <span>Apply requests without approval</span></label>
+    <div className="director-target"><label>Target object<select aria-label="Director target object" value={targetId} disabled={state.busy || working || speechLocked} onChange={event => session.setTarget(event.target.value || null)}><option value="">Automatic — match the request</option>{objects.map(object => <option key={object.id} value={object.id}>{object.name}{object.kind === 'humanoid' ? ' · Character' : ' · Object'}</option>)}{editor.project.camera && <option value={CAMERA_ID}>Shot camera</option>}</select></label>{targetId && state.messages.length > 0 && !working && execution?.status !== 'applied' && <button type="button" className="button secondary" disabled={state.busy || speechLocked} onClick={() => void session.useTarget()}>Use for this request</button>}</div>
     <div className="director-context"><button className={editor.directorPicking ? 'is-picking' : ''} onClick={pick} disabled={editor.exporting || editor.phoneControl}><MapPin size={14} />{editor.directorPicking ? 'Click the floor...' : editor.directorPlacement ? 'Placement point set' : 'Pick placement point'}</button>{editor.directorPlacement && <button aria-label="Clear placement point" onClick={() => studio.patch({ directorPlacement: null, directorPicking: false })}><X size={13} /></button>}</div>
     <div className="director-messages" ref={messages} role="log" aria-label="Director conversation" aria-live="polite">
       {!state.messages.length && <div className="director-welcome"><h3>What are we making?</h3><p>{state.yolo ? 'YOLO is on: I will apply your requests directly.' : 'Build the scene, direct a performance, or find the right shot. I will check the plan with you before changing anything.'}</p><div className="director-examples">{['Add a desk here', 'Make the character wave', 'Frame the character with the camera'].map(prompt => <button key={prompt} onClick={() => { setText(prompt); input.current?.focus(); }}>{prompt}<CornerDownLeft size={13} /></button>)}</div></div>}

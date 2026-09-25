@@ -54,7 +54,7 @@
 .director-placement-hint { position: absolute; z-index: 25; top: 60px; left: 50%; transform: translateX(-50%); padding: 10px 14px; border-radius: 10px; background: #fffdf4; border: 1px solid #ded3bf; box-shadow: 0 3px 18px #433b2510; font-size: 11px; white-space: nowrap; }
 .director-placement-hint button { border: 0; background: transparent; margin-left: 10px; font-size: 10px; text-decoration: underline; color: #8e7750; }
 @media (max-width: 1050px) { .assistant-panel.director-panel { width: 320px; flex-basis: 320px; } }
-@media (max-width: 700px) { .assistant-panel.director-panel { width: 100%; max-height: 65dvh; height: 65dvh; padding: 14px 18px; } .director-welcome { padding-top: 4px; } .director-examples { margin-top: 10px; } .director-dock { top: 70px; right: 10px; } }
+@media (max-width: 700px) { .assistant-panel.director-panel { width: 100%; max-height: 65dvh; height: 65dvh; padding: 14px 18px; overflow-y: auto; } .director-welcome { padding-top: 4px; } .director-examples { margin-top: 10px; } .director-dock { top: 70px; right: 10px; } }
 
 .director-yolo { display: grid; grid-template-columns: 18px minmax(0, 1fr); column-gap: 8px; row-gap: 3px; align-items: center; font-size: 11px; font-weight: 650; color: var(--text); margin-bottom: 18px; cursor: pointer; }
 .director-yolo input { grid-row: 1 / span 2; width: 16px; height: 16px; margin: 0; accent-color: var(--text); }
