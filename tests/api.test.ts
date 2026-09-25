@@ -106,23 +106,37 @@ describe('server contracts and file persistence', () => {
     await request(context.app).post('/api/jobs').send(body).expect(409);
     expect(submits.mock.calls.filter(([job]) => job.id === id)).toHaveLength(1);
   });
-  it('rejects unsupported draft lengths and excess references before any paid submission', async () => {
-    const guide = await context.store.asset(Buffer.from('draft-guide'), 'video/mp4', 'guide', { duration: 6 });
-    const project = makeProject(); project.duration = 6;
-    project.generation = { guideAssetId: guide.id, sourceSignature: sceneSignature(project), videoModel: 'ltx-draft', videoResolution: '480p' };
+  it('rejects unsupported lengths and excess references before any paid submission', async () => {
+    const guide = await context.store.asset(Buffer.from('short-guide'), 'video/mp4', 'guide', { duration: 3 });
+    const project = makeProject(); project.duration = 3;
+    project.generation = { guideAssetId: guide.id, sourceSignature: sceneSignature(project), videoModel: 'seedance-fast', videoResolution: '480p' };
     const durationId = uid();
     const result = await request(context.app).post('/api/jobs').send({ id: durationId, project, prompt: 'Draft', mode: 'live' }).expect(400);
     expect(result.body.error.code).toBe('VIDEO_DURATION');
     project.duration = 5;
     const validGuide = await context.store.asset(Buffer.from('five-second-draft-guide'), 'video/mp4', 'guide', { duration: 5 });
-    const references = await Promise.all(Array.from({ length: 3 }, (_, index) => context.store.asset(Buffer.concat([referencePng, Buffer.from(String(index))]), 'image/png', 'reference')));
-    project.generation = { ...project.generation, guideAssetId: validGuide.id, sourceSignature: sceneSignature(project), referenceAssetIds: references.map(asset => asset.id) };
+    const references = await Promise.all(Array.from({ length: 10 }, (_, index) => context.store.asset(Buffer.concat([referencePng, Buffer.from(String(index))]), 'image/png', 'reference')));
+    project.objects[0].referenceAssetIds = [references[0].id];
+    project.generation = { ...project.generation, guideAssetId: validGuide.id, sourceSignature: sceneSignature(project), referenceAssetIds: references.slice(1).map(asset => asset.id) };
     const referencesId = uid();
     const excess = await request(context.app).post('/api/jobs').send({ id: referencesId, project, prompt: 'Draft', mode: 'live' }).expect(400);
     expect(excess.body.error.code).toBe('REFERENCE_LIMIT');
     expect(submits.mock.calls.filter(([job]) => [durationId, referencesId].includes(job.id))).toHaveLength(0);
     await request(context.app).get(`/api/jobs/${durationId}`).expect(404);
     await request(context.app).get(`/api/jobs/${referencesId}`).expect(404);
+  });
+  it('migrates saved LTX projects without losing their video, and new requests use Seedance', async () => {
+    const project = makeProject(), id = uid();
+    const guide = await context.store.asset(Buffer.from('ltx-legacy-guide'), 'video/mp4', 'guide', { duration: 5 });
+    const output = await context.store.asset(Buffer.from('ltx-legacy-output'), 'video/mp4', 'output');
+    const legacy = { ...project, generation: { guideAssetId: guide.id, sourceSignature: sceneSignature(project), videoModel: 'ltx-draft', videoResolution: '480p', jobId: uid(), outputAssetId: output.id } };
+    const saved = await request(context.app).put(`/api/projects/${project.id}`).send(legacy).expect(200);
+    expect(saved.body.generation).toMatchObject({ videoModel: 'seedance-fast', jobId: legacy.generation.jobId, outputAssetId: output.id });
+    await request(context.app).post('/api/jobs').send({ id, project: legacy, prompt: 'Regenerate', mode: 'live' }).expect(202);
+    await expect.poll(() => submits.mock.calls.filter(([job]) => job.id === id).length).toBe(1);
+    const [job] = submits.mock.calls.find(([job]) => job.id === id)!;
+    expect(job.model).toBe('bytedance/seedance-2.0/fast/reference-to-video');
+    await request(context.app).get(`/api/assets/${output.id}/file`).expect(200);
   });
   it('migrates retired model selections, preserves finished video and does not poll retired jobs', async () => {
     const guide = await context.store.asset(Buffer.from('legacy-guide'), 'video/mp4', 'guide', { duration: 5 });
@@ -141,7 +155,7 @@ describe('server contracts and file persistence', () => {
     await request(context.app).put(`/api/projects/${project.id}`).send({ ...invalid, generation: { ...invalid.generation, videoResolution: '1080p' } }).expect(400);
   });
   it('reports provider failure without substituting output and resumes queued jobs after restart', async () => {
-    const assets = await context.store.list<{ id: string; role: string }>('assets'), guide = assets.find(a => a.role === 'guide')!;
+    const guide = await context.store.asset(Buffer.from('provider-failure-guide'), 'video/mp4', 'guide', { duration: 5 });
     const project = makeProject(); project.generation = { guideAssetId: guide.id, sourceSignature: sceneSignature(project) };
     const id = uid();
     await request(context.app).post('/api/jobs').send({ id, project, prompt: 'FAIL_TEST', mode: 'live' }).expect(202);

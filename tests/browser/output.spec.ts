@@ -351,11 +351,11 @@ test('Seedance speed tiers and resolution persist and are sent with the paid req
   await page.getByRole('button', { name: 'Continue to generation' }).click();
   const models = page.getByRole('combobox', { name: 'Video model' }), resolution = page.getByRole('combobox', { name: 'Video resolution' });
   await expect(models).toHaveValue('seedance-fast'); await expect(resolution).toHaveValue('480p');
-  await expect(models.locator('option')).toHaveCount(4);
+  await expect(models.locator('option')).toHaveCount(3);
   await expect(models).toContainText('Lower latency'); await expect(models).toContainText('Lightweight');
   const cost = page.getByRole('region', { name: 'Estimated video cost' });
   await expect(cost).toContainText('$0.65 USD');
-  await expect(models).toContainText('LTX Distilled'); await expect(models).toContainText('$0.04 USD');
+  await expect(models).not.toContainText('LTX');
   await models.selectOption('seedance-mini'); await resolution.selectOption('720p');
   await expect(cost).toContainText('$1.24 USD');
   await page.reload(); await waitForGuide(page);
@@ -374,49 +374,90 @@ test('Seedance speed tiers and resolution persist and are sent with the paid req
   await expect(cost).toContainText('$0.58 USD');
 });
 
-test('budget draft selection shows cost on mobile, preserves frame pairs, and downloads the result', async ({ page }) => {
+async function completedVideo(page: Page, withImages = false) {
   await openOutput(page); await waitForGuide(page);
-  await page.getByRole('textbox', { name: 'Video instructions' }).fill('A quick watercolor motion draft');
-  await page.getByRole('button', { name: 'Generate images', exact: true }).click();
-  await page.getByRole('button', { name: 'Use image 1 as baseline', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Video instructions' }).fill('Follow the scene in warm daylight');
+  if (withImages) {
+    await page.getByRole('button', { name: 'Generate images', exact: true }).click();
+    await page.getByRole('button', { name: 'Use image 1 as baseline', exact: true }).click();
+  }
   await page.getByRole('button', { name: 'Continue to generation' }).click();
-  await page.getByRole('combobox', { name: 'Video model' }).selectOption('ltx-draft');
-  const cost = page.getByRole('region', { name: 'Estimated video cost' });
-  await expect(cost).toContainText('$0.04 USD');
-  await page.getByRole('combobox', { name: 'Video resolution' }).selectOption('720p');
-  await expect(cost).toContainText('$0.04 USD');
-  await page.screenshot({ path: 'test-results/video-cost-desktop.png', fullPage: true });
+  await page.getByRole('combobox', { name: 'Video model' }).selectOption('seedance-mini');
+  await page.getByRole('button', { name: 'Generate with Seedance' }).click();
+  await expect(page.getByRole('link', { name: 'Download video', exact: true })).toBeVisible({ timeout: 15000 });
+}
+
+test('regenerate reuses settings after reload and keeps the previous video during a single new request', async ({ page }) => {
+  await completedVideo(page, true);
+  const original = await scene(page);
+  await page.reload();
+  const regenerate = page.getByRole('button', { name: /^Regenerate video/ });
+  await expect(regenerate).toBeEnabled();
+  await expect(regenerate).toContainText('$0.58 USD');
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const submitted: any[] = [];
+  await page.route('**/api/jobs', async route => { submitted.push(route.request().postDataJSON()); await held; await route.continue(); });
+  await regenerate.evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
+  await expect.poll(() => submitted.length).toBe(1);
+  expect(submitted[0].id).not.toBe(original.generation.jobId);
+  expect(submitted[0].prompt).toBe(original.generation.instructions);
+  expect(submitted[0].project.generation).toMatchObject({ guideAssetId: original.generation.guideAssetId, baselineAssetId: original.generation.baselineAssetId, videoModel: 'seedance-mini', videoResolution: '480p' });
+  await expect(regenerate).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Edit settings', exact: true })).toBeDisabled();
+  await expect(page.getByRole('link', { name: 'Download video', exact: true })).toHaveAttribute('href', new RegExp(original.generation.outputAssetId));
+  await expect(page.getByText('Your previous video', { exact: true })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await page.screenshot({ path: 'test-results/video-cost-mobile.png', fullPage: true });
-  const sending = page.waitForRequest(request => request.url().endsWith('/api/jobs') && request.method() === 'POST');
-  await page.getByRole('button', { name: 'Generate with LTX Distilled' }).click();
-  expect((await sending).postDataJSON().project.generation).toMatchObject({ videoModel: 'ltx-draft', videoResolution: '720p' });
-  await expect(page.getByRole('link', { name: 'Download video', exact: true })).toBeVisible({ timeout: 15000 });
-  await expect(cost).toContainText('Estimate at submission'); await expect(cost).toContainText('$0.04 USD');
-  await expect(page.getByRole('combobox', { name: 'Video model' })).not.toContainText('$');
+  await page.screenshot({ path: 'test-results-video-regenerate/regenerate-mobile.png', fullPage: true });
+  release();
+  await expect(page.getByRole('region', { name: 'Generation status' })).toContainText('Video ready', { timeout: 15000 });
+  await expect(regenerate).toBeEnabled();
+  expect(submitted).toHaveLength(1);
+  expect((await scene(page)).generation.jobId).toBe(submitted[0].id);
+});
+
+test('failed regeneration keeps the previous download and stale guides cannot regenerate', async ({ page }) => {
+  await completedVideo(page);
+  const original = await scene(page);
+  await page.route('**/api/jobs', route => route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ error: { code: 'REJECTED', message: 'Test regeneration rejected' } }) }));
+  const regenerate = page.getByRole('button', { name: /^Regenerate video/ });
+  await regenerate.click();
+  await expect(page.getByRole('alert')).toContainText('Test regeneration rejected');
+  await expect(page.getByRole('link', { name: 'Download video', exact: true })).toHaveAttribute('href', new RegExp(original.generation.outputAssetId));
+  await expect(regenerate).toBeEnabled();
+  await page.getByRole('button', { name: 'Back to editor' }).click();
+  await page.evaluate(async () => { const module = '/src/core/store.ts'; (await import(module)).studio.duration(6); });
+  await clickOutput(page);
+  await expect(regenerate).toBeDisabled();
+  await expect(page.getByText('The scene changed. Edit settings to prepare a new motion guide.')).toBeVisible();
+});
+
+test('removed LTX selections preserve saved results and use Seedance for new requests', async ({ page }) => {
+  await completedVideo(page);
+  await page.route('**/api/jobs/*', async route => {
+    const response = await route.fetch(), job = await response.json();
+    await route.fulfill({ response, json: { ...job, videoModel: 'ltx-draft', costEstimate: { currency: 'USD', totalUsd: .04, outputUsd: .04, guideUsd: 0, pricingCheckedAt: '2026-09-25' } } });
+  });
+  await page.evaluate(async () => {
+    const module = '/src/core/store.ts'; const { studio } = await import(module);
+    studio.generation({ ...studio.get().project.generation, videoModel: 'ltx-draft' }); studio.persistNow();
+  });
+  await page.reload();
+  const models = page.getByRole('combobox', { name: 'Video model' });
+  await expect(models).toHaveValue('seedance-fast'); await expect(models.locator('option')).toHaveCount(3);
+  await expect(models).not.toContainText('LTX');
+  await expect(page.getByText('This saved request used a removed model.', { exact: false })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Estimated video cost' })).toContainText('$0.04 USD');
+  await expect(page.getByRole('button', { name: /^Regenerate video/ })).toBeEnabled();
+  await expect(page.getByRole('button', { name: /^Regenerate video/ })).toContainText('$0.65 USD');
   await page.evaluate(async () => {
     const module = '/src/core/store.ts'; const { studio } = await import(module);
     const { jobId: _jobId, ...generation } = studio.get().project.generation;
     studio.generation(generation); studio.persistNow();
   });
   await page.reload();
-  await expect(cost).toContainText('Not recorded');
+  await expect(page.getByRole('region', { name: 'Estimated video cost' })).toContainText('Not recorded');
   await expect(page.getByRole('link', { name: 'Download video', exact: true })).toBeVisible();
-});
-
-test('draft limits block unsupported requests and another model restores generation', async ({ page }) => {
-  await page.goto('/#editor');
-  await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
-  await page.evaluate(async () => { const module = '/src/core/store.ts'; const { studio } = await import(module); studio.duration(6); });
-  await clickOutput(page); await waitForGuide(page);
-  await page.getByRole('textbox', { name: 'Video instructions' }).fill('Follow the motion');
-  await page.getByRole('button', { name: 'Continue to generation' }).click();
-  const models = page.getByRole('combobox', { name: 'Video model' });
-  await models.selectOption('ltx-draft');
-  await expect(page.getByRole('button', { name: 'Generate with LTX Distilled' })).toBeDisabled();
-  await expect(page.getByText('LTX Distilled needs a whole duration of 2–5 seconds.', { exact: false })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Estimated video cost' })).toContainText('Unavailable');
-  await models.selectOption('seedance-mini');
-  await expect(page.getByRole('button', { name: 'Generate with Seedance' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: /^Regenerate video/ })).toBeEnabled();
 });
