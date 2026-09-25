@@ -38,7 +38,9 @@ test('edits, uploads, saves, reloads and reuses a character appearance independe
   await page.screenshot({ path: 'test-results/humanoid-appearance.png' });
   await page.evaluate(async () => { const path = '/src/core/store.ts'; const { studio } = await import(path); studio.selectObject('humanoid'); studio.removeObject(); });
   await page.getByRole('button', { name: 'Objects', exact: true }).click();
-  await page.locator('.library-item').filter({ hasText: 'Mannequin' }).getByRole('button', { name: 'Spawn', exact: true }).last().click();
+  await page.getByLabel('Objects section', { exact: true }).selectOption('library');
+  await page.getByLabel('Saved object', { exact: true }).selectOption({ label: 'Mannequin' });
+  await page.getByRole('button', { name: 'Add to scene', exact: true }).click();
   expect((await project(page)).objects.at(-1).appearance).toEqual(textured);
   await page.getByRole('button', { name: 'Reset appearance', exact: true }).click();
   expect((await project(page)).objects.at(-1).appearance).toBeUndefined();

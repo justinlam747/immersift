@@ -1,0 +1,45 @@
+.assistant-panel.objects-panel { padding: 0; gap: 0; overflow: hidden; }
+.assistant-panel.objects-panel > .panel-heading { position: static; margin: 0; padding: 62px 20px 18px; flex-shrink: 0; }
+.objects-panel .panel-heading h2 { font-size: 16px; letter-spacing: -.4px; }
+.objects-preview { flex-shrink: 0; margin: 0 20px; border: 1px solid var(--line); border-radius: 18px; overflow: hidden; background: var(--bg); }
+.objects-preview-heading { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px 0; color: var(--muted); font-size: 10px; }
+.objects-preview-content { position: relative; aspect-ratio: 4 / 3; }
+.objects-preview .object-model-preview { height: 100%; border-radius: 0; }
+.objects-preview .object-model-preview > div { height: 100%; aspect-ratio: auto; }
+.objects-preview .concept-image { display: block; width: 100%; height: 100%; max-height: none; object-fit: contain; border: 0; border-radius: 0; }
+.objects-preview-empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 20px; color: var(--muted); text-align: center; font-size: 11px; overflow-wrap: anywhere; }
+.objects-preview-empty svg { color: var(--faint); }
+.objects-panel .objects-section-select { flex-shrink: 0; padding: 18px 20px; }
+.objects-panel .objects-section-select select { font-weight: 650; color: var(--text); }
+.objects-content { min-height: 0; flex: 1; overflow-y: auto; padding: 0 20px 24px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.objects-content > [hidden] { display: none; }
+.objects-scene, .objects-library { display: flex; flex-direction: column; gap: 20px; }
+.objects-panel .field-label { gap: 8px; }
+.objects-panel .field-label input, .objects-panel .field-label select, .objects-panel .field-label textarea { background: var(--panel); min-height: 40px; padding: 10px 12px; font-size: 11px; line-height: 1.5; }
+.objects-edit { min-width: 0; padding: 0; margin: 0; border: 0; display: flex; flex-direction: column; gap: 18px; }
+.objects-selection-meta { display: flex; align-items: center; justify-content: space-between; color: var(--muted); font-size: 10px; }
+.objects-panel .dimension-fields { gap: 10px; }
+.objects-panel .dimension-fields label { position: relative; gap: 8px; }
+.objects-panel .dimension-fields input { width: 100%; min-height: 40px; border-radius: 12px; padding: 10px 20px 10px 10px; background: var(--panel); font-size: 11px; }
+.objects-panel .dimension-fields small { position: absolute; right: 10px; bottom: 13px; pointer-events: none; }
+.objects-edit-actions { display: flex; align-items: center; gap: 8px; }
+.objects-edit-actions .button { flex: 1; }
+.objects-edit-actions .icon-button { min-width: 40px; height: 40px; border: 1px solid var(--line); border-radius: 12px; }
+.objects-save { align-self: flex-start; display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 0; color: var(--muted); font-size: 11px; }
+.objects-save:hover { color: var(--text); }
+.objects-add { display: flex; align-items: end; gap: 10px; padding-top: 20px; border-top: 1px solid var(--line); }
+.objects-add .field-label { flex: 1; min-width: 0; }
+.objects-add .button { flex-shrink: 0; }
+.objects-panel .button { min-height: 40px; padding: 10px 12px; font-size: 11px; }
+.objects-panel .button.primary { background: var(--text); color: var(--panel); border-color: var(--text); }
+.objects-panel .panel-section { border: 0; padding: 0; gap: 18px; }
+.objects-panel .panel-copy { font-size: 11px; line-height: 1.65; }
+.objects-panel .skybox-panel h3 { display: none; }
+.objects-panel .inline-error { margin-top: 12px; overflow-wrap: anywhere; }
+
+@media (max-width: 700px) {
+  .assistant-panel.objects-panel { overflow-y: auto; padding: 0 0 max(20px, env(safe-area-inset-bottom)); }
+  .assistant-panel.objects-panel > .panel-heading { position: sticky; top: 0; z-index: 2; margin: 0; padding: 12px 20px; background: var(--panel); }
+  .objects-preview-content { aspect-ratio: auto; height: 140px; }
+  .objects-content { overflow: visible; flex: 0 0 auto; padding-bottom: 0; }
+}

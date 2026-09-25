@@ -6,6 +6,7 @@ import { clipPreview } from '../core/clips';
 import { studio, useStudio } from '../core/store';
 import { changeCameraView } from '../scene/cameraNavigation';
 import HumanoidAppearanceControls from './HumanoidAppearanceControls';
+import ObjectFields from './ObjectFields';
 
 function AxisInput({ axis, value, channel, onCommit }: { axis: number; value: number; channel: Channel; onCommit: (value: number) => void }) {
   const [draft, setDraft] = useState(value.toFixed(2));
@@ -48,8 +49,7 @@ export default function Inspector({ onClose }: { onClose: () => void }) {
     {isCamera && <div className="panel-actions"><button className="button secondary" onClick={() => changeCameraView(s.camera === 'shot' ? 'orbit' : 'shot')}>{s.camera === 'shot' ? 'Scene view' : 'Camera view'}</button><button className="button danger-text" onClick={() => studio.removeObject(CAMERA_ID)}>Delete camera</button></div>}
     {object?.kind === 'humanoid' && <HumanoidAppearanceControls key={`${s.project.id}:${object.id}`} />}
     {s.selected === 'model' && object && <details className="object-details"><summary>Object details</summary>
-      <label className="field-label">Name<input aria-label="Object name" key={object.id + object.name} defaultValue={object.name} maxLength={120} onBlur={e => { if (e.target.value.trim() && e.target.value !== object.name) studio.object({ name: e.target.value.trim() }); }} /></label>
-      <div className="dimension-fields">{['Width', 'Height', 'Depth'].map((label, axis) => <label key={label}>{label}<input aria-label={label} key={object.id + object.dimensions.join(',')} type="number" defaultValue={object.dimensions[axis]} min="0.05" max="20" step="0.05" onBlur={e => { const n = Number(e.target.value); if (Number.isFinite(n) && n >= .05 && n <= 20) { const dimensions = [...object.dimensions] as Vec3; dimensions[axis] = n; if (n !== object.dimensions[axis]) studio.object({ dimensions }); } else e.target.value = String(object.dimensions[axis]); }} /><small>m</small></label>)}</div>
+      <ObjectFields object={object} onChange={studio.object} />
       <div className="reference-strip">{object.referenceAssetIds.map(id => <div key={id}><img src={assetUrl(id)} alt={`${object.name} reference`} /><button aria-label="Remove reference" onClick={() => studio.object({ referenceAssetIds: object.referenceAssetIds.filter(ref => ref !== id) })}><X size={12} /></button></div>)}</div>
       <label className="upload-label">Add reference image<input aria-label="Add reference image" type="file" accept="image/png,image/jpeg,image/webp" disabled={busy || object.referenceAssetIds.length >= 9} onChange={async e => { const file = e.target.files?.[0]; if (!file) return; const objectId = object.id, projectId = s.project.id; setBusy(true); setError(''); try { const asset = await api.upload(file, 'reference'); const current = studio.get(); if (current.project.id !== projectId || current.objectId !== objectId || !current.project.objects.some(o => o.id === objectId && !o.hidden)) throw new Error('Selection changed. Select the original object and upload again.'); studio.object({ referenceAssetIds: [...current.project.objects.find(o => o.id === objectId)!.referenceAssetIds, asset.id] }); } catch (err) { setError((err as Error).message); } finally { setBusy(false); e.target.value = ''; } }} /></label>
       <div className="panel-actions"><button className="button secondary" disabled={busy} onClick={saveObject}>Save object</button><button className="button danger-text" onClick={() => studio.removeObject()}>Delete object</button></div>

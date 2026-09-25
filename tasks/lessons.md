@@ -168,3 +168,9 @@ No `CLAUDE.md` was found in the workspace or its ancestors during this review, s
 ## Video regeneration after reload - 2026-09-25
 
 - A persisted request ID records history, not necessarily active work. Resolve busy state from authoritative request status, and keep status tracking alive independently of the visible workflow step. Test regeneration after reload with both completed and pending image requests so completed history does not block edits and active work cannot be bypassed. See `src/components/OutputImages.tsx`, `src/components/OutputPage.tsx`, and `tests/browser/output.spec.ts`.
+
+## Compact Objects sidebar - 2026-09-25
+
+- Give form drafts and expensive previews separate lifetimes when switching sidebar tools. Mount each generation form on first use and retain it hidden afterward, while only the active form portals its preview into the shared preview slot. Test that switching tools preserves drafts and leaves at most one preview canvas. See `src/components/ObjectsPanel.tsx`, the generation panels, and `tests/browser/objects-panel.spec.ts`.
+- Project validation deep-clones object data, so an unchanged appearance object can still acquire a new identity after a name or size edit. Key preview renderer setup by the model's semantic source values and update dimensions separately. Verify that the same canvas survives name and size edits, while an appearance change replaces it. See `src/components/ObjectModelPreview.tsx` and `tests/browser/objects-panel.spec.ts`.
+- Humanoid dimensions and prop dimensions have different rendering semantics: humanoids scale relative to `HUMANOID_DIMENSIONS`, while props use exact bounding-box dimensions. A shared preview must preserve that distinction before normalizing height for framing, or imported characters become distorted. See `src/components/ObjectModelPreview.tsx`.

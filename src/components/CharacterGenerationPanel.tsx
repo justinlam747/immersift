@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { UserRound } from 'lucide-react';
 import { api, ApiError, assetUrl, type Capabilities } from '../core/api';
 import { CHARACTER_STAGES, characterJobInputSchema, type CharacterJob, type CharacterJobInput } from '../core/characterGeneration';
 import { HUMANOID_DIMENSIONS, HUMANOID_ID, makeObject, uid, type Vec3 } from '../core/project';
@@ -6,7 +8,7 @@ import { saveCurrentProject } from '../core/projectSession';
 import { studio, useStudio } from '../core/store';
 import ObjectModelPreview from './ObjectModelPreview';
 
-export default function CharacterGenerationPanel() {
+export default function CharacterGenerationPanel({ previewTarget }: { previewTarget: HTMLDivElement | null }) {
   const state = useStudio(), projectId = state.project.id, pendingKey = `composition-character-request:${projectId}`;
   const [prompt, setPrompt] = useState('A realistic adult human wearing a plain blue shirt, dark trousers and sneakers');
   const [name, setName] = useState('Tripo character'), [jobs, setJobs] = useState<CharacterJob[]>([]), [selected, setSelected] = useState('');
@@ -73,17 +75,17 @@ export default function CharacterGenerationPanel() {
     } catch (reason) { setError((reason as Error).message); }
   }
   return <section className="panel-section object-generation" aria-label="Generate character">
-    <h3>Generate character · Tripo + Meshy</h3>
-    <p className="panel-copy">Tripo H3.1 generates the character; Meshy adds its animation rig. Both steps use fal credits.</p>
+    {previewTarget && createPortal(job?.modelAssetId ? <ObjectModelPreview key={job.modelAssetId} model={{ kind: 'humanoid', modelAssetId: job.modelAssetId }} onSize={setSize} /> : <div className="objects-preview-empty"><UserRound size={28} /><span>Your character preview appears here</span></div>, previewTarget)}
+    <p className="panel-copy">Tripo H3.1 + Meshy rigging · via fal</p>
     <label className="field-label">Character name<input aria-label="Character name" maxLength={120} value={name} onChange={event => setName(event.target.value)} /></label>
     <label className="field-label">Character description<textarea aria-label="Character description" maxLength={800} value={prompt} onChange={event => setPrompt(event.target.value)} /></label>
     <button className="button secondary" disabled={blocked || !!pending || !capabilities?.characters || !name.trim() || !prompt.trim() || jobs.some(item => item.status === 'running')} onClick={() => void generate()}>Generate rigged character</button>
-    {capabilities && !capabilities.characters && <p className="panel-copy">Character generation is not connected. Add FAL_KEY to the server .env file and restart the server.</p>}
+    {capabilities && !capabilities.characters && <p className="panel-copy">Connect fal to generate characters.</p>}
     {pending && <button className="button secondary" disabled={blocked} onClick={() => void generate()}>Recover character request</button>}
     {jobs.length > 0 && <label className="field-label">Recent characters<select aria-label="Recent characters" value={selected} onChange={event => setSelected(event.target.value)}>{jobs.map(item => <option value={item.id} key={item.id}>{item.name} · {item.status}</option>)}</select></label>}
-    {job?.status === 'running' && <p role="status">{CHARACTER_STAGES[job.stage]}… You can close this panel.</p>}
+    {job?.status === 'running' && <p role="status">{CHARACTER_STAGES[job.stage]}…</p>}
     {job?.status === 'failed' && <><p role="alert" className="inline-error">{job.error}</p>{job.recoverable && <><button className="button secondary" disabled={blocked || !capabilities?.characters} onClick={() => void resume()}>Resume character request</button><p className="panel-copy">Continue the saved task without repeating completed generation steps.</p></>}{Object.keys(job.taskIds).length > 0 && <details><summary>Provider request IDs</summary>{Object.entries(job.taskIds).map(([stage, id]) => <p className="panel-copy" key={stage}>{stage}: {id}</p>)}</details>}</>}
-    {job?.modelAssetId && <><ObjectModelPreview key={job.modelAssetId} assetId={job.modelAssetId} character onSize={setSize} /><button className="button primary" disabled={blocked || !size || state.project.objects.length >= 32} onClick={() => useCharacter(false)}>Add character to scene</button>{character && <button className="button secondary" disabled={blocked || !size} onClick={() => useCharacter(true)}>Use for {character.name}</button>}<p className="panel-copy">Using this model for an existing character keeps its animation. Undo is available.</p><a className="button secondary" href={assetUrl(job.modelAssetId, true)} download>Download rigged GLB</a></>}
+    {job?.modelAssetId && <><button className="button primary" disabled={blocked || !size || state.project.objects.length >= 32} onClick={() => useCharacter(false)}>Add character to scene</button>{character && <button className="button secondary" disabled={blocked || !size} onClick={() => useCharacter(true)}>Use for {character.name}</button>}<p className="panel-copy">Replacing a character keeps its animation.</p><a className="button secondary" href={assetUrl(job.modelAssetId, true)} download>Download rigged GLB</a></>}
     {busy && <p role="status">Saving character request…</p>}{error && <p role="alert" className="inline-error">{error}</p>}
   </section>;
 }

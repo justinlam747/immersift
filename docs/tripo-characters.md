@@ -7,7 +7,7 @@ The Objects panel can generate a textured humanoid with Tripo H3.1, then pass it
 1. Use an API key from your [fal account](https://fal.ai/dashboard/keys). No separate Tripo or Meshy key is required.
 2. Add `FAL_KEY=...` to the local server `.env` file. Keep it out of source control and browser environment variables.
 3. Restart `npm run dev:phone` (or `npm run dev` if phone tracking is not needed).
-4. Open **Objects → Generate character · Tripo + Meshy**. Enter a name and a description, then choose **Generate rigged character**.
+4. Open **Objects → Generate character** from the section dropdown. Enter a name and a description, then choose **Generate rigged character**.
 5. Wait for Tripo generation and Meshy rigging. The server continues processing when the panel closes. Preview the result, then add it or choose **Use for [character]** to retain that character's existing timeline.
 
 Generation and rigging consume fal credits. The application does not quote a fixed price or completion time. Check the current fal model pricing and balance before a trial. No live result is implied by the automated tests; those use an explicitly mocked provider and a fixture derived from the bundled humanoid.

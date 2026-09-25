@@ -51,6 +51,7 @@ test('camera view moves the saved camera, supports keyframes and reload, and kee
 
 test('camera is selectable without scale controls, deletable and undoable', async ({ page }) => {
   await ready(page); await page.getByRole('button', { name: 'Objects', exact: true }).click();
+  await page.getByLabel('New object type').selectOption('camera');
   await page.getByRole('button', { name: 'Add camera', exact: true }).click();
   await page.getByRole('button', { name: 'Close objects panel', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Set camera from this view', exact: true })).toBeVisible();

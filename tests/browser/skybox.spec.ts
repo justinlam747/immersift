@@ -9,6 +9,7 @@ test('imports, adjusts, captures, persists, replaces and removes panoramas', asy
   await page.goto('/#editor');
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
   await page.getByRole('button', { name: 'Objects', exact: true }).click();
+  await page.getByLabel('Objects section', { exact: true }).selectOption('environment');
   const file = page.getByLabel('Skybox file');
   await file.setInputFiles({ name: 'blue.png', mimeType: 'image/png', buffer: panoramaPng() });
   await expect(page.getByText('blue.png', { exact: true })).toBeVisible();
@@ -50,6 +51,7 @@ test('imports, adjusts, captures, persists, replaces and removes panoramas', asy
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
   expect((await state(page)).skybox).toEqual(imported.skybox);
   await page.getByRole('button', { name: 'Objects', exact: true }).click();
+  await page.getByLabel('Objects section', { exact: true }).selectOption('environment');
   await file.setInputFiles({ name: 'invalid.png', mimeType: 'image/png', buffer: panoramaPng(4, 4) });
   await expect(page.getByRole('alert')).toContainText('2:1');
   expect((await state(page)).skybox).toEqual(imported.skybox);

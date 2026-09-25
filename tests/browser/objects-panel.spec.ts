@@ -1,0 +1,105 @@
+import { expect, test, type Page } from '@playwright/test';
+
+async function project(page: Page) {
+  return page.evaluate(async () => { const path = '/src/core/store.ts'; return structuredClone((await import(path)).studio.get().project); });
+}
+
+for (const mobile of [false, true]) test(`objects sidebar previews, edits, saves and removes objects on ${mobile ? 'mobile' : 'desktop'}`, async ({ page }) => {
+  if (mobile) await page.setViewportSize({ width: 390, height: 844 });
+  const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
+  await page.goto('/#editor');
+  await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
+  await page.getByRole('button', { name: 'Objects', exact: true }).click();
+  const panel = page.getByRole('complementary', { name: 'Scene objects' });
+  const preview = panel.getByRole('region', { name: 'Object preview', exact: true });
+  await expect(preview.locator('canvas')).toHaveCount(1);
+  await expect(panel.getByLabel('Objects section')).toHaveValue('scene');
+  await expect(panel.getByLabel('Object description')).toHaveCount(0);
+  await panel.getByRole('button', { name: 'Add box', exact: true }).click();
+  await panel.getByLabel('Object name', { exact: true }).fill('Gallery plinth');
+  await panel.getByLabel('Object name', { exact: true }).press('Enter');
+  await panel.getByLabel('Width', { exact: true }).fill('2');
+  await panel.getByLabel('Width', { exact: true }).press('Enter');
+  await panel.getByLabel('Depth', { exact: true }).fill('0');
+  await panel.getByLabel('Depth', { exact: true }).press('Enter');
+  await expect(panel.getByLabel('Depth', { exact: true })).toHaveValue('1');
+  expect((await project(page)).objects.at(-1)).toMatchObject({ name: 'Gallery plinth', dimensions: [2, 1, 1] });
+  await panel.getByRole('button', { name: 'Save to library' }).click();
+  await expect(page.locator('.status-message')).toContainText('Object saved');
+  await panel.getByRole('button', { name: 'Edit transforms' }).click();
+  await expect(panel).toHaveCount(0);
+  await page.getByRole('spinbutton', { name: 'position X', exact: true }).fill('3');
+  await page.getByRole('spinbutton', { name: 'position X', exact: true }).press('Enter');
+  const before = await project(page);
+  expect(before.tracks.some((track: { objectId: string }) => track.objectId === before.objects.at(-1).id)).toBe(true);
+  await page.getByRole('button', { name: 'Objects', exact: true }).click();
+  await panel.getByRole('button', { name: 'Remove object', exact: true }).click();
+  expect((await project(page)).objects).toHaveLength(1);
+  expect((await project(page)).tracks).toHaveLength(0);
+  await page.evaluate(async () => { const path = '/src/core/store.ts'; (await import(path)).studio.undo(); });
+  expect(await project(page)).toEqual(before);
+  await panel.getByLabel('Selected object', { exact: true }).selectOption({ label: 'Gallery plinth' });
+  await expect(preview.locator('canvas')).toHaveCount(1);
+  await preview.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `test-results/objects-sidebar-${mobile ? 'mobile' : 'desktop'}.png` });
+  const box = await panel.boundingBox();
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(mobile ? 391 : 1441);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await panel.getByLabel('Objects section').selectOption('library');
+  await panel.getByLabel('Saved object', { exact: true }).selectOption({ label: 'Gallery plinth' });
+  await panel.getByRole('button', { name: 'Add to scene', exact: true }).click();
+  expect((await project(page)).objects.at(-1)).toMatchObject({ name: 'Gallery plinth', dimensions: [2, 1, 1] });
+  await page.reload();
+  await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
+  expect((await project(page)).objects).toHaveLength(3);
+  expect(errors).toEqual([]);
+});
+
+test('switching sidebar tools keeps drafts and uses only the top preview', async ({ page }) => {
+  await page.goto('/#editor');
+  await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
+  await page.getByRole('button', { name: 'Objects', exact: true }).click();
+  const panel = page.getByRole('complementary', { name: 'Scene objects' });
+  await panel.getByLabel('Objects section').selectOption('object');
+  await panel.getByLabel('Object source').selectOption('text');
+  await panel.getByLabel('Object description').fill('A copper lamp');
+  await panel.getByLabel('Objects section').selectOption('character');
+  await panel.getByLabel('Character name', { exact: true }).fill('Maya');
+  await panel.getByLabel('Objects section').selectOption('object');
+  await expect(panel.getByLabel('Object description')).toHaveValue('A copper lamp');
+  await panel.getByRole('button', { name: 'Generate concept', exact: true }).click();
+  await expect(panel.getByRole('region', { name: 'Object preview', exact: true }).getByAltText('Object source image')).toBeVisible();
+  await panel.getByRole('button', { name: 'Generate 3D', exact: true }).click();
+  await expect(panel.getByRole('button', { name: 'Add to scene', exact: true })).toBeEnabled();
+  await expect(panel.locator('canvas')).toHaveCount(1);
+  await expect(panel.getByRole('region', { name: 'Object preview', exact: true }).locator('canvas')).toHaveCount(1);
+  await panel.getByLabel('Objects section').selectOption('character');
+  await expect(panel.getByLabel('Character name', { exact: true })).toHaveValue('Maya');
+  await expect(panel.locator('canvas')).toHaveCount(0);
+  await panel.getByLabel('Objects section').selectOption('object');
+  await expect(panel.getByRole('button', { name: 'Add to scene', exact: true })).toBeEnabled();
+  await expect(panel.locator('canvas')).toHaveCount(1);
+});
+
+test('editing a customized object keeps its preview renderer until the appearance changes', async ({ page }) => {
+  await page.goto('/#editor');
+  await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
+  await page.evaluate(async () => { const path = '/src/core/store.ts'; (await import(path)).studio.object({ appearance: { preset: 'graphite' } }); });
+  await page.getByRole('button', { name: 'Objects', exact: true }).click();
+  const panel = page.getByRole('complementary', { name: 'Scene objects' });
+  const preview = panel.getByRole('region', { name: 'Object preview', exact: true });
+  await expect(preview.locator('canvas')).toHaveCount(1);
+  await expect(preview.getByRole('status')).toHaveCount(0);
+  const original = await preview.locator('canvas').elementHandle();
+  await panel.getByLabel('Object name', { exact: true }).fill('Graphite character');
+  await panel.getByLabel('Object name', { exact: true }).press('Enter');
+  await panel.getByLabel('Width', { exact: true }).fill('1');
+  await panel.getByLabel('Width', { exact: true }).press('Enter');
+  expect(await original!.evaluate(canvas => canvas.isConnected)).toBe(true);
+  await page.evaluate(async () => { const path = '/src/core/store.ts'; (await import(path)).studio.object({ appearance: { preset: 'clay' } }); });
+  await expect(preview.getByRole('status')).toHaveCount(0);
+  expect(await original!.evaluate(canvas => canvas.isConnected)).toBe(false);
+  await expect(preview.locator('canvas')).toHaveCount(1);
+  await original!.dispose();
+});

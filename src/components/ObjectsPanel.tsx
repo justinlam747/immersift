@@ -1,26 +1,84 @@
+import { useEffect, useState } from 'react';
+import { Box, Camera, Image, Move3D, Plus, Rotate3D, Save, Trash2, X } from 'lucide-react';
+import { api, type SavedObject } from '../core/api';
+import { studio, useStudio } from '../core/store';
+import { CAMERA_ID, hasPrimaryCharacter, sample, type Vec3 } from '../core/project';
+import { objectFromSpec } from '../core/proposals';
 import ObjectGenerationPanel from './ObjectGenerationPanel';
 import CharacterGenerationPanel from './CharacterGenerationPanel';
-import { useEffect, useState } from 'react';
-import { Box, Camera, Plus, UserRound, X } from 'lucide-react';
-import { api, assetUrl, type SavedObject } from '../core/api';
-import { studio, useStudio } from '../core/store';
-import { CAMERA_ID, hasPrimaryCharacter } from '../core/project';
-import { objectFromSpec } from '../core/proposals';
+import ObjectModelPreview from './ObjectModelPreview';
+import ObjectFields from './ObjectFields';
 import SkyboxPanel from './SkyboxPanel';
+import './objects.css';
+
+const sections = { scene: 'Scene objects', object: 'Generate object', character: 'Generate character', library: 'Saved objects', environment: 'Environment' };
+type Section = keyof typeof sections;
+
 export default function ObjectsPanel({ onClose }: { onClose: () => void }) {
-  const s = useStudio(); const [library, setLibrary] = useState<SavedObject[]>([]), [error, setError] = useState('');
-  useEffect(() => { let active = true; api.objects().then(items => { if (active) setLibrary(items); }).catch(e => { if (active) setError(e.message); }); return () => { active = false; }; }, []);
-  return <aside className="assistant-panel objects-panel" aria-label="Scene objects">
-    <div className="panel-heading"><div><span className="eyebrow">Build your composition</span><h2>Objects</h2></div><button className="icon-button" aria-label="Close objects panel" onClick={onClose}><X size={19} /></button></div>
-    <div className="panel-actions"><button className="button primary" disabled={s.project.objects.length >= 32} onClick={studio.addBox}><Plus size={15} />Add box</button><button className="button secondary" disabled={hasPrimaryCharacter(s.project) || s.project.objects.length >= 32} onClick={studio.add}><UserRound size={15} />Add humanoid</button></div>
-    {!s.project.camera && <button className="button secondary wide" onClick={() => studio.addCamera()}><Camera size={15} />Add camera</button>}
-    {s.project.camera && <div className="object-list"><button className={s.objectId === CAMERA_ID ? 'selected' : ''} onClick={() => { studio.selectObject(CAMERA_ID); onClose(); }}><Camera size={19} /><span><strong>Camera</strong><small>{s.project.tracks.some(t => t.objectId === CAMERA_ID) ? 'Animated' : 'Static'} · 16:9 frame</small></span></button></div>}
-    <p className="panel-copy">New objects start static. Select one to move, rotate, resize or animate it.</p>
-    <div className="object-list">{s.project.objects.filter(o => !o.hidden).map(o => <button key={o.id} className={o.id === s.objectId ? 'selected' : ''} onClick={() => { studio.selectObject(o.id); onClose(); }}>{o.kind === 'humanoid' ? <UserRound size={19} /> : <Box size={19} />}<span><strong>{o.name}</strong><small>{o.dimensions.join(' × ')} m · {s.project.tracks.filter(t => t.objectId === o.id).length ? 'Animated' : 'Static'}</small></span>{o.referenceAssetIds[0] && <img src={assetUrl(o.referenceAssetIds[0])} alt="Reference" />}</button>)}</div>
-    <div className="panel-section"><h3>Saved objects</h3><p className="panel-copy">Save an object from its controls or an AI suggestion to use it again.</p>{library.map(item => <div className="library-item" key={item.id}>{item.object.referenceAssetIds[0] && <img src={assetUrl(item.object.referenceAssetIds[0])} alt={item.object.name} />}<span>{item.object.name}</span><button className="button secondary" disabled={item.object.kind === 'humanoid' && hasPrimaryCharacter(s.project) || s.project.objects.length >= 32} onClick={() => { try { studio.spawn(objectFromSpec(item.object, s.project)); onClose(); } catch (e) { setError((e as Error).message); } }}>Spawn</button></div>)}</div>
-    <ObjectGenerationPanel key={s.project.id} />
-    <CharacterGenerationPanel key={`character-${s.project.id}`} />
-    <SkyboxPanel />
-    {error && <p role="alert" className="inline-error">{error}</p>}
+  const s = useStudio();
+  const [section, setSection] = useState<Section>('scene'), [visited, setVisited] = useState<Section[]>([]);
+  const [previewTarget, setPreviewTarget] = useState<HTMLDivElement | null>(null);
+  const [library, setLibrary] = useState<SavedObject[]>([]), [savedId, setSavedId] = useState('');
+  const [error, setError] = useState(''), [saving, setSaving] = useState(false);
+  const [newKind, setNewKind] = useState<'box' | 'humanoid' | 'camera'>('box');
+  useEffect(() => { let active = true; api.objects().then(items => { if (active) setLibrary(items); }).catch(reason => { if (active) setError(reason.message); }); return () => { active = false; }; }, []);
+  const objects = s.project.objects.filter(object => !object.hidden);
+  const object = objects.find(item => item.id === s.objectId), camera = s.objectId === CAMERA_ID && !!s.project.camera;
+  const saved = library.find(item => item.id === savedId) ?? library[0];
+  const blocked = s.exporting || s.phoneControl || !!s.preview;
+  const full = s.project.objects.length >= 32;
+  const previewModel = section === 'scene' ? object : section === 'library' ? saved?.object : undefined;
+  const animated = s.project.tracks.some(track => track.objectId === s.objectId) || s.project.clips?.some(clip => clip.objectId === s.objectId);
+  function changeSection(value: Section) {
+    setSection(value); setVisited(items => items.includes(value) ? items : [...items, value]); setError('');
+  }
+  function edit() { studio.selectObject(s.objectId); onClose(); }
+  async function save() {
+    if (!object || saving) return;
+    setSaving(true); setError('');
+    try {
+      const item = await api.saveObject({ ...object, scale: sample(s.project, 'model', 'scale', s.time, object.id) });
+      setLibrary(items => [item, ...items.filter(value => value.id !== item.id)]); setSavedId(item.id);
+      studio.patch({ status: 'Object saved to your library.' });
+    } catch (reason) { setError((reason as Error).message); }
+    finally { setSaving(false); }
+  }
+  return <aside className="assistant-panel objects-panel" aria-label="Scene objects" inert={s.phoneControl}>
+    <div className="panel-heading"><h2>Objects</h2><button className="icon-button" aria-label="Close objects panel" onClick={onClose}><X size={18} /></button></div>
+    <section className="objects-preview" aria-label="Object preview">
+      <div className="objects-preview-heading"><span>Preview</span><Rotate3D size={14} aria-label="Drag a model to orbit" /></div>
+      <div className="objects-preview-content" ref={setPreviewTarget}>
+        {previewModel && <ObjectModelPreview model={{ ...previewModel, dimensions: previewModel.dimensions.map((value, axis) => value * (previewModel.scale?.[axis] ?? 1)) as Vec3 }} />}
+        {section === 'scene' && !object && <div className="objects-preview-empty">{camera ? <Camera size={28} /> : <Box size={28} />}<span>{camera ? 'Camera · 16:9' : 'Select or add an object'}</span></div>}
+        {section === 'library' && !saved && <div className="objects-preview-empty"><Box size={28} /><span>Your saved objects appear here</span></div>}
+        {section === 'environment' && <div className="objects-preview-empty"><Image size={28} /><span>{s.project.skybox ? 'View your panorama in the scene' : 'Scene environment'}</span></div>}
+      </div>
+    </section>
+    <label className="field-label objects-section-select"><span className="sr-only">Objects section</span><select aria-label="Objects section" value={section} onChange={event => changeSection(event.target.value as Section)}>{Object.entries(sections).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+    <div className="objects-content">
+      {section === 'scene' && <section className="objects-scene" aria-label="Edit scene objects">
+        <label className="field-label">In this scene<select aria-label="Selected object" value={object?.id ?? (camera ? CAMERA_ID : '')} onChange={event => { studio.selectObject(event.target.value); studio.patch({ selectionActive: false }); }}>
+          {!object && !camera && <option value="" disabled>Select an object</option>}
+          {objects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+          {s.project.camera && <option value={CAMERA_ID}>Camera</option>}
+        </select></label>
+        {(object || camera) && <fieldset className="objects-edit" disabled={blocked}>
+          <div className="objects-selection-meta"><span>{camera ? 'Camera' : object?.kind === 'humanoid' ? 'Character' : 'Object'}</span><span>{animated ? 'Animated' : 'Static'}</span></div>
+          {object && <ObjectFields object={object} onChange={studio.object} />}
+          <div className="objects-edit-actions"><button className="button secondary" onClick={edit}><Move3D size={14} />Edit transforms</button><button className="icon-button danger-text" aria-label={camera ? 'Remove camera' : 'Remove object'} title="Remove from scene · Undo available" onClick={() => studio.removeObject(s.objectId)}><Trash2 size={16} /></button></div>
+          {object && <button className="objects-save" disabled={saving} onClick={() => void save()}><Save size={13} />{saving ? 'Saving...' : 'Save to library'}</button>}
+        </fieldset>}
+        {!objects.length && !s.project.camera && <p className="panel-copy">Your scene is empty. Add an object below.</p>}
+        <div className="objects-add"><label className="field-label">Add to scene<select aria-label="New object type" value={newKind} onChange={event => setNewKind(event.target.value as typeof newKind)}><option value="box">Box</option><option value="humanoid">Humanoid</option><option value="camera">Camera</option></select></label><button className="button secondary" disabled={blocked || (newKind === 'camera' ? !!s.project.camera : full || newKind === 'humanoid' && hasPrimaryCharacter(s.project))} onClick={() => { if (newKind === 'camera') studio.addCamera(); else if (newKind === 'humanoid') studio.add(); else studio.addBox(); }}><Plus size={15} />Add {newKind}</button></div>
+        {full && <p className="panel-copy">Scene limit reached. Remove an object to add another.</p>}
+      </section>}
+      {section === 'library' && <section className="objects-library" aria-label="Saved objects">
+        {saved ? <><label className="field-label">Saved object<select aria-label="Saved object" value={saved.id} onChange={event => setSavedId(event.target.value)}>{library.map(item => <option key={item.id} value={item.id}>{item.object.name}</option>)}</select></label><button className="button secondary" disabled={blocked || full || saved.object.kind === 'humanoid' && hasPrimaryCharacter(s.project)} onClick={() => { try { studio.spawn(objectFromSpec(saved.object, s.project)); onClose(); } catch (reason) { setError((reason as Error).message); } }}><Plus size={15} />Add to scene</button></> : <p className="panel-copy">Select a scene object and save it to reuse it here.</p>}
+      </section>}
+      {visited.includes('object') && <div hidden={section !== 'object'}><ObjectGenerationPanel key={s.project.id} previewTarget={section === 'object' ? previewTarget : null} /></div>}
+      {visited.includes('character') && <div hidden={section !== 'character'}><CharacterGenerationPanel key={`character-${s.project.id}`} previewTarget={section === 'character' ? previewTarget : null} /></div>}
+      {visited.includes('environment') && <div hidden={section !== 'environment'}><SkyboxPanel /></div>}
+      {error && <p role="alert" className="inline-error">{error}</p>}
+    </div>
   </aside>;
 }

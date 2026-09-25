@@ -6,6 +6,7 @@ async function open(page: Page) {
   await page.goto('/#editor');
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
   await page.getByRole('button', { name: 'Objects', exact: true }).click();
+  await page.getByLabel('Objects section', { exact: true }).selectOption('character');
   return page.getByRole('region', { name: 'Generate character', exact: true });
 }
 test('generates a rigged character, preserves animation when replacing, and survives capture, undo and reload', async ({ page }, testInfo) => {
@@ -54,9 +55,38 @@ test('generates a rigged character, preserves animation when replacing, and surv
   expect((await project(page)).objects[0].modelAssetId).toBe(assetId);
   await expect(page.getByRole('alert')).toHaveCount(0);
   await page.getByRole('button', { name: 'Objects', exact: true }).click();
+  await page.getByLabel('Objects section', { exact: true }).selectOption('character');
   await expect(panel.getByRole('button', { name: 'Add character to scene', exact: true })).toBeEnabled();
+  const preview = page.getByRole('region', { name: 'Object preview', exact: true });
+  const generatedPreview = await preview.locator('canvas').screenshot();
   await panel.getByRole('button', { name: 'Add character to scene', exact: true }).click();
   expect((await project(page)).objects.filter((object: any) => object.modelAssetId === assetId)).toHaveLength(2);
+  await page.getByLabel('Objects section', { exact: true }).selectOption('scene');
+  await expect(preview.getByRole('status')).toHaveCount(0);
+  const scenePreview = await preview.locator('canvas').screenshot();
+  await page.getByRole('button', { name: 'Save to library' }).click();
+  await expect(page.locator('.status-message')).toContainText('Object saved');
+  await page.getByLabel('Objects section', { exact: true }).selectOption('library');
+  await expect(preview.getByRole('status')).toHaveCount(0);
+  const libraryPreview = await preview.locator('canvas').screenshot();
+  const silhouettes = await page.evaluate(async images => Promise.all(images.map(async base64 => {
+    const image = new Image(); image.src = `data:image/png;base64,${base64}`; await image.decode();
+    const canvas = document.createElement('canvas'); canvas.width = image.width; canvas.height = image.height;
+    const context = canvas.getContext('2d')!; context.drawImage(image, 0, 0);
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    let left = canvas.width, right = 0, top = canvas.height, bottom = 0;
+    for (let y = 0; y < canvas.height; y++) for (let x = 0; x < canvas.width; x++) {
+      const i = (y * canvas.width + x) * 4;
+      if (pixels[i] > 100 && pixels[i] > pixels[i + 1] * 1.7 && pixels[i] > pixels[i + 2] * 1.7) {
+        left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y);
+      }
+    }
+    return { width: right - left, height: bottom - top };
+  })), [generatedPreview, scenePreview, libraryPreview].map(image => image.toString('base64')));
+  expect(silhouettes[0].height).toBeGreaterThan(50);
+  // Adding or saving a humanoid must preserve its displayed body proportions.
+  expect(silhouettes[1]).toEqual(silhouettes[0]);
+  expect(silhouettes[2]).toEqual(silhouettes[0]);
   expect(errors).toEqual([]);
 });
 
@@ -71,6 +101,7 @@ test('recovers a lost submission response without another job and fits a mobile 
   await expect(panel.getByRole('button', { name: 'Recover character request' })).toBeVisible();
   await page.reload();
   await page.getByRole('button', { name: 'Objects', exact: true }).click();
+  await page.getByLabel('Objects section', { exact: true }).selectOption('character');
   await panel.getByRole('button', { name: 'Recover character request' }).click();
   await expect(panel.getByRole('button', { name: 'Add character to scene', exact: true })).toBeEnabled();
   expect(await panel.getByLabel('Recent characters').locator('option').count()).toBe(1);

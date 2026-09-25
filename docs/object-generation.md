@@ -1,12 +1,16 @@
 # Generated 3D objects
 
-Open **Objects → Generate object**. Upload one PNG, JPEG or WebP, or choose **Describe object** to generate a concept with Gemini. Review the image, then choose **Generate 3D**. Conversion never starts automatically after concept generation.
+Open **Objects → Generate object**. Choose **Upload image** or **Describe object** from **Start with**. Upload one PNG, JPEG or WebP, or describe the object to generate a concept with Gemini. Review the image, then choose **Generate 3D**. Conversion never starts automatically after concept generation.
 
 The image must be under 30 MB, at least 64 pixels on each side, and at most 4,194,304 pixels total. Use an isolated, fully visible object. The uploaded or generated image is retained alongside the result.
 
-Orbit the textured preview, choose a name and height, then **Add to scene**. Height defaults to one meter and preserves proportions; all dimensions must remain within the editor's 0.05–20 meter limits. Placement uses the floor marker when present, otherwise the normal box insertion position. Adding is undoable. The prop supports existing move, rotate, scale, whole-object animation and **Save object** controls. Generated meshes are static; they do not contain an editable skeleton or procedural parts.
+Orbit the textured preview at the top of the sidebar, choose a name and height, then **Add to scene**. Height defaults to one meter and preserves proportions; all dimensions must remain within the editor's 0.05–20 meter limits. Placement uses the floor marker when present, otherwise the normal box insertion position. Adding is undoable. The prop supports existing move, rotate, scale, whole-object animation and **Save object** controls. Generated meshes are static; they do not contain an editable skeleton or procedural parts.
 
-Recent generations belong to the saved project and survive closing the panel or reloading. **Generate another 3D object** makes a new request using the same image. If a submission response is lost, **Recover request** uses the saved request ID. Restarted or timed-out provider work is never resubmitted automatically: an explicit new attempt may incur a new provider charge.
+Recent generations belong to the saved project and survive closing the panel or reloading. **Regenerate 3D** makes a new request using the same image. If a submission response is lost, **Recover request** uses the saved request ID. Restarted or timed-out provider work is never resubmitted automatically: an explicit new attempt may incur a new provider charge.
+
+## Editing scene objects
+
+Choose **Scene objects** from the sidebar section dropdown, then select an object under **In this scene**. Edit its name and dimensions directly, or choose **Edit transforms** to open its scene controls. The trash icon removes the selected object and its motion; Undo restores both. **Save to library** adds a reusable copy under **Saved objects**. Switching between generation sections keeps unfinished prompts while the sidebar remains open.
 
 ## Configuration
 

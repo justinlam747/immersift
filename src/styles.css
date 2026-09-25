@@ -370,17 +370,6 @@ summary { font-size: 11px; color: var(--muted); cursor: pointer; padding: 6px 0;
 .demo-object-art span { display: block; width: 75px; height: 92px; background: var(--line); border: 1px solid var(--faint); transform: skewY(-8deg); box-shadow: 13px 7px 0 var(--raised); }
 .preview-transport { display: flex; gap: 8px; }
 .preview-banner { position: absolute; top: 24px; left: 50%; transform: translateX(-50%); font-size: 11px; color: var(--accent); background: var(--accent-soft); border-radius: 10px; padding: 10px 14px; pointer-events: none; white-space: nowrap; }
-.object-list { display: flex; flex-direction: column; gap: 8px; }
-.object-list > button { display: flex; align-items: center; gap: 12px; text-align: left; padding: 14px; border: 1px solid var(--line); border-radius: 14px; }
-.object-list > button.selected { border-color: var(--faint); background: var(--raised); }
-.object-list span { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.object-list strong { font-size: 12px; overflow-wrap: anywhere; }
-.object-list small { font-size: 10px; color: var(--muted); }
-.object-list img, .library-item img { width: 42px; height: 42px; object-fit: cover; border-radius: 8px; margin-left: auto; }
-.library-item { display: flex; align-items: center; gap: 10px; font-size: 12px; }
-.library-item img { margin-left: 0; }
-.library-item span { flex: 1; overflow-wrap: anywhere; }
-.library-item .button { padding: 8px; }
 .object-details { margin-top: 10px; border-top: 1px solid var(--line); }
 .humanoid-appearance { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
 .humanoid-appearance summary { cursor: pointer; font-size: 12px; font-weight: 650; }
@@ -762,8 +751,3 @@ summary { font-size: 11px; color: var(--muted); cursor: pointer; padding: 6px 0;
 .object-model-preview canvas { display: block; touch-action: none; }
 .object-model-preview p { position: absolute; inset: auto 12px 12px; margin: 0; padding: 8px; background: var(--bg); font-size: 12px; }
 .viewport-notice { position: absolute; z-index: 8; top: 78px; left: 16px; right: 16px; width: fit-content; max-width: calc(100% - 32px); padding: 10px 14px; border-radius: 12px; background: var(--bg); color: var(--text); font-size: 12px; pointer-events: none; }
-
-@media (min-width: 701px) {
-  .objects-panel { padding-top: 0; }
-  .objects-panel > .panel-heading { position: sticky; top: 0; z-index: 2; flex-shrink: 0; margin: 0 -16px; padding: 60px 16px 10px; background: var(--panel); }
-}
