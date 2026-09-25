@@ -1,4 +1,4 @@
-import { videoModel } from '../src/core/videoModels';
+import { estimateVideoCost, videoDurationValid, videoModel } from '../src/core/videoModels';
 import { createHash } from 'node:crypto';
 import type { Project } from '../src/core/project';
 import { sceneSignature, videoReferences } from '../src/core/proposals';
@@ -30,14 +30,14 @@ export class Jobs {
       if (!this.providers.configured.fal) throw new AppError(503, 'FAL_NOT_CONFIGURED', 'Live video is unavailable: configure FAL_KEY on the server.');
       if (!project.generation || project.generation.sourceSignature !== sceneSignature(project)) throw new AppError(400, 'STALE_GUIDE', 'Export and preview a guide of the current scene first.');
       if (baselineAssetId && project.generation.imageSources?.[baselineAssetId] !== project.generation.guideAssetId) throw new AppError(400, 'STALE_BASELINE', 'Choose a baseline made from the current composition preview.');
-      if ((!Number.isInteger(project.duration) || project.duration < 4 || project.duration > 10)) throw new AppError(400, 'VIDEO_DURATION', 'Seedance output needs a whole duration of 4–10 seconds. Set the timeline and export again.');
+      if (!videoDurationValid(selected.id, project.duration)) throw new AppError(400, 'VIDEO_DURATION', `${selected.name} needs a whole duration of ${selected.minDuration}–${selected.maxDuration} seconds. Set the timeline and export again.`);
       const guide = await this.store.requireAsset(project.generation.guideAssetId, 'guide');
       if (!guide.duration || Math.abs(guide.duration - project.duration) > .25) throw new AppError(400, 'GUIDE_DURATION', 'The guide duration does not match the scene. Export again.');
       const references = videoReferences(project);
-      if (references.length > 9) throw new AppError(400, 'REFERENCE_LIMIT', 'Seedance accepts up to nine reference images. Remove extra references before generating.');
+      if (references.length > selected.maxReferences) throw new AppError(400, 'REFERENCE_LIMIT', `${selected.name} accepts up to ${selected.maxReferences} reference images. Remove extra references or choose another model.`);
       await this.store.references(project);
       const job: StoredJob = { id, projectId: project.id, status: 'preparing', mode: 'live', guideAssetId: guide.id, referenceAssetIds: references, prompt,
-        duration: project.duration, resolution, videoModel: selected.id, createdAt: new Date().toISOString(), model: selected.model, sourceSignature: sceneSignature(project), fingerprint, ...(baselineAssetId ? { baselineAssetId } : {}), ...(lastBaselineAssetId ? { lastBaselineAssetId } : {}), ...(project.generation?.excludedReferenceAssetIds?.length ? { excludedReferenceAssetIds: project.generation.excludedReferenceAssetIds } : {}) };
+        duration: project.duration, resolution, videoModel: selected.id, costEstimate: estimateVideoCost(selected.id, resolution, project.duration, guide.duration)!, createdAt: new Date().toISOString(), model: selected.model, sourceSignature: sceneSignature(project), fingerprint, ...(baselineAssetId ? { baselineAssetId } : {}), ...(lastBaselineAssetId ? { lastBaselineAssetId } : {}), ...(project.generation?.excludedReferenceAssetIds?.length ? { excludedReferenceAssetIds: project.generation.excludedReferenceAssetIds } : {}) };
       await this.store.put('jobs', id, job);
       void this.submit(job).catch(() => console.error(`Could not persist generation ${job.id}. Check the data directory before restarting.`));
       return job;

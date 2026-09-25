@@ -1,4 +1,4 @@
-import { DEFAULT_VIDEO_MODEL, DEFAULT_VIDEO_RESOLUTION, VIDEO_MODELS, videoModel, type VideoModelId, type VideoResolution } from '../core/videoModels';
+import { DEFAULT_VIDEO_MODEL, DEFAULT_VIDEO_RESOLUTION, VIDEO_MODELS, estimateVideoCost, formatVideoCost, videoDurationValid, videoModel, type VideoModelId, type VideoResolution } from '../core/videoModels';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Circle, Download, Play, Shapes, Triangle, X } from 'lucide-react';
 import { api, ApiError, assetUrl, type Capabilities, type Job } from '../core/api';
@@ -122,12 +122,29 @@ export default function OutputPage({ onBack }: { onBack: () => void }) {
   const staleBaseline = !!baseline && generation?.imageSources?.[baseline] !== generation?.guideAssetId;
   const showBaseline = !!baseline && previewMode === 'baseline' && !(step === 2 && output);
   const currentGuide = !!generation && !stale && ready;
-  const selectedModel = videoModel(generation?.videoModel);
-  const resolution = generation?.videoResolution ?? '720p';
+  const selectedModel = videoModel(job?.videoModel ?? generation?.videoModel);
+  const resolution = job?.resolution ?? generation?.videoResolution ?? '720p';
   const videoConfigured = capabilities?.fal;
-  const validDuration = Number.isInteger(s.project.duration) && s.project.duration >= 4 && s.project.duration <= 10;
+  const validDuration = videoDurationValid(selectedModel.id, s.project.duration);
   const canReviewGeneration = currentGuide && !!prompt.trim() && references.length <= 9 && !imageBusy && !promptBusy && !staleBaseline;
-  const canGenerate = canReviewGeneration && !s.project.demo && validDuration && videoConfigured;
+  const canGenerate = canReviewGeneration && !s.project.demo && validDuration && references.length <= selectedModel.maxReferences && videoConfigured;
+  const hasRequest = !!(jobId || output);
+  const estimate = hasRequest ? job?.costEstimate ?? null : estimateVideoCost(selectedModel.id, resolution, s.project.duration, guideDuration ?? s.project.duration);
+  let costLabel = 'Unavailable', costDescription = 'Choose a supported clip length to see an estimate.';
+  if (hasRequest) {
+    costLabel = jobId && !job && !missingJob ? 'Checking…' : 'Not recorded';
+    costDescription = 'Estimates are saved with new requests.';
+  }
+  if (estimate) {
+    costLabel = `~${formatVideoCost(estimate)}`;
+    costDescription = selectedModel.id === 'ltx-draft' ? 'Per draft, including the motion guide. Detail pass off.' : `$${estimate.outputUsd.toFixed(2)} output + $${estimate.guideUsd.toFixed(2)} motion guide.`;
+  }
+  function modelOptionLabel(model: typeof VIDEO_MODELS[number]) {
+    const label = `${model.name} — ${model.label}`;
+    if (hasRequest) return label;
+    const quote = estimateVideoCost(model.id, resolution, s.project.duration, guideDuration ?? s.project.duration);
+    return `${label} · ${quote ? `~${formatVideoCost(quote)}` : `${model.minDuration}–${model.maxDuration}s only`}`;
+  }
   const resultDuration = job?.duration ?? guideDuration;
   const previewDuration = step === 2 && output ? resultDuration : generation ? guideDuration : s.project.duration;
   function restart() {
@@ -170,19 +187,25 @@ export default function OutputPage({ onBack }: { onBack: () => void }) {
             {staleBaseline && <p className="inline-error">Choose a baseline from the current preview before continuing.</p>}
           </>}
           {step === 2 && <>
-            <label className="field-label">Video model<select aria-label="Video model" value={generation?.videoModel ?? 'seedance'} disabled={busy || !!jobId || !!output} onChange={e => { if (generation) studio.generation({ ...generation, videoModel: e.target.value as VideoModelId }); }}>{VIDEO_MODELS.map(model => <option key={model.id} value={model.id}>{model.name} — {model.label}</option>)}</select></label>
+            <label className="field-label">Video model<select aria-label="Video model" value={selectedModel.id} disabled={busy || hasRequest} onChange={e => { if (generation) studio.generation({ ...generation, videoModel: e.target.value as VideoModelId }); }}>{VIDEO_MODELS.map(model => <option key={model.id} value={model.id}>{modelOptionLabel(model)}</option>)}</select></label>
             <p className="output-note">{selectedModel.description} All models use your motion guide.</p>
             <label className="field-label">Resolution<select aria-label="Video resolution" value={resolution} disabled={busy || !!jobId || !!output} onChange={e => { if (generation) studio.generation({ ...generation, videoResolution: e.target.value as VideoResolution }); }}><option value="480p">480p · Faster drafts</option><option value="720p">720p · More detail</option></select></label>
             <p className="output-note">480p and shorter clips reduce generation time. Queue times vary.</p>
+            <section className="output-cost" aria-label="Estimated video cost" aria-live="polite">
+              <div><span>{hasRequest ? 'Estimate at submission' : 'Estimated cost'}</span><strong>{costLabel}</strong></div>
+              <p>{costDescription}</p>
+              {estimate && <p>Approximate video charge; image generation is separate. Final fal billing may vary. <a href={`https://fal.ai/models/${selectedModel.model}`} target="_blank" rel="noreferrer">Pricing</a> checked {estimate.pricingCheckedAt}.</p>}
+            </section>
             {stale && (jobId || output) && <p className="output-copy output-attention">This request uses an earlier version of your composition. Your request and any finished video stay available here.</p>}
             <dl className="output-summary"><div><dt>Video</dt><dd>{jobId || output ? resultDuration ?? '—' : s.project.duration}s · {job?.resolution ?? resolution} · 16:9</dd></div><div><dt>Audio</dt><dd>Off</dd></div><div><dt>References</dt><dd>{jobId ? job ? `${job.referenceAssetIds.length} images` : 'Checking…' : `${references.length} images`}</dd></div></dl>
             <OutputPromptField target="video" title={<span className="field-label">Direction</span>} value={prompt} onChange={updateDirection} configured={!!capabilities?.gemini} disabled={pending || !!output} optimizeDisabled={!currentGuide || busy} onBusyChange={setPromptBusy} />
             {!jobId && !output && <>
               {!currentGuide && <p className="output-note">Waiting for the current motion guide.</p>}
               {s.project.demo && <div className="output-attention"><p>Turn off Demo mode to generate. Your animation stays intact.</p><button className="button secondary" onClick={studio.disableDemo}>Turn off Demo mode</button></div>}
-              {!validDuration && <p className="inline-error">Set the timeline to a whole duration of 4–10 seconds in the editor, then return to Output.</p>}
+              {!validDuration && <p className="inline-error">{selectedModel.name} needs a whole duration of {selectedModel.minDuration}–{selectedModel.maxDuration} seconds. Adjust the timeline or choose another model.</p>}
+              {references.length > selectedModel.maxReferences && <p className="inline-error">{selectedModel.name} accepts up to {selectedModel.maxReferences} images. Remove extra video references in Direction or choose another model.</p>}
               {capabilities && !videoConfigured && <p className="inline-error">Set FAL_KEY on the server, then restart it.</p>}
-              <button className="button primary wide" disabled={busy || !canGenerate} onClick={generate}><ServiceIcon service="fal" />Generate with Seedance</button>
+              <button className="button primary wide" disabled={busy || !canGenerate} onClick={generate}><ServiceIcon service="fal" />Generate with {selectedModel.name}</button>
               <p className="output-note">Uses fal credits. Sends your motion guide{baseline ? ', chosen baseline' : ''} and references.</p>
             </>}
     {pending && !job && <section className="job-status" aria-live="polite"><strong>{missingJob ? 'Submission not confirmed' : 'Checking saved request…'}</strong>{missingJob && <><p className="panel-copy">The server has no record of this request yet. Retry with the saved ID to avoid creating a duplicate.</p><button className="button secondary" disabled={busy || !!stale || !generation?.instructions} onClick={() => submit(s.project, jobId!, generation!.instructions!)}>Retry same request</button>{stale && <p className="panel-copy">Undo scene changes to retry this guide. Status checks will continue.</p>}</>}</section>}

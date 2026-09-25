@@ -1,4 +1,4 @@
-import { VIDEO_MODELS } from '../src/core/videoModels';
+import { VIDEO_MODELS, estimateVideoCost } from '../src/core/videoModels';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -97,13 +97,32 @@ describe('server contracts and file persistence', () => {
     await request(context.app).post('/api/jobs').send(body).expect(202);
     await expect.poll(() => submits.mock.calls.filter(([job]) => job.id === id).length).toBe(1);
     const saved = await context.store.get<StoredJob>('jobs', id);
-    expect(saved).toMatchObject({ model: selected.model, videoModel: selected.id, resolution: '480p' });
-    await request(context.app).post('/api/jobs').send(body).expect(202);
+    expect(saved).toMatchObject({ model: selected.model, videoModel: selected.id, resolution: '480p', costEstimate: estimateVideoCost(selected.id, '480p', 5) });
+    const retry = await request(context.app).post('/api/jobs').send(body).expect(202);
+    expect(retry.body.costEstimate).toEqual(saved.costEstimate);
     project.generation.videoResolution = '720p';
     await request(context.app).post('/api/jobs').send(body).expect(409);
     project.generation.videoResolution = '480p'; project.generation.videoModel = selected.id === 'seedance-fast' ? 'seedance-mini' : 'seedance-fast';
     await request(context.app).post('/api/jobs').send(body).expect(409);
     expect(submits.mock.calls.filter(([job]) => job.id === id)).toHaveLength(1);
+  });
+  it('rejects unsupported draft lengths and excess references before any paid submission', async () => {
+    const guide = await context.store.asset(Buffer.from('draft-guide'), 'video/mp4', 'guide', { duration: 6 });
+    const project = makeProject(); project.duration = 6;
+    project.generation = { guideAssetId: guide.id, sourceSignature: sceneSignature(project), videoModel: 'ltx-draft', videoResolution: '480p' };
+    const durationId = uid();
+    const result = await request(context.app).post('/api/jobs').send({ id: durationId, project, prompt: 'Draft', mode: 'live' }).expect(400);
+    expect(result.body.error.code).toBe('VIDEO_DURATION');
+    project.duration = 5;
+    const validGuide = await context.store.asset(Buffer.from('five-second-draft-guide'), 'video/mp4', 'guide', { duration: 5 });
+    const references = await Promise.all(Array.from({ length: 3 }, (_, index) => context.store.asset(Buffer.concat([referencePng, Buffer.from(String(index))]), 'image/png', 'reference')));
+    project.generation = { ...project.generation, guideAssetId: validGuide.id, sourceSignature: sceneSignature(project), referenceAssetIds: references.map(asset => asset.id) };
+    const referencesId = uid();
+    const excess = await request(context.app).post('/api/jobs').send({ id: referencesId, project, prompt: 'Draft', mode: 'live' }).expect(400);
+    expect(excess.body.error.code).toBe('REFERENCE_LIMIT');
+    expect(submits.mock.calls.filter(([job]) => [durationId, referencesId].includes(job.id))).toHaveLength(0);
+    await request(context.app).get(`/api/jobs/${durationId}`).expect(404);
+    await request(context.app).get(`/api/jobs/${referencesId}`).expect(404);
   });
   it('migrates retired model selections, preserves finished video and does not poll retired jobs', async () => {
     const guide = await context.store.asset(Buffer.from('legacy-guide'), 'video/mp4', 'guide', { duration: 5 });

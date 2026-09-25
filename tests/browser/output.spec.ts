@@ -12,6 +12,7 @@ async function clickOutput(page: Page) {
 async function openOutput(page: Page) {
   await page.goto('/#editor');
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
+  await expect(page.getByRole('button', { name: 'Output', exact: true })).toBeVisible();
   await clickOutput(page);
   await expect(page).toHaveURL(/#output$/);
 }
@@ -350,17 +351,72 @@ test('Seedance speed tiers and resolution persist and are sent with the paid req
   await page.getByRole('button', { name: 'Continue to generation' }).click();
   const models = page.getByRole('combobox', { name: 'Video model' }), resolution = page.getByRole('combobox', { name: 'Video resolution' });
   await expect(models).toHaveValue('seedance-fast'); await expect(resolution).toHaveValue('480p');
-  await expect(models.locator('option')).toHaveCount(3);
+  await expect(models.locator('option')).toHaveCount(4);
   await expect(models).toContainText('Lower latency'); await expect(models).toContainText('Lightweight');
+  const cost = page.getByRole('region', { name: 'Estimated video cost' });
+  await expect(cost).toContainText('$0.65 USD');
+  await expect(models).toContainText('LTX Distilled'); await expect(models).toContainText('$0.04 USD');
   await models.selectOption('seedance-mini'); await resolution.selectOption('720p');
+  await expect(cost).toContainText('$1.24 USD');
   await page.reload(); await waitForGuide(page);
   await page.getByRole('button', { name: 'Continue to generation' }).click();
   await expect(models).toHaveValue('seedance-mini'); await expect(resolution).toHaveValue('720p');
   await resolution.selectOption('480p');
+  await expect(cost).toContainText('$0.58 USD');
   const sending = page.waitForRequest(request => request.url().endsWith('/api/jobs') && request.method() === 'POST');
   await page.getByRole('button', { name: 'Generate with Seedance' }).click();
   expect((await sending).postDataJSON().project.generation).toMatchObject({ videoModel: 'seedance-mini', videoResolution: '480p' });
   await expect(page.getByRole('link', { name: 'Download video', exact: true })).toBeVisible({ timeout: 15000 });
   await expect(models).toBeDisabled(); await expect(resolution).toBeDisabled();
   await expect(page.locator('.output-summary')).toContainText('480p');
+  await expect(cost).toContainText('Estimate at submission'); await expect(cost).toContainText('$0.58 USD');
+  await page.reload();
+  await expect(cost).toContainText('$0.58 USD');
+});
+
+test('budget draft selection shows cost on mobile, preserves frame pairs, and downloads the result', async ({ page }) => {
+  await openOutput(page); await waitForGuide(page);
+  await page.getByRole('textbox', { name: 'Video instructions' }).fill('A quick watercolor motion draft');
+  await page.getByRole('button', { name: 'Generate images', exact: true }).click();
+  await page.getByRole('button', { name: 'Use image 1 as baseline', exact: true }).click();
+  await page.getByRole('button', { name: 'Continue to generation' }).click();
+  await page.getByRole('combobox', { name: 'Video model' }).selectOption('ltx-draft');
+  const cost = page.getByRole('region', { name: 'Estimated video cost' });
+  await expect(cost).toContainText('$0.04 USD');
+  await page.getByRole('combobox', { name: 'Video resolution' }).selectOption('720p');
+  await expect(cost).toContainText('$0.04 USD');
+  await page.screenshot({ path: 'test-results/video-cost-desktop.png', fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: 'test-results/video-cost-mobile.png', fullPage: true });
+  const sending = page.waitForRequest(request => request.url().endsWith('/api/jobs') && request.method() === 'POST');
+  await page.getByRole('button', { name: 'Generate with LTX Distilled' }).click();
+  expect((await sending).postDataJSON().project.generation).toMatchObject({ videoModel: 'ltx-draft', videoResolution: '720p' });
+  await expect(page.getByRole('link', { name: 'Download video', exact: true })).toBeVisible({ timeout: 15000 });
+  await expect(cost).toContainText('Estimate at submission'); await expect(cost).toContainText('$0.04 USD');
+  await expect(page.getByRole('combobox', { name: 'Video model' })).not.toContainText('$');
+  await page.evaluate(async () => {
+    const module = '/src/core/store.ts'; const { studio } = await import(module);
+    const { jobId: _jobId, ...generation } = studio.get().project.generation;
+    studio.generation(generation); studio.persistNow();
+  });
+  await page.reload();
+  await expect(cost).toContainText('Not recorded');
+  await expect(page.getByRole('link', { name: 'Download video', exact: true })).toBeVisible();
+});
+
+test('draft limits block unsupported requests and another model restores generation', async ({ page }) => {
+  await page.goto('/#editor');
+  await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
+  await page.evaluate(async () => { const module = '/src/core/store.ts'; const { studio } = await import(module); studio.duration(6); });
+  await clickOutput(page); await waitForGuide(page);
+  await page.getByRole('textbox', { name: 'Video instructions' }).fill('Follow the motion');
+  await page.getByRole('button', { name: 'Continue to generation' }).click();
+  const models = page.getByRole('combobox', { name: 'Video model' });
+  await models.selectOption('ltx-draft');
+  await expect(page.getByRole('button', { name: 'Generate with LTX Distilled' })).toBeDisabled();
+  await expect(page.getByText('LTX Distilled needs a whole duration of 2–5 seconds.', { exact: false })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Estimated video cost' })).toContainText('Unavailable');
+  await models.selectOption('seedance-mini');
+  await expect(page.getByRole('button', { name: 'Generate with Seedance' })).toBeEnabled();
 });

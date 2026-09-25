@@ -1,6 +1,7 @@
 import { stableFast3d } from './stableFast3d';
 import { tripoProvider, type TripoProvider } from './tripo';
 import { createFalClient } from '@fal-ai/client';
+import { videoInput } from './videoInput';
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 import { uid, type Project } from '../src/core/project';
@@ -125,10 +126,7 @@ Use generate_motion only for body performances on the primary humanoid ID humano
       if (!falKey) throw new AppError(503, 'FAL_NOT_CONFIGURED', 'Live video is unavailable: configure FAL_KEY on the server.');
       async function upload(id: string) { const asset = await store.requireAsset(id); return fal.storage.upload(new Blob([new Uint8Array(await readFile(store.file('assets', id, 'bin')))], { type: asset.mimeType })); }
       const [guide, images] = await Promise.all([upload(job.guideAssetId), Promise.all(job.referenceAssetIds.map(upload))]);
-      const appearance = job.baselineAssetId ? `Use @Image1 as the chosen visual baseline for the scene's characters, environment, materials, lighting and color. Preserve this look throughout the video while following the motion in @Video1. ` : '';
-      const endpoint = job.lastBaselineAssetId ? 'Use @Image1 as the first-frame appearance and @Image2 as the last-frame appearance. Transition between their poses following @Video1, maintaining the same character identity, materials and lighting. ' : '';
-      const supporting = images.map((_, i) => `@Image${i + 1}`).slice(job.lastBaselineAssetId ? 2 : job.baselineAssetId ? 1 : 0);
-      const result = await fal.queue.submit(job.model, { input: { prompt: `Follow the animation, staging and camera framing in @Video1. ${appearance}${endpoint}${supporting.length ? 'Use ' + supporting.join(', ') + ' as supporting object appearance references. ' : ''}${job.prompt}`, video_urls: [guide], image_urls: images, duration: String(job.duration), resolution: job.resolution, aspect_ratio: '16:9', generate_audio: false } });
+      const result = await fal.queue.submit(job.model, { input: videoInput(job, guide, images) });
       return result.request_id;
     },
     async poll(job) {
@@ -137,7 +135,7 @@ Use generate_motion only for body performances on the primary humanoid ID humano
       if (status.status === 'IN_PROGRESS') return { status: 'running' };
       const result = await fal.queue.result(job.model, { requestId: job.requestId! });
       const data = result.data as { video?: { url?: string } };
-      if (!data.video?.url) throw new AppError(502, 'NO_VIDEO', 'Seedance completed without a video. No demo output was substituted.');
+      if (!data.video?.url) throw new AppError(502, 'NO_VIDEO', 'The provider completed without a video. No demo output was substituted.');
       return { status: 'completed', output: await downloadOutput(data.video.url) };
     },
   };

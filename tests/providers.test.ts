@@ -55,8 +55,14 @@ describe('live provider request contracts (transport mocked, no paid calls)', ()
     expect(await provider.submit(job)).toBe('fal-request');
     expect(mocks.submit.mock.calls[0][0]).toBe(selected.model);
     const input = mocks.submit.mock.calls[0][1].input;
-    expect(input).toMatchObject({ video_urls: ['https://fal.media/guide.mp4'], image_urls: ['https://fal.media/reference.png'], duration: '5', resolution: '480p', generate_audio: false, aspect_ratio: '16:9' });
-    expect(input.prompt).toContain('@Video1'); expect(input.prompt).toContain('@Image1'); expect(input.prompt).toContain('Warm daylight');
+    if (selected.id === 'ltx-draft') {
+      expect(input).toMatchObject({ videos: [{ video_url: 'https://fal.media/guide.mp4', start_frame_num: 0, strength: .7, resample_fps: true, target_fps: 24, limit_num_frames: true, max_num_frames: 121 }], images: [{ image_url: 'https://fal.media/reference.png', start_frame_num: 0 }], num_frames: 121, frame_rate: 24, resolution: '480p', aspect_ratio: '16:9', enable_detail_pass: false, expand_prompt: false });
+      expect(input).not.toHaveProperty('video_urls'); expect(input.prompt).not.toContain('@Video1');
+    } else {
+      expect(input).toMatchObject({ video_urls: ['https://fal.media/guide.mp4'], image_urls: ['https://fal.media/reference.png'], duration: '5', resolution: '480p', generate_audio: false, aspect_ratio: '16:9' });
+      expect(input.prompt).toContain('@Video1'); expect(input.prompt).toContain('@Image1');
+    }
+    expect(input.prompt).toContain('Warm daylight');
     expect(mocks.upload.mock.calls.map(([blob]) => blob.type).sort()).toEqual(['image/png', 'video/mp4']);
     expect(mocks.config.mock.calls[0][0]).toMatchObject({ credentials: 'test-only-fal-key', retry: { maxRetries: 0 } });
     mocks.status.mockResolvedValue({ status: 'COMPLETED' }); mocks.result.mockResolvedValue({ data: { video: { url: 'https://fal.media/output.mp4' } } });
@@ -102,15 +108,16 @@ describe('live provider request contracts (transport mocked, no paid calls)', ()
     const body = JSON.parse(fetchMock.mock.calls[0][1].body);
     expect(body.contents[0].parts.slice(1).map((part: { inlineData: { data: string } }) => part.inlineData.data)).toEqual([referencePng.toString('base64'), lookBytes.toString('base64'), ...uploadedBytes.map(bytes => bytes.toString('base64'))]);
   });
-  it('labels the selected ending frame separately from supporting images in video requests', async () => {
+  it.each(['seedance', 'ltx-draft'] as const)('sends the selected ending frame to the right endpoint in %s requests', async model => {
     const guide = await store.asset(Buffer.from('guide'), 'video/mp4', 'guide');
     const first = await store.asset(referencePng, 'image/png', 'reference');
     const last = await store.asset(Buffer.concat([referencePng, Buffer.from('last')]), 'image/png', 'reference');
     mocks.upload.mockResolvedValue('https://fal.media/input'); mocks.submit.mockResolvedValue({ request_id: 'paired-video' });
     const provider = liveProviders(store);
-    await provider.submit({ id: 'job', projectId: 'project', status: 'preparing', mode: 'live', guideAssetId: guide.id, referenceAssetIds: [first.id, last.id], baselineAssetId: first.id, lastBaselineAssetId: last.id, prompt: 'Natural motion', duration: 5, resolution: '720p', model: videoModel().model, sourceSignature: 'test', fingerprint: 'test', createdAt: new Date().toISOString() });
+    await provider.submit({ id: 'job', projectId: 'project', status: 'preparing', mode: 'live', guideAssetId: guide.id, referenceAssetIds: [first.id, last.id], baselineAssetId: first.id, lastBaselineAssetId: last.id, prompt: 'Natural motion', duration: 5, resolution: '720p', model: videoModel(model).model, sourceSignature: 'test', fingerprint: 'test', createdAt: new Date().toISOString() });
     const input = mocks.submit.mock.calls[0][1].input;
-    expect(input.prompt).toContain('@Image2 as the last-frame appearance');
+    if (model === 'ltx-draft') expect(input.images).toMatchObject([{ start_frame_num: 0 }, { start_frame_num: 120 }]);
+    else expect(input.prompt).toContain('@Image2 as the last-frame appearance');
     expect(input.prompt).not.toContain('supporting object');
   });
 });

@@ -153,3 +153,8 @@ No `CLAUDE.md` was found in the workspace or its ancestors during this review, s
 ## Animation library retirement - 2026-09-25
 
 - Retiring a shared cache requires removing every writer as well as its UI. Clear only the retired storage key on startup, preserve scene-owned animation copies, and pass generated assets directly to their consumers so generation cannot recreate the cache. Verify an existing cached key is removed across reload, unrelated storage and saved scenes survive, and newly generated motion can still be applied or dragged without restoring the key. See `src/main.tsx`, `src/components/AIPanel.tsx`, `src/core/directorSession.ts`, and the animation browser tests.
+
+## Video model contracts and cost estimates - 2026-09-25
+
+- Check a provider's endpoint schema before adapting example requests, especially nested inputs. LTX conditioning uses `start_frame_num`; preserving a motion guide's timing requires both `resample_fps: true` and `target_fps: 24`. Assert the full request contract, including first/last frame placement and disabled paid options, in transport-mocked tests. See `server/videoInput.ts` and `tests/providers.test.ts`.
+- Estimate every billed input as well as output, then save the estimate and pricing date with the paid job before submission. Motion-guide duration contributes to Seedance charges. Show that saved estimate after reload or scene edits; legacy jobs and output-only records without a snapshot must show "Not recorded" instead of a new quote based on the current scene. See `src/core/videoModels.ts`, `server/jobs.ts`, `src/components/OutputPage.tsx`, and the API and output browser tests.

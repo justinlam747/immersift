@@ -118,6 +118,7 @@ export default function Editor({ onHome, onOutput, active = true }: { onHome: ()
         <button className="icon-button" aria-label="Save current project" title="Save project (Ctrl+S)" onClick={() => void save()}><Save size={18} /></button>
       </nav>
       <div className="header-actions">
+        <button className="button secondary editor-output" onClick={onOutput}>Output</button>
         <button className={`icon-button ${sidePanel === 'phone' ? 'is-on' : ''}`} aria-label="Phone camera" title="Record camera movement with your phone" aria-expanded={sidePanel === 'phone'} onClick={() => toggleSide('phone')}><Smartphone size={19} /></button>
         <button className={`icon-button ${sidePanel === 'director' ? 'is-on' : ''}`} aria-label="Director" title="Talk to Director" aria-expanded={sidePanel === 'director'} onClick={() => toggleSide('director')}><Mic size={18} /></button>
         <div className="menu-wrap" ref={menuRef}>
@@ -125,7 +126,6 @@ export default function Editor({ onHome, onOutput, active = true }: { onHome: ()
           {menu && <div id="scene-menu" className="scene-menu">
             <button className="project-name-action" onClick={() => { setMenu(false); setNaming(true); }} aria-label="Rename project"><Pencil size={16} /><span>{s.project.name}</span></button>
             <div className="menu-separator" />
-            <button onClick={() => { setMenu(false); onOutput(); }}><Film size={16} /> Output</button>
             <button disabled={!s.undoCount} onClick={() => { studio.undo(); setMenu(false); }}><Undo2 size={16} /> Undo</button>
             <button disabled={!s.redoCount} onClick={() => { studio.redo(); setMenu(false); }}><Redo2 size={16} /> Redo</button>
             <button onClick={() => toggleSide('ai')}><Sparkles size={16} /> Regenerate</button>
