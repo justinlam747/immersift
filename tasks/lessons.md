@@ -167,4 +167,4 @@ No `CLAUDE.md` was found in the workspace or its ancestors during this review, s
 
 ## Video regeneration after reload - 2026-09-25
 
-- A persisted request ID records history, not necessarily active work. When restoring a later workflow step, do not initialize a busy flag from an earlier step's saved request and rely on its unmounted component to clear it. Derive initial busy state from the restored workflow stage, and test regeneration after reload with image-generation history present. See `src/components/OutputPage.tsx` and `tests/browser/output.spec.ts`.
+- A persisted request ID records history, not necessarily active work. Resolve busy state from authoritative request status, and keep status tracking alive independently of the visible workflow step. Test regeneration after reload with both completed and pending image requests so completed history does not block edits and active work cannot be bypassed. See `src/components/OutputImages.tsx`, `src/components/OutputPage.tsx`, and `tests/browser/output.spec.ts`.

@@ -26,7 +26,7 @@ export default function OutputPage({ onBack }: { onBack: () => void }) {
   const [step, setStep] = useState(generation?.jobId || generation?.outputAssetId ? 2 : 1);
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null), [connectionError, setConnectionError] = useState('');
   const [connectionVersion, setConnectionVersion] = useState(0);
-  const [imageBusy, setImageBusy] = useState(!!generation?.imageRequest && !generation?.jobId && !generation?.outputAssetId);
+  const [imageBusy, setImageBusy] = useState(!!generation?.imageRequest);
   const [promptBusy, setPromptBusy] = useState(false);
   const [previewMode, setPreviewMode] = useState<'baseline' | 'motion'>('baseline');
   const heading = useRef<HTMLHeadingElement>(null);
@@ -186,9 +186,11 @@ export default function OutputPage({ onBack }: { onBack: () => void }) {
             {busy && !pending && <div className="output-progress" role="status"><progress max={s.project.duration} value={s.exporting ? s.time : s.project.duration} /><p>{s.exporting ? `Preparing motion guide: ${s.time.toFixed(1)} / ${s.project.duration} seconds. Keep this tab visible.` : 'Preparing your motion guide…'}</p></div>}
             {currentGuide && <p className="output-note" role="status">Motion guide ready. Reused until your scene changes.</p>}
             {!busy && error && !pending && !output && <button className="button secondary" onClick={() => void capture()}>Retry preparation</button>}
-            <OutputPromptField target="video" title={<span className="field-label">Direction</span>} value={prompt} onChange={updateDirection} configured={!!capabilities?.gemini} disabled={pending || !!output} optimizeDisabled={!currentGuide || busy} onBusyChange={setPromptBusy} />
-            {generation && <OutputImages configured={!!capabilities?.gemini} disabled={busy || pending || !!output || !!stale || promptBusy} prompt={prompt} continueDisabled={!canReviewGeneration} onContinue={() => setStep(2)} onBusyChange={setImageBusy} />}
-            <div className="output-references"><h3>Video references <span>{references.length} / 9</span></h3>{references.length > 0 && <div className="reference-strip">{references.map((id, i) => <div key={id}><img src={assetUrl(id)} alt={`Video reference ${i + 1}`} /><button aria-label={`Remove video reference ${i + 1}`} disabled={busy || pending || !!output || imageBusy} onClick={() => { const next = excludeVideoReference(studio.get().project, id); if (next) { studio.generation(next); void api.saveProject(studio.get().project).catch(cause => setError(cause.message)); } }}><X size={13} /></button></div>)}</div>}</div>
+            <OutputPromptField target="video" title={<span className="field-label">Direction</span>} value={prompt} onChange={updateDirection} configured={!!capabilities?.gemini} disabled={pending} optimizeDisabled={!currentGuide || busy} onBusyChange={setPromptBusy} />
+          </>}
+          {generation && <OutputImages hidden={step !== 1} configured={!!capabilities?.gemini} disabled={busy || pending || !!stale || promptBusy} prompt={prompt} continueDisabled={!canReviewGeneration} onContinue={() => setStep(2)} onBusyChange={setImageBusy} />}
+          {step === 1 && <>
+            <div className="output-references"><h3>Video references <span>{references.length} / 9</span></h3>{references.length > 0 && <div className="reference-strip">{references.map((id, i) => <div key={id}><img src={assetUrl(id)} alt={`Video reference ${i + 1}`} /><button aria-label={`Remove video reference ${i + 1}`} disabled={busy || pending || imageBusy} onClick={() => { const next = excludeVideoReference(studio.get().project, id); if (next) { studio.generation(next); void api.saveProject(studio.get().project).catch(cause => setError(cause.message)); } }}><X size={13} /></button></div>)}</div>}</div>
             {references.length > 9 && <p className="inline-error">Remove reference images to use nine or fewer.</p>}
             {staleBaseline && <p className="inline-error">Choose a baseline from the current preview before continuing.</p>}
           </>}
@@ -205,7 +207,7 @@ export default function OutputPage({ onBack }: { onBack: () => void }) {
             </section>
             {stale && (jobId || output) && <p className="output-copy output-attention">This request uses an earlier version of your composition. Your request and any finished video stay available here.</p>}
             <dl className="output-summary"><div><dt>Video</dt><dd>{jobId || output ? resultDuration ?? '—' : s.project.duration}s · {job?.resolution ?? resolution} · 16:9</dd></div><div><dt>Audio</dt><dd>Off</dd></div><div><dt>References</dt><dd>{jobId ? job ? `${job.referenceAssetIds.length} images` : 'Checking…' : `${references.length} images`}</dd></div></dl>
-            <OutputPromptField target="video" title={<span className="field-label">Direction</span>} value={prompt} onChange={updateDirection} configured={!!capabilities?.gemini} disabled={pending || !!output} optimizeDisabled={!currentGuide || busy} onBusyChange={setPromptBusy} />
+            <OutputPromptField target="video" title={<span className="field-label">Direction</span>} value={prompt} onChange={updateDirection} configured={!!capabilities?.gemini} disabled={pending} optimizeDisabled={!currentGuide || busy} onBusyChange={setPromptBusy} />
             {!jobId && !output && <>
               {!currentGuide && <p className="output-note">Waiting for the current motion guide.</p>}
               {s.project.demo && <div className="output-attention"><p>Turn off Demo mode to generate. Your animation stays intact.</p><button className="button secondary" onClick={studio.disableDemo}>Turn off Demo mode</button></div>}
@@ -220,8 +222,8 @@ export default function OutputPage({ onBack }: { onBack: () => void }) {
     {output && <>
       <a className="button primary wide download-link" href={assetUrl(output, true)} download><Download size={15} />Download video</a>
       <button className="button secondary wide" disabled={busy || pending || !canGenerate} onClick={() => void generate()}><RotateCw size={15} />Regenerate video{nextEstimate && ` · ~${formatVideoCost(nextEstimate)}`}</button>
-      <p className="output-note">Creates a new video with this guide, direction and model. Your previous video stays available until the new one is ready.</p>
-      {!pending && !canGenerate && <p className="output-note">{stale ? 'The scene changed. Edit settings to prepare a new motion guide.' : !ready ? 'Waiting for the motion guide to load.' : !videoConfigured ? 'Connect fal to regenerate.' : 'Edit settings to review the video requirements.'}</p>}
+      <p className="output-note">Edit the direction above or open Direction to change the visual references. Regenerate uses your latest edits. Your previous video stays available until the new one is ready.</p>
+      {!pending && !canGenerate && <p className="output-note">{stale ? 'The scene changed. Edit settings to prepare a new motion guide.' : !ready ? 'Waiting for the motion guide to load.' : !videoConfigured ? 'Connect fal to regenerate.' : imageBusy ? 'Reference images are still being prepared. Open Direction to check progress.' : promptBusy ? 'Waiting for direction optimization.' : !prompt.trim() ? 'Enter a direction before regenerating.' : 'Open Direction to review the video requirements.'}</p>}
       <button className="text-link" disabled={busy || pending} onClick={restart}>Edit settings</button>
     </>}
     {pending && <p className="output-note">You can return to the editor. Your saved request will still be here when you come back.</p>}

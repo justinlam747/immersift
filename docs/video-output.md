@@ -4,7 +4,7 @@ Choose **Output** in the editor header, enter Direction, then Continue. The Gene
 
 Seedance accepts whole 4–10 second clips and up to nine image references. Queue times vary; no completion time is guaranteed.
 
-After generation, choose **Regenerate video** to make another version with the same guide, prompt, model, resolution and references. Its current estimated charge appears on the button. This creates a new paid request; the previous video remains playable and downloadable until the new one succeeds, including after a failed attempt. Regeneration is disabled while a request is unresolved. Choose **Edit settings** to change direction or model, or to prepare a fresh guide after scene edits.
+After generation, edit **Direction** directly above **Regenerate video**, or open the **Direction** step to change the visual baseline and references. Regenerate uses your latest direction and references with the same guide, model and resolution. Its current estimated charge appears on the button. Editing does not submit a video request; choose **Regenerate video** when ready. The previous video remains playable and downloadable until the new one succeeds, including after a failed attempt. Direction controls and regeneration are disabled while a request is unresolved. Choose **Edit settings** to change model or prepare a fresh guide after scene edits.
 
 LTX is no longer offered. Saved projects using it switch to Seedance Fast for new requests while retaining their existing job and output references. Previously submitted LTX jobs can finish polling, and their stored estimates remain historical values.
 

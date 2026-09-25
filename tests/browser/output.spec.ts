@@ -387,11 +387,44 @@ async function completedVideo(page: Page, withImages = false) {
   await expect(page.getByRole('link', { name: 'Download video', exact: true })).toBeVisible({ timeout: 15000 });
 }
 
-test('regenerate reuses settings after reload and keeps the previous video during a single new request', async ({ page }) => {
+test('regenerate uses edited direction and references after reload and keeps the previous video during a single new request', async ({ page }) => {
   await completedVideo(page, true);
   const original = await scene(page);
-  await page.reload();
+  const direction = page.getByRole('textbox', { name: 'Video instructions' });
   const regenerate = page.getByRole('button', { name: /^Regenerate video/ });
+  await direction.fill('');
+  await expect(regenerate).toBeDisabled();
+  const instructions = 'An evening rainstorm with cool blue light and reflective surfaces';
+  await direction.fill(instructions);
+  await page.getByRole('button', { name: 'Direction', exact: true }).click();
+  await expect(direction).toHaveValue(instructions);
+  await page.getByRole('button', { name: 'Remove video reference 1', exact: true }).click();
+  expect((await scene(page)).generation.baselineAssetId).toBeUndefined();
+  let imagesReady = false;
+  await page.route('**/api/image-jobs/*', async route => {
+    const response = await route.fetch(), job = await response.json();
+    await route.fulfill({ response, json: !imagesReady && job.id !== original.generation.imageRequest.id ? { ...job, status: 'running' } : job });
+  });
+  await page.getByRole('button', { name: 'Generate images', exact: true }).click();
+  await expect(page.getByText('Generating image', { exact: false })).toBeVisible();
+  await page.getByRole('button', { name: 'Generate', exact: true }).click();
+  await expect(regenerate).toBeDisabled();
+  await page.reload();
+  await expect(page.getByText('Reference images are still being prepared. Open Direction to check progress.')).toBeVisible();
+  await expect(regenerate).toBeDisabled();
+  await expect(page.getByRole('region', { name: 'Image generation' })).toBeHidden();
+  imagesReady = true;
+  await page.getByRole('button', { name: 'Direction', exact: true }).click();
+  await page.getByRole('button', { name: 'Use image 3 as baseline', exact: true }).click();
+  const edited = await scene(page);
+  expect(edited.generation.jobId).toBe(original.generation.jobId);
+  expect(edited.generation.outputAssetId).toBe(original.generation.outputAssetId);
+  expect(edited.generation.baselineAssetId).not.toBe(original.generation.baselineAssetId);
+  const previousJob = await (await page.request.get(`/api/jobs/${original.generation.jobId}`)).json();
+  expect(previousJob.prompt).toBe(original.generation.instructions);
+  await page.reload();
+  await expect(direction).toHaveValue(instructions);
+  await expect(page.getByRole('link', { name: 'Download video', exact: true })).toHaveAttribute('href', new RegExp(original.generation.outputAssetId));
   await expect(regenerate).toBeEnabled();
   await expect(regenerate).toContainText('$0.58 USD');
   let release!: () => void;
@@ -401,8 +434,10 @@ test('regenerate reuses settings after reload and keeps the previous video durin
   await regenerate.evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
   await expect.poll(() => submitted.length).toBe(1);
   expect(submitted[0].id).not.toBe(original.generation.jobId);
-  expect(submitted[0].prompt).toBe(original.generation.instructions);
-  expect(submitted[0].project.generation).toMatchObject({ guideAssetId: original.generation.guideAssetId, baselineAssetId: original.generation.baselineAssetId, videoModel: 'seedance-mini', videoResolution: '480p' });
+  expect(submitted[0].prompt).toBe(instructions);
+  expect(submitted[0].project.generation).toMatchObject({ guideAssetId: original.generation.guideAssetId, baselineAssetId: edited.generation.baselineAssetId, videoModel: 'seedance-mini', videoResolution: '480p' });
+  await expect(direction).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Optimize video direction prompt' })).toBeDisabled();
   await expect(regenerate).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Edit settings', exact: true })).toBeDisabled();
   await expect(page.getByRole('link', { name: 'Download video', exact: true })).toHaveAttribute('href', new RegExp(original.generation.outputAssetId));
@@ -413,6 +448,7 @@ test('regenerate reuses settings after reload and keeps the previous video durin
   release();
   await expect(page.getByRole('region', { name: 'Generation status' })).toContainText('Video ready', { timeout: 15000 });
   await expect(regenerate).toBeEnabled();
+  await expect(direction).toBeEnabled();
   expect(submitted).toHaveLength(1);
   expect((await scene(page)).generation.jobId).toBe(submitted[0].id);
 });
