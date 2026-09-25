@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { ChevronDown, ChevronUp, Film, Pause, Play } from 'lucide-react';
 import { studio, useStudio } from '../core/store';
 import Timeline from './Timeline';
@@ -13,6 +13,7 @@ export default function TimelinePanel() {
   const [maxHeight, setMaxHeight] = useState(500);
   const [collapsed, setCollapsed] = useState(false);
   const expandedHeight = Math.max(MIN_HEIGHT, Math.min(height, maxHeight));
+  const expandForKeys = useCallback(() => setHeight(current => Math.max(current, 280)), []);
 
   useEffect(() => {
     if (s.timelineMode === 'value') setHeight(current => Math.max(current, 300));
@@ -62,6 +63,6 @@ export default function TimelinePanel() {
         }}><span /></div>}
       <button className="icon-button timeline-collapse" aria-label={collapsed ? 'Expand timeline' : 'Minimize timeline'} title={collapsed ? 'Expand timeline' : 'Minimize timeline'} aria-expanded={!collapsed} aria-controls="timeline-editor" onClick={() => setCollapsed(value => !value)}>{collapsed ? <ChevronUp size={16} /> : <ChevronDown size={16} />}</button>
     </div>
-    <div id="timeline-editor" className="timeline-editor" hidden={collapsed}><Timeline collapsed={collapsed} /></div>
+    <div id="timeline-editor" className="timeline-editor" hidden={collapsed}><Timeline collapsed={collapsed} onOpenKeys={expandForKeys} /></div>
   </div>;
 }
