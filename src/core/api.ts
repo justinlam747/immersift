@@ -10,7 +10,7 @@ export interface Asset { id: string; mimeType: string; size: number; role: 'refe
 export interface Job { id: string; projectId: string; status: 'preparing' | 'queued' | 'running' | 'completed' | 'failed'; mode: 'live'; guideAssetId: string; referenceAssetIds: string[]; prompt: string; duration: number; resolution: VideoResolution; videoModel?: VideoModelId; costEstimate?: VideoCostEstimate; createdAt: string; outputAssetId?: string; error?: string; requestId?: string }
 export interface SavedObject { id: string; object: ObjectSpec; createdAt: string }
 export interface ImageJob extends ImageRequest { projectId: string; status: 'running' | 'completed' | 'failed'; createdAt: string; assetId?: string; assetIds?: string[]; imagePairs?: Record<string, string>; error?: string }
-export interface MotionJob { id: string; projectId: string; status: 'running' | 'completed' | 'failed'; createdAt: string; prompt: string; duration: number; model: 'fal-ai/hunyuan-motion'; baseSignature: string; animation?: AnimationAsset; error?: string }
+export interface MotionJob { id: string; projectId: string; objectId?: string; status: 'running' | 'completed' | 'failed'; createdAt: string; prompt: string; duration: number; model: 'fal-ai/hunyuan-motion'; baseSignature: string; animation?: AnimationAsset; error?: string }
 export interface Capabilities { characters?: boolean; stableFast3d?: boolean; gemini: boolean; fal: boolean; hunyuanMotion: boolean; director: boolean; directorVoice: boolean; videoExport: boolean }
 export interface ProjectSummary { id: string; name: string; updatedAt: string; duration: number; objectCount: number; hasMotion: boolean; preview?: ProjectPreview }
 export const assetUrl = (id: string, download = false) => `/api/assets/${encodeURIComponent(id)}/file${download ? '?download=1' : ''}`;
@@ -47,6 +47,6 @@ export const api = {
   refinePrompt: (project: Project, target: PromptTarget, prompt: string, previous?: string, signal?: AbortSignal) => request<RefinedPrompt>('/output-prompts', { ...json({ project, target, prompt, previous }), signal }),
   generateImage: (projectId: string, imageRequest: ImageRequest) => request<ImageJob>('/image-jobs', json({ projectId, ...imageRequest })),
   imageJob: (id: string) => request<ImageJob>(`/image-jobs/${id}`),
-  generateMotion: (project: Project, prompt: string, duration: number, id: string, signal?: AbortSignal) => request<MotionJob>('/motion-jobs', { ...json({ project, prompt, duration, id }), ...(signal ? { signal } : {}) }),
+  generateMotion: (project: Project, prompt: string, duration: number, id: string, signal?: AbortSignal, objectId?: string) => request<MotionJob>('/motion-jobs', { ...json({ project, prompt, duration, id, objectId }), ...(signal ? { signal } : {}) }),
   motionJob: (id: string) => request<MotionJob>(`/motion-jobs/${id}`),
 };

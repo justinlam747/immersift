@@ -21,6 +21,19 @@ export function mockProviders(store: FileStore): Providers {
     async objectModel() { return modelFixture(true); },
     async director(input) {
       if (input.text === 'FAIL_DIRECTOR_TEST') throw new AppError(502, 'MOCK_FAILURE', 'Test director failed.');
+      if (input.text === 'Bend the generated astronaut right elbow at one second') return { kind: 'proposal', message: 'Bend only the astronaut’s right elbow at one second, keeping the rest of the take.', actions: [
+        { kind: 'pose_character', objectId: 'director-actor', time: 1, joints: [{ target: 'forearm.R', rotation: [-60, 0, 0] }] },
+      ] };
+      if (input.text === 'Generate a detailed helmet and a rigged astronaut, then pose the astronaut') return { kind: 'proposal', message: 'Generate a 3D helmet and a Tripo/Meshy astronaut, then raise the astronaut’s left arm.', actions: [
+        { kind: 'generate_object', objectId: 'director-helmet', name: 'Generated helmet', prompt: 'An astronaut helmet', dimensions: [.6, .6, .6], position: [-1.5, 0, 0], rotation: [0, 0, 0] },
+        { kind: 'generate_character', objectId: 'director-actor', name: 'Generated astronaut', prompt: 'A full body astronaut with separated limbs', position: [1.5, 0, 0], rotation: [0, 0, 0] },
+        { kind: 'animate', objectId: 'director-actor', name: 'Raise left arm', start: 0, duration: 2, tracks: [{ target: 'arm.L', channel: 'rotation', keys: [{ time: 0, value: [0, 0, 0], ease: 'linear' }, { time: 2, value: [0, 0, 90], ease: 'linear' }] }] },
+      ] };
+      if (input.text === 'Move the generated astronaut to the left and lower its arm') return { kind: 'proposal', message: 'Move the generated astronaut to world X=-2 and replace its arm motion.', actions: [
+        { kind: 'update_object', objectId: 'director-actor', position: [-2, 0, 0], rotation: [0, 30, 0], scale: [1.1, 1.1, 1.1] },
+        { kind: 'animate', objectId: 'director-actor', name: 'Lower left arm', start: 0, duration: 2, replaceClipId: input.project.clips!.find(clip => clip.objectId === 'director-actor')!.id,
+          tracks: [{ target: 'arm.L', channel: 'rotation', keys: [{ time: 0, value: [0, 0, 90], ease: 'linear' }, { time: 2, value: [0, 0, 0], ease: 'linear' }] }] },
+      ] };
       if (/place the marker 5 units to the right of the humanoid/i.test(input.text)) return { kind: 'proposal', message: 'Place the floor marker 5 units to the right of the humanoid (world +X) at the current playhead. Apply this change?', actions: [{ kind: 'set_placement', location: { kind: 'relative', objectId: 'humanoid', offset: [5, 0, 0], time: input.context.time } }] };
       if (/camera/i.test(input.text)) return { kind: 'proposal', message: 'Place the camera facing the scene.', actions: [{ kind: 'camera_pose', position: [0, 2, 5], rotation: [0, 0, 0] }] };
       if (!input.context.placement) return { kind: 'message', message: 'Click Pick placement point, then click the floor where you want the desk.' };

@@ -23,7 +23,7 @@ export default function DirectorPanel({ open, active, onOpen, onClose }: { open:
   const stale = pending && (state.needsReview || proposal.baseSignature !== signature);
   const working = execution?.status === 'running';
   const voiceOn = state.voice !== 'off', micOn = voiceOn && !state.microphoneMuted, speechLocked = state.voice === 'speaking';
-  const canPreview = pending && !stale && !working && (!proposal.actions.some(action => action.kind === 'generate_motion') || !!Object.keys(execution?.animations ?? {}).length);
+  const canPreview = pending && !stale && !working && proposal.actions.every((action, index) => action.kind === 'generate_motion' ? !!execution?.animations[index] : action.kind === 'generate_object' || action.kind === 'generate_character' ? !!execution?.generatedObjects?.[index] : true);
   async function send(value = text) {
     if (!value.trim()) return;
     setText('');
@@ -45,7 +45,7 @@ export default function DirectorPanel({ open, active, onOpen, onClose }: { open:
       {state.voice === 'speaking' && <div className="director-thinking" role="status"><Play size={15} /> Director is speaking...</div>}
     </div>
     {pending && <section className="director-proposal" aria-label="Director proposal"><div className="director-proposal-title"><span>{working ? <LoaderCircle size={15} /> : <Sparkles size={15} />}{working ? 'Preparing your changes' : stale ? 'Scene changed · review needed' : 'Ready for your approval'}</span><small>{proposal.actions.length} {proposal.actions.length === 1 ? 'action' : 'actions'}</small></div><p>{proposal.summary}</p>
-      {working && <small>Keep editing while motion generates. It will only apply if the scene still matches.</small>}
+      {working && <small>{execution?.preparation ? ({ 'object-concept': 'Generating the object image.', 'object-mesh': 'Building the 3D object.', character: 'Generating the character.', rig: 'Rigging the character.', motion: 'Generating the performance.' })[execution.preparation.stage] : 'Preparing the requested assets.'} Keep editing; changes apply only if the scene still matches.</small>}
       <div className="director-proposal-actions">
         {!working && <button className="button primary" disabled={state.busy || speechLocked || studio.directorBusy()} onClick={() => void session.decide(stale ? 'refresh' : 'approve')}>{stale ? <RefreshCw size={14} /> : <Check size={14} />}{stale ? 'Refresh & review' : execution?.status === 'failed' ? 'Retry preparation' : 'Apply'}</button>}
         {canPreview && <button className="button secondary" disabled={state.busy || speechLocked} onClick={() => editor.preview ? studio.patch({ preview: null }) : session.preview()}><Play size={13} />{editor.preview ? 'End preview' : 'Preview'}</button>}

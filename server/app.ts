@@ -21,6 +21,7 @@ import type { ImageJob, SavedObject } from '../src/core/api';
 import type { PhoneRelay } from './phoneRelay';
 import { promptTargetSchema } from '../src/core/outputPrompts';
 import { Director } from './director';
+import { DirectorAssets } from './directorAssets';
 
 export async function createApp(options: { dataDir?: string; providers?: (store: FileStore) => Providers; phone?: PhoneRelay } = {}) {
   const store = new FileStore(path.resolve(options.dataDir ?? process.env.DATA_DIR ?? 'data/studio')); await store.init();
@@ -29,7 +30,7 @@ export async function createApp(options: { dataDir?: string; providers?: (store:
   const characterJobs = new CharacterJobs(store, providers.characters); await characterJobs.recover();
   const imageJobs = new ImageJobs(store, providers); await imageJobs.recover();
   const motionJobs = new MotionJobs(store, providers); await motionJobs.recover();
-  const director = new Director(store, providers, motionJobs); await director.recover();
+  const director = new Director(store, providers, motionJobs, new DirectorAssets(store, objectJobs, characterJobs)); await director.recover();
   const app = express(); app.disable('x-powered-by');
   app.use('/api', (req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Cache-Control', 'no-store');
@@ -120,7 +121,7 @@ export async function createApp(options: { dataDir?: string; providers?: (store:
   });
   app.get('/api/image-jobs/:id', async (req, res) => res.json(await store.get<ImageJob>('image-jobs', req.params.id)));
   app.post('/api/motion-jobs', async (req, res) => {
-    const input = z.object({ id: z.string().refine(validId), prompt: z.string().trim().min(1).max(4000), duration: z.number().finite().min(.5).max(10), project: z.unknown() }).strict().parse(req.body);
+    const input = z.object({ id: z.string().refine(validId), prompt: z.string().trim().min(1).max(4000), duration: z.number().finite().min(.5).max(10), objectId: z.string().refine(validId).optional(), project: z.unknown() }).strict().parse(req.body);
     res.status(202).json(await motionJobs.create(parseProject(JSON.stringify(input.project)), input));
   });
   app.get('/api/motion-jobs/:id', async (req, res) => res.json(await motionJobs.get(req.params.id)));

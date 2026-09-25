@@ -134,6 +134,7 @@ test('YOLO waits for an editor operation without asking to repeat its approved r
   await page.evaluate(async () => { const path = '/src/core/store.ts'; (await import(path)).studio.end(); });
   await expect(page.getByText('Changes applied', { exact: true })).toBeVisible();
   await expect(page.locator('.director-message.assistant')).toHaveCount(1);
+  await page.unrouteAll({ behavior: 'wait' });
 });
 
 test('clear chat removes the conversation and pending proposal without changing the scene', async ({ page }) => {

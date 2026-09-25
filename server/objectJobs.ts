@@ -3,6 +3,7 @@ import { inspectModel } from '../src/core/modelAsset';
 import { AppError, type FileStore, type ProjectRecord } from './storage';
 import type { Providers } from './providers';
 import { objectSource } from './stableFast3d';
+import type { Project } from '../src/core/project';
 
 export class ObjectJobs {
   private submitting = new Map<string, Promise<ObjectJob>>();
@@ -18,14 +19,16 @@ export class ObjectJobs {
     if (Object.entries(input).some(([key, value]) => job[key as keyof ObjectJob] !== value)) throw new AppError(409, 'ID_CONFLICT', 'This ID belongs to a different object request.');
     return job;
   }
-  async create(input: ObjectJobInput): Promise<ObjectJob> {
+  async create(input: ObjectJobInput, project?: Project): Promise<ObjectJob> {
+    if (project && project.id !== input.projectId) throw new AppError(409, 'PROJECT_ID', 'The generation request belongs to a different scene.');
     const pending = this.submitting.get(input.id); if (pending) return this.match(await pending, input);
-    const operation = this.prepare(input); this.submitting.set(input.id, operation);
+    const operation = this.prepare(input, project); this.submitting.set(input.id, operation);
     try { return await operation; } finally { this.submitting.delete(input.id); }
   }
-  private async prepare(input: ObjectJobInput): Promise<ObjectJob> {
+  private async prepare(input: ObjectJobInput, project?: Project): Promise<ObjectJob> {
     try { return this.match(await this.get(input.id), input); } catch (error) { if (!(error instanceof AppError && error.status === 404)) throw error; }
-    await this.store.get<ProjectRecord>('projects', input.projectId);
+    // Director supplies its validated draft; generation must not save unapplied scene edits.
+    if (!project) await this.store.get<ProjectRecord>('projects', input.projectId);
     if (input.stage === 'concept' && !this.providers.configured.gemini) throw new AppError(503, 'GEMINI_NOT_CONFIGURED', 'Configure Gemini to generate a concept image.');
     if (input.stage === 'mesh' && (!this.providers.configured.stableFast3d || !this.providers.objectModel)) throw new AppError(503, 'STABILITY_NOT_CONFIGURED', 'Configure STABILITY_API_KEY on the server to generate 3D objects.');
     if (input.stage !== 'concept') await objectSource(this.store, input.sourceAssetId);

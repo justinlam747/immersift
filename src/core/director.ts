@@ -1,13 +1,14 @@
 import { z } from 'zod';
 import { Vector3 } from 'three';
-import { CAMERA_ID, HUMANOID_ID, fromQuaternion, toQuaternion, unwrapRotation, makeCamera, sample, uid, validateProject, type AnimationAsset, type Project, type Vec3 } from './project';
+import { BONES, CAMERA_ID, HUMANOID_ID, HUMANOID_DIMENSIONS, clipAt, clipSourceTime, motionTime, fromQuaternion, toQuaternion, unwrapRotation, makeCamera, sample, uid, validateProject, type AnimationAsset, type Project, type Vec3 } from './project';
 import { applyProposal, objectFromSpec, objectSpecSchema, sceneSignature } from './proposals';
-import { insertClip, transformClip, validateAnimation } from './clips';
+import { clipProject, insertClip, replaceClipTracks, transformClip, validateAnimation } from './clips';
 import { propGeometrySchema } from './propGeometry';
+import { editTransformKey } from './keyEditing';
 
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/);
 const vector = z.tuple([z.number().finite().min(-10000).max(10000), z.number().finite().min(-10000).max(10000), z.number().finite().min(-10000).max(10000)]);
-const dimensions = vector.refine(value => value.every(n => n >= .05 && n <= 20));
+const dimensions = objectSpecSchema.shape.dimensions;
 const time = z.number().finite().min(0).max(10);
 const duration = z.number().finite().min(.5).max(10);
 const floorPoint = z.tuple([z.number().finite().min(-20).max(20), z.literal(0), z.number().finite().min(-20).max(20)]);
@@ -19,11 +20,14 @@ export const directorActionSchema = z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('relative'), objectId: id, offset: floorOffset, time }).strict(),
   ]) }).strict(),
   z.object({ kind: z.literal('create_object'), objectId: id, spec: z.object(objectSpecSchema.shape).omit({ modelAssetId: true, appearance: true }).strict(), position: vector, rotation: vector }).strict(),
+  z.object({ kind: z.literal('generate_object'), objectId: id, name: z.string().trim().min(1).max(120), prompt: z.string().trim().min(1).max(4000), sourceAssetId: id.optional(), dimensions, position: vector, rotation: vector }).strict(),
+  z.object({ kind: z.literal('generate_character'), objectId: id, name: z.string().trim().min(1).max(120), prompt: z.string().trim().min(1).max(800), position: vector, rotation: vector }).strict(),
+  z.object({ kind: z.literal('pose_character'), objectId: id, time, joints: z.array(z.object({ target: z.enum(BONES.map(bone => bone.id) as [string, ...string[]]), rotation: vector }).strict()).min(1).max(BONES.length) }).strict(),
   z.object({ kind: z.literal('update_object'), objectId: id, name: z.string().trim().min(1).max(120).optional(), dimensions: vector.optional(), geometry: propGeometrySchema.optional(), position: vector.optional(), rotation: vector.optional(), scale: vector.optional() }).strict(),
   z.object({ kind: z.literal('delete_object'), objectId: id }).strict(),
   z.object({ kind: z.literal('camera_pose'), position: vector, rotation: vector }).strict(),
   z.object({ kind: z.literal('animate'), objectId: id, name: z.string().trim().min(1).max(120), start: time, duration, tracks, replaceClipId: id.optional() }).strict(),
-  z.object({ kind: z.literal('generate_motion'), prompt: z.string().trim().min(1).max(4000), start: time, duration, replaceClipId: id.optional() }).strict(),
+  z.object({ kind: z.literal('generate_motion'), objectId: id.optional(), prompt: z.string().trim().min(1).max(4000), start: time, duration, replaceClipId: id.optional() }).strict(),
   z.object({ kind: z.literal('retime_clip'), clipId: id, start: time, duration }).strict(),
 ]);
 export type DirectorAction = z.infer<typeof directorActionSchema>;
@@ -37,6 +41,7 @@ export const directorMessageSchema = z.object({ role: z.enum(['user', 'assistant
 export type DirectorMessage = z.infer<typeof directorMessageSchema>;
 export const directorContextSchema = z.object({
   objectId: id.nullable(), clipId: id.nullable(), time,
+  jointId: z.string().refine(value => value === 'model' || BONES.some(bone => bone.id === value)).optional(),
   placement: vector.nullable(), view: z.object({ position: vector, rotation: vector, fov: z.number().min(1).max(179) }).strict().optional(),
 }).strict();
 export type DirectorContext = z.infer<typeof directorContextSchema>;
@@ -51,9 +56,12 @@ export interface DirectorProposal {
   summary: string; actions: DirectorAction[]; status: 'pending' | 'approved' | 'cancelled' | 'applied'; source?: DirectorResponseSource;
 }
 export interface DirectorTurn { message: string; proposal?: DirectorProposal; source?: DirectorResponseSource }
+export interface DirectorGeneratedObject { modelAssetId: string; referenceAssetIds: string[] }
+export type DirectorGenerationStage = 'object-concept' | 'object-mesh' | 'character' | 'rig' | 'motion';
 export interface DirectorExecution {
   id: string; proposal: DirectorProposal; status: 'running' | 'ready' | 'failed' | 'cancelled' | 'applied';
-  animations: Record<string, AnimationAsset>; error?: string;
+  animations: Record<string, AnimationAsset>; generatedObjects?: Record<string, DirectorGeneratedObject>; error?: string; errorCode?: string;
+  preparation?: { actionIndex: number; stage: DirectorGenerationStage };
 }
 export type DirectorDecision = 'approve' | 'cancel' | 'applied' | 'refresh';
 export function explicitDirectorDecision(text: string): 'approve' | 'cancel' | undefined {
@@ -64,7 +72,9 @@ export function explicitDirectorDecision(text: string): 'approve' | 'cancel' | u
 
 export function directorSceneContext(project: Project, context: DirectorContext) {
   return { projectId: project.id, signature: sceneSignature(project), duration: project.duration, ...context,
-    objects: project.objects.filter(o => !o.hidden).map(o => ({ ...o, position: sample(project, 'model', 'position', context.time, o.id), rotation: sample(project, 'model', 'rotation', context.time, o.id), scale: sample(project, 'model', 'scale', context.time, o.id) })),
+    humanoidControls: BONES.map(({ id, name, rest }) => ({ id, name, rest })),
+    objects: project.objects.filter(o => !o.hidden).map(o => ({ ...o, position: sample(project, 'model', 'position', context.time, o.id), rotation: sample(project, 'model', 'rotation', context.time, o.id), scale: sample(project, 'model', 'scale', context.time, o.id),
+      ...(o.kind === 'humanoid' ? { jointPose: Object.fromEntries(BONES.map(bone => [bone.id, sample(project, bone.id, 'rotation', context.time, o.id)])) } : {}) })),
     camera: project.camera ? { position: sample(project, 'model', 'position', context.time, CAMERA_ID), rotation: sample(project, 'model', 'rotation', context.time, CAMERA_ID) } : null,
     clips: project.clips?.map(({ id, name, objectId, start, duration }) => ({ id, name, objectId, start, duration })) ?? [],
     tracks: project.tracks.map(t => ({ objectId: t.objectId, target: t.target, channel: t.channel, keys: t.keys.filter((_, i) => i === 0 || i === t.keys.length - 1) })),
@@ -72,11 +82,11 @@ export function directorSceneContext(project: Project, context: DirectorContext)
 }
 
 /** One pure, atomic command path used for validation, previews and acceptance. */
-export function applyDirectorActions(project: Project, actions: DirectorAction[], animations: Record<string, AnimationAsset> = {}, allowPending = false): Project {
-  return prepareDirectorActions(project, actions, animations, allowPending).project;
+export function applyDirectorActions(project: Project, actions: DirectorAction[], animations: Record<string, AnimationAsset> = {}, allowPending = false, generatedObjects: Record<string, DirectorGeneratedObject> = {}): Project {
+  return prepareDirectorActions(project, actions, animations, allowPending, generatedObjects).project;
 }
 
-export function prepareDirectorActions(project: Project, actions: DirectorAction[], animations: Record<string, AnimationAsset> = {}, allowPending = false): { project: Project; placement?: Vec3 } {
+export function prepareDirectorActions(project: Project, actions: DirectorAction[], animations: Record<string, AnimationAsset> = {}, allowPending = false, generatedObjects: Record<string, DirectorGeneratedObject> = {}): { project: Project; placement?: Vec3 } {
   let next = validateProject(project);
   let placement: Vec3 | undefined;
   for (const [index, raw] of actions.entries()) {
@@ -96,6 +106,24 @@ export function prepareDirectorActions(project: Project, actions: DirectorAction
       const object = objectFromSpec(action.spec, next);
       if (object.kind === 'box' && action.objectId === HUMANOID_ID || next.objects.some(o => o.id === action.objectId)) throw new Error('An object with this ID already exists.');
       next.objects.push({ ...object, id: action.objectId, position: action.position, rotation: action.rotation });
+    } else if (action.kind === 'generate_object' || action.kind === 'generate_character') {
+      if (next.objects.some(object => object.id === action.objectId)) throw new Error('An object with this ID already exists. Use a new ID for generation.');
+      const generated = generatedObjects[index];
+      if (!generated && !allowPending) throw new Error('The generated model is not ready yet.');
+      const object = objectFromSpec({ name: action.name, kind: action.kind === 'generate_character' ? 'humanoid' : 'box',
+        dimensions: action.kind === 'generate_character' ? [...HUMANOID_DIMENSIONS] : action.dimensions,
+        referenceAssetIds: generated?.referenceAssetIds ?? [], ...(generated ? { modelAssetId: generated.modelAssetId } : {}) }, next);
+      next.objects.push({ ...object, id: action.objectId, position: action.position, rotation: action.rotation });
+    } else if (action.kind === 'pose_character') {
+      if (!next.objects.some(object => object.id === action.objectId && object.kind === 'humanoid' && !object.hidden)) throw new Error('Select a visible humanoid before posing its joints.');
+      if (action.time > next.duration) throw new Error('Choose a pose time inside the scene.');
+      if (new Set(action.joints.map(joint => joint.target)).size !== action.joints.length) throw new Error('Specify each joint only once.');
+      const clip = clipAt(next, action.time, action.objectId);
+      if (next.clips?.some(value => value.objectId === action.objectId) && (!clip || action.time > clip.start + clip.duration)) throw new Error('Choose a time inside an animation block to pose this character.');
+      const at = clip ? clipSourceTime(clip, action.time) : motionTime(next, action.time, action.objectId);
+      let posed = clip ? clipProject(next, clip) : { ...next, velocities: undefined };
+      for (const joint of action.joints) posed = editTransformKey(posed, { objectId: action.objectId, target: joint.target, channel: 'rotation', time: at, value: joint.rotation });
+      next = clip ? replaceClipTracks(next, clip.id, posed.tracks) : { ...posed, velocities: next.velocities };
     } else if (action.kind === 'update_object') {
       const object = next.objects.find(o => o.id === action.objectId && !o.hidden);
       if (!object) throw new Error('The target object no longer exists.');
@@ -121,10 +149,11 @@ export function prepareDirectorActions(project: Project, actions: DirectorAction
       if (!next.clips?.some(c => c.id === action.clipId)) throw new Error('The animation block no longer exists.');
       next = transformClip(next, action.clipId, action.start, action.duration);
     } else {
-      const objectId = action.kind === 'generate_motion' ? HUMANOID_ID : action.objectId;
+      const objectId = action.kind === 'generate_motion' ? action.objectId ?? HUMANOID_ID : action.objectId;
       if (objectId === CAMERA_ID && !next.camera) next.camera = makeCamera();
       const kind = objectId === CAMERA_ID ? 'camera' : next.objects.find(o => o.id === objectId && !o.hidden)?.kind;
       if (!kind) throw new Error('Add a visible target before animating it.');
+      if (action.kind === 'generate_motion' && kind !== 'humanoid') throw new Error('Generate body motion for a humanoid; use keyframes for props and cameras.');
       if (action.replaceClipId) {
         const clip = next.clips?.find(c => c.id === action.replaceClipId && c.objectId === objectId);
         if (!clip) throw new Error('The animation to replace no longer exists.');
@@ -146,14 +175,14 @@ export function prepareDirectorActions(project: Project, actions: DirectorAction
   return { project: next, placement };
 }
 
-export function rebaseMotion(asset: AnimationAsset, project: Project, start: number): AnimationAsset {
+export function rebaseMotion(asset: AnimationAsset, project: Project, start: number, objectId = HUMANOID_ID): AnimationAsset {
   const motion = structuredClone(asset);
   const rotation = motion.tracks.find(t => t.target === 'model' && t.channel === 'rotation');
-  const anchorRotation = sample(project, 'model', 'rotation', start, HUMANOID_ID);
+  const anchorRotation = sample(project, 'model', 'rotation', start, objectId);
   const delta = toQuaternion(anchorRotation).multiply(toQuaternion(rotation?.keys[0]?.value ?? [0, 0, 0]).invert());
   const track = motion.tracks.find(t => t.target === 'model' && t.channel === 'position');
   if (track?.keys.length) {
-    const origin = track.keys[0].value, anchor = sample(project, 'model', 'position', start, HUMANOID_ID);
+    const origin = track.keys[0].value, anchor = sample(project, 'model', 'position', start, objectId);
     track.keys = track.keys.map(key => ({ ...key, value: new Vector3(...key.value).sub(new Vector3(...origin)).applyQuaternion(delta).add(new Vector3(...anchor)).toArray() as Vec3 }));
   }
   let previous = anchorRotation;

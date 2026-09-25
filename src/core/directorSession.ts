@@ -82,7 +82,7 @@ export class DirectorSession {
   }
   private context(): DirectorContext {
     const current = this.current();
-    return { objectId: current.selectionActive ? current.objectId : null, clipId: current.selectedClip, time: current.time, placement: current.directorPlacement };
+    return { objectId: current.selectionActive ? current.objectId : null, jointId: current.selectionActive ? current.selected : undefined, clipId: current.selectedClip, time: current.time, placement: current.directorPlacement };
   }
   private input(text: string) {
     const current = this.current(), frame = captureDirectorFrame();
@@ -173,7 +173,7 @@ export class DirectorSession {
     try {
       const current = this.current(), proposal = this.state.proposal;
       if (!proposal || proposal.baseSignature !== sceneSignature(current.project)) throw new Error('The scene changed. Refresh the proposal first.');
-      const { project: preview, placement } = prepareDirectorActions(current.project, proposal.actions, this.state.execution?.animations);
+      const { project: preview, placement } = prepareDirectorActions(current.project, proposal.actions, this.state.execution?.animations, false, this.state.execution?.generatedObjects);
       studio.patch({ preview, directorPreviewPlacement: placement ?? null, playing: false, selectionActive: false }); this.update({ error: '' });
     } catch (error) { this.update({ error: (error as Error).message }); }
   };

@@ -1,18 +1,19 @@
 import { z } from 'zod';
 import { applyDirectorActions, directorInputSchema, directorResponseSchema, rebaseMotion, type DirectorExecution, type DirectorInput, type DirectorProposal, type DirectorTurn } from '../src/core/director';
-import { parseProject, uid, type Project } from '../src/core/project';
+import { HUMANOID_ID, parseProject, uid, type Project } from '../src/core/project';
 import { sceneSignature } from '../src/core/proposals';
 import { AppError, type FileStore } from './storage';
 import type { Providers } from './providers';
 import type { MotionJobs } from './motionJobs';
 import type { MotionJob } from '../src/core/api';
 import { demoDirectorResponse } from '../src/core/demoDirector';
+import type { DirectorAssets, DirectorAssetJobIds } from './directorAssets';
 
-interface ExecutionRecord extends DirectorExecution { project: Project; motionJobIds: Record<string, string> }
+interface ExecutionRecord extends DirectorExecution { project: Project; motionJobIds: Record<string, string>; assetJobIds?: Record<string, DirectorAssetJobIds> }
 export const directorDecisionSchema = z.object({ sessionId: z.string().max(80), revision: z.number().int().positive(), decision: z.enum(['approve', 'cancel', 'applied', 'refresh']), project: z.unknown() }).strict();
 export class Director {
   private locks = new Map<string, Promise<unknown>>();
-  constructor(private store: FileStore, private providers: Providers, private motion: Pick<MotionJobs, 'create' | 'get'>) {}
+  constructor(private store: FileStore, private providers: Providers, private motion: Pick<MotionJobs, 'create' | 'get'>, private assets?: DirectorAssets) {}
   private async exclusive<T>(key: string, fn: () => Promise<T>): Promise<T> {
     const next = (this.locks.get(key) ?? Promise.resolve()).catch(() => {}).then(fn); this.locks.set(key, next);
     try { return await next; } finally { if (this.locks.get(key) === next) this.locks.delete(key); }
@@ -37,6 +38,7 @@ export class Director {
       catch (error) { return { message: `I need to adjust that plan before applying it. ${(error as Error).message}` }; }
       // These are server asset IDs, not model-provided URLs or arbitrary files.
       for (const action of result.actions) if (action.kind === 'create_object') await Promise.all(action.spec.referenceAssetIds.map(id => this.store.requireAsset(id, 'reference')));
+      for (const action of result.actions) if (action.kind === 'generate_object' && action.sourceAssetId) await this.store.requireAsset(action.sourceAssetId, 'reference');
       for (const prior of await this.store.list<DirectorProposal>('director-proposals')) if (prior.sessionId === input.sessionId && prior.status === 'pending') await this.store.put('director-proposals', prior.id, { ...prior, status: 'cancelled' });
       const proposal: DirectorProposal = { id: uid(), sessionId: input.sessionId, projectId: input.project.id, revision: 1, baseSignature: sceneSignature(input.project), summary: result.message, actions: result.actions, status: 'pending', source };
       await this.store.put('director-proposals', proposal.id, proposal);
@@ -44,7 +46,7 @@ export class Director {
     });
   }
   async get(id: string): Promise<DirectorExecution> {
-    const { project: _project, motionJobIds: _jobs, ...result } = await this.store.get<ExecutionRecord>('director-executions', id); return result;
+    const { project: _project, motionJobIds: _jobs, assetJobIds: _assets, ...result } = await this.store.get<ExecutionRecord>('director-executions', id); return result;
   }
   async proposal(id: string) { return this.store.get<DirectorProposal>('director-proposals', id); }
   async decide(id: string, raw: unknown): Promise<DirectorExecution> {
@@ -59,7 +61,7 @@ export class Director {
       if (proposal.status === 'applied') return this.get(id);
       if (proposal.status === 'cancelled') throw new AppError(409, 'DIRECTOR_CANCELLED', 'This proposal was cancelled. Ask for a new plan.');
       if (input.decision === 'cancel') {
-        const record: ExecutionRecord = { id, project, proposal: { ...proposal, status: 'cancelled' }, animations: existing?.animations ?? {}, motionJobIds: existing?.motionJobIds ?? {}, status: 'cancelled' };
+        const record: ExecutionRecord = { ...existing, id, project, proposal: { ...proposal, status: 'cancelled' }, animations: existing?.animations ?? {}, motionJobIds: existing?.motionJobIds ?? {}, status: 'cancelled' };
         await this.store.put('director-proposals', id, record.proposal); await this.store.put('director-executions', id, record); return this.get(id);
       }
       if (input.decision === 'applied') {
@@ -72,32 +74,60 @@ export class Director {
         const animations = existing?.animations ?? {};
         proposal.actions.forEach((action, index) => {
           if (action.kind === 'generate_motion' && animations[index]) {
-            const before = applyDirectorActions(project, proposal.actions.slice(0, index), animations, true);
-            animations[index] = rebaseMotion(animations[index], before, action.start);
+            const before = applyDirectorActions(project, proposal.actions.slice(0, index), animations, true, existing?.generatedObjects);
+            const original = applyDirectorActions(existing!.project, proposal.actions.slice(0, index), animations, true, existing?.generatedObjects);
+            const objectId = action.objectId ?? HUMANOID_ID;
+            if (before.objects.find(object => object.id === objectId)?.modelAssetId !== original.objects.find(object => object.id === objectId)?.modelAssetId) {
+              throw new AppError(409, 'DIRECTOR_RIG_CHANGED', 'The target character rig changed. Ask for a new motion plan; completed assets remain available.');
+            }
+            animations[index] = rebaseMotion(animations[index], before, action.start, action.objectId);
           }
         });
-        try { applyDirectorActions(project, proposal.actions, animations, true); }
-        catch (error) { throw new AppError(409, 'DIRECTOR_CONFLICT', `${(error as Error).message} Revise the request; the completed motion remains available.`); }
+        try { applyDirectorActions(project, proposal.actions, animations, true, existing?.generatedObjects); }
+        catch (error) { throw new AppError(409, 'DIRECTOR_CONFLICT', `${(error as Error).message} Revise the request; completed assets remain available.`); }
         proposal.baseSignature = sceneSignature(project); proposal.revision++; proposal.status = 'pending';
-        const record: ExecutionRecord = { id, project, proposal, animations, status: 'ready', motionJobIds: existing?.motionJobIds ?? {} };
+        const record: ExecutionRecord = { ...existing, id, project, proposal, animations, status: 'ready', error: undefined, errorCode: undefined, preparation: undefined, motionJobIds: existing?.motionJobIds ?? {} };
         await this.store.put('director-proposals', id, proposal); await this.store.put('director-executions', id, record); return this.get(id);
       }
       if (sceneSignature(project) !== proposal.baseSignature) throw new AppError(409, 'DIRECTOR_STALE', 'The scene changed. Refresh and review the proposal before approving.');
       if (existing && proposal.status === 'approved' && ['running', 'ready'].includes(existing.status)) return this.get(id);
       if (proposal.actions.some(a => a.kind === 'generate_motion') && !this.providers.configured.hunyuanMotion) throw new AppError(503, 'HUNYUAN_MOTION_NOT_CONFIGURED', 'Configure FAL_KEY to generate humanoid motion.');
-      applyDirectorActions(project, proposal.actions, existing?.animations, true);
-      const record: ExecutionRecord = { id, project, proposal: { ...proposal, status: 'approved' }, status: 'running', animations: existing?.animations ?? {}, motionJobIds: existing?.motionJobIds ?? {} };
+      if (proposal.actions.some(a => a.kind === 'generate_character') && (!this.assets || !this.providers.configured.characters)) throw new AppError(503, 'CHARACTERS_NOT_CONFIGURED', 'Configure FAL_KEY to generate and rig characters.');
+      if (proposal.actions.some(a => a.kind === 'generate_object') && (!this.assets || !this.providers.configured.stableFast3d)) throw new AppError(503, 'STABILITY_NOT_CONFIGURED', 'Configure STABILITY_API_KEY to generate 3D object meshes.');
+      if (proposal.actions.some(a => a.kind === 'generate_object' && !a.sourceAssetId) && !this.providers.configured.gemini) throw new AppError(503, 'GEMINI_NOT_CONFIGURED', 'Configure GEMINI_API_KEY to generate object concepts.');
+      await this.store.references(project);
+      applyDirectorActions(project, proposal.actions, existing?.animations, true, existing?.generatedObjects);
+      const record: ExecutionRecord = { ...existing, id, project, proposal: { ...proposal, status: 'approved' }, status: 'running', error: undefined, errorCode: undefined, preparation: undefined,
+        animations: existing?.animations ?? {}, generatedObjects: existing?.generatedObjects ?? {}, motionJobIds: existing?.motionJobIds ?? {}, assetJobIds: existing?.assetJobIds ?? {} };
       await this.store.put('director-proposals', id, record.proposal); await this.store.put('director-executions', id, record);
       void this.execute(record).catch(() => { /* The persisted job remains recoverable if disk writing fails. */ });
       return this.get(id);
     });
   }
+  private async checkpoint(record: ExecutionRecord, persist = true) {
+    await this.exclusive(record.id, async () => {
+      if ((await this.get(record.id)).status === 'cancelled') throw new AppError(409, 'DIRECTOR_CANCELLED', 'This preparation was cancelled.');
+      if (persist) await this.store.put('director-executions', record.id, record);
+    });
+  }
   private async execute(record: ExecutionRecord) {
     try {
       for (const [index, action] of record.proposal.actions.entries()) {
+        if (action.kind === 'generate_object' || action.kind === 'generate_character') {
+          if (record.generatedObjects?.[index]) continue;
+          const before = applyDirectorActions(record.project, record.proposal.actions.slice(0, index), record.animations, false, record.generatedObjects);
+          const ids = (record.assetJobIds ??= {})[index] ??= {};
+          const generated = await this.assets!.prepare(action, before, ids, record.id, async stage => {
+            const changed = record.preparation?.actionIndex !== index || record.preparation.stage !== stage;
+            record.preparation = { actionIndex: index, stage }; await this.checkpoint(record, changed);
+          });
+          (record.generatedObjects ??= {})[index] = generated;
+          await this.checkpoint(record);
+          continue;
+        }
         if (action.kind !== 'generate_motion' || record.animations[index]) continue;
         if ((await this.get(record.id)).status === 'cancelled') return;
-        const before = applyDirectorActions(record.project, record.proposal.actions.slice(0, index), record.animations);
+        const before = applyDirectorActions(record.project, record.proposal.actions.slice(0, index), record.animations, false, record.generatedObjects);
         let jobId: string | undefined = record.motionJobIds[index];
         // A failed provider job gets a fresh ID only after an explicit retry.
         if (jobId) {
@@ -105,23 +135,21 @@ export class Director {
           catch (error) { if (!(error instanceof AppError && error.status === 404)) throw error; }
         }
         jobId ||= uid(); record.motionJobIds[index] = jobId;
-        const cancelled = await this.exclusive(record.id, async () => {
-          if ((await this.get(record.id)).status === 'cancelled') return true;
-          await this.store.put('director-executions', record.id, record); return false;
-        });
-        if (cancelled) return;
-        let job: MotionJob = await this.motion.create(before, { id: jobId, prompt: action.prompt, duration: action.duration });
+        record.preparation = { actionIndex: index, stage: 'motion' }; await this.checkpoint(record);
+        let job: MotionJob = await this.motion.create(before, { id: jobId, prompt: action.prompt, duration: action.duration, ...(action.objectId ? { objectId: action.objectId } : {}) });
         while (job.status === 'running') {
           await new Promise(resolve => setTimeout(resolve, 1500));
           if ((await this.get(record.id)).status === 'cancelled') return;
           job = await this.motion.get(jobId);
         }
         if (job.status === 'failed' || !job.animation) throw new Error(job.error ?? 'Motion generation returned no animation.');
-        record.animations[index] = rebaseMotion(job.animation, before, action.start);
+        record.animations[index] = rebaseMotion(job.animation, before, action.start, action.objectId);
+        await this.checkpoint(record);
       }
-      applyDirectorActions(record.project, record.proposal.actions, record.animations);
+      applyDirectorActions(record.project, record.proposal.actions, record.animations, false, record.generatedObjects);
       record.status = 'ready';
-    } catch (error) { record.status = 'failed'; record.error = error instanceof Error ? error.message : 'The director could not prepare this request.'; }
+    } catch (error) { record.status = 'failed'; record.error = error instanceof Error ? error.message : 'The director could not prepare this request.'; record.errorCode = error instanceof AppError ? error.code : 'DIRECTOR_PREPARATION_FAILED'; }
+    record.preparation = undefined;
     await this.exclusive(record.id, async () => {
       if ((await this.get(record.id)).status !== 'cancelled') await this.store.put('director-executions', record.id, record);
     });

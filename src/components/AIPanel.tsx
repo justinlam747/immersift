@@ -4,6 +4,7 @@ import { api, assetUrl, type MotionJob } from '../core/api';
 import { studio, useStudio } from '../core/store';
 import { applyProposal, proposalContentSchema, sceneSignature, type Proposal } from '../core/proposals';
 import { animationFromTracks } from '../core/clips';
+import { rebaseMotion } from '../core/director';
 import { uid, type AnimationAsset } from '../core/project';
 
 type Mode = 'object' | 'motion' | 'redefine';
@@ -19,13 +20,14 @@ export default function AIPanel({ onClose }: { onClose: () => void }) {
   const [proposal, setProposal] = useState<Proposal | null>(null), [motion, setMotion] = useState<MotionJob | null>(null), [generatedAsset, setGeneratedAsset] = useState<AnimationAsset | null>(null);
   const [draft, setDraft] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false);
   const request = useRef<AbortController | null>(null);
+  const motionTarget = useRef<{ objectId: string; clipId?: string; start: number } | null>(null);
   const signature = useMemo(() => sceneSignature(s.project), [s.project]);
   const selectedObject = s.project.objects.find(object => object.id === s.objectId);
   const selectedClip = s.project.clips?.find(clip => clip.id === s.selectedClip);
   const stale = proposal ? proposal.baseSignature !== signature : motion ? motion.baseSignature !== signature : false;
   useEffect(() => () => { request.current?.abort(); studio.patch({ preview: null }); }, []);
 
-  function resetResult() { request.current?.abort(); setProposal(null); setMotion(null); setGeneratedAsset(null); setDraft(''); setError(''); studio.patch({ preview: null, playing: false }); }
+  function resetResult() { request.current?.abort(); motionTarget.current = null; setProposal(null); setMotion(null); setGeneratedAsset(null); setDraft(''); setError(''); studio.patch({ preview: null, playing: false }); }
   function selectMode(next: Mode) { if (next !== mode) { resetResult(); setMode(next); } }
   async function createGemini(kind: 'object' | 'movement') {
     const controller = new AbortController(); request.current = controller;
@@ -39,10 +41,17 @@ export default function AIPanel({ onClose }: { onClose: () => void }) {
   }
   async function createHunyuan() {
     const controller = new AbortController(); request.current = controller;
-    let job = await api.generateMotion(studio.get().project, prompt, selectedClip?.duration ?? studio.get().project.duration, uid(), controller.signal); setMotion(job);
+    const snapshot = studio.get(), objectId = selectedObject!.id, clip = mode === 'redefine' ? selectedClip : undefined;
+    const target = { objectId, clipId: clip?.id, start: clip?.start ?? Math.max(snapshot.time, ...snapshot.project.clips?.filter(value => value.objectId === objectId).map(value => value.start + value.duration) ?? []) };
+    motionTarget.current = target;
+    let job = await api.generateMotion(snapshot.project, prompt, selectedClip?.duration ?? snapshot.project.duration, uid(), controller.signal, objectId);
+    if (controller.signal.aborted) return;
+    setMotion(job);
     while (job.status === 'running') { await new Promise(resolve => setTimeout(resolve, 1500)); if (controller.signal.aborted) return; job = await api.motionJob(job.id); setMotion(job); }
+    if (controller.signal.aborted) return;
     if (job.status === 'failed' || !job.animation) throw new Error(job.error ?? 'Hunyuan Motion did not return an animation.');
-    setGeneratedAsset(job.animation);
+    const animation = rebaseMotion(job.animation, snapshot.project, target.start, objectId);
+    setMotion({ ...job, animation }); setGeneratedAsset(animation);
   }
   async function generate() {
     resetResult(); setBusy(true);
@@ -57,7 +66,13 @@ export default function AIPanel({ onClose }: { onClose: () => void }) {
   function preview() { try { studio.previewProposal(edited()); setError(''); } catch { studio.patch({ preview: null }); setError('This result is invalid or the scene changed. Generate it again.'); } }
   function apply() {
     try {
-      if (motion?.animation) { if (mode === 'redefine' && selectedClip) studio.replaceAnimation(selectedClip.id, motion.animation); else studio.addAnimation(motion.animation); resetResult(); return; }
+      if (motion?.animation) {
+        const target = motionTarget.current;
+        if (!target || motion.baseSignature !== sceneSignature(studio.get().project)) throw new Error('The scene changed. Generate the performance again.');
+        if (target.clipId) studio.replaceAnimation(target.clipId, motion.animation);
+        else { studio.selectObject(target.objectId); studio.addAnimation(motion.animation, target.start); }
+        resetResult(); return;
+      }
       if (!proposal) return;
       if (proposal.content.kind === 'movement') {
         const value = edited(), checked = applyProposal(studio.get().project, value), objectId = value.content.kind === 'movement' ? value.content.tracks[0].objectId : '';

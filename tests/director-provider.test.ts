@@ -10,6 +10,7 @@ describe('Gemini director provider', () => {
   it('uses a compact provider schema while keeping application bounds strict', async () => {
     expect(JSON.stringify(directorProviderSchema)).not.toContain('maxItems');
     expect(JSON.stringify(directorProviderSchema)).toContain('create_object');
+    for (const kind of ['generate_object', 'generate_character', 'pose_character']) expect(JSON.stringify(directorProviderSchema)).toContain(kind);
     expect(JSON.stringify(directorProviderSchema)).not.toContain('"const"');
     expect(directorResponseSchema.safeParse({ kind: 'proposal', message: 'Bad', actions: [{ kind: 'retime_clip', clipId: 'clip', start: 20, duration: 2 }] }).success).toBe(false);
     vi.stubEnv('GEMINI_API_KEY', 'test');
@@ -20,6 +21,8 @@ describe('Gemini director provider', () => {
     const body = JSON.parse(fetchMock.mock.calls[0][1].body);
     expect(body.generationConfig.responseJsonSchema).toEqual(directorProviderSchema);
     expect(body.contents[0].parts[1].inlineData).toEqual({ mimeType: 'image/jpeg', data: 'YQ==' });
+    expect(JSON.stringify(body)).toContain('ANY visible humanoid');
+    expect(JSON.stringify(body)).toContain('Tripo H3.1');
   });
   it('rejects incomplete or structurally invalid output without a scene mutation', async () => {
     vi.stubEnv('GEMINI_API_KEY', 'test');

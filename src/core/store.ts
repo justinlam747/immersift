@@ -127,11 +127,12 @@ export const studio = {
     if (execution.status !== 'ready' || execution.proposal.status !== 'approved') throw new Error('Approve the current proposal before applying it.');
     if (studio.directorBusy()) throw new Error('Finish the current drag, capture or phone control before applying.');
     if (execution.proposal.baseSignature !== sceneSignature(state.project)) throw new Error('The scene changed. Refresh the director proposal before applying.');
-    const { project, placement } = prepareDirectorActions(state.project, execution.proposal.actions, execution.animations);
+    const { project, placement } = prepareDirectorActions(state.project, execution.proposal.actions, execution.animations, false, execution.generatedObjects);
     if (execution.proposal.actions.some(action => action.kind !== 'set_placement')) commit(project, 'Director changes applied. Undo is available.');
     if (placement) emit({ directorPlacement: placement, directorPicking: false, preview: null, status: 'Placement point set by Director.' });
-    const created = execution.proposal.actions.find(a => a.kind === 'create_object');
-    if (created?.kind === 'create_object') studio.selectObject(created.objectId);
+    const created = [...execution.proposal.actions].reverse().find(a => a.kind === 'generate_character' || a.kind === 'generate_object')
+      ?? execution.proposal.actions.find(a => a.kind === 'create_object');
+    if (created) studio.selectObject(created.objectId);
   },
   persistNow: () => { hasDraft = true; return flushPersistence(); },
   getDraft: () => hasDraft ? state.project : undefined,
