@@ -147,9 +147,9 @@ export default function OutputPage({ onBack }: { onBack: () => void }) {
     if (current) studio.generation({ ...current, instructions: value, imagePrompt: value });
   }
   return <div className="output-shell">
-    <header className="output-header"><div className="brand"><Shapes size={19} /><span>composition</span><span className="output-divider">/</span><span className="output-header-label">Output</span></div><button className="button secondary" disabled={busy || s.exporting} onClick={onBack}><ArrowLeft size={15} />Back to editor</button></header>
+    <header className="output-header"><div className="brand"><Shapes size={19} /><span>composition</span></div><button className="button secondary" disabled={busy || s.exporting} onClick={onBack}><ArrowLeft size={15} />Back to editor</button></header>
     <main className="output-main" aria-label="Output workflow">
-      <div className="output-title"><div><h1 tabIndex={-1} ref={heading}>Output</h1><p>{s.project.name}</p></div><div className="output-services"><span className="service-label"><ServiceIcon service="gemini" />Gemini <small>Images</small></span><span className="service-label"><ServiceIcon service="fal" />fal <small>Video</small></span></div></div>
+      <h1 className="sr-only" tabIndex={-1} ref={heading}>Output</h1>
       <div className="output-layout">
         <div className="output-video-column">
           <section className="output-preview" aria-label="Composition preview">
@@ -164,7 +164,7 @@ export default function OutputPage({ onBack }: { onBack: () => void }) {
             {showOutput && <video key={output} aria-label="Generated video" src={assetUrl(output)} controls playsInline />}
           </section>
           <section className="output-generation" aria-label="Video generation">
-            <div className="output-section-title"><h2>{pending ? 'Generating video' : output ? 'Make another version' : 'Generate video'}</h2><p className="output-summary">{s.project.duration}s · {resolution} · 16:9 · Audio off · {references.length} images</p></div>
+            <div className="output-section-title"><h2>{pending ? 'Generating video' : output ? 'Make another version' : 'Generate video'}</h2><p className="output-summary">{s.project.duration}s · {resolution} · 16:9 · Audio off · {references.length} {references.length === 1 ? 'image' : 'images'}</p></div>
             <div className="output-model-fields">
               <label className="field-label">Video model<select aria-label="Video model" value={selectedModel.id} disabled={busy || pending || !generation} onChange={e => { if (generation) studio.generation({ ...generation, videoModel: e.target.value as VideoModelId }); }}>{VIDEO_MODELS.map(model => <option key={model.id} value={model.id}>{modelOptionLabel(model)}</option>)}</select></label>
               <label className="field-label">Resolution<select aria-label="Video resolution" value={resolution} disabled={busy || pending || !generation} onChange={e => { if (generation) studio.generation({ ...generation, videoResolution: e.target.value as VideoResolution }); }}><option value="480p">480p · Faster drafts</option><option value="720p">720p · More detail</option></select></label>
@@ -183,12 +183,12 @@ export default function OutputPage({ onBack }: { onBack: () => void }) {
               <button className="button primary" disabled={busy || pending || !canGenerate} onClick={() => void generate()}>{output ? <RotateCw size={15} /> : <ServiceIcon service="fal" />}{output ? 'Regenerate video' : `Generate with ${selectedModel.name}`}{!pending && nextEstimate && ` · ~${formatVideoCost(nextEstimate)}`}</button>
               {output && <a className="button secondary download-link" href={assetUrl(output, true)} download><Download size={15} />Download video</a>}
             </div>
-            {output && <p className="output-note">Uses your latest direction and references. Your previous video stays available until the new one is ready.</p>}
+            {output && !stale && <p className="output-note">Uses your latest direction and references. Your previous video stays available until the new one is ready.</p>}
             {currentGuide && !output && <p className="output-note" role="status">Motion guide ready. Reused until your scene changes.</p>}
             {busy && !pending && <div className="output-progress" role="status"><progress max={s.project.duration} value={s.exporting ? s.time : s.project.duration} /><p>{s.exporting ? `Preparing motion guide: ${s.time.toFixed(1)} / ${s.project.duration} seconds. Keep this tab visible.` : 'Preparing your motion guide…'}</p></div>}
-            {stale && hasRequest && <div className="output-attention"><p>This request uses an earlier version of your composition. Update the motion guide to use your scene changes; your finished video stays available.</p><button className="button secondary" disabled={busy || pending || imageBusy || promptBusy || s.phoneControl} onClick={() => void capture()}><RotateCw size={14} />Update motion guide</button></div>}
+            {stale && hasRequest && <div className="output-attention output-guide-update"><p>This request uses an earlier version of your composition.</p><button className="button secondary" disabled={busy || pending || imageBusy || promptBusy || s.phoneControl} onClick={() => void capture()}><RotateCw size={14} />Update motion guide</button></div>}
             {!busy && error && !pending && (!stale || !hasRequest) && <button className="text-link" onClick={() => void capture()}>Retry preparation</button>}
-            {!pending && !canGenerate && <p className="output-note">{stale ? 'Update the motion guide before generating.' : !ready ? 'Waiting for the motion guide to load.' : imageBusy ? 'Reference images are still being prepared.' : promptBusy ? 'Waiting for direction optimization.' : !prompt.trim() ? 'Enter a direction to generate.' : null}</p>}
+            {!pending && !canGenerate && !(stale && hasRequest) && <p className="output-note">{stale ? 'Update the motion guide before generating.' : !ready ? 'Waiting for the motion guide to load.' : imageBusy ? 'Reference images are still being prepared.' : promptBusy ? 'Waiting for direction optimization.' : !prompt.trim() ? 'Enter a direction to generate.' : null}</p>}
             {!validDuration && <p className="inline-error">{selectedModel.name} needs a whole duration of {selectedModel.minDuration}–{selectedModel.maxDuration} seconds. Adjust the timeline or choose another model.</p>}
             {s.project.demo && <div className="output-attention"><p>Turn off Demo mode to generate. Your animation stays intact.</p><button className="button secondary" onClick={studio.disableDemo}>Turn off Demo mode</button></div>}
             {s.phoneControl && <div className="output-attention"><p>Finish phone control to use your saved camera motion.</p><button className="button secondary" onClick={phoneCamera.stop}>Stop phone control</button></div>}
@@ -203,8 +203,9 @@ export default function OutputPage({ onBack }: { onBack: () => void }) {
           </section>
         </div>
         <section className="output-direction-panel" aria-label="Direction and references">
-          <OutputPromptField target="video" title={<h2>Direction</h2>} value={prompt} onChange={updateDirection} configured={!!capabilities?.gemini} disabled={pending} optimizeDisabled={!currentGuide || busy} onBusyChange={setPromptBusy} />
-          {generation && <OutputImages configured={!!capabilities?.gemini} disabled={busy || pending || !!stale || promptBusy} prompt={prompt} onBusyChange={setImageBusy} />}
+          <OutputImages configured={!!capabilities?.gemini} disabled={busy || pending || !!stale || promptBusy} prompt={prompt} onBusyChange={setImageBusy}>
+            <OutputPromptField target="video" title={<h2>Direction</h2>} value={prompt} onChange={updateDirection} configured={!!capabilities?.gemini} disabled={pending} optimizeDisabled={!currentGuide || busy} onBusyChange={setPromptBusy} />
+          </OutputImages>
           <div className="output-references"><h3>Video references <span>{references.length} / 9</span></h3>{references.length > 0 ? <div className="reference-strip">{references.map((id, i) => <div key={id}><img src={assetUrl(id)} alt={`Video reference ${i + 1}`} /><button aria-label={`Remove video reference ${i + 1}`} disabled={busy || pending || imageBusy} onClick={() => { const next = excludeVideoReference(studio.get().project, id); if (next) { studio.generation(next); void api.saveProject(studio.get().project).catch(cause => setError(cause.message)); } }}><X size={13} /></button></div>)}</div> : <p className="output-note">Optional. Choose a frame pair or upload appearance references.</p>}</div>
           {references.length > selectedModel.maxReferences && <p className="inline-error">Remove reference images to use {selectedModel.maxReferences} or fewer.</p>}
           {staleBaseline && <p className="inline-error">Choose a baseline from the current preview before generating.</p>}

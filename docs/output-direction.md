@@ -18,7 +18,7 @@ Select **Use frame pair** to place both images ahead of supporting references in
 
 ## Uploading and removing
 
-Upload PNG, JPEG or WebP images up to 30 MB each. The gallery has no application image-count cap. Every uploaded image is used for prompt optimization and image generation, independently of its **Use for video** checkbox. Video uses at most nine references; uploads are selected for video automatically when slots are available. A matched pair occupies two video slots.
+Use **Upload images** above Direction to add PNG, JPEG or WebP images up to 30 MB each. Uploaded references stay in the top row; enlarged composition frames and generated pairs appear in Visual baseline below Direction. The gallery has no application image-count cap. Every uploaded image is used for prompt optimization and image generation, independently of its **Use for video** checkbox. Video uses at most nine references; uploads are selected for video automatically when slots are available. A matched pair occupies two video slots.
 
 Gemini model request-size, input-image and quota limits still apply; inputs are never silently truncated. Google documents the supported input limits in its [image generation guide](https://ai.google.dev/gemini-api/docs/generate-content/image-generation). Provider failures leave uploaded images available.
 

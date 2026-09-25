@@ -152,7 +152,9 @@ test('too many references block video generation on the unified page', async ({ 
 test('generates and downloads images in output, selects video references, and keeps them across preview exports', async ({ page }) => {
   test.setTimeout(90000);
   await openOutput(page); await waitForGuide(page);
-  await expect(page.locator('.output-services img')).toHaveCount(2);
+  await expect(page.locator('.output-services')).toHaveCount(0);
+  await expect(page.locator('.output-title')).toHaveCount(0);
+  await expect(page.locator('.output-header')).not.toContainText('Output');
   const colors = await page.locator('.output-shell').evaluate(node => { const style = getComputedStyle(node); return { accent: style.getPropertyValue('--accent').trim(), text: style.getPropertyValue('--text').trim() }; });
   expect(colors.accent).toBe(colors.text);
   const direction = page.getByRole('textbox', { name: 'Video instructions', exact: true });
@@ -320,6 +322,8 @@ test('generates repeatedly from the optimized prompt and every upload without a 
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j2ioAAAAASUVORK5CYII=', 'base64');
   await page.getByLabel('Upload reference images').setInputFiles(Array.from({ length: 30 }, (_, i) => ({ name: `reference-${i}.png`, mimeType: 'image/png', buffer: Buffer.concat([png, Buffer.from(String(i))]) })));
   await expect(page.locator('.output-image-grid figure')).toHaveCount(30, { timeout: 30000 });
+  await expect(page.getByRole('region', { name: 'Uploaded references' }).locator('figure')).toHaveCount(30);
+  expect((await page.getByRole('region', { name: 'Uploaded references' }).boundingBox())!.y).toBeLessThan((await page.getByRole('textbox', { name: 'Video instructions' }).boundingBox())!.y);
   const generate = page.getByRole('button', { name: 'Generate images', exact: true });
   const prompt = page.getByRole('textbox', { name: 'Video instructions', exact: true });
   await prompt.fill('Toy hero in a subway');
@@ -345,6 +349,7 @@ test('generates repeatedly from the optimized prompt and every upload without a 
     expect(input.prompt).toBe(expectedPrompt); expect(input.referenceAssetIds).toEqual(uploadedIds);
     expect(input.count).toBeUndefined(); expect(input.paired).toBe(true);
     await expect(page.locator('.output-image-grid figure')).toHaveCount(32 + version * 2);
+    await expect(page.locator('.output-generated-images figure')).toHaveCount(2 + version * 2);
     await expect(generate).toBeEnabled();
   }
   await page.screenshot({ path: 'test-results-output/unlimited-image-inputs.png', fullPage: true });
@@ -395,19 +400,26 @@ async function completedVideo(page: Page, withImages = false) {
 
 test('unified output keeps preview and generation top left with direction alongside on desktop', async ({ page }) => {
   await completedVideo(page, true);
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j2ioAAAAASUVORK5CYII=', 'base64');
+  await page.getByLabel('Upload reference images').setInputFiles({ name: 'appearance.png', mimeType: 'image/png', buffer: png });
+  await expect(page.getByRole('region', { name: 'Uploaded references' }).locator('figure')).toHaveCount(1);
   await expect.poll(() => page.locator('video[aria-label="Generated video"]').evaluate((video: HTMLVideoElement) => video.readyState), { timeout: 15000 }).toBeGreaterThanOrEqual(2);
   for (const viewport of [{ width: 1440, height: 900 }, { width: 1366, height: 768 }, { width: 2048, height: 1115 }]) {
     await page.setViewportSize(viewport);
     const preview = await page.getByRole('region', { name: 'Composition preview' }).boundingBox();
     const generation = await page.getByRole('region', { name: 'Video generation', exact: true }).boundingBox();
     const direction = await page.getByRole('region', { name: 'Direction and references' }).boundingBox();
-    expect(preview!.x).toBeLessThan(30); expect(preview!.y).toBeLessThan(140);
+    expect(preview!.x).toBeLessThan(30); expect(preview!.y).toBeLessThan(90);
     expect(generation!.x).toBe(preview!.x); expect(direction!.x).toBeGreaterThan(preview!.x + preview!.width);
     await expect(page.getByRole('textbox', { name: 'Video instructions' })).toBeInViewport();
     await expect(page.getByRole('button', { name: /^Regenerate video/ })).toBeInViewport();
+    expect((await page.getByRole('button', { name: /^Regenerate video/ }).boundingBox())!.height).toBeGreaterThanOrEqual(60);
+    expect((await page.getByRole('link', { name: 'Download video', exact: true }).boundingBox())!.height).toBeGreaterThanOrEqual(60);
+    expect((await page.getByRole('img', { name: 'Composition first frame', exact: true }).boundingBox())!.height).toBeGreaterThanOrEqual(96);
+    expect((await page.locator('.output-generated-images img').first().boundingBox())!.height).toBeGreaterThanOrEqual(128);
     await page.screenshot({ path: `test-results-output/unified-${viewport.width}.png`, fullPage: true });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    expect(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight)).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(viewport.height);
   }
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -497,7 +509,7 @@ test('failed regeneration keeps the previous download and stale guides cannot re
   await page.evaluate(async () => { const module = '/src/core/store.ts'; (await import(module)).studio.duration(6); });
   await clickOutput(page);
   await expect(regenerate).toBeDisabled();
-  await expect(page.getByText('Update the motion guide before generating.')).toBeVisible();
+  await expect(page.getByText('This request uses an earlier version of your composition.')).toBeVisible();
   await page.getByRole('button', { name: 'Update motion guide' }).click();
   await expect(regenerate).toBeEnabled({ timeout: 30000 });
   const refreshed = await scene(page);
