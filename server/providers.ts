@@ -75,7 +75,14 @@ Use generate_motion for body performances on ANY visible humanoid, including gen
         method: 'POST', signal: AbortSignal.timeout(120_000), headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKey },
         body: JSON.stringify({ systemInstruction: { parts: [{ text: instruction }] }, contents: [{ role: 'user', parts }], generationConfig: { responseMimeType: 'application/json', responseJsonSchema: directorProviderSchema, temperature: .3 } }),
       });
-      if (!response.ok) throw new AppError(502, 'DIRECTOR_PROVIDER_FAILED', `Gemini could not answer (HTTP ${response.status}). Check model access and quota, then retry.`);
+      if (!response.ok) {
+        const reason = response.status === 400 ? 'Gemini rejected the Director request format or model configuration.'
+          : [401, 403, 404].includes(response.status) ? 'Check the configured Gemini key and model access.'
+          : response.status === 429 ? 'Gemini rate limit or quota reached. Wait before retrying, or check the server project quota.'
+          : response.status >= 500 ? 'Gemini is temporarily unavailable. Please retry shortly.'
+          : 'Gemini rejected the Director request. Check the server configuration.';
+        throw new AppError(502, 'DIRECTOR_PROVIDER_FAILED', `${reason} (HTTP ${response.status})`);
+      }
       const data = await response.json() as { candidates?: { finishReason?: string; content?: { parts?: { text?: string; thought?: boolean }[] } }[] };
       const candidate = data.candidates?.[0];
       try {

@@ -8,7 +8,6 @@ import { directorResponseSchema } from '../src/core/director';
 describe('Gemini director provider', () => {
   afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
   it('uses a compact provider schema while keeping application bounds strict', async () => {
-    expect(JSON.stringify(directorProviderSchema)).not.toContain('maxItems');
     expect(JSON.stringify(directorProviderSchema)).toContain('create_object');
     for (const kind of ['generate_object', 'generate_character', 'pose_character']) expect(JSON.stringify(directorProviderSchema)).toContain(kind);
     expect(JSON.stringify(directorProviderSchema)).not.toContain('"const"');
@@ -23,6 +22,35 @@ describe('Gemini director provider', () => {
     expect(body.contents[0].parts[1].inlineData).toEqual({ mimeType: 'image/jpeg', data: 'YQ==' });
     expect(JSON.stringify(body)).toContain('ANY visible humanoid');
     expect(JSON.stringify(body)).toContain('Tripo H3.1');
+  });
+  it('sends Gemini-compatible numeric vectors and still rejects invalid application vectors', async () => {
+    vi.stubEnv('GEMINI_API_KEY', 'test');
+    const proposal = { kind: 'proposal', message: 'Move the camera.', actions: [{ kind: 'camera_pose', position: [1, 2, 3], rotation: [0, 90, 0] }] };
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(proposal) }] } }] }));
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await liveProviders(new FileStore('unused')).director({ sessionId: 'test', project: makeProject(), messages: [], text: 'Move the camera', context: { time: 0, objectId: null, clipId: null, placement: null } })).toEqual(proposal);
+    const schema = JSON.parse(fetchMock.mock.calls[0][1].body).generationConfig.responseJsonSchema;
+    expect(JSON.stringify(schema)).not.toContain('prefixItems');
+    expect(JSON.stringify(schema)).not.toContain('"items":false');
+    const camera = schema.oneOf[1].properties.actions.items.oneOf.find((action: any) => action.properties.kind.enum.includes('camera_pose'));
+    expect(camera.properties.position).toEqual({ type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 });
+    expect(camera.properties.rotation).toEqual(camera.properties.position);
+    for (const position of [[1, 2], [1, 2, 3, 4], [10001, 0, 0]]) {
+      expect(() => parseDirectorResponse(JSON.stringify({ ...proposal, actions: [{ ...proposal.actions[0], position }] }))).toThrow();
+    }
+    expect(() => parseDirectorResponse(JSON.stringify({ ...proposal, actions: [{ kind: 'set_placement', location: { kind: 'absolute', position: [1, 1, 3] } }] }))).toThrow();
+  });
+  it.each([
+    [400, 'request format'],
+    [403, 'key and model access'],
+    [429, 'rate limit or quota'],
+    [503, 'temporarily unavailable'],
+  ])('explains HTTP %i without suggesting an unrelated cause', async (status, explanation) => {
+    vi.stubEnv('GEMINI_API_KEY', 'test');
+    const fetchMock = vi.fn().mockResolvedValue(new Response('{}', { status: Number(status) }));
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(liveProviders(new FileStore('unused')).director({ sessionId: 'test', project: makeProject(), messages: [], text: 'Hello', context: { time: 0, objectId: null, clipId: null, placement: null } })).rejects.toMatchObject({ code: 'DIRECTOR_PROVIDER_FAILED', message: expect.stringContaining(explanation) });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
   it('rejects incomplete or structurally invalid output without a scene mutation', async () => {
     vi.stubEnv('GEMINI_API_KEY', 'test');

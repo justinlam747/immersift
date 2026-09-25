@@ -1,13 +1,18 @@
 import { z } from 'zod';
 import { directorResponseSchema } from '../src/core/director';
 
-// Gemini 2.5 rejects this deeply nested action union with every application
-// bound included. Keep the model's structural contract compact; the complete
-// Zod schema and project validator still enforce every bound before execution.
+// Keep the model's structural contract compact. The complete Zod schema and
+// project validator still enforce every bound before execution.
 const applicationOnly = new Set(['$schema', 'additionalProperties', 'minItems', 'maxItems', 'minimum', 'maximum', 'pattern', 'minLength', 'maxLength']);
 function compact(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(compact);
   if (!value || typeof value !== 'object') return value;
+  const schema = value as Record<string, unknown>;
+  // Gemini rejects these nested prefixItems tuples. All Director vectors are
+  // numeric; positional bounds (including floor Y=0) remain enforced by Zod.
+  if (schema.type === 'array' && Array.isArray(schema.prefixItems) && schema.prefixItems.length && schema.prefixItems.every(item => item?.type === 'number')) {
+    return { type: 'array', items: { type: 'number' }, minItems: schema.prefixItems.length, maxItems: schema.prefixItems.length };
+  }
   return Object.fromEntries(Object.entries(value).filter(([key]) => !applicationOnly.has(key)).map(([key, item]) => key === 'const' ? ['enum', [item]] : [key, compact(item)]));
 }
 export const directorProviderSchema = compact(z.toJSONSchema(directorResponseSchema)) as Record<string, unknown>;
