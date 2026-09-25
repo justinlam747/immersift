@@ -2,10 +2,12 @@ import { LoadingManager, Mesh, Texture, type Object3D, type Material } from 'thr
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { assetUrl } from '../core/api';
 import { inspectModel, MAX_MODEL_BYTES } from '../core/modelAsset';
+import { inspectCharacter } from '../core/characterAsset';
 
 const downloads = new Map<string, Promise<ArrayBuffer>>();
-async function modelBytes(id: string) {
-  let pending = downloads.get(id);
+async function modelBytes(id: string, character: boolean) {
+  const key = `${character ? 'character' : 'prop'}:${id}`;
+  let pending = downloads.get(key);
   if (!pending) {
     pending = (async () => {
       const response = await fetch(assetUrl(id), { signal: AbortSignal.timeout(60_000) });
@@ -19,12 +21,13 @@ async function modelBytes(id: string) {
       } finally { await reader.cancel(); }
       const bytes = new Uint8Array(size); let offset = 0;
       for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
-      inspectModel(bytes); return bytes.buffer;
+      if (character) inspectCharacter(bytes); else inspectModel(bytes);
+      return bytes.buffer;
     })();
-    downloads.set(id, pending);
+    downloads.set(key, pending);
     // Cache downloads only; each instance owns its decoded geometry/materials.
     if (downloads.size > 2) downloads.delete(downloads.keys().next().value!);
-    void pending.catch(() => { if (downloads.get(id) === pending) downloads.delete(id); });
+    void pending.catch(() => { if (downloads.get(key) === pending) downloads.delete(key); });
   }
   return pending;
 }
@@ -40,10 +43,10 @@ export function disposeModel(root: Object3D) {
   });
   textures.forEach(texture => { texture.dispose(); const data = texture.source.data; if (typeof ImageBitmap !== 'undefined' && data instanceof ImageBitmap) data.close(); });
 }
-export async function loadModel(id: string) {
+export async function loadModel(id: string, character = false) {
   const manager = new LoadingManager(); let failed = false;
   manager.onError = () => { failed = true; };
-  const model = await new GLTFLoader(manager).parseAsync(await modelBytes(id), '');
+  const model = await new GLTFLoader(manager).parseAsync(await modelBytes(id, character), '');
   if (failed) { disposeModel(model.scene); throw new Error('A model texture could not be loaded.'); }
   return model.scene;
 }

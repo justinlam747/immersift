@@ -37,7 +37,8 @@ function createPreviewRenderer() {
       for (const [id, mannequin] of mannequins) if (!humanoidIds.has(id)) { mannequin.dispose(); mannequins.delete(id); }
       await Promise.all(preview.objects.filter(object => object.kind === 'humanoid').map(async object => {
         let mannequin = mannequins.get(object.id);
-        if (!mannequin) { mannequin = await createMannequin(); mannequin.markers.forEach(marker => { marker.visible = false; }); mannequins.set(object.id, mannequin); }
+        if (mannequin && mannequin.assetId !== object.modelAssetId) { mannequin.dispose(); mannequins.delete(object.id); mannequin = undefined; }
+        if (!mannequin) { mannequin = await createMannequin(object.modelAssetId); mannequin.markers.forEach(marker => { marker.visible = false; }); mannequins.set(object.id, mannequin); }
         await mannequin.appearance.ready(object.appearance);
       }));
       for (const object of preview.objects) {

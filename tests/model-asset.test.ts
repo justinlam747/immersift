@@ -31,7 +31,9 @@ describe('model props', () => {
     const parsed = parseProject(JSON.stringify(project)); expect(projectPreview(parsed).objects[1].modelAssetId).toBe('mesh');
     const { name, kind, dimensions, referenceAssetIds, modelAssetId } = object;
     expect(objectFromSpec({ name, kind, dimensions, referenceAssetIds, modelAssetId }, parsed).modelAssetId).toBe('mesh');
-    project.objects[0].modelAssetId = 'mesh'; expect(() => parseProject(JSON.stringify(project))).toThrow('Invalid prop model');
+    project.objects[0].modelAssetId = 'character';
+    expect(parseProject(JSON.stringify(project)).objects[0].modelAssetId).toBe('character');
+    project.objects[0].modelAssetId = '../invalid'; expect(() => parseProject(JSON.stringify(project))).toThrow('Invalid object model');
   });
   it('loads independent selectable props with bottom-center pivots and exact sizes', async () => {
     vi.stubGlobal('ProgressEvent', class {});

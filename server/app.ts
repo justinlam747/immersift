@@ -1,6 +1,8 @@
 import { saveHumanoidTexture } from './humanoidTexture';
 import { skinSettings } from '../src/core/humanoidAppearance';
 import { ObjectJobs } from './objectJobs';
+import { CharacterJobs } from './characterJobs';
+import { characterJobInputSchema } from '../src/core/characterGeneration';
 import { objectJobInputSchema } from '../src/core/objectGeneration';
 import express from 'express';
 import { saveSkybox } from './skybox';
@@ -24,6 +26,7 @@ export async function createApp(options: { dataDir?: string; providers?: (store:
   const store = new FileStore(path.resolve(options.dataDir ?? process.env.DATA_DIR ?? 'data/studio')); await store.init();
   const providers = options.providers?.(store) ?? liveProviders(store), jobs = new Jobs(store, providers); await jobs.recover();
   const objectJobs = new ObjectJobs(store, providers); await objectJobs.recover();
+  const characterJobs = new CharacterJobs(store, providers.tripo); await characterJobs.recover();
   const imageJobs = new ImageJobs(store, providers); await imageJobs.recover();
   const motionJobs = new MotionJobs(store, providers); await motionJobs.recover();
   const director = new Director(store, providers, motionJobs); await director.recover();
@@ -50,7 +53,7 @@ export async function createApp(options: { dataDir?: string; providers?: (store:
   });
   app.get('/api/assets/:id/file', async (req, res) => {
     const asset = await store.requireAsset(req.params.id);
-    const extension = asset.role === 'model' ? 'glb' : asset.mimeType.split('/')[1].replace('jpeg', 'jpg');
+    const extension = asset.role === 'model' || asset.role === 'character' ? 'glb' : asset.mimeType.split('/')[1].replace('jpeg', 'jpg');
     res.setHeader('Content-Type', asset.mimeType); res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
     res.setHeader('Content-Disposition', `${req.query.download === '1' ? 'attachment' : 'inline'}; filename="${asset.role}-${asset.id.slice(0, 10)}.${extension}"`);
     res.sendFile(store.file('assets', asset.id, 'bin'));
@@ -85,7 +88,7 @@ export async function createApp(options: { dataDir?: string; providers?: (store:
   app.get('/api/objects', async (_req, res) => res.json(await store.list<SavedObject>('objects')));
   app.post('/api/objects', async (req, res) => {
     const object = objectSpecSchema.parse(req.body); await Promise.all(object.referenceAssetIds.map(id => store.requireAsset(id, 'reference')));
-    if (object.modelAssetId) await store.requireAsset(object.modelAssetId, 'model');
+    if (object.modelAssetId) await store.requireAsset(object.modelAssetId, object.kind === 'humanoid' ? 'character' : 'model');
     const texture = skinSettings(object.appearance).textureAssetId;
     if (texture) await store.requireAsset(texture, 'texture');
     const record: SavedObject = { id: uid(), object, createdAt: new Date().toISOString() }; await store.put('objects', record.id, record); res.status(201).json(record);
@@ -105,6 +108,10 @@ export async function createApp(options: { dataDir?: string; providers?: (store:
   });
   app.get('/api/jobs/:id', async (req, res) => res.json(await jobs.refresh(req.params.id)));
   app.post('/api/object-jobs', async (req, res) => res.status(202).json(await objectJobs.create(objectJobInputSchema.parse(req.body))));
+  app.post('/api/character-jobs', async (req, res) => res.status(202).json(await characterJobs.create(characterJobInputSchema.parse(req.body))));
+  app.get('/api/character-jobs', async (req, res) => res.json(await characterJobs.list(z.string().refine(validId).parse(req.query.projectId))));
+  app.get('/api/character-jobs/:id', async (req, res) => res.json(await characterJobs.get(req.params.id)));
+  app.post('/api/character-jobs/:id/resume', async (req, res) => res.status(202).json(await characterJobs.resume(req.params.id)));
   app.get('/api/object-jobs', async (req, res) => res.json(await objectJobs.list(z.string().refine(validId).parse(req.query.projectId))));
   app.get('/api/object-jobs/:id', async (req, res) => res.json(await objectJobs.get(req.params.id)));
   app.post('/api/image-jobs', async (req, res) => {

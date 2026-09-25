@@ -1,4 +1,5 @@
 import { modelFixture } from './model';
+import { characterFixture } from './character';
 import { panoramaPng } from './skybox';
 // Test-only adapter. Never imported by the application or enabled by a production environment variable.
 import { readFile } from 'node:fs/promises';
@@ -10,7 +11,12 @@ import { uid } from '../../src/core/project';
 export const referencePng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j2ioAAAAASUVORK5CYII=', 'base64');
 export function mockProviders(store: FileStore): Providers {
   return {
-    configured: { gemini: true, fal: true, hunyuanMotion: true, stableFast3d: true },
+    configured: { gemini: true, fal: true, hunyuanMotion: true, stableFast3d: true, tripo: true },
+    tripo: {
+      async submit(stage) { return `task_${stage}_${uid()}`; },
+      async poll(id) { return { task_id: id, status: 'success', progress: 100, output: { riggable: true, rig_type: 'biped', model_url: 'https://cdn.tripo3d.ai/test.glb' } }; },
+      async download() { return characterFixture(); },
+    },
     async objectModel() { return modelFixture(true); },
     async director(input) {
       if (input.text === 'FAIL_DIRECTOR_TEST') throw new AppError(502, 'MOCK_FAILURE', 'Test director failed.');

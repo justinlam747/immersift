@@ -72,33 +72,48 @@ export default function Viewport({ active = true }: { active?: boolean }) {
     const placement = new THREE.Mesh(new THREE.RingGeometry(.1, .15, 40), new THREE.MeshBasicMaterial({ color: '#9c652f', side: THREE.DoubleSide, depthTest: false }));
     placement.rotation.x = -Math.PI / 2; placement.renderOrder = 100; placement.visible = false; scene.add(placement);
     const models = new Map<string, Mannequin>();
-    const modelLoads = new Map<string, Promise<Mannequin>>();
-    const failedModels = new Set<string>();
-    const wantedModels = new Set(studio.get().project.objects.filter(object => object.kind === 'humanoid').map(object => object.id));
+    const modelLoads = new Map<string, { assetId?: string; promise: Promise<Mannequin> }>();
+    const failedModels = new Map<string, string | undefined>();
+    const wantedModels = new Map(studio.get().project.objects.filter(object => object.kind === 'humanoid').map(object => [object.id, object.modelAssetId]));
     const webLine = createWebLine(content);
     const props = new Map<string, ReturnType<typeof createProp>>();
-    function ensureModel(id: string) {
-      const ready = models.get(id); if (ready) return Promise.resolve(ready);
-      const pending = modelLoads.get(id); if (pending) return pending;
-      const load = createMannequin().then(model => {
-        if (disposed || !wantedModels.has(id)) { model.dispose(); return model; }
+    function ensureModel(id: string, assetId = wantedModels.get(id)) {
+      const ready = models.get(id); if (ready && ready.assetId === assetId) return Promise.resolve(ready);
+      const pending = modelLoads.get(id); if (pending && pending.assetId === assetId) return pending.promise;
+      const load = createMannequin(assetId).then(model => {
+        if (disposed || modelLoads.get(id)?.promise !== load || !wantedModels.has(id) || wantedModels.get(id) !== assetId) { model.dispose(); return model; }
         model.root.userData.objectId = id;
         model.meshes.forEach(mesh => { mesh.userData.objectId = id; });
         model.markers.forEach(marker => { marker.userData.objectId = id; });
-        models.set(id, model); content.add(model.root); scene.add(model.helper); lastProject = null;
+        models.set(id, model); content.add(model.root); scene.add(model.helper); lastProject = null; lastSelection = ''; sizedSelection = '';
+        failedModels.delete(id);
+        if (!failedModels.size) setError('');
         return model;
-      }).catch(error => { failedModels.add(id); throw error; }).finally(() => modelLoads.delete(id));
-      modelLoads.set(id, load); return load;
+      }).catch(error => {
+        if (!disposed && modelLoads.get(id)?.promise === load && wantedModels.has(id) && wantedModels.get(id) === assetId) {
+          failedModels.set(id, assetId); setError(id === HUMANOID_ID ? 'The humanoid could not load. Reload to try again.' : 'A humanoid could not load. Reload to try again.');
+        }
+        throw error;
+      }).finally(() => { if (modelLoads.get(id)?.promise === load) modelLoads.delete(id); });
+      modelLoads.set(id, { assetId, promise: load }); return load;
     }
     function syncObjects(project: Project, time: number) {
       const currentObjects = new Map(project.objects.map(object => [object.id, object]));
-      wantedModels.clear(); project.objects.filter(object => object.kind === 'humanoid').forEach(object => wantedModels.add(object.id));
+      wantedModels.clear(); project.objects.filter(object => object.kind === 'humanoid').forEach(object => wantedModels.set(object.id, object.modelAssetId));
+      for (const [id, assetId] of failedModels) if (!wantedModels.has(id) || wantedModels.get(id) !== assetId) { failedModels.delete(id); if (!failedModels.size) setError(''); }
       for (const [id, prop] of props) if (currentObjects.get(id)?.kind !== 'box') { content.remove(prop.root); prop.dispose(); props.delete(id); }
-      for (const [id, model] of models) if (currentObjects.get(id)?.kind !== 'humanoid') { content.remove(model.root); scene.remove(model.helper); model.dispose(); models.delete(id); }
+      for (const [id, model] of models) if (currentObjects.get(id)?.kind !== 'humanoid' || currentObjects.get(id)?.modelAssetId !== model.assetId) {
+        if (studio.get().objectId === id) transform.detach();
+        content.remove(model.root); scene.remove(model.helper); model.dispose(); models.delete(id); lastSelection = ''; sizedSelection = '';
+      }
       for (const object of project.objects) {
         let root: THREE.Object3D | undefined;
         const model = object.kind === 'humanoid' ? models.get(object.id) : undefined;
-        if (object.kind === 'humanoid') { root = model?.root; if (!model && !modelLoads.has(object.id) && !failedModels.has(object.id)) { void ensureModel(object.id).catch(() => setError('A humanoid could not load. Reload to try again.')); } }
+        if (object.kind === 'humanoid') {
+          root = model?.root;
+          const pending = modelLoads.get(object.id), failed = failedModels.has(object.id) && failedModels.get(object.id) === object.modelAssetId;
+          if (!model && (!pending || pending.assetId !== object.modelAssetId) && !failed) void ensureModel(object.id, object.modelAssetId).catch(() => {});
+        }
         else {
           let prop = props.get(object.id);
           if (!prop || prop.signature !== propSignature(object)) {
@@ -150,7 +165,7 @@ export default function Viewport({ active = true }: { active?: boolean }) {
       lastTime = -1; lastProject = null; frameRequest = -1;
       setLoading(false);
     }).catch(() => {
-      if (!disposed) { setLoading(false); setError('The humanoid could not load. Reload to try again.'); }
+      if (!disposed) setLoading(false);
     });
     transform.addEventListener('mouseDown', () => {
       dragging = true; studio.patch({ playing: false }); studio.begin();
@@ -416,7 +431,7 @@ export default function Viewport({ active = true }: { active?: boolean }) {
       syncObjects(snapshot, previousTime);
       await Promise.all(snapshot.objects.filter(object => object.kind === 'box' && !object.hidden).map(object => props.get(object.id)!.ready));
       await skybox.ready(snapshot.skybox);
-      await Promise.all(snapshot.objects.filter(object => object.kind === 'humanoid' && !object.hidden).map(async object => { const model = await ensureModel(object.id); await model.appearance.ready(object.appearance); }));
+      await Promise.all(snapshot.objects.filter(object => object.kind === 'humanoid' && !object.hidden).map(async object => { const model = await ensureModel(object.id, object.modelAssetId); await model.appearance.ready(object.appearance); }));
       if (disposed || sceneSignature(studio.get().project) !== sourceSignature || studio.get().preview || studio.get().exporting || studio.get().phoneControl || dragging) throw new Error('The scene changed while preparing capture. Try again.');
       skybox.assertReady(snapshot.skybox);
       const captureCamera = snapshot.camera ? shot.camera.clone() : camera.clone();

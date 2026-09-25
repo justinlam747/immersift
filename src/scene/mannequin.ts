@@ -5,21 +5,20 @@ import { BONES, type Vec3 } from '../core/project';
 import { createJointAdapter } from './rigAdapter';
 import { createSelectionHighlighter } from './selectionHighlight';
 import { createHumanoidAppearance } from './humanoidAppearance';
-
-const SOURCE_BONES: Record<string, string> = {
-  hips: 'DEF-hips', spine: 'DEF-spine.001', chest: 'DEF-spine.003', neck: 'DEF-neck', head: 'DEF-head',
-  'arm.L': 'DEF-upper_arm.L', 'forearm.L': 'DEF-forearm.L', 'hand.L': 'DEF-hand.L',
-  'arm.R': 'DEF-upper_arm.R', 'forearm.R': 'DEF-forearm.R', 'hand.R': 'DEF-hand.R',
-  'thigh.L': 'DEF-thigh.L', 'shin.L': 'DEF-shin.L', 'foot.L': 'DEF-foot.L',
-  'thigh.R': 'DEF-thigh.R', 'shin.R': 'DEF-shin.R', 'foot.R': 'DEF-foot.R',
-};
+import { CHARACTER_BONES, mapCharacterBones } from '../core/characterRig';
+import { disposeModel, loadModel } from './modelAsset';
 
 let sourceAsset: Promise<THREE.Group> | undefined;
 async function loadSourceAsset() {
   try { return await (sourceAsset ??= new GLTFLoader().loadAsync('/models/humanoid.glb').then(gltf => gltf.scene)); }
   catch (error) { sourceAsset = undefined; throw error; }
 }
-export async function createMannequin() {
+export async function createMannequin(assetId?: string) {
+  if (assetId) {
+    const asset = await loadModel(assetId, true);
+    try { return buildMannequin(asset, { assetId, reference: await loadSourceAsset() }); }
+    catch (error) { disposeModel(asset); throw error; }
+  }
   const asset = clone(await loadSourceAsset()) as THREE.Group;
   // SkeletonUtils creates independent bones, while geometry/material clones keep
   // per-character selection and appearance attributes isolated.
@@ -33,23 +32,54 @@ export async function createMannequin() {
 
 // Keep the original skinned geometry and full skeleton. The editor maps only its
 // 17 major controls; fingers, shoulders and additional spine bones are preserved.
-export function buildMannequin(asset: THREE.Group) {
+export function buildMannequin(asset: THREE.Group, custom?: { assetId: string; reference: THREE.Group }) {
   const root = new THREE.Group(); root.name = 'model'; root.add(asset);
   const meshes: THREE.SkinnedMesh[] = [];
+  const renderMeshes: THREE.Mesh[] = [];
   const sourceBones = new Map<string, THREE.Bone>();
   asset.traverse(object => {
+    if (object instanceof THREE.Mesh) renderMeshes.push(object);
     if (object instanceof THREE.Bone) sourceBones.set(object.name, object);
     if (object instanceof THREE.SkinnedMesh) { object.castShadow = true; object.receiveShadow = true; object.frustumCulled = false; meshes.push(object); }
   });
   if (!meshes.length) throw new Error('The humanoid asset does not contain a skinned mesh.');
-  const bones = new Map<string, THREE.Bone>();
+  const bones = custom ? mapCharacterBones([...sourceBones].map(([name, value]) => ({ name, value }))) : new Map<string, THREE.Bone>();
   for (const definition of BONES) {
-    const originalName = SOURCE_BONES[definition.id];
+    if (custom) continue;
+    const originalName = CHARACTER_BONES[definition.id][0];
     const bone = sourceBones.get(originalName) ?? sourceBones.get(THREE.PropertyBinding.sanitizeNodeName(originalName));
     if (!bone) throw new Error(`The humanoid asset is missing ${definition.name}.`);
     bones.set(definition.id, bone);
   }
   asset.updateMatrixWorld(true);
+  if (custom) {
+    // Bring T/A-pose imports to the mannequin's neutral limb directions before
+    // recording adapter rest frames. Skin bind matrices remain unchanged.
+    custom.reference.updateMatrixWorld(true);
+    const referenceBones = new Map<string, THREE.Bone>();
+    custom.reference.traverse(object => { if (object instanceof THREE.Bone) referenceBones.set(object.name, object); });
+    const reference = mapCharacterBones([...referenceBones].map(([name, value]) => ({ name, value })));
+    const bodyFrame = (rig: Map<string, THREE.Bone>) => {
+      const up = rig.get('head')!.getWorldPosition(new THREE.Vector3()).sub(rig.get('hips')!.getWorldPosition(new THREE.Vector3())).normalize();
+      const side = rig.get('thigh.L')!.getWorldPosition(new THREE.Vector3()).sub(rig.get('thigh.R')!.getWorldPosition(new THREE.Vector3()));
+      side.addScaledVector(up, -side.dot(up)).normalize();
+      if (up.lengthSq() < .5 || side.lengthSq() < .5) throw new Error('Unsupported character skeleton: invalid body orientation.');
+      return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(side, up, new THREE.Vector3().crossVectors(side, up)));
+    };
+    asset.quaternion.premultiply(bodyFrame(reference).multiply(bodyFrame(bones).invert()));
+    asset.updateMatrixWorld(true);
+    const children: Record<string, string> = { hips: 'spine', spine: 'chest', chest: 'neck', neck: 'head', 'arm.L': 'forearm.L', 'forearm.L': 'hand.L', 'arm.R': 'forearm.R', 'forearm.R': 'hand.R', 'thigh.L': 'shin.L', 'shin.L': 'foot.L', 'thigh.R': 'shin.R', 'shin.R': 'foot.R' };
+    for (const [id, child] of Object.entries(children)) {
+      const bone = bones.get(id)!, target = reference.get(id)!;
+      const direction = bones.get(child)!.getWorldPosition(new THREE.Vector3()).sub(bone.getWorldPosition(new THREE.Vector3())).normalize();
+      const neutral = reference.get(child)!.getWorldPosition(new THREE.Vector3()).sub(target.getWorldPosition(new THREE.Vector3())).normalize();
+      if (direction.lengthSq() < .5 || neutral.lengthSq() < .5) throw new Error('Unsupported character skeleton: invalid limb lengths.');
+      const rotation = new THREE.Quaternion().setFromUnitVectors(direction, neutral).multiply(bone.getWorldQuaternion(new THREE.Quaternion()));
+      bone.quaternion.copy(bone.parent!.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(rotation));
+      bone.updateMatrixWorld(true);
+    }
+    meshes.forEach(mesh => mesh.computeBoundingBox());
+  }
   const bounds = new THREE.Box3().setFromObject(asset);
   const height = bounds.max.y - bounds.min.y;
   if (!Number.isFinite(height) || height <= 0) throw new Error('The humanoid asset has invalid bounds.');
@@ -77,8 +107,10 @@ export function buildMannequin(asset: THREE.Group) {
   const partVertices = new Map<string, number[][]>();
   const point = new THREE.Vector3();
   const appearance = createHumanoidAppearance(meshes, majorJoint);
+  const ownedTextures = new Set<THREE.Texture>();
+  if (custom) for (const mesh of renderMeshes) for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) for (const value of Object.values(material)) if (value instanceof THREE.Texture) ownedTextures.add(value);
   return {
-    root, bones, meshes, markers, helper,
+    root, bones, meshes, markers, helper, assetId: custom?.assetId,
     appearance,
     highlightJoint: createSelectionHighlighter(meshes, majorJoint),
     getPartBounds(id: string, target = new THREE.Box3()) {
@@ -125,8 +157,9 @@ export function buildMannequin(asset: THREE.Group) {
     },
     dispose() {
       appearance.dispose();
-      const geometries = new Set(meshes.map(mesh => mesh.geometry));
-      const materials = new Set(meshes.flatMap(mesh => Array.isArray(mesh.material) ? mesh.material : [mesh.material]));
+      ownedTextures.forEach(texture => { texture.dispose(); const data = texture.source.data; if (typeof ImageBitmap !== 'undefined' && data instanceof ImageBitmap) data.close(); });
+      const geometries = new Set(renderMeshes.map(mesh => mesh.geometry));
+      const materials = new Set(renderMeshes.flatMap(mesh => Array.isArray(mesh.material) ? mesh.material : [mesh.material]));
       const skeletons = new Set(meshes.map(mesh => mesh.skeleton));
       geometries.forEach(geometry => geometry.dispose()); materials.forEach(material => material.dispose()); skeletons.forEach(skeleton => skeleton.dispose());
       markerGeometry.dispose(); markerMaterial.dispose(); helper.geometry.dispose(); helperMaterial.dispose();

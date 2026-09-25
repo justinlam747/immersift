@@ -1,7 +1,7 @@
 // Generated models are self-contained GLB 2 files. Never resolve provider URLs
 // or external image/buffer paths from a model inside the application.
 export const MAX_MODEL_BYTES = 50_000_000;
-export function inspectModel(bytes: Uint8Array) {
+export function inspectModel(bytes: Uint8Array, rigged = false) {
   const invalid = () => { throw new Error('Invalid model: expected a complete, self-contained GLB 2 mesh.'); };
   if (bytes.length < 28 || bytes.length > MAX_MODEL_BYTES) return invalid();
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -21,7 +21,7 @@ export function inspectModel(bytes: Uint8Array) {
   if (document?.asset?.version !== '2.0' || !document.meshes?.length || !document.scenes?.length || !binaryLength) return invalid();
   // URI-bearing extensions are rejected too, rather than trusted implicitly.
   const external = (value: any): boolean => !!value && typeof value === 'object' && Object.entries(value).some(([key, item]) => key === 'uri' || external(item));
-  if (external(document) || document.skins?.length || document.animations?.length || document.buffers?.length !== 1) return invalid();
+  if (external(document) || !rigged && (document.skins?.length || document.animations?.length) || document.buffers?.length !== 1) return invalid();
   const length = document.buffers[0].byteLength;
   if (!Number.isInteger(length) || length < 1 || length > binaryLength || binaryLength - length > 3) return invalid();
   for (const buffer of document.bufferViews ?? []) {
@@ -30,7 +30,7 @@ export function inspectModel(bytes: Uint8Array) {
   const index = (value: unknown, array: any[]) => Number.isInteger(value) && (value as number) >= 0 && (value as number) < array.length;
   const nodes = document.nodes ?? [], meshes = document.meshes, views = document.bufferViews ?? [], accessors = document.accessors ?? [];
   for (const accessor of accessors) {
-    const components = ({ SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 } as Record<string, number>)[accessor.type];
+    const components = ({ SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, ...(rigged ? { MAT4: 16 } : {}) } as Record<string, number>)[accessor.type];
     const width = ({ 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 } as Record<number, number>)[accessor.componentType];
     if (!components || !width || accessor.sparse || !index(accessor.bufferView, views) || !Number.isInteger(accessor.count) || accessor.count < 1) return invalid();
     const buffer = views[accessor.bufferView], start = accessor.byteOffset ?? 0, stride = buffer.byteStride ?? components * width;

@@ -1,16 +1,17 @@
 import type { VideoResolution, VideoModelId } from './videoModels';
 import type { ObjectJob, ObjectJobInput } from './objectGeneration';
+import type { CharacterJob, CharacterJobInput } from './characterGeneration';
 import type { PromptTarget, RefinedPrompt } from './outputPrompts';
 import type { AnimationAsset, ImageRequest, Project, SceneObject } from './project';
 import type { ObjectSpec, Proposal, ProposalKind } from './proposals';
 import type { ProjectPreview } from './projectPreview';
 import type { DirectorDecision, DirectorExecution, DirectorInput, DirectorProposal, DirectorTurn } from './director';
-export interface Asset { id: string; mimeType: string; size: number; role: 'reference' | 'guide' | 'output' | 'skybox' | 'model' | 'texture'; createdAt: string; duration?: number; width?: number; height?: number; firstFrameAssetId?: string; lastFrameAssetId?: string }
+export interface Asset { id: string; mimeType: string; size: number; role: 'reference' | 'guide' | 'output' | 'skybox' | 'model' | 'character' | 'texture'; createdAt: string; duration?: number; width?: number; height?: number; firstFrameAssetId?: string; lastFrameAssetId?: string }
 export interface Job { id: string; projectId: string; status: 'preparing' | 'queued' | 'running' | 'completed' | 'failed'; mode: 'live'; guideAssetId: string; referenceAssetIds: string[]; prompt: string; duration: number; resolution: VideoResolution; videoModel?: VideoModelId; createdAt: string; outputAssetId?: string; error?: string; requestId?: string }
 export interface SavedObject { id: string; object: ObjectSpec; createdAt: string }
 export interface ImageJob extends ImageRequest { projectId: string; status: 'running' | 'completed' | 'failed'; createdAt: string; assetId?: string; assetIds?: string[]; imagePairs?: Record<string, string>; error?: string }
 export interface MotionJob { id: string; projectId: string; status: 'running' | 'completed' | 'failed'; createdAt: string; prompt: string; duration: number; model: 'fal-ai/hunyuan-motion'; baseSignature: string; animation?: AnimationAsset; error?: string }
-export interface Capabilities { stableFast3d?: boolean; gemini: boolean; fal: boolean; hunyuanMotion: boolean; director: boolean; directorVoice: boolean; videoExport: boolean }
+export interface Capabilities { tripo?: boolean; stableFast3d?: boolean; gemini: boolean; fal: boolean; hunyuanMotion: boolean; director: boolean; directorVoice: boolean; videoExport: boolean }
 export interface ProjectSummary { id: string; name: string; updatedAt: string; duration: number; objectCount: number; hasMotion: boolean; preview?: ProjectPreview }
 export const assetUrl = (id: string, download = false) => `/api/assets/${encodeURIComponent(id)}/file${download ? '?download=1' : ''}`;
 export class ApiError extends Error { constructor(public status: number, public code: string, message: string) { super(message); } }
@@ -22,6 +23,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 const json = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 export const api = {
+  createCharacterJob: (input: CharacterJobInput) => request<CharacterJob>('/character-jobs', json(input)),
+  resumeCharacterJob: (id: string) => request<CharacterJob>(`/character-jobs/${encodeURIComponent(id)}/resume`, json({})),
+  characterJobs: (projectId: string) => request<CharacterJob[]>(`/character-jobs?projectId=${encodeURIComponent(projectId)}`),
   createObjectJob: (input: ObjectJobInput) => request<ObjectJob>('/object-jobs', json(input)),
   objectJob: (id: string) => request<ObjectJob>(`/object-jobs/${encodeURIComponent(id)}`),
   objectJobs: (projectId: string) => request<ObjectJob[]>(`/object-jobs?projectId=${encodeURIComponent(projectId)}`),
