@@ -1,0 +1,56 @@
+import { expect, test } from '@playwright/test';
+import { CAMERA_ID, makeCamera, makeObject, makeProject, putKey } from '../../src/core/project';
+
+for (const width of [1440, 390]) test(`manual and camera keyframes always return to blocks at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 1000 });
+  const object = { ...makeObject('box'), name: 'Building in newyork city' };
+  const project = putKey({ ...makeProject(), objects: [object], camera: makeCamera() }, 'model', 'position', 0, [0, 0, 0], 'smooth', undefined, object.id);
+  await page.addInitScript(value => localStorage.setItem('take-one-scene-v1', JSON.stringify(value)), project);
+  await page.goto('/#editor');
+  await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
+  await page.getByRole('button', { name: 'Animate', exact: true }).click();
+  const back = page.getByRole('button', { name: 'All blocks', exact: true });
+  await expect(back).toBeVisible();
+  for (const mode of ['keys', 'value', 'velocity']) {
+    await page.getByLabel('Timeline mode', { exact: true }).selectOption(mode);
+    await back.click();
+    await expect(page.getByRole('region', { name: 'Animation blocks timeline', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: object.name, exact: true }).click();
+    await expect(page.getByLabel('Timeline mode', { exact: true })).toHaveValue('keys');
+    await expect(page.getByRole('button', { name: 'Position key at 0.00 seconds', exact: true })).toBeVisible();
+  }
+  await page.getByLabel('Animated object', { exact: true }).selectOption(CAMERA_ID);
+  await expect(page.getByRole('region', { name: 'Camera animation timeline', exact: true })).toBeVisible();
+  await back.click();
+  await expect(page.getByRole('region', { name: 'Animation blocks timeline', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Camera', exact: true }).click();
+  await expect(back).toBeVisible();
+  expect(await page.evaluate(async () => { const path = '/src/core/store.ts'; return (await import(path)).studio.get().project; })).toEqual(project);
+});
+
+for (const width of [1440, 390]) test(`long object names fit the keyframe ruler at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 1000 });
+  const object = { ...makeObject('box'), name: 'Building in newyork city with a very long object name' };
+  const project = putKey({ ...makeProject(), objects: [object], camera: makeCamera() }, 'model', 'position', 0, [0, 0, 0], 'smooth', undefined, object.id);
+  await page.addInitScript(value => localStorage.setItem('take-one-scene-v1', JSON.stringify(value)), project);
+  await page.goto('/#editor');
+  await page.getByRole('button', { name: 'Animate', exact: true }).click();
+  for (const mode of ['keys', 'velocity']) {
+    await page.getByLabel('Timeline mode', { exact: true }).selectOption(mode);
+    const selector = page.getByLabel('Animated object', { exact: true });
+    const bounds = (await selector.boundingBox())!, ruler = (await page.locator('.timeline-ruler').boundingBox())!;
+    expect(bounds.y).toBeGreaterThanOrEqual(ruler.y);
+    expect(bounds.y + bounds.height).toBeLessThanOrEqual(ruler.y + ruler.height);
+    expect(await selector.evaluate(element => getComputedStyle(element).whiteSpace)).toBe('nowrap');
+    const label = (await selector.locator('button span').boundingBox())!;
+    expect(bounds.x + bounds.width - label.x - label.width).toBeGreaterThanOrEqual(16);
+    expect(label.height).toBeLessThanOrEqual(bounds.height);
+    await expect(selector).toHaveAttribute('title', object.name);
+    await selector.click();
+    await expect(page.getByRole('option', { name: object.name, exact: true })).toBeVisible();
+    await page.getByRole('option', { name: 'Camera', exact: true }).click();
+    await expect(selector).toHaveValue(CAMERA_ID);
+    await selector.selectOption(object.id);
+  }
+  await page.screenshot({ path: `test-results/timeline-long-name-${width}.png` });
+});

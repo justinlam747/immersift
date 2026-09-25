@@ -5,6 +5,7 @@ import { type Axis, type HandleSide } from '../core/valueGraph';
 import { studio, useStudio } from '../core/store';
 import TimelineTransport from './TimelineTransport';
 import TimelineModeSelect from './TimelineModeSelect';
+import TimelineObjectSelect from './TimelineObjectSelect';
 
 function Field({ label, value, onCommit }: { label: string; value: number; onCommit: (value: number) => void }) {
   const [draft, setDraft] = useState(value.toFixed(2));
@@ -81,7 +82,7 @@ export default function ValueTimeline() {
       <div className="timeline-actions"><button className="button key-button" aria-label="Add key" title="Add key" disabled={s.playing} onClick={studio.addKey}><Plus size={15} /><span>Add key</span></button></div><TimelineModeSelect />
     </div>
     <div className="value-property-bar">
-      {!clip && <select aria-label="Animated object" value={s.objectId} onChange={event => studio.selectObject(event.target.value)}>{s.project.camera && <option value={CAMERA_ID}>Camera</option>}{s.project.objects.filter(object => !object.hidden).map(object => <option key={object.id} value={object.id}>{object.name}</option>)}</select>}
+      {!clip && <TimelineObjectSelect />}
       <select aria-label="Graph property" value={`${s.selected}:${s.channel}`} onChange={event => { const [target, channel] = event.target.value.split(':'); studio.select(target, channel as Channel); }}>
         {properties.map(property => <option key={`${property.target}:${property.channel}`} value={`${property.target}:${property.channel}`}>{property.target === 'model' ? '' : `${BONES.find(bone => bone.id === property.target)?.name ?? property.target} · `}{property.channel[0].toUpperCase() + property.channel.slice(1)}</option>)}
       </select>

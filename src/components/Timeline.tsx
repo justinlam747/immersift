@@ -6,6 +6,7 @@ import AnimationTimeline from './AnimationTimeline';
 import VelocityTimeline from './VelocityTimeline';
 import TimelineTransport from './TimelineTransport';
 import TimelineModeSelect from './TimelineModeSelect';
+import TimelineObjectSelect from './TimelineObjectSelect';
 import ValueTimeline from './ValueTimeline';
 
 function Lane({ target, channel, label, track, duration, offset }: { target: string; channel: Channel; label: string; track?: Track; duration: number; offset: number }) {
@@ -46,17 +47,17 @@ function Lane({ target, channel, label, track, duration, offset }: { target: str
 
 export default function Timeline({ collapsed = false, onOpenKeys }: { collapsed?: boolean; onOpenKeys?: () => void }) {
   const s = useStudio();
-  const [manualOpen, setManualOpen] = useState(false);
+  const [view, setView] = useState<'auto' | 'blocks' | 'keys'>('auto');
   const graphMode = s.timelineMode !== 'keys';
   const clip = s.project.clips?.find(value => value.id === s.editingClip);
-  const showBlocks = !!(s.project.clips?.length || (!s.project.tracks.length && s.objectId !== CAMERA_ID)) && !clip && !manualOpen;
+  const showBlocks = !clip && (view === 'blocks' || view === 'auto' && !!(s.project.clips?.length || (!s.project.tracks.length && s.objectId !== CAMERA_ID)));
   useEffect(() => { if (!showBlocks) onOpenKeys?.(); }, [showBlocks, onOpenKeys]);
   const duration = clip?.duration ?? s.project.duration, offset = clip?.start ?? 0, time = Math.max(0, Math.min(duration, s.time - offset));
   const tracks = useMemo(() => graphMode ? [] : clip ? clip.tracks.map(track => ({ ...track,
     keys: track.keys.map(key => ({ ...key, time: clipSceneTime(clip, key.time) - clip.start })).filter(key => key.time >= -1e-8 && key.time <= duration + 1e-8) }))
     : s.project.tracks.map(track => ({ ...track, keys: track.keys.map(key => ({ ...key, time: motionSceneTime(s.project, key.time, track.objectId) })) })), [s.project, clip, duration, graphMode]);
   if (collapsed) return null;
-  if (showBlocks) return <AnimationTimeline onManual={() => setManualOpen(true)} />;
+  if (showBlocks) return <AnimationTimeline onManual={() => setView('keys')} />;
   const selectedBone = s.selected === 'model' ? 'chest' : s.selected;
   const boneName = BONES.find(b => b.id === selectedBone)?.name ?? 'Chest';
   const lanes: { target: string; channel: Channel; label: string }[] = clip ? tracks.map(track => ({ target: track.target, channel: track.channel,
@@ -69,7 +70,7 @@ export default function Timeline({ collapsed = false, onOpenKeys }: { collapsed?
   const selectedKey = tracks.flatMap(t => t.keys).find(k => k.id === s.selectedKey);
   const keyTimes = [...new Set(tracks.filter(t => t.objectId === s.objectId && t.target === s.selected && t.channel === s.channel).flatMap(t => t.keys.map(k => k.time)))].sort((a, b) => a - b);
   return <section className={`timeline${clip ? ' clip-keyframe-editor' : ''}${graphMode ? ' velocity-timeline' : ''}`} aria-label={clip ? `${clip.name} keyframes` : s.objectId === CAMERA_ID ? 'Camera animation timeline' : 'Model animation timeline'} style={{ '--timeline-duration': duration } as CSSProperties}>
-    {(clip || manualOpen) && <div className="clip-breadcrumb"><button onClick={() => { studio.patch({ editingClip: null, selectedKey: null, selectedVelocityKey: null, timelineMode: 'keys', selectionActive: false }); setManualOpen(false); }}><ArrowLeft size={14} />All blocks</button><strong>{clip?.name ?? 'Manual keyframes'}</strong><span>{clip ? 'Edits affect this block only' : 'Scene keys'}</span></div>}
+    <div className="clip-breadcrumb"><button onClick={() => { studio.patch({ editingClip: null, selectedKey: null, selectedVelocityKey: null, timelineMode: 'keys', selectionActive: false }); setView('blocks'); }}><ArrowLeft size={14} />All blocks</button><strong>{clip?.name ?? 'Manual keyframes'}</strong><span>{clip ? 'Edits affect this block only' : 'Scene keys'}</span></div>
     {s.timelineMode === 'value' ? <ValueTimeline /> : s.timelineMode === 'velocity' ? <VelocityTimeline /> : <><div className="timeline-toolbar">
       <TimelineTransport keyTimes={keyTimes} duration={duration} offset={offset} />
       <div className="timeline-actions"><button className="button key-button" aria-label="Add key" title="Add key" onClick={studio.addKey} disabled={(!s.project.camera && !s.project.objects.some(o => !o.hidden)) || s.playing}><Plus size={15} /><span>Add key</span></button></div>
@@ -77,7 +78,7 @@ export default function Timeline({ collapsed = false, onOpenKeys }: { collapsed?
       {!clip && <label className="duration-label">Duration <select aria-label="Timeline duration" value={s.project.duration} onChange={e => studio.duration(Number(e.target.value))}>{Array.from({ length: 9 }, (_, i) => i + 2).map(n => <option key={n} value={n}>{n} s</option>)}</select></label>}
     </div>
     <div className="timeline-content"><div className="timeline-tracks">
-      <div className="timeline-ruler"><div className="ruler-label">{clip ? 'Keyframes' : <select aria-label="Animated object" value={s.objectId} onChange={e => studio.selectObject(e.target.value)}>{s.project.camera && <option value={CAMERA_ID}>Camera</option>}{s.project.objects.filter(o => !o.hidden).map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</select>}</div><div className="ruler-ticks">{Array.from({ length: Math.floor(duration) + 1 }, (_, i) => <span key={i} style={{ left: `${i / duration * 100}%` }}>{i}<small>s</small></span>)}</div></div>
+      <div className="timeline-ruler"><div className="ruler-label">{clip ? 'Keyframes' : <TimelineObjectSelect />}</div><div className="ruler-ticks">{Array.from({ length: Math.floor(duration) + 1 }, (_, i) => <span key={i} style={{ left: `${i / duration * 100}%` }}>{i}<small>s</small></span>)}</div></div>
       <div className="lanes">{lanes.map(lane => <Lane key={`${lane.target}:${lane.channel}`} {...lane} duration={duration} offset={offset} track={tracks.find(t => t.objectId === s.objectId && t.target === lane.target && t.channel === lane.channel)} />)}</div>
         <div className="playhead-area"><div className="playhead" style={{ left: `${time / duration * 100}%` }}><span /></div><input className="scrubber" type="range" aria-label="Timeline playhead" min="0" max={duration} step={1 / 30} value={time} onChange={e => studio.seek(offset + Number(e.target.value))} /></div>
     </div>

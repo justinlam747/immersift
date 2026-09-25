@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Diamond, Plus, Trash2 } from 'lucide-react';
-import { CAMERA_ID, clipTimelineSceneTime, clipTimelineTime } from '../core/project';
+import { clipTimelineSceneTime, clipTimelineTime } from '../core/project';
 import { MAX_SPEED, velocityAt, type VelocityKey } from '../core/velocity';
 import { studio, useStudio } from '../core/store';
 import TimelineTransport from './TimelineTransport';
 import TimelineModeSelect from './TimelineModeSelect';
+import TimelineObjectSelect from './TimelineObjectSelect';
 
 const EMPTY_KEYS: VelocityKey[] = [];
 
@@ -61,7 +62,7 @@ export default function VelocityTimeline() {
       <TimelineModeSelect />
     </div>
     <div className="timeline-content velocity-content"><div className="timeline-tracks">
-      <div className="timeline-ruler"><div className="ruler-label">{clip ? 'Velocity' : <select aria-label="Animated object" value={s.objectId} onChange={event => studio.selectObject(event.target.value)}>{s.project.camera && <option value={CAMERA_ID}>Camera</option>}{s.project.objects.filter(object => !object.hidden).map(object => <option key={object.id} value={object.id}>{object.name}</option>)}</select>}</div>
+      <div className="timeline-ruler"><div className="ruler-label">{clip ? 'Velocity' : <TimelineObjectSelect />}</div>
         <div className="ruler-ticks">{Array.from({ length: Math.floor(duration) + 1 }, (_, i) => <span key={i} style={{ left: `${i / duration * 100}%` }}>{i}<small>s</small></span>)}</div>
       </div>
       <div className="velocity-lane">

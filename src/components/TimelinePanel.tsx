@@ -16,7 +16,7 @@ export default function TimelinePanel() {
   const expandForKeys = useCallback(() => setHeight(current => Math.max(current, 280)), []);
 
   useEffect(() => {
-    if (s.timelineMode === 'value') setHeight(current => Math.max(current, 300));
+    if (s.timelineMode === 'value') setHeight(current => Math.max(current, 340));
   }, [s.timelineMode]);
 
   useLayoutEffect(() => {
