@@ -32,6 +32,7 @@ test('Space toggles playback from editor controls without repeating or interrupt
   await expect(name).toHaveValue('Space ');
   await expect(page.getByRole('button', { name: 'Pause timeline', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click();
   await page.getByRole('button', { name: 'Output', exact: true }).click();
   await page.keyboard.press('Space');
   expect(await page.evaluate(async () => { const path = '/src/core/store.ts'; return (await import(path)).studio.get().playing; })).toBe(false);
