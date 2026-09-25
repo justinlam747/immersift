@@ -1,10 +1,12 @@
 # Video output
 
-Choose **Output** in the editor header, enter Direction, then Continue. The Generate step offers Seedance Mini, Fast, and Standard, at 480p or 720p. Every option uses the motion guide. Each model choice shows an approximate USD price for the current clip; the cost panel updates with model and resolution changes. Generating video requires the server's `FAL_KEY`.
+Choose **Output** in the editor header. Video preview and generation controls are on the left; Direction, image generation and references are on the right. The model selector offers Seedance Mini, Fast, and Standard, at 480p or 720p. Every option uses the motion guide. Each model choice shows an approximate USD price for the current clip; the cost panel updates with model and resolution changes. Generating video requires the server's `FAL_KEY`.
 
 Seedance accepts whole 4–10 second clips and up to nine image references. Queue times vary; no completion time is guaranteed.
 
-After generation, edit **Direction** directly above **Regenerate video**, or open the **Direction** step to change the visual baseline and references. Regenerate uses your latest direction and references with the same guide, model and resolution. Its current estimated charge appears on the button. Editing does not submit a video request; choose **Regenerate video** when ready. The previous video remains playable and downloadable until the new one succeeds, including after a failed attempt. Direction controls and regeneration are disabled while a request is unresolved. Choose **Edit settings** to change model or prepare a fresh guide after scene edits.
+After generation, edit **Direction**, visual baseline, references, model or resolution on the same page. **Regenerate video** uses these current settings and displays the next estimated charge. Editing never submits a video request. The previous video remains playable and downloadable until the replacement succeeds, including after failed attempts. Inputs and generation are disabled while a video request is unresolved; unfinished image work also blocks generation. After scene edits, **Update motion guide** prepares a fresh guide without discarding the finished video.
+
+The compact cost panel shows the next request estimate. Expand **Cost details** for pricing sources and the saved previous-request estimate. Preview tabs compare generated video, motion guide and the selected visual baseline.
 
 LTX is no longer offered. Saved projects using it switch to Seedance Fast for new requests while retaining their existing job and output references. Previously submitted LTX jobs can finish polling, and their stored estimates remain historical values.
 

@@ -69,7 +69,7 @@ test('mocked prompt → spawn → movement → actual guide capture → mocked S
   expect(await guide.evaluate((video: HTMLVideoElement) => video.videoWidth)).toBe(1280);
   expect(await guide.evaluate((video: HTMLVideoElement) => video.videoHeight)).toBe(720);
   expect(await guide.evaluate((video: HTMLVideoElement) => video.duration)).toBeCloseTo(5, 2);
-  await page.getByRole('textbox', { name: 'Video instructions' }).fill('Natural oak, afternoon light'); await page.getByRole('button', { name: 'Continue to generation' }).click();
+  await page.getByRole('textbox', { name: 'Video instructions' }).fill('Natural oak, afternoon light');
   await page.getByRole('button', { name: 'Generate with Seedance' }).click(); await expect(page.getByRole('link', { name: 'Download video', exact: true })).toBeVisible({ timeout: 20000 });
   const downloadPromise = page.waitForEvent('download'); await page.getByRole('link', { name: 'Download video', exact: true }).click(); const download = await downloadPromise;
   expect(download.suggestedFilename()).toMatch(/output-.*\.mp4/); await download.saveAs('test-results/mock-generated-video.mp4');
@@ -83,7 +83,7 @@ test('mocked prompt → spawn → movement → actual guide capture → mocked S
   await page.evaluate(async () => { const path = '/src/core/store.ts'; (await import(path)).studio.duration(10); });
   await openOutput(page);
   await expect(page.getByText('This request uses an earlier version', { exact: false })).toBeVisible();
-  await expect(page.locator('.output-summary')).toContainText('5s · 480p · 16:9');
+  await expect(page.locator('.output-summary')).toContainText('10s · 480p · 16:9');
   await expect(page.locator('.output-preview-heading')).toContainText('5s · 480p · 16:9');
   await page.screenshot({ path: 'test-results/video-panel-desktop.png', fullPage: true }); expect(errors).toEqual([]);
 });
@@ -104,7 +104,7 @@ test('a lost generation response survives reload without a second paid submissio
   await ready(page); await openOutput(page);
   await expect(page.getByText('Motion guide ready. Reused until your scene changes.')).toBeVisible({ timeout: 30000 });
   await page.getByRole('textbox', { name: 'Video instructions' }).fill('Lost-response recovery test');
-  await page.getByRole('button', { name: 'Continue to generation' }).click();
+
   const submitted: string[] = [];
   await page.route('**/api/jobs', async route => { submitted.push(route.request().postDataJSON().id); await route.fetch(); await route.abort('failed'); });
   await page.getByRole('button', { name: 'Generate with Seedance' }).click();
@@ -121,7 +121,7 @@ test('switching projects during submission keeps the request in the original sav
   await page.evaluate(async () => { const module = '/src/core/store.ts'; const { studio } = await import(module); studio.rename('Submission recovery'); });
   await openOutput(page);
   await expect(page.getByText('Motion guide ready. Reused until your scene changes.')).toBeVisible({ timeout: 30000 });
-  await page.getByRole('textbox', { name: 'Video instructions' }).fill('Project-switch recovery test'); await page.getByRole('button', { name: 'Continue to generation' }).click();
+  await page.getByRole('textbox', { name: 'Video instructions' }).fill('Project-switch recovery test');
   let release!: () => void; const held = new Promise<void>(resolve => { release = resolve; });
   const submitted: string[] = [];
   await page.route('**/api/jobs', async route => {

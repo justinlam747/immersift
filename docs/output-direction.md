@@ -1,6 +1,6 @@
 # Output direction and image inputs
 
-In Output > Direction, enter a short idea beside **Video direction** or **Visual baseline**, then choose **Optimize**. Gemini receives the current composition's first frame, every uploaded reference image and a local vocabulary of camera treatment, distortion, visual quality, mood, lighting and texture. The optimized prompt appears in the same editable field. Edit it or choose **Reoptimize**, then **Generate images** to use that exact prompt. Image generation waits for optimization to finish; optimizing never automatically starts image or video generation.
+On the unified Output page, enter a short idea in the **Direction** field beside the video preview, then choose **Optimize**. The same field supplies image and video generation. Gemini receives the current composition's first frame, every uploaded reference image and a local vocabulary of camera treatment, distortion, visual quality, mood, lighting and texture. The optimized prompt appears in the same editable field. Edit it or choose **Reoptimize**, then **Generate images** to use that exact prompt. Image generation waits for optimization to finish; optimizing never automatically starts image or video generation.
 
 The local prompt bank is [`server/prompts/video-prompt-bank.json`](../server/prompts/video-prompt-bank.json). It contains original examples and concise guidance informed by these public references:
 

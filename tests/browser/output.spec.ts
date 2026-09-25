@@ -30,12 +30,12 @@ test('Output prepares one guide automatically, preserves the scene and works on 
   await expect(page.getByRole('main', { name: 'Output workflow' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Objects', exact: true })).toBeHidden();
   await expect(page.getByRole('button', { name: 'Create preview', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Generate', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Generate with Seedance' })).toBeDisabled();
   await page.getByRole('textbox', { name: 'Video instructions' }).fill('Direction written during preparation');
   await waitForGuide(page);
   const before = await scene(page);
   expect(before.generation.instructions).toBe('Direction written during preparation');
-  await page.getByRole('heading', { name: 'Create the look', exact: true }).focus();
+  await page.getByRole('heading', { name: 'Output', exact: true }).focus();
   await page.keyboard.press('k'); await page.keyboard.press('Delete'); await page.keyboard.press('Space');
   expect(await scene(page)).toEqual(before);
   await page.screenshot({ path: 'test-results/output-desktop.png', fullPage: true });
@@ -54,7 +54,7 @@ test('Output prepares one guide automatically, preserves the scene and works on 
 test('direction and guide survive reload while scene edits automatically refresh the guide', async ({ page }) => {
   await openOutput(page); await waitForGuide(page);
   await page.getByRole('textbox', { name: 'Video instructions' }).fill('Soft daylight and natural materials');
-  await page.getByRole('button', { name: 'Continue to generation' }).click();
+
   await expect(page.getByRole('button', { name: 'Generate with Seedance' })).toBeEnabled();
   await page.screenshot({ path: 'test-results/output-ready.png', fullPage: true });
   const guide = (await scene(page)).generation.guideAssetId;
@@ -120,13 +120,20 @@ test('failed automatic preparation is actionable and retry never submits a paid 
   page.on('request', request => { if (request.url().endsWith('/api/jobs') && request.method() === 'POST') submissions++; });
   await openOutput(page);
   await expect(page.getByRole('alert')).toContainText('Encoder is busy', { timeout: 30000 });
-  await expect(page.getByRole('button', { name: 'Generate', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Generate with Seedance' })).toBeDisabled();
   fail = false; await page.getByRole('button', { name: 'Retry preparation' }).click(); await waitForGuide(page);
   await expect(page.getByRole('alert')).toBeHidden();
+  const previousGuide = (await scene(page)).generation.guideAssetId;
+  await page.getByRole('button', { name: 'Back to editor' }).click();
+  await page.evaluate(async () => { const module = '/src/core/store.ts'; (await import(module)).studio.duration(6); });
+  fail = true; await clickOutput(page);
+  await expect(page.getByRole('alert')).toContainText('Encoder is busy', { timeout: 30000 });
+  fail = false; await page.getByRole('button', { name: 'Retry preparation' }).click(); await waitForGuide(page);
+  expect((await scene(page)).generation.guideAssetId).not.toBe(previousGuide);
   expect(submissions).toBe(0);
 });
 
-test('too many references cannot bypass video direction through the step navigation', async ({ page, request }) => {
+test('too many references block video generation on the unified page', async ({ page, request }) => {
   await page.goto('/#editor');
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
   const references = await Promise.all(Array.from({ length: 10 }, async (_, index) => {
@@ -138,9 +145,8 @@ test('too many references cannot bypass video direction through the step navigat
   await page.evaluate(async ids => { const path = '/src/core/store.ts', corePath = '/src/core/project.ts'; const { studio } = await import(path); const { makeObject } = await import(corePath); const project = structuredClone(studio.get().project); project.objects[0].referenceAssetIds = ids.slice(0, 5); project.objects.push({ ...makeObject('box'), referenceAssetIds: ids.slice(5) }); studio.import(JSON.stringify(project)); }, references);
   await clickOutput(page); await waitForGuide(page);
   await page.getByRole('textbox', { name: 'Video instructions' }).fill('Natural light');
-  await expect(page.getByText('Remove reference images to use nine or fewer', { exact: false })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Continue to generation' })).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Generate', exact: true })).toBeDisabled();
+  await expect(page.getByText('Remove reference images to use 9 or fewer', { exact: false })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Generate with Seedance' })).toBeDisabled();
 });
 
 test('generates and downloads images in output, selects video references, and keeps them across preview exports', async ({ page }) => {
@@ -151,9 +157,9 @@ test('generates and downloads images in output, selects video references, and ke
   expect(colors.accent).toBe(colors.text);
   const direction = page.getByRole('textbox', { name: 'Video instructions', exact: true });
   await direction.fill('A sunlit room with oak furniture');
-  await expect(page.locator('.output-step-content > .output-images')).toBeVisible();
-  await expect(page.locator('.output-direction-actions')).toContainText('Upload images');
-  await expect(page.locator('.output-direction-actions')).toContainText('Continue');
+  await expect(page.locator('.output-direction-panel > .output-images')).toBeVisible();
+  await expect(page.locator('.output-upload-actions')).toContainText('Upload images');
+  await expect(page.getByRole('navigation', { name: 'Output steps' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Generate images', exact: true }).click();
   await expect(page.getByRole('img', { name: 'Image 1 - First frame', exact: true })).toBeVisible({ timeout: 15000 });
   const generated = await scene(page), assetId = generated.generation.imageAssetIds[0];
@@ -165,7 +171,7 @@ test('generates and downloads images in output, selects video references, and ke
   const pairIds = (await scene(page)).generation.imageAssetIds;
   expect(pairIds).toHaveLength(2);
   await direction.fill('Use the room reference and follow the composition');
-  await expect(page.getByRole('button', { name: 'Continue to generation' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Generate with Seedance' })).toBeEnabled();
   await page.screenshot({ path: 'test-results/output-images-desktop.png', fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -179,7 +185,7 @@ test('generates and downloads images in output, selects video references, and ke
   expect(afterExport.generation.baselineAssetId).toBe(afterExport.generation.guideAssetId === generated.generation.guideAssetId ? assetId : undefined);
   const baselineButton = page.getByRole('button', { name: 'Use image 1 as baseline' });
   if (await baselineButton.isEnabled() && await baselineButton.getAttribute('aria-pressed') !== 'true') await baselineButton.click();
-  await page.getByRole('button', { name: 'Continue to generation' }).click();
+
   const sending = page.waitForRequest(request => request.url().endsWith('/api/jobs') && request.method() === 'POST');
   await page.getByRole('button', { name: 'Generate with Seedance' }).click();
   expect((await sending).postDataJSON().project.generation.imageAssetIds).toEqual(pairIds);
@@ -246,14 +252,14 @@ test('unsubmitted image requests and definitive rejections do not block video ou
   await page.route('**/api/projects/*', route => route.request().method() === 'PUT' ? route.fulfill({ status: 503, json: { error: { code: 'SAVE_FAILED', message: 'Project save failed' } } }) : route.continue());
   await page.getByRole('button', { name: 'Generate images', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Project save failed');
-  await expect(page.getByRole('button', { name: 'Continue to generation' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Generate with Seedance' })).toBeEnabled();
   expect((await scene(page)).generation.imageRequest).toBeUndefined();
   expect(submissions).toBe(0);
   await page.unroute('**/api/projects/*');
   await page.route('**/api/image-jobs', route => route.fulfill({ status: 503, json: { error: { code: 'GEMINI_NOT_CONFIGURED', message: 'Connect Gemini on the server to generate images.' } } }));
   await page.getByRole('button', { name: 'Generate images', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Connect Gemini');
-  await expect(page.getByRole('button', { name: 'Continue to generation' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Generate with Seedance' })).toBeEnabled();
   expect((await scene(page)).generation.imageRequest).toBeUndefined();
   expect(submissions).toBe(1);
 });
@@ -348,7 +354,7 @@ test('generates repeatedly from the optimized prompt and every upload without a 
 test('Seedance speed tiers and resolution persist and are sent with the paid request', async ({ page }) => {
   await openOutput(page); await waitForGuide(page);
   await page.getByRole('textbox', { name: 'Video instructions' }).fill('Follow the scene motion in warm daylight');
-  await page.getByRole('button', { name: 'Continue to generation' }).click();
+
   const models = page.getByRole('combobox', { name: 'Video model' }), resolution = page.getByRole('combobox', { name: 'Video resolution' });
   await expect(models).toHaveValue('seedance-fast'); await expect(resolution).toHaveValue('480p');
   await expect(models.locator('option')).toHaveCount(3);
@@ -359,7 +365,7 @@ test('Seedance speed tiers and resolution persist and are sent with the paid req
   await models.selectOption('seedance-mini'); await resolution.selectOption('720p');
   await expect(cost).toContainText('$1.24 USD');
   await page.reload(); await waitForGuide(page);
-  await page.getByRole('button', { name: 'Continue to generation' }).click();
+
   await expect(models).toHaveValue('seedance-mini'); await expect(resolution).toHaveValue('720p');
   await resolution.selectOption('480p');
   await expect(cost).toContainText('$0.58 USD');
@@ -367,9 +373,9 @@ test('Seedance speed tiers and resolution persist and are sent with the paid req
   await page.getByRole('button', { name: 'Generate with Seedance' }).click();
   expect((await sending).postDataJSON().project.generation).toMatchObject({ videoModel: 'seedance-mini', videoResolution: '480p' });
   await expect(page.getByRole('link', { name: 'Download video', exact: true })).toBeVisible({ timeout: 15000 });
-  await expect(models).toBeDisabled(); await expect(resolution).toBeDisabled();
+  await expect(models).toBeEnabled(); await expect(resolution).toBeEnabled();
   await expect(page.locator('.output-summary')).toContainText('480p');
-  await expect(cost).toContainText('Estimate at submission'); await expect(cost).toContainText('$0.58 USD');
+  await expect(cost).toContainText('Next video estimate'); await expect(cost).toContainText('$0.58 USD');
   await page.reload();
   await expect(cost).toContainText('$0.58 USD');
 });
@@ -381,11 +387,32 @@ async function completedVideo(page: Page, withImages = false) {
     await page.getByRole('button', { name: 'Generate images', exact: true }).click();
     await page.getByRole('button', { name: 'Use image 1 as baseline', exact: true }).click();
   }
-  await page.getByRole('button', { name: 'Continue to generation' }).click();
+
   await page.getByRole('combobox', { name: 'Video model' }).selectOption('seedance-mini');
   await page.getByRole('button', { name: 'Generate with Seedance' }).click();
   await expect(page.getByRole('link', { name: 'Download video', exact: true })).toBeVisible({ timeout: 15000 });
 }
+
+test('unified output keeps preview and generation top left with direction alongside on desktop', async ({ page }) => {
+  await completedVideo(page, true);
+  await expect.poll(() => page.locator('video[aria-label="Generated video"]').evaluate((video: HTMLVideoElement) => video.readyState), { timeout: 15000 }).toBeGreaterThanOrEqual(2);
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 1366, height: 768 }, { width: 2048, height: 1115 }]) {
+    await page.setViewportSize(viewport);
+    const preview = await page.getByRole('region', { name: 'Composition preview' }).boundingBox();
+    const generation = await page.getByRole('region', { name: 'Video generation', exact: true }).boundingBox();
+    const direction = await page.getByRole('region', { name: 'Direction and references' }).boundingBox();
+    expect(preview!.x).toBeLessThan(30); expect(preview!.y).toBeLessThan(140);
+    expect(generation!.x).toBe(preview!.x); expect(direction!.x).toBeGreaterThan(preview!.x + preview!.width);
+    await expect(page.getByRole('textbox', { name: 'Video instructions' })).toBeInViewport();
+    await expect(page.getByRole('button', { name: /^Regenerate video/ })).toBeInViewport();
+    await page.screenshot({ path: `test-results-output/unified-${viewport.width}.png`, fullPage: true });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight)).toBe(true);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: 'test-results-output/unified-mobile.png', fullPage: true });
+});
 
 test('regenerate uses edited direction and references after reload and keeps the previous video during a single new request', async ({ page }) => {
   await completedVideo(page, true);
@@ -396,7 +423,7 @@ test('regenerate uses edited direction and references after reload and keeps the
   await expect(regenerate).toBeDisabled();
   const instructions = 'An evening rainstorm with cool blue light and reflective surfaces';
   await direction.fill(instructions);
-  await page.getByRole('button', { name: 'Direction', exact: true }).click();
+
   await expect(direction).toHaveValue(instructions);
   await page.getByRole('button', { name: 'Remove video reference 1', exact: true }).click();
   expect((await scene(page)).generation.baselineAssetId).toBeUndefined();
@@ -407,14 +434,14 @@ test('regenerate uses edited direction and references after reload and keeps the
   });
   await page.getByRole('button', { name: 'Generate images', exact: true }).click();
   await expect(page.getByText('Generating image', { exact: false })).toBeVisible();
-  await page.getByRole('button', { name: 'Generate', exact: true }).click();
+
   await expect(regenerate).toBeDisabled();
   await page.reload();
-  await expect(page.getByText('Reference images are still being prepared. Open Direction to check progress.')).toBeVisible();
+  await expect(page.getByText('Reference images are still being prepared.')).toBeVisible();
   await expect(regenerate).toBeDisabled();
-  await expect(page.getByRole('region', { name: 'Image generation' })).toBeHidden();
+  await expect(page.getByRole('region', { name: 'Image generation' })).toBeVisible();
   imagesReady = true;
-  await page.getByRole('button', { name: 'Direction', exact: true }).click();
+
   await page.getByRole('button', { name: 'Use image 3 as baseline', exact: true }).click();
   const edited = await scene(page);
   expect(edited.generation.jobId).toBe(original.generation.jobId);
@@ -422,11 +449,13 @@ test('regenerate uses edited direction and references after reload and keeps the
   expect(edited.generation.baselineAssetId).not.toBe(original.generation.baselineAssetId);
   const previousJob = await (await page.request.get(`/api/jobs/${original.generation.jobId}`)).json();
   expect(previousJob.prompt).toBe(original.generation.instructions);
+  await page.getByRole('combobox', { name: 'Video model' }).selectOption('seedance-fast');
+  await page.getByRole('combobox', { name: 'Video resolution' }).selectOption('720p');
   await page.reload();
   await expect(direction).toHaveValue(instructions);
   await expect(page.getByRole('link', { name: 'Download video', exact: true })).toHaveAttribute('href', new RegExp(original.generation.outputAssetId));
   await expect(regenerate).toBeEnabled();
-  await expect(regenerate).toContainText('$0.58 USD');
+  await expect(regenerate).toContainText('$1.45 USD');
   let release!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });
   const submitted: any[] = [];
@@ -435,13 +464,15 @@ test('regenerate uses edited direction and references after reload and keeps the
   await expect.poll(() => submitted.length).toBe(1);
   expect(submitted[0].id).not.toBe(original.generation.jobId);
   expect(submitted[0].prompt).toBe(instructions);
-  expect(submitted[0].project.generation).toMatchObject({ guideAssetId: original.generation.guideAssetId, baselineAssetId: edited.generation.baselineAssetId, videoModel: 'seedance-mini', videoResolution: '480p' });
+  expect(submitted[0].project.generation).toMatchObject({ guideAssetId: original.generation.guideAssetId, baselineAssetId: edited.generation.baselineAssetId, videoModel: 'seedance-fast', videoResolution: '720p' });
   await expect(direction).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Optimize video direction prompt' })).toBeDisabled();
   await expect(regenerate).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Edit settings', exact: true })).toBeDisabled();
+  await expect(page.getByRole('combobox', { name: 'Video model' })).toBeDisabled();
   await expect(page.getByRole('link', { name: 'Download video', exact: true })).toHaveAttribute('href', new RegExp(original.generation.outputAssetId));
   await expect(page.getByText('Your previous video', { exact: true })).toBeVisible();
+  await expect(page.locator('.output-preview-heading')).toContainText('Saved video');
+  await expect(page.locator('.output-preview-heading')).not.toContainText('720p');
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: 'test-results-video-regenerate/regenerate-mobile.png', fullPage: true });
@@ -466,7 +497,13 @@ test('failed regeneration keeps the previous download and stale guides cannot re
   await page.evaluate(async () => { const module = '/src/core/store.ts'; (await import(module)).studio.duration(6); });
   await clickOutput(page);
   await expect(regenerate).toBeDisabled();
-  await expect(page.getByText('The scene changed. Edit settings to prepare a new motion guide.')).toBeVisible();
+  await expect(page.getByText('Update the motion guide before generating.')).toBeVisible();
+  await page.getByRole('button', { name: 'Update motion guide' }).click();
+  await expect(regenerate).toBeEnabled({ timeout: 30000 });
+  const refreshed = await scene(page);
+  expect(refreshed.generation.guideAssetId).not.toBe(original.generation.guideAssetId);
+  expect(refreshed.generation.outputAssetId).toBe(original.generation.outputAssetId);
+  await expect(page.getByRole('link', { name: 'Download video', exact: true })).toHaveAttribute('href', new RegExp(original.generation.outputAssetId));
 });
 
 test('removed LTX selections preserve saved results and use Seedance for new requests', async ({ page }) => {
@@ -483,6 +520,7 @@ test('removed LTX selections preserve saved results and use Seedance for new req
   const models = page.getByRole('combobox', { name: 'Video model' });
   await expect(models).toHaveValue('seedance-fast'); await expect(models.locator('option')).toHaveCount(3);
   await expect(models).not.toContainText('LTX');
+  await page.getByText('Cost details & previous request', { exact: true }).click();
   await expect(page.getByText('This saved request used a removed model.', { exact: false })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Estimated video cost' })).toContainText('$0.04 USD');
   await expect(page.getByRole('button', { name: /^Regenerate video/ })).toBeEnabled();
