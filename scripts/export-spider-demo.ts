@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { makeProject, validateProject } from '../src/core/project';
-import { loadSpiderDemo, spiderAnimations } from '../src/core/spiderDemo';
+import { loadSpiderDemo } from '../src/core/spiderDemo';
 
 const project = loadSpiderDemo({ ...makeProject(), id: 'spider-man-demo-v1' });
 project.clips!.forEach((clip, i) => {
@@ -10,5 +10,4 @@ project.clips!.forEach((clip, i) => {
 validateProject(project);
 mkdirSync('public/demos', { recursive: true });
 writeFileSync('public/demos/spider-man.scene.json', JSON.stringify(project, null, 2) + '\n');
-writeFileSync('public/demos/spider-man.animations.json', JSON.stringify(spiderAnimations, null, 2) + '\n');
-console.log('Saved prepared demo scene and animation library to public/demos.');
+console.log('Saved prepared demo scene to public/demos.');

@@ -4,8 +4,7 @@ import { api, assetUrl, type MotionJob } from '../core/api';
 import { studio, useStudio } from '../core/store';
 import { applyProposal, proposalContentSchema, sceneSignature, type Proposal } from '../core/proposals';
 import { animationFromTracks } from '../core/clips';
-import { animationLibrary } from '../core/animationLibrary';
-import { uid } from '../core/project';
+import { uid, type AnimationAsset } from '../core/project';
 
 type Mode = 'object' | 'motion' | 'redefine';
 const copy: Record<Mode, { title: string; placeholder: string }> = {
@@ -17,7 +16,7 @@ const copy: Record<Mode, { title: string; placeholder: string }> = {
 export default function AIPanel({ onClose }: { onClose: () => void }) {
   const s = useStudio();
   const [mode, setMode] = useState<Mode>('object'), [prompt, setPrompt] = useState('');
-  const [proposal, setProposal] = useState<Proposal | null>(null), [motion, setMotion] = useState<MotionJob | null>(null), [generatedAssetId, setGeneratedAssetId] = useState<string | null>(null);
+  const [proposal, setProposal] = useState<Proposal | null>(null), [motion, setMotion] = useState<MotionJob | null>(null), [generatedAsset, setGeneratedAsset] = useState<AnimationAsset | null>(null);
   const [draft, setDraft] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false);
   const request = useRef<AbortController | null>(null);
   const signature = useMemo(() => sceneSignature(s.project), [s.project]);
@@ -26,7 +25,7 @@ export default function AIPanel({ onClose }: { onClose: () => void }) {
   const stale = proposal ? proposal.baseSignature !== signature : motion ? motion.baseSignature !== signature : false;
   useEffect(() => () => { request.current?.abort(); studio.patch({ preview: null }); }, []);
 
-  function resetResult() { request.current?.abort(); setProposal(null); setMotion(null); setGeneratedAssetId(null); setDraft(''); setError(''); studio.patch({ preview: null, playing: false }); }
+  function resetResult() { request.current?.abort(); setProposal(null); setMotion(null); setGeneratedAsset(null); setDraft(''); setError(''); studio.patch({ preview: null, playing: false }); }
   function selectMode(next: Mode) { if (next !== mode) { resetResult(); setMode(next); } }
   async function createGemini(kind: 'object' | 'movement') {
     const controller = new AbortController(); request.current = controller;
@@ -34,7 +33,7 @@ export default function AIPanel({ onClose }: { onClose: () => void }) {
     const checked = applyProposal(snapshot, result);
     if (result.content.kind === 'movement') {
       const objectId = result.content.tracks[0].objectId;
-      setGeneratedAssetId(animationLibrary.save(animationFromTracks(checked, objectId, result.prompt, 'ai', checked.tracks.filter(track => track.objectId === objectId))).id);
+      setGeneratedAsset(animationFromTracks(checked, objectId, result.prompt, 'ai'));
     }
     setProposal(result); setDraft(JSON.stringify(result.content, null, 2));
   }
@@ -43,7 +42,7 @@ export default function AIPanel({ onClose }: { onClose: () => void }) {
     let job = await api.generateMotion(studio.get().project, prompt, selectedClip?.duration ?? studio.get().project.duration, uid(), controller.signal); setMotion(job);
     while (job.status === 'running') { await new Promise(resolve => setTimeout(resolve, 1500)); if (controller.signal.aborted) return; job = await api.motionJob(job.id); setMotion(job); }
     if (job.status === 'failed' || !job.animation) throw new Error(job.error ?? 'Hunyuan Motion did not return an animation.');
-    setGeneratedAssetId(animationLibrary.save(job.animation).id);
+    setGeneratedAsset(job.animation);
   }
   async function generate() {
     resetResult(); setBusy(true);
@@ -62,7 +61,7 @@ export default function AIPanel({ onClose }: { onClose: () => void }) {
       if (!proposal) return;
       if (proposal.content.kind === 'movement') {
         const value = edited(), checked = applyProposal(studio.get().project, value), objectId = value.content.kind === 'movement' ? value.content.tracks[0].objectId : '';
-        const asset = animationLibrary.save(animationFromTracks(checked, objectId, value.prompt, 'ai', checked.tracks.filter(track => track.objectId === objectId)));
+        const asset = animationFromTracks(checked, objectId, value.prompt, 'ai');
         studio.selectObject(objectId); if (mode === 'redefine' && selectedClip) studio.replaceAnimation(selectedClip.id, asset); else studio.addAnimation(asset); resetResult(); return;
       }
       studio.applyProposal(edited()); resetResult();
@@ -82,8 +81,8 @@ export default function AIPanel({ onClose }: { onClose: () => void }) {
     {mode === 'redefine' && !selectedClip && <p className="inline-error">Select an animation block in the timeline to redefine it.</p>}
     <button className="button primary wide regenerate-submit" disabled={busy || !prompt.trim() || mode === 'redefine' && !selectedClip || mode !== 'object' && !selectedObject} onClick={() => void generate()}>{busy ? <><LoaderCircle size={15} className="spin" />Generating…</> : 'Regenerate'}</button>
     {busy && <button className="button secondary wide" onClick={resetResult}>Cancel</button>}
-    {proposal && <section className="suggestion-card regenerate-result" aria-label="Generated result" draggable={proposal.content.kind === 'movement' && !!generatedAssetId} onDragStart={event => { if (!generatedAssetId) return; event.dataTransfer.setData('application/x-composition-animation', generatedAssetId); event.dataTransfer.effectAllowed = 'copy'; }}><span className="eyebrow">Gemini result</span>{proposal.content.kind === 'object' && proposal.content.object.referenceAssetIds[0] && <img className="concept-image" src={assetUrl(proposal.content.object.referenceAssetIds[0])} alt="Generated object reference" />}<h3>{proposal.content.kind === 'object' ? proposal.content.object.name : 'Editable motion plan'}</h3>{proposal.content.kind === 'movement' && <p className="panel-copy">Drag this refinement onto a matching animation track, or preview and apply it here.</p>}<details><summary>Edit result</summary><textarea aria-label="Generated result JSON" className="proposal-json" rows={9} value={draft} onChange={event => { setDraft(event.target.value); studio.patch({ preview: null }); }} /></details><div className="panel-actions"><button className="button secondary" disabled={stale} onClick={preview}>Preview</button><button className="button primary" disabled={stale || !s.preview} onClick={apply}>{proposal.content.kind === 'object' ? 'Add object' : 'Add motion'}</button></div>{s.preview && <div className="preview-transport"><button className="button secondary" onClick={studio.togglePlay}><Play size={14} />{s.playing ? 'Pause' : 'Play'} preview</button><button className="button" onClick={() => studio.patch({ preview: null, playing: false })}>Dismiss</button></div>}</section>}
-    {motion && <section className="suggestion-card regenerate-result" aria-label="Hunyuan Motion result" draggable={motion.status === 'completed' && !!generatedAssetId} onDragStart={event => { if (!generatedAssetId) return; event.dataTransfer.setData('application/x-composition-animation', generatedAssetId); event.dataTransfer.effectAllowed = 'copy'; }}><span className="eyebrow">Hunyuan Motion 1B</span><h3>{motion.status === 'running' ? 'Generating humanoid performance…' : motion.status === 'completed' ? 'Editable performance ready' : 'Motion generation failed'}</h3><p className="panel-copy">{motion.status === 'completed' ? 'Drag this take onto the humanoid track, or apply it directly.' : motion.error ?? 'The model is working on the take.'}</p>{motion.status === 'completed' && <div className="panel-actions"><button className="button primary" onClick={apply}>{mode === 'redefine' ? 'Replace animation' : 'Add animation'}</button></div>}</section>}
+    {proposal && <section className="suggestion-card regenerate-result" aria-label="Generated result" draggable={proposal.content.kind === 'movement' && !!generatedAsset} onDragStart={event => { if (!generatedAsset) return; event.dataTransfer.setData('application/x-composition-animation', JSON.stringify(generatedAsset)); event.dataTransfer.effectAllowed = 'copy'; }}><span className="eyebrow">Gemini result</span>{proposal.content.kind === 'object' && proposal.content.object.referenceAssetIds[0] && <img className="concept-image" src={assetUrl(proposal.content.object.referenceAssetIds[0])} alt="Generated object reference" />}<h3>{proposal.content.kind === 'object' ? proposal.content.object.name : 'Editable motion plan'}</h3>{proposal.content.kind === 'movement' && <p className="panel-copy">Drag this refinement onto a matching animation track, or preview and apply it here.</p>}<details><summary>Edit result</summary><textarea aria-label="Generated result JSON" className="proposal-json" rows={9} value={draft} onChange={event => { setDraft(event.target.value); studio.patch({ preview: null }); }} /></details><div className="panel-actions"><button className="button secondary" disabled={stale} onClick={preview}>Preview</button><button className="button primary" disabled={stale || !s.preview} onClick={apply}>{proposal.content.kind === 'object' ? 'Add object' : 'Add motion'}</button></div>{s.preview && <div className="preview-transport"><button className="button secondary" onClick={studio.togglePlay}><Play size={14} />{s.playing ? 'Pause' : 'Play'} preview</button><button className="button" onClick={() => studio.patch({ preview: null, playing: false })}>Dismiss</button></div>}</section>}
+    {motion && <section className="suggestion-card regenerate-result" aria-label="Hunyuan Motion result" draggable={motion.status === 'completed' && !!generatedAsset} onDragStart={event => { if (!generatedAsset) return; event.dataTransfer.setData('application/x-composition-animation', JSON.stringify(generatedAsset)); event.dataTransfer.effectAllowed = 'copy'; }}><span className="eyebrow">Hunyuan Motion 1B</span><h3>{motion.status === 'running' ? 'Generating humanoid performance…' : motion.status === 'completed' ? 'Editable performance ready' : 'Motion generation failed'}</h3><p className="panel-copy">{motion.status === 'completed' ? 'Drag this take onto the humanoid track, or apply it directly.' : motion.error ?? 'The model is working on the take.'}</p>{motion.status === 'completed' && <div className="panel-actions"><button className="button primary" onClick={apply}>{mode === 'redefine' ? 'Replace animation' : 'Add animation'}</button></div>}</section>}
     {error && <p role="alert" className="inline-error">{error}</p>}
     {(proposal || motion) && stale && <p className="inline-error">The scene changed while this result was open. Generate again.</p>}
   </aside>;

@@ -1,6 +1,6 @@
 import { useRef } from 'react';
-import { Diamond, Play, Pause, Scissors, Save, Trash2 } from 'lucide-react';
-import { animationLibrary } from '../core/animationLibrary';
+import { Diamond, Play, Pause, Scissors, Trash2 } from 'lucide-react';
+import { validateAnimation } from '../core/clips';
 import { CAMERA_ID, motionSceneTime, type AnimationClip } from '../core/project';
 import { studio, useStudio } from '../core/store';
 
@@ -64,7 +64,10 @@ export default function AnimationTimeline({ onManual }: { onManual: (id: string)
           <div className="clip-rail" aria-label={`${object.name} animation track`} onPointerDown={event => { if (event.target === event.currentTarget) { const rect = event.currentTarget.getBoundingClientRect(); studio.seek((event.clientX - rect.left) / rect.width * s.project.duration); } }}
             onDragOver={event => { if (event.dataTransfer.types.includes('application/x-composition-animation')) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; } }}
             onDrop={event => {
-              event.preventDefault(); const asset = animationLibrary.get().find(value => value.id === event.dataTransfer.getData('application/x-composition-animation')); if (!asset) return;
+              event.preventDefault();
+              let asset;
+              try { asset = validateAnimation(JSON.parse(event.dataTransfer.getData('application/x-composition-animation'))); }
+              catch { studio.patch({ status: 'This animation could not be read. Generate it again.' }); return; }
               const expected = object.id === CAMERA_ID ? 'camera' : s.project.objects.find(value => value.id === object.id)?.kind;
               if (asset.kind !== expected) { studio.patch({ status: 'Drop this animation onto a matching object track.' }); return; }
               const rect = event.currentTarget.getBoundingClientRect(); studio.selectObject(object.id); studio.addAnimation(asset, (event.clientX - rect.left) / rect.width * s.project.duration);
@@ -80,7 +83,7 @@ export default function AnimationTimeline({ onManual }: { onManual: (id: string)
     </div>
     </div>
     <div className="timeline-footer"><span>{selected ? `${selected.name} · ${selected.source === 'prepared' ? 'Prepared animation' : selected.source === 'ai' ? 'AI generated' : 'Edited animation'}` : 'Drag to move · drag edges to change speed · double-click for keys'}</span>
-      <div className="key-options"><button className="button" disabled={!selected} onClick={() => selected && studio.selectClip(selected.id, true)}>Edit keyframes</button><button className="icon-button" aria-label="Cache selected animation" title="Save to animation library" disabled={!selected} onClick={studio.cacheAnimation}><Save size={16} /></button><button className="icon-button" aria-label="Delete animation block" disabled={!selected} onClick={studio.deleteClip}><Trash2 size={16} /></button></div>
+      <div className="key-options"><button className="button" disabled={!selected} onClick={() => selected && studio.selectClip(selected.id, true)}>Edit keyframes</button><button className="icon-button" aria-label="Delete animation block" disabled={!selected} onClick={studio.deleteClip}><Trash2 size={16} /></button></div>
     </div>
   </section>;
 }

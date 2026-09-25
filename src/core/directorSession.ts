@@ -4,7 +4,6 @@ import { api } from './api';
 import { studio } from './store';
 import { uid } from './project';
 import { sceneSignature } from './proposals';
-import { animationLibrary } from './animationLibrary';
 import { prepareDirectorActions, directorSceneContext, explicitDirectorDecision, type DirectorContext, type DirectorExecution, type DirectorMessage, type DirectorProposal, type DirectorTurn } from './director';
 import { captureDirectorFrame } from '../scene/directorCapture';
 import { DirectorVoice, type VoiceEvent, type VoiceStatus } from './directorVoice';
@@ -24,7 +23,6 @@ export class DirectorSession {
   private poll?: ReturnType<typeof setTimeout>;
   private active = false;
   private autoApply = false;
-  private savedAssets = new Set<string>();
   private applied = new Set<string>();
   private cancelledTools = new Set<string>();
   private voiceApprovals = new Map<number, { proposalId?: string; revision?: number; consumed: boolean }>();
@@ -183,7 +181,6 @@ export class DirectorSession {
     clearTimeout(this.poll);
     if (!this.active || !this.state.execution || this.state.busy) return;
     const execution = this.state.execution;
-    for (const asset of Object.values(execution.animations)) if (!this.savedAssets.has(asset.id)) { try { animationLibrary.save(asset); this.savedAssets.add(asset.id); } catch { /* Application can still proceed if the library is full. */ } }
     if (execution.status === 'running') {
       this.poll = setTimeout(() => { void api.directorExecution(execution.id).then(result => {
         if (this.state.execution !== execution || !this.active) return;

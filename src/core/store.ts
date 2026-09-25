@@ -4,10 +4,7 @@ import { applyProposal, sceneSignature, type Proposal } from './proposals';
 import { prepareDirectorActions, type DirectorExecution } from './director';
 import { simplifyRotationPath } from './rotationPath';
 import { editTransformKey } from './keyEditing';
-import { animationFromClip, animationFromTracks, clipPreview, clipProject, insertClip, replaceClipTracks, splitClip, transformClip } from './clips';
-import { animationLibrary } from './animationLibrary';
-import { loadSpiderDemo } from './spiderDemo';
-import { savedSpiderAnimations } from './savedSpiderAnimations';
+import { clipPreview, clipProject, insertClip, replaceClipTracks, splitClip, transformClip } from './clips';
 import { MAX_SPEED, velocityAt, velocityTime, type VelocityKey } from './velocity';
 import { type Axis, type HandleSide, type Influences } from './valueGraph';
 
@@ -343,20 +340,6 @@ export const studio = {
   },
   splitClip: () => { if (state.selectedClip) tryClipEdit(() => splitClip(state.project, state.selectedClip!, state.time), 'Block split. Both parts keep the original motion.'); },
   deleteClip: () => { if (state.selectedClip) commit({ ...state.project, clips: state.project.clips?.filter(clip => clip.id !== state.selectedClip) }, 'Animation block deleted.'); },
-  cacheAnimation: () => {
-    try {
-      const clip = state.project.clips?.find(value => value.id === state.selectedClip);
-      animationLibrary.save(clip ? animationFromClip(state.project, clip) : animationFromTracks(state.project, state.objectId, 'Saved animation', 'edited'));
-      emit({ status: 'Animation cached in this browser. Export the library for a portable backup.' });
-    } catch (error) { emit({ status: (error as Error).message }); }
-  },
-  spiderDemo: () => {
-    if (tryClipEdit(() => loadSpiderDemo(state.project, savedSpiderAnimations), 'Saved AI Spider-Man animations loaded. All three replay offline.')) {
-      emit({ time: 0, objectId: HUMANOID_ID, selected: 'model', channel: 'position', mode: 'translate', selectedClip: null, editingClip: null, selectionActive: false, showRig: false });
-      return true;
-    }
-    return false;
-  },
   selectObject: (objectId: string) => { emit({ objectId, selectedVelocityKey: null }); studio.select('model', 'position'); },
   addCamera: (pose: ShotCamera = makeCamera()) => {
     if (!state.project.camera) commit(validateProject({ ...state.project, camera: pose }), 'Camera added. Move it in the scene or enter Camera view.');

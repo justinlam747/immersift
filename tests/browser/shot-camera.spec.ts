@@ -1,3 +1,4 @@
+import { addSampleAnimation } from './helpers/animation';
 import { expect, test, type Page } from '@playwright/test';
 
 async function cameraState(page: Page) {
@@ -122,9 +123,7 @@ test('camera manual keys stay visible and open from the animation blocks timelin
     }
     studio.import(JSON.stringify(project));
   });
-  await page.getByRole('button', { name: 'Animations', exact: true }).click();
-  await page.getByRole('button', { name: 'Add Drop to floor', exact: true }).click();
-  await page.getByRole('button', { name: 'Close animations panel', exact: true }).click();
+  await addSampleAnimation(page);
   const middleKey = page.getByRole('button', { name: 'Camera manual key at 2.50 seconds', exact: true });
   await expect(middleKey).toBeVisible();
   await middleKey.click();

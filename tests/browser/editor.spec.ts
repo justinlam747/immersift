@@ -1,3 +1,4 @@
+import { addSampleAnimation } from './helpers/animation';
 import { expect, test } from '@playwright/test';
 
 test('Space toggles playback from editor controls without repeating or interrupting typing', async ({ page }) => {
@@ -41,9 +42,7 @@ test('Space toggles playback from editor controls without repeating or interrupt
 test('Space plays and pauses while animation blocks and keyframes have focus', async ({ page }) => {
   await page.goto('/#editor');
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
-  await page.getByRole('button', { name: 'Animations', exact: true }).click();
-  await page.getByRole('button', { name: 'Add Drop to floor', exact: true }).click();
-  await page.getByRole('button', { name: 'Close animations panel', exact: true }).click();
+  await addSampleAnimation(page);
   const block = page.getByRole('button', { name: 'Drop to floor animation block', exact: true });
   await block.focus();
   await page.keyboard.press('Space');
@@ -63,9 +62,7 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844
     await page.setViewportSize(viewport);
     await page.goto('/#editor');
     await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
-    await page.getByRole('button', { name: 'Animations', exact: true }).click();
-    await page.getByRole('button', { name: 'Add Drop to floor', exact: true }).click();
-    await page.getByRole('button', { name: 'Close animations panel', exact: true }).click();
+    await addSampleAnimation(page);
     await page.locator('.camera-switch').getByRole('button', { name: 'Camera view', exact: true }).click();
     await page.getByRole('button', { name: 'Drop to floor animation block', exact: true }).dblclick();
     const project = await page.evaluate(async () => { const path = '/src/core/store.ts'; return (await import(path)).studio.get().project; });
@@ -280,11 +277,11 @@ test('prop-only scenes remain capturable and exportable', async ({ page }) => {
 test('humanoid animation is added to the selected humanoid', async ({ page }) => {
   await page.goto('/#editor');
   const objectId = await page.evaluate(async () => {
-    const storePath = '/src/core/store.ts', projectPath = '/src/core/project.ts', libraryPath = '/src/core/animationLibrary.ts';
+    const storePath = '/src/core/store.ts', projectPath = '/src/core/project.ts', fixturePath = '/src/core/spiderDemo.ts';
     const { studio } = await import(storePath); const { makeObject, makeProject } = await import(projectPath);
     const project = makeProject(), audience = { ...makeObject('humanoid'), id: 'selected-audience', name: 'Selected audience' };
     project.objects.push(audience); studio.openProject(project); studio.selectObject(audience.id);
-    studio.addAnimation((await import(libraryPath)).animationLibrary.get()[0]!);
+    studio.addAnimation((await import(fixturePath)).spiderAnimations[0]!);
     return studio.get().project.clips?.at(-1)?.objectId;
   });
   expect(objectId).toBe('selected-audience');

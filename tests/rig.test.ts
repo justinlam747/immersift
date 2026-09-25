@@ -2,9 +2,8 @@ import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 import { Bone, Box3, Group, Quaternion, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { BONES, defaultValue, makeProject, sample, toQuaternion } from '../src/core/project';
+import { BONES, defaultValue, makeProject, parseProject, sample, toQuaternion } from '../src/core/project';
 import { loadSpiderDemo } from '../src/core/spiderDemo';
-import { savedSpiderAnimations } from '../src/core/savedSpiderAnimations';
 import { createJointAdapter } from '../src/scene/rigAdapter';
 import { buildMannequin } from '../src/scene/mannequin';
 import { gizmoSizeForPart } from '../src/scene/gizmoSize';
@@ -13,7 +12,7 @@ describe('imported humanoid', () => {
   it('plays saved Hunyuan motion on the real rig with continuous transitions and ground contact', async () => {
     const bytes = await readFile('public/models/humanoid.glb');
     const gltf = await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
-    const model = buildMannequin(gltf.scene), project = loadSpiderDemo(makeProject(), savedSpiderAnimations);
+    const model = buildMannequin(gltf.scene), project = parseProject(await readFile('public/demos/spider-man.scene.json', 'utf8'));
     expect(project.clips!.every(clip => clip.source === 'ai')).toBe(true);
     const rootAt = (time: number) => {
       model.root.position.fromArray(sample(project, 'model', 'position', time));
