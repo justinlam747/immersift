@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Internship Fieldnotes · 200 companies</title>
+<style>
+:root{font-family:Inter,Segoe UI,Arial,sans-serif;color:#18392f;background:#f5f5ef;font-synthesis:none;--muted:#586b63;--line:#d6ded6;--green:#146c4b;--soft:#e7eee5;--gold:#8d580d}
+*{box-sizing:border-box}body{margin:0}button,input,select,textarea{font:inherit}button,a,input,select,textarea{outline-offset:4px}a{color:var(--green)}button{cursor:pointer}button:disabled{cursor:default;opacity:.55}header{max-width:1500px;margin:auto;padding:32px 38px 24px}.eyebrow{font-size:12px;letter-spacing:.13em;text-transform:uppercase;font-weight:700;color:var(--muted)}h1{font-size:clamp(30px,4vw,49px);font-weight:650;letter-spacing:-.04em;margin:12px 0}h1 span{color:var(--green)}.intro{line-height:1.6;max-width:820px;color:var(--muted);margin:0}header .row{justify-content:space-between;gap:20px;align-items:flex-start}.row{display:flex;align-items:center;gap:10px}.badge{font-size:12px;border:1px solid var(--line);border-radius:30px;padding:7px 12px;white-space:nowrap}.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:25px}.stat{padding:15px 20px;border:1px solid var(--line);border-radius:10px;background:#fff9}.stat strong{display:block;font-size:27px;font-weight:600}.stat span{font-size:12px;color:var(--muted)}main{max-width:1500px;margin:auto;padding:0 38px 40px}.tools{background:white;border:1px solid var(--line);border-radius:12px;padding:18px}.searchbar{display:flex;gap:10px}.searchbar input{width:100%;min-width:0;border:1px solid #adbfb3;border-radius:7px;padding:13px 15px;background:#fbfcf9;font-size:16px}.button{border:1px solid var(--line);background:white;border-radius:7px;padding:9px 13px;color:inherit;white-space:nowrap}.button:hover{background:var(--soft)}.primary{background:var(--green);color:white;border-color:var(--green)}.primary:hover{background:#105839}.help{font-size:12px;color:var(--muted);line-height:1.6;margin:10px 0}.help code{background:var(--soft);padding:2px 4px;border-radius:3px}.filters{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}.filter{display:grid;gap:5px;font-size:11px;font-weight:650;color:var(--muted)}select{border:1px solid var(--line);border-radius:6px;background:#fff;color:#18392f;padding:8px;max-width:220px}.presets{display:flex;flex-wrap:wrap;gap:7px;margin-top:15px}.preset{background:#eef3eb;border:1px solid transparent;border-radius:20px;padding:7px 12px;font-size:12px;color:#285844}.preset:hover{border-color:var(--green)}.workspace{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(360px,1fr);gap:20px;margin-top:22px;align-items:start}.results-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:11px;gap:10px;font-size:13px}.results-head select{font-size:12px}#cards{display:grid;gap:9px}.card{position:relative;border:1px solid var(--line);background:white;border-radius:9px;padding:16px}.card.selected{border-color:var(--green);box-shadow:inset 3px 0 var(--green)}.card-top{display:flex;align-items:flex-start;gap:12px}.rank{font-family:Consolas,monospace;font-size:12px;color:#6d7f75;padding-top:5px;width:30px;flex-shrink:0}.company{border:0;background:none;padding:0;color:inherit;font-size:18px;font-weight:650;text-align:left}.company:hover{text-decoration:underline}.card h2{margin:0;font-size:18px}.card p{margin:6px 0 11px;font-size:13px;color:var(--muted);line-height:1.5}.card-main{min-width:0;flex:1}.pills{display:flex;flex-wrap:wrap;gap:5px;align-items:center}.pill{font-size:10px;line-height:1.5;border-radius:4px;padding:3px 6px;background:#edf0ec;color:#526357}.verified{background:#daf0df;color:#195c32}.lead{background:#fff0cc;color:#80541c}.mini-link{font-size:12px;margin-left:auto;padding:5px}.star{border:1px solid var(--line);background:white;width:33px;height:33px;border-radius:7px;color:#76867d;font-size:19px;flex-shrink:0}.star[aria-pressed=true]{background:#fff0cc;color:#7c500c;border-color:#d0af6a}.details{background:#edf1e9;border:1px solid #ccd8ca;border-radius:12px;padding:24px;position:sticky;top:18px;max-height:calc(100vh - 36px);overflow:auto}.details h2{font-size:29px;letter-spacing:-.025em;margin:7px 0 12px}.details h3{font-size:12px;text-transform:uppercase;letter-spacing:.07em;margin:24px 0 10px;color:#52705b}.details p{font-size:13px;line-height:1.65;margin:8px 0}.detail-links{display:flex;flex-wrap:wrap;gap:8px;margin:17px 0}.detail-links a{text-decoration:none;font-size:12px}.notice{border-left:3px solid #a4b89d;padding-left:11px;color:#526357}.job{background:#fff9;border:1px solid var(--line);border-radius:7px;padding:11px;margin:8px 0}.job a{font-size:13px;font-weight:650;text-decoration:none;line-height:1.5;display:block}.job a:hover{text-decoration:underline}.job small{display:block;color:var(--muted);font-size:11px;margin-top:6px;line-height:1.5}.details textarea{resize:vertical;min-height:78px;width:100%;border:1px solid #c0cebf;border-radius:6px;padding:10px;background:#ffffffbd;font-size:13px}.details .filter{font-size:12px;margin-bottom:10px}.details select{max-width:none}.empty{padding:45px 25px;text-align:center;border:1px dashed #aebeb0;border-radius:8px;color:var(--muted);background:#fff8}.footer{border-top:1px solid var(--line);margin-top:28px;padding-top:18px;font-size:12px;color:var(--muted);line-height:1.7}.actions{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}.actions button{font-size:12px}.error{color:#983e27;font-size:12px;margin:8px 0}.saved-note{font-size:11px;color:var(--muted);min-height:17px}.loadmore{display:block;margin:18px auto}.mobile-details{display:none}details summary{cursor:pointer;font-size:12px;font-weight:600}details>p{font-size:12px;color:var(--muted);line-height:1.7}.tools details{margin-top:13px}.file-input{display:none}
+@media(max-width:950px){header,main{padding-left:20px;padding-right:20px}.workspace{grid-template-columns:1fr}.details{position:static;max-height:none;order:-1}.mobile-details{display:inline}.details{display:none}.details.is-open{display:block}.stats{grid-template-columns:repeat(4,1fr)}.stat{padding:12px}.badge{display:none}}
+@media(max-width:560px){header{padding-top:23px}.stats{grid-template-columns:repeat(2,1fr)}.filters{display:grid;grid-template-columns:1fr 1fr}.filters select{width:100%;max-width:none}.tools{padding:12px}.card{padding:12px}.details{padding:18px}.rank{width:24px}.company{font-size:16px}.searchbar .button{padding:8px}.help{font-size:11px}.results-head{flex-wrap:wrap}.mini-link{margin-left:0}}
+</style>
+</head>
+<body>
+<header>
+  <div class="row"><div><div class="eyebrow">Internship fieldnotes / Canada + United States</div><h1>A smaller list.<br><span>A sharper search.</span></h1></div><span class="badge">Software engineering · Summer 2027</span></div>
+  <p class="intro">200 companies worth a deliberate look. Start with 25, check evidence before applying, and use a specific project to open a startup conversation.</p>
+  <div class="stats"><div class="stat"><strong>200</strong><span>curated companies</span></div><div class="stat"><strong>25</strong><span>focus targets</span></div><div class="stat"><strong id="verified-count"></strong><span>companies with verified summer roles</span></div><div class="stat"><strong id="saved-count">0</strong><span>in your saved list</span></div></div>
+</header>
+<main>
+<section class="tools" aria-label="Search companies">
+ <div class="searchbar"><input id="query" type="search" aria-label="Search companies or enter a query" placeholder='Try: country:CA term:2027  or  sector:devtools outreach:yes'><button class="button" id="clear">Clear</button></div>
+ <p class="help">Search names, products and role titles. Combine <code>country:CA</code> <code>term:2027</code> <code>tier:focus</code> <code>outreach:yes</code> <code>saved:yes</code>. All terms must match.</p>
+ <div class="filters">
+  <label class="filter">Priority<select id="tier"><option value="">All 200</option><option value="focus_25">Focus 25</option><option value="weekly_75">Weekly 75</option><option value="monthly_100">Monthly 100</option></select></label>
+  <label class="filter">Summer evidence<select id="evidence"><option value="">All evidence</option><option value="verified_2027">Verified Summer 2027</option><option value="lead_2027">Summer lead · unverified</option><option value="other_internship">Other term / term unknown</option><option value="unverified_internship">Other unverified lead</option><option value="historical_only">Historical only</option><option value="no_internship_found">No internship found</option></select></label>
+  <label class="filter">Current role location<select id="country"><option value="">All / unknown</option><option value="Canada">Canada</option><option value="United States">United States</option></select></label>
+  <label class="filter">Company group<select id="cohort"><option value="">All groups</option><option value="startup_growth">Startup / growth prospects</option><option value="established">Established employers</option><option value="quant">Quant · software roles</option></select></label>
+  <label class="filter">Sector<select id="sector"><option value="">All sectors</option></select></label>
+  <label class="filter">Your progress<select id="progress"><option value="">Any progress</option><option value="saved">Saved only</option><option value="untracked">Untracked</option><option value="researching">Researching</option><option value="applied">Applied</option><option value="contacted">Contacted</option><option value="interviewing">Interviewing</option><option value="closed">Closed / passed</option></select></label>
+ </div>
+ <div class="presets"><button class="preset" data-query="tier:focus">Start with 25</button><button class="preset" data-query="country:CA term:2027">Canada · verified summer</button><button class="preset" data-query="outreach:yes term:2027">Startup outreach · summer roles</button><button class="preset" data-query="outreach:yes evidence:other">Outreach · other internships</button><button class="preset" data-query="connection:CA">Canadian connections</button><button class="preset" data-query="saved:yes">My saved list</button></div>
+ <details><summary>Query syntax and ranking</summary><p>Fields: country:CA or US; connection:CA; term:2027 (verified summer only); tier:focus, weekly or monthly; sector:ai, fintech, devtools, data, product, platform, robotics, gaming or quant; cohort:startup, established or quant; evidence:verified, lead, other, unverified, historical or none; outreach:yes/no; saved:yes/no. Use quotes for phrases and a leading minus to exclude a term, for example <code>-sector:quant</code>. Multiple terms use AND; unsupported fields produce an error. Country + term must match the same verified summer posting.</p><p>Rank is an editorial allocation of effort, not hiring odds. The first 25 balance actual openings, startup relevance and Canadian connections. The remaining companies sort by internship evidence, Canadian connection, outreach fit and name. The default assumes broad SWE interests; degree level and work authorization are unknown. “Startup / growth” is a prospecting group, not a statement about current ownership or funding. A Canadian connection is broader than a Canadian job.</p></details>
+ <div id="query-error" class="error" role="status"></div>
+</section>
+<div class="workspace">
+ <section aria-label="Company results"><div class="results-head"><span id="result-count" role="status"></span><label>Sort <select id="sort" aria-label="Sort companies"><option value="rank">Priority</option><option value="name">Company name</option></select></label></div><div id="cards"></div><button id="more" class="button loadmore">Show 30 more</button></section>
+ <aside class="details" id="details" aria-label="Company details"></aside>
+</div>
+<footer class="footer">
+ <div class="actions"><button class="button" id="export-state">Export my progress</button><button class="button" id="import-state">Import progress</button><input class="file-input" id="import-file" type="file" accept="application/json,.json"><button class="button" id="export-results">Export filtered companies</button><a class="button" href="top-200.json" download>Full JSON</a><a class="button" href="SEARCH-PLAYBOOK.md">Search playbook</a></div>
+ <div id="storage-message" class="saved-note" role="status"></div>
+ <div>Research snapshot: <span id="snapshot"></span>. Links can close. Recheck the exact role before applying. Saved companies, progress and notes stay in this browser; export a backup when changing browsers or file locations. This page does not poll employers or send messages.</div>
+</footer>
+</main>
+<script type="application/json" id="shortlist-data">__SHORTLIST_JSON__</script>
+<script>
+'use strict';
+const dataset=JSON.parse(document.getElementById('shortlist-data').textContent);
+const companies=Object.values(dataset.partitions).flat();
+const byId=new Map(companies.map(c=>[c.id,c]));
+const $=id=>document.getElementById(id);
+const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+const anchor=(url,label,cls='')=>`<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" class="${cls}">${escapeHtml(label)}</a>`;
+const evidenceLabels={verified_2027:'Verified Summer 2027',lead_2027:'Summer lead · verify',other_internship:'Other term / term unknown',unverified_internship:'Internship lead · verify',historical_only:'Historical internship only',no_internship_found:'No internship found'};
+const tierLabels={focus_25:'Focus 25',weekly_75:'Weekly 75',monthly_100:'Monthly 100'};
+const progressLabels={untracked:'Untracked',researching:'Researching',applied:'Applied',contacted:'Contacted',interviewing:'Interviewing',closed:'Closed / passed'};
+const storageKey='internship-fieldnotes-progress-v1';
+let progress={},selectedId=null,visibleLimit=30,filtered=[];
+const searchText=new Map(companies.map(c=>[c.id,[c.company_name,c.what_they_do,c.sector,...c.postings.map(p=>p.title)].join(' ').toLowerCase()]));
+function cleanProgress(value){
+ if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Progress must be an object.');
+ const cleaned={};
+ for(const [id,item] of Object.entries(value)){
+  if(!byId.has(id))continue;
+  if(!item||typeof item!=='object'||Array.isArray(item))throw Error('Invalid company progress.');
+  if(item.status!==undefined&&!Object.hasOwn(progressLabels,item.status))throw Error('Invalid progress status.');
+  if(item.saved!==undefined&&typeof item.saved!=='boolean')throw Error('Saved must be true or false.');
+  if(item.notes!==undefined&&typeof item.notes!=='string')throw Error('Notes must be text.');
+  cleaned[id]={saved:item.saved===true,status:item.status||'untracked',notes:(item.notes||'').slice(0,10000)};
+ }
+ return cleaned;
+}
+try{const stored=localStorage.getItem(storageKey);if(stored)progress=cleanProgress(JSON.parse(stored));}catch{$('storage-message').textContent='Browser storage is unavailable or invalid. Use Export my progress to keep a backup.';}
+function state(c){return progress[c.id]||{saved:false,status:'untracked',notes:''};}
+function save(){try{localStorage.setItem(storageKey,JSON.stringify(progress));$('storage-message').textContent='Progress saved in this browser.';}catch{$('storage-message').textContent='Could not save in this browser. Export your progress before closing.';}}
+function update(id,changes){progress[id]={...state(byId.get(id)),...changes};save();}
+const fields=['tier','evidence','country','cohort','sector','progress'];
+function resetFilters(){for(const field of fields)$(field).value='';}
+function tokens(query){
+ const result=[];let current='',quoted=false;
+ for(const char of query.trim()){
+  if(char==='"'){quoted=!quoted;continue;}
+  if(/\s/.test(char)&&!quoted){if(current){result.push(current);current='';}}
+  else current+=char;
+ }
+ if(quoted)throw Error('Close the quotation mark to search a phrase.');
+ if(current)result.push(current);
+ return result;
+}
+function parseQuery(query){
+ const aliases={country:{ca:'Canada',canada:'Canada',us:'United States',usa:'United States'},connection:{ca:'ca'},term:{'2027':'2027'},tier:{focus:'focus_25',weekly:'weekly_75',monthly:'monthly_100'},cohort:{startup:'startup_growth',growth:'startup_growth',established:'established',quant:'quant'},evidence:{verified:'verified_2027',lead:'lead_2027',other:'other_internship',unverified:'unverified_internship',historical:'historical_only',none:'no_internship_found'},outreach:{yes:true,no:false},saved:{yes:true,no:false},sector:Object.fromEntries(Object.keys(SECTOR_NAMES).map(v=>[v,v]))};
+ return tokens(query).map(raw=>{
+  const negative=raw.startsWith('-'), token=(negative?raw.slice(1):raw).toLowerCase(), split=token.indexOf(':');
+  if(!token)throw Error('Add a term after the minus sign.');
+  if(split<0)return {field:'text',value:token,negative};
+  const field=token.slice(0,split),value=token.slice(split+1);
+  if(!Object.hasOwn(aliases,field))throw Error(`Unknown field: ${field}. Open Query syntax for supported fields.`);
+  if(!Object.hasOwn(aliases[field],value))throw Error(`Unsupported value for ${field}: ${value||'(empty)'}.`);
+  return {field,value:aliases[field][value],negative};
+ });
+}
+function matches(c,terms){
+ const summerRequired=$('evidence').value==='verified_2027'||terms.some(t=>!t.negative&&(t.field==='term'||t.field==='evidence'&&t.value==='verified_2027'));
+ const requestedEvidence=$('evidence').value||terms.find(t=>!t.negative&&t.field==='evidence')?.value;
+ const locationPostings=summerRequired?c.postings.filter(p=>p.summer_2027_status==='employer_confirmed'):requestedEvidence==='lead_2027'?c.postings.filter(p=>p.summer_2027_status==='source_reported_unverified'):requestedEvidence==='other_internship'?c.postings.filter(p=>p.status==='employer_lists_role'):requestedEvidence==='unverified_internship'?c.postings.filter(p=>p.status==='source_reports_open'):c.postings;
+ const locationCountries=[...new Set(locationPostings.flatMap(p=>p.countries))];
+ for(const field of fields){
+  const value=$(field).value;if(!value)continue;
+  if(field==='country'){if(!locationCountries.includes(value))return false;}
+  else if(field==='progress'){if(value==='saved'?!state(c).saved:state(c).status!==value)return false;}
+  else if(c[field]!==value)return false;
+ }
+ return terms.every(t=>{
+  let hit;
+  if(t.field==='text')hit=searchText.get(c.id).includes(t.value);
+  else if(t.field==='country')hit=locationCountries.includes(t.value);
+  else if(t.field==='connection')hit=c.canada_connection;
+  else if(t.field==='term')hit=c.evidence==='verified_2027';
+  else if(t.field==='saved')hit=state(c).saved===t.value;
+  else if(t.field==='outreach')hit=c.outreach_candidate===t.value;
+  else hit=c[t.field]===t.value;
+  return t.negative?!hit:hit;
+ });
+}
+function evidenceClass(c){return c.evidence==='verified_2027'?'verified':c.evidence==='lead_2027'?'lead':'';}
+function render(reset=true){
+ const focus=document.activeElement;
+ const restoreFocus=focus?.id==='detail-status'||focus?.id==='detail-save'?{id:focus.id}:focus?.dataset.company?{company:focus.dataset.company}:focus?.dataset.save?{save:focus.dataset.save}:null;
+ if(reset)visibleLimit=30;
+ let terms;try{terms=parseQuery($('query').value);$('query-error').textContent='';}catch(error){$('query-error').textContent=error.message;terms=null;}
+ filtered=terms?companies.filter(c=>matches(c,terms)):[];
+ if($('sort').value==='name')filtered.sort((a,b)=>a.company_name.localeCompare(b.company_name));
+ if(!filtered.some(c=>c.id===selectedId))selectedId=filtered[0]?.id||null;
+ $('result-count').textContent=`${filtered.length} ${filtered.length===1?'company':'companies'} · showing ${Math.min(visibleLimit,filtered.length)}`;
+ $('saved-count').textContent=companies.filter(c=>state(c).saved).length;
+ $('cards').innerHTML=filtered.length?filtered.slice(0,visibleLimit).map(c=>`<article class="card ${c.id===selectedId?'selected':''}"><div class="card-top"><span class="rank">${String(c.rank).padStart(3,'0')}</span><div class="card-main"><h2><button class="company" data-company="${escapeHtml(c.id)}" aria-pressed="${c.id===selectedId}">${escapeHtml(c.company_name)}</button></h2><p>${escapeHtml(c.what_they_do)}</p><div class="pills"><span class="pill ${evidenceClass(c)}">${evidenceLabels[c.evidence]}</span><span class="pill">${tierLabels[c.tier]}</span><span class="pill">${escapeHtml(SECTOR_NAMES[c.sector])}</span>${state(c).status!=='untracked'?`<span class="pill">${progressLabels[state(c).status]}</span>`:''}${anchor(c.career_page,'Careers ↗','mini-link')}</div></div><button class="star" data-save="${escapeHtml(c.id)}" aria-pressed="${state(c).saved}" aria-label="${state(c).saved?'Unsave':'Save'} ${escapeHtml(c.company_name)}">${state(c).saved?'★':'☆'}</button></div></article>`).join(''):'<div class="empty">No matching companies. Remove a filter or broaden the query.</div>';
+ $('more').hidden=visibleLimit>=filtered.length;
+ renderDetails();
+ if(restoreFocus){const target=restoreFocus.id?$(restoreFocus.id):document.querySelector(`[data-${restoreFocus.company?'company':'save'}="${CSS.escape(restoreFocus.company||restoreFocus.save)}"]`);(target||$('query')).focus({preventScroll:true});}
+}
+function renderDetails(){
+ const c=byId.get(selectedId);
+ if(!c){$('details').innerHTML='<h2>No company selected</h2><p>Adjust the search to explore companies and their evidence.</p>';return;}
+ const s=state(c), jobs=[...c.postings].sort((a,b)=>(b.summer_2027_status==='employer_confirmed')-(a.summer_2027_status==='employer_confirmed'));
+ $('details').innerHTML=`<button class="button mobile-details" id="close-details">Back to results</button><div class="eyebrow">${tierLabels[c.tier]} / #${c.rank}</div><h2>${escapeHtml(c.company_name)}</h2><span class="pill ${evidenceClass(c)}">${evidenceLabels[c.evidence]}</span><p>${escapeHtml(c.what_they_do)}</p><div class="detail-links">${anchor(c.career_page,'Open careers ↗','button primary')}${anchor(c.search_links.internship_search,'Search internships ↗','button')}${c.directory_profile?anchor(c.directory_profile,'Gallery profile ↗','button'):''}</div><h3>Why spend time here</h3><p>${escapeHtml(c.why_track)}</p><p class="notice">${c.recommended_action==='apply'?'Apply through the matching role first.':c.recommended_action==='verify'?'Verify the opening and term before applying.':c.recommended_action==='explore'?'Exploratory outreach: an internship is not established.':'Watch the career page for a suitable internship.'} Suggested check: ${c.suggested_check_frequency.replaceAll('_',' ')}.</p><h3>Geography and eligibility</h3><p>Current internship evidence: ${escapeHtml(c.geography.current_internship_countries.join(', ')||'unconfirmed')}. Verified summer countries: ${escapeHtml(c.summer_2027.verified_countries.join(', ')||'unconfirmed')}.</p><p class="help">${c.canada_connection?'Has a Canadian company or internship connection. ':''}Check the exact posting for location, degree level and authorization requirements.</p><h3>${c.outreach_candidate?'Suggested outreach project':'Project angle to support an application'}</h3><p>${escapeHtml(c.outreach_angle)}</p><p>${anchor(c.search_links.team_research,'Research the engineering team ↗')} · ${anchor(c.search_links.employer_domain_search,'Search the employer domain ↗')}</p><h3>Internship evidence (${jobs.length})</h3>${jobs.length?jobs.map(p=>`<div class="job">${anchor(p.url,p.title+' ↗')}<small>${escapeHtml(p.countries.join(', ')||'Location unconfirmed')} · ${p.summer_2027_status==='employer_confirmed'?'Summer 2027 employer-confirmed':p.summer_2027_status==='source_reported_unverified'?'Summer 2027 source lead · verify':p.summer_2027_status==='source_term_conflicts_with_employer'?'Source term conflicts with employer':'Summer 2027 not confirmed'}<br>${p.status==='employer_lists_role'?'Employer listed role at snapshot':'Source-reported role; availability unverified'}</small>${p.eligibility_note?`<p>${escapeHtml(p.eligibility_note)}</p>`:''}${p.verification_source?`<small>${anchor(p.verification_source,'Additional primary-source check ↗')} · ${escapeHtml(p.refined_at||'')}</small>`:''}</div>`).join(''):'<p>No current qualifying internship in this snapshot. This does not establish that the company never hires interns.</p>'}${c.last_intern_position?`<h3>Latest observed internship record</h3><p>${anchor(c.last_intern_position.url,c.last_intern_position.title+' ↗')}</p><p class="help">Historical/source record; not necessarily open. Source date: ${escapeHtml(c.last_intern_position.source_posted_date||'unknown')}. Employer date: ${escapeHtml(c.last_intern_position.employer_date||'unknown')}. Date fields may describe a source observation or ATS update.</p>`:''}<h3>Your tracking</h3><label class="filter">Progress<select id="detail-status">${Object.entries(progressLabels).map(([value,label])=>`<option value="${value}" ${s.status===value?'selected':''}>${label}</option>`).join('')}</select></label><label class="filter">Notes<textarea id="detail-notes" maxlength="10000" placeholder="Project fit, role ID, next step, follow-up date…">${escapeHtml(s.notes)}</textarea></label><button class="button" id="detail-save">${s.saved?'★ Saved':'☆ Save company'}</button><p class="help">${anchor(c.career_page,'Career-page source')} · Checked ${escapeHtml((c.checked_at||'').slice(0,10))}. HTTP reachability alone does not prove a vacancy.</p>`;
+ $('close-details').addEventListener('click',()=>{$('details').classList.remove('is-open');document.querySelector(`[data-company="${CSS.escape(c.id)}"]`)?.focus();});
+ $('detail-status').addEventListener('change',event=>{update(c.id,{status:event.target.value});render(false);});
+ $('detail-notes').addEventListener('input',event=>update(c.id,{notes:event.target.value}));
+ $('detail-save').addEventListener('click',()=>{update(c.id,{saved:!state(c).saved});render(false);});
+}
+const SECTOR_NAMES={ai:'AI software',fintech:'Finance & payments',devtools:'Developer tools & security',data:'Data infrastructure',product:'Product & business software',platform:'Platforms & computing',robotics:'Robotics & embedded',gaming:'Games & engines',quant:'Quant systems'};
+for(const [value,label] of Object.entries(SECTOR_NAMES))$('sector').add(new Option(label,value));
+$('verified-count').textContent=companies.filter(c=>c.evidence==='verified_2027').length;
+$('snapshot').textContent=dataset.metadata.snapshot_at.slice(0,10)+' UTC';
+$('query').addEventListener('input',()=>render());
+for(const field of [...fields,'sort'])$(field).addEventListener('change',()=>render());
+$('clear').addEventListener('click',()=>{resetFilters();$('query').value='';render();$('query').focus();});
+document.querySelectorAll('[data-query]').forEach(button=>button.addEventListener('click',()=>{resetFilters();$('query').value=button.dataset.query;render();}));
+$('cards').addEventListener('click',event=>{const company=event.target.closest('[data-company]'),star=event.target.closest('[data-save]');if(company){$('details').classList.add('is-open');selectedId=company.dataset.company;render(false);if(matchMedia('(max-width:950px)').matches)$('details').scrollIntoView({behavior:'smooth',block:'start'});}if(star){const id=star.dataset.save;update(id,{saved:!state(byId.get(id)).saved});render(false);}});
+$('more').addEventListener('click',()=>{visibleLimit+=30;render(false);});
+function download(filename,value){const url=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)+'\n'],{type:'application/json'}));const link=document.createElement('a');link.href=url;link.download=filename;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+$('export-state').addEventListener('click',()=>download('internship-progress.json',{schema_version:1,exported_at:new Date().toISOString(),progress}));
+$('export-results').addEventListener('click',()=>download('internship-search-results.json',{metadata:dataset.metadata,query:$('query').value,filters:Object.fromEntries(fields.map(f=>[f,$(f).value])),companies:filtered}));
+$('import-state').addEventListener('click',()=>$('import-file').click());
+$('import-file').addEventListener('change',async event=>{const file=event.target.files[0];if(!file)return;try{if(file.size>8000000)throw Error('File is too large.');const imported=JSON.parse(await file.text());if(imported.schema_version!==1)throw Error('Unsupported progress file version.');const incoming=cleanProgress(imported.progress);progress={...progress,...incoming};save();render(false);$('storage-message').textContent=`Imported progress for ${Object.keys(incoming).length} companies; matching entries replaced.`;}catch(error){$('storage-message').textContent='Import failed: '+error.message;}finally{event.target.value='';}});
+render();
+</script>
+</body>
+</html>

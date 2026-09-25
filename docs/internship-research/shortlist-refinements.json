@@ -1,0 +1,68 @@
+{
+  "checked_date": "2026-09-25",
+  "postings": {
+    "job-ee2937665a22beb5": {
+      "excluded_from_internship_evidence": true,
+      "record_type": "talent_community",
+      "verification_source": "https://job-boards.greenhouse.io/hrttalentcommunity/jobs/4576493",
+      "verification_note": "Employer page is an internship-interest signup and states that applications have not opened; it is not an internship requisition."
+    },
+    "job-f3b2425d29734ccd": {
+      "canonical_requisition": "greenhouse:8401052002",
+      "verification_source": "https://www.optiver.com/join-us/jobs/technology/austin/software-engineer-intern-summer-2027-austin",
+      "verification_note": "Employer page's jobid meta tag identifies requisition 8401052002, matching the alternate numeric application URL."
+    },
+    "job-f6d99d3de1aab74a": {
+      "canonical_requisition": "greenhouse:8604760002",
+      "verification_source": "https://www.optiver.com/join-us/jobs/technology/chicago/software-engineer-intern-summer-2027-chicago",
+      "verification_note": "Employer page's jobid meta tag identifies requisition 8604760002, matching the alternate numeric application URL."
+    },
+    "job-8410bd3d5322a06a": {
+      "status": "employer_lists_role",
+      "summer_2027_status": "employer_confirmed",
+      "employer_confirmed_terms": ["Summer 2027"],
+      "verification_source": "https://job-boards.greenhouse.io/vercel/jobs/6181759004",
+      "verification_note": "Official title names summer 2027; application form gives May/June through August/September dates in 2027.",
+      "eligibility_note": "San Francisco hybrid role. Posting asks for a relevant degree and a December 2027 to mid-2028 graduation window; confirm the exact wording before applying."
+    },
+    "job-523413b191df142f": {
+      "title": "Software Engineer Intern, 2027 Summer U.S.",
+      "url": "https://www.atlassian.com/company/careers/details/26266",
+      "status": "employer_lists_role",
+      "summer_2027_status": "employer_confirmed",
+      "employer_confirmed_terms": ["Summer 2027"],
+      "verification_source": "https://www.atlassian.com/company/careers/details/26266",
+      "verification_note": "Official description specifies a 12-week summer program in 2027 in Seattle or San Francisco.",
+      "eligibility_note": "Posting explicitly excludes F1 and J1 students and does not offer work sponsorship. Requires a returning bachelor's or master's student; inspect full eligibility."
+    },
+    "job-3393694105d5438c": {
+      "title": "Software Engineer Intern, 2027 Canada",
+      "url": "https://www.atlassian.com/company/careers/details/26275",
+      "status": "employer_lists_role",
+      "summer_2027_status": "employer_confirmed",
+      "employer_confirmed_terms": ["Summer 2027", "Fall 2027"],
+      "verification_source": "https://www.atlassian.com/company/careers/details/26275",
+      "verification_note": "Official description gives a 15-week May-August 2027 program, with a separate fall option, in British Columbia.",
+      "eligibility_note": "Vancouver, Burnaby or Richmond. No employer sponsorship at hire; future sponsorship needs may be disclosed. Requires a returning bachelor's or master's student."
+    },
+    "job-8cef5cecdd0f0645": {
+      "verification_source": "https://www.ycombinator.com/companies/circleback/jobs/lulIPMP-software-engineering-intern-summer-2027",
+      "verification_note": "Employer-managed YC listing also confirms the San Francisco summer 2027 software internship.",
+      "eligibility_note": "YC listing says junior year or above and lists willingness to sponsor; confirm the applicable visa and individual eligibility with the employer."
+    },
+    "job-7e49e78bb16573ca": {
+      "verification_source": "https://www.ycombinator.com/companies/ctgt/jobs/b3hTkK4-software-engineering-intern-summer-2027",
+      "verification_note": "Employer-managed YC listing also confirms a San Francisco software internship lasting 10-12 weeks in summer 2027.",
+      "eligibility_note": "Bachelor's study in CS or a related field is listed. The employer states that it sponsors US visas; confirm individual eligibility."
+    }
+  },
+  "companies": {
+    "Zip": {
+      "career_page": "https://zip.com/careers",
+      "career_page_check": {"status": "page_reviewed", "resolved_url": "https://zip.com/careers", "checked_date": "2026-09-25", "page_title": "Careers at Zip | Building AI for Procurement"}
+    },
+    "Roblox": {
+      "career_page_check": {"status": "page_reviewed", "resolved_url": "https://careers.roblox.com/jobs", "checked_date": "2026-09-25", "page_title": "View Jobs | Roblox"}
+    }
+  }
+}

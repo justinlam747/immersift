@@ -2,6 +2,8 @@
 
 Snapshot: 2026-09-25T00:58:22+00:00 (September 24, 2026 in Toronto).
 
+For a narrower search, open the [200-company tracker](tracker.html), [partitioned shortlist JSON](top-200.json), and [search/outreach playbook](SEARCH-PLAYBOOK.md). The shortlist separates 25 focus targets, 75 weekly checks and 100 monthly checks, with saved companies, progress, notes, filters and JSON exports. It includes focused primary-source refinements checked on September 25. It is a snapshot with local tracking, not a scheduled monitoring service.
+
 - [Full partitioned JSON](internship-directory.json): 2,212 company objects, 2,090 posting records, and 65 discovery sources.
 - [Summer 2027 JSON](summer-2027.json): 432 employer-confirmed Canada/US listing records and 458 source-reported records that still need verification. Remote roles with unconfirmed geography are separate.
 - [Job sources JSON](job-sources.json): public lists, job boards, startup directories, investor portfolios, ATS documentation, and university portals with access notes.
