@@ -1,18 +1,20 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import type { CharacterJob, CharacterJobInput, CharacterStage } from '../src/core/characterGeneration';
+import { CHARACTER_PIPELINE, type CharacterJob, type CharacterJobInput, type CharacterStage } from '../src/core/characterGeneration';
 import { inspectCharacter } from '../src/core/characterAsset';
 import { AppError, type FileStore, type ProjectRecord } from './storage';
-import type { TripoProvider } from './tripo';
+import type { CharacterProvider } from './characterProvider';
 
-const stages: readonly CharacterStage[] = ['generate', 'check', 'rig'];
+const stages: readonly CharacterStage[] = ['generate', 'rig'];
+const legacyMessage = 'This request used the previous direct Tripo integration. Check its task IDs in the Tripo console; it cannot resume through fal. Completed characters remain available.';
 
 export class CharacterJobs {
   private creating = new Map<string, Promise<CharacterJob>>();
   private running = new Map<string, Promise<void>>();
-  constructor(private store: FileStore, private provider?: TripoProvider, private pollMs = 5000) {}
+  constructor(private store: FileStore, private provider?: CharacterProvider, private pollMs = 5000) {}
   async recover() {
     for (const job of await this.store.list<CharacterJob>('character-jobs')) if (job.status === 'running') {
-      if (job.submitting && !job.taskIds[job.submitting]) await this.fail(job, 'SUBMISSION_UNCERTAIN', 'The server stopped while submitting to Tripo. Check the Tripo console before starting another generation; it may already have been charged.');
+      if (job.pipeline !== CHARACTER_PIPELINE) await this.fail(job, 'LEGACY_CHARACTER_JOB', legacyMessage);
+      else if (job.submitting && !job.taskIds[job.submitting]) await this.fail(job, 'SUBMISSION_UNCERTAIN', 'The server stopped while submitting to fal. Check fal request history before starting another generation; it may already have been charged.');
       else this.start(job);
     }
   }
@@ -34,19 +36,20 @@ export class CharacterJobs {
   }
   private async resumeStored(id: string) {
     const current = await this.get(id);
+    if (current.status !== 'completed' && current.pipeline !== CHARACTER_PIPELINE) { await this.fail(current, 'LEGACY_CHARACTER_JOB', legacyMessage); return this.get(id); }
     if (current.status !== 'failed' || !current.recoverable) return current;
     await this.running.get(id);
     const job = await this.get(id);
     if (job.status !== 'failed' || !job.recoverable) return job;
-    if (!this.provider) throw new AppError(503, 'TRIPO_NOT_CONFIGURED', 'Configure Tripo before resuming this character.');
+    if (!this.provider) throw new AppError(503, 'FAL_NOT_CONFIGURED', 'Configure FAL_KEY before resuming this character.');
     const resumed: CharacterJob = { ...job, status: 'running', error: undefined, errorCode: undefined, recoverable: undefined };
     await this.store.put('character-jobs', id, resumed); this.start(resumed); return resumed;
   }
   private async prepare(input: CharacterJobInput) {
     try { return this.match(await this.get(input.id), input); } catch (error) { if (!(error instanceof AppError && error.status === 404)) throw error; }
     await this.store.get<ProjectRecord>('projects', input.projectId);
-    if (!this.provider) throw new AppError(503, 'TRIPO_NOT_CONFIGURED', 'Add TRIPO_API_KEY to the server .env file and restart the server.');
-    const job: CharacterJob = { ...input, status: 'running', stage: 'generate', progress: 0, taskIds: {}, createdAt: new Date().toISOString() };
+    if (!this.provider) throw new AppError(503, 'FAL_NOT_CONFIGURED', 'Add FAL_KEY to the server .env file and restart the server.');
+    const job: CharacterJob = { ...input, pipeline: CHARACTER_PIPELINE, status: 'running', stage: 'generate', progress: 0, taskIds: {}, createdAt: new Date().toISOString() };
     await this.store.put('character-jobs', job.id, job); this.start(job); return job;
   }
   private start(job: CharacterJob) {
@@ -58,31 +61,38 @@ export class CharacterJobs {
   private async run(initial: CharacterJob) {
     let job = initial;
     try {
-      if (!this.provider) throw new AppError(503, 'TRIPO_NOT_CONFIGURED', 'Configure Tripo before generating a character.');
+      if (!this.provider) throw new AppError(503, 'FAL_NOT_CONFIGURED', 'Configure FAL_KEY before generating a character.');
+      if (job.pipeline !== CHARACTER_PIPELINE || job.stage === 'check') throw new AppError(409, 'LEGACY_CHARACTER_JOB', legacyMessage);
       for (const stage of stages) {
-        if (stages.indexOf(stage) < stages.indexOf(job.stage)) continue;
+        if (stage === 'generate' && job.stage === 'rig') continue;
         job = { ...job, stage, progress: 0 };
         if (!job.taskIds[stage]) {
+          if (stage === 'rig' && !job.generatedModelUrl) throw new AppError(502, 'NO_CHARACTER_MODEL', 'The generated model URL is missing. No rigging request was submitted.');
+          if (stage === 'rig' && !job.rigModelUrl) {
+            job = { ...job, rigModelUrl: await this.provider.prepareRig(job.generatedModelUrl!) };
+            await this.store.put('character-jobs', job.id, job);
+          }
           job = { ...job, submitting: stage }; await this.store.put('character-jobs', job.id, job);
-          const id = await this.provider.submit(stage, stage === 'generate' ? job.prompt : job.taskIds.generate!);
+          const id = await this.provider.submit(stage, stage === 'generate' ? job.prompt : job.rigModelUrl!);
           job = { ...job, submitting: undefined, taskIds: { ...job.taskIds, [stage]: id } };
           await this.store.put('character-jobs', job.id, job);
         }
         const deadline = Date.now() + 30 * 60_000;
-        let failures = 0, progressSaved = false;
+        let failures = 0;
         while (true) {
-          if (Date.now() > deadline) throw new AppError(504, 'TRIPO_TIMEOUT', 'Tripo took too long. Your task IDs are saved; check the Tripo console before generating again.');
+          if (Date.now() > deadline) throw new AppError(504, 'CHARACTER_TIMEOUT', 'fal took too long. Your request IDs are saved; check fal request history before generating again.');
           let task;
-          try { task = await this.provider.poll(job.taskIds[stage]!); failures = 0; }
+          try { task = await this.provider.poll(stage, job.taskIds[stage]!); failures = 0; }
           catch (error) { if (++failures >= 6) throw error; await delay(this.pollMs); continue; }
-          if (task.status === 'failed' || task.status === 'cancelled') throw new AppError(502, 'TRIPO_TASK_FAILED', `Tripo ${stage} task ${task.status}. Check the Tripo console for details.`);
-          const progress = task.progress ?? 0;
-          if (!progressSaved || progress !== job.progress) { job = { ...job, progress }; await this.store.put('character-jobs', job.id, job); progressSaved = true; }
+          if (task.status === 'failed') throw new AppError(502, 'CHARACTER_TASK_FAILED', `${stage === 'generate' ? 'Tripo H3.1 generation' : 'Meshy rigging'} failed. Check fal request history. Try a full-body humanoid with clearly separated limbs.`);
           if (task.status === 'success') {
-            if (stage === 'check' && (task.output?.riggable !== true || task.output.rig_type !== 'biped')) throw new AppError(422, 'NOT_HUMANOID', 'Tripo could not identify a riggable humanoid. Try a full-body character with separated arms and legs.');
+            if (!task.modelUrl) throw new AppError(502, 'NO_CHARACTER_MODEL', 'fal returned no character model.');
+            if (stage === 'generate') {
+              job = { ...job, generatedModelUrl: task.modelUrl, progress: 100 };
+              await this.store.put('character-jobs', job.id, job);
+            }
             if (stage === 'rig') {
-              if (!task.output?.model_url) throw new AppError(502, 'NO_CHARACTER_MODEL', 'Tripo returned no rigged character.');
-              const bytes = await this.provider.download(task.output.model_url);
+              const bytes = await this.provider.download(task.modelUrl);
               try { inspectCharacter(bytes); } catch (error) { throw new AppError(502, 'UNSUPPORTED_CHARACTER', (error as Error).message); }
               const asset = await this.store.asset(bytes, 'model/gltf-binary', 'character');
               job = { ...job, status: 'completed', progress: 100, modelAssetId: asset.id };
@@ -94,9 +104,9 @@ export class CharacterJobs {
         }
       }
     } catch (error) {
-      const code = error instanceof AppError ? error.code : 'TRIPO_FAILED';
-      const recoverable = !job.submitting && !!job.taskIds[job.stage] && !['TRIPO_TASK_FAILED', 'NOT_HUMANOID', 'UNSUPPORTED_CHARACTER', 'NO_CHARACTER_MODEL', 'INVALID_CHARACTER_URL', 'CHARACTER_TOO_LARGE'].includes(code);
-      await this.fail(job, code, error instanceof AppError ? error.message : 'Tripo could not complete this request. Check the saved task IDs in the Tripo console before trying again; generation may have been charged.', recoverable);
+      const code = error instanceof AppError ? error.code : 'CHARACTER_FAILED';
+      const recoverable = !job.submitting && (!!job.taskIds[job.stage] || job.stage === 'rig' && !!job.generatedModelUrl) && !['CHARACTER_TASK_FAILED', 'LEGACY_CHARACTER_JOB', 'UNSUPPORTED_CHARACTER', 'NO_CHARACTER_MODEL', 'INVALID_CHARACTER_URL', 'CHARACTER_TOO_LARGE'].includes(code);
+      await this.fail(job, code, error instanceof AppError ? error.message : 'fal could not complete this request. Check the saved request IDs in fal request history before trying again; generation may have been charged.', recoverable);
     }
   }
 }

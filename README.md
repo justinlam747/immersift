@@ -24,7 +24,7 @@ Copy-Item .env.example .env
 
 ## Compose and animate
 
-For generated rigged humanoids, configure `TRIPO_API_KEY` and use **Objects → Generate character · Tripo**. Generate a character, download its rigged GLB, add it to the scene, or use it for an existing humanoid while keeping its animation. See [Tripo setup and recovery](docs/tripo-characters.md).
+For generated rigged humanoids, configure `FAL_KEY` and use **Objects → Generate character · Tripo + Meshy**. Tripo H3.1 generates the mesh and Meshy rigs it through fal. Download its rigged GLB, add it to the scene, or use it for an existing humanoid while keeping its animation. See [Tripo setup and recovery](docs/tripo-characters.md).
 
 1. Start with the static mannequin. Use the **Objects**, **Scene**, and **Animate** icons at the top left. Open **Objects** to add boxes or select an object. Maximum: 32 objects. The manual add flow retains one primary humanoid; Director demo scenes can contain additional independently posed humanoids.
 2. Click an object or body part to open its floating controls. **Move**, **Rotate**, and **Scale** write keys on that object's track at the current time. Joint controls write local rotation keys. New objects have no motion tracks.

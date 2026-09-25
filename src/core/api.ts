@@ -11,7 +11,7 @@ export interface Job { id: string; projectId: string; status: 'preparing' | 'que
 export interface SavedObject { id: string; object: ObjectSpec; createdAt: string }
 export interface ImageJob extends ImageRequest { projectId: string; status: 'running' | 'completed' | 'failed'; createdAt: string; assetId?: string; assetIds?: string[]; imagePairs?: Record<string, string>; error?: string }
 export interface MotionJob { id: string; projectId: string; status: 'running' | 'completed' | 'failed'; createdAt: string; prompt: string; duration: number; model: 'fal-ai/hunyuan-motion'; baseSignature: string; animation?: AnimationAsset; error?: string }
-export interface Capabilities { tripo?: boolean; stableFast3d?: boolean; gemini: boolean; fal: boolean; hunyuanMotion: boolean; director: boolean; directorVoice: boolean; videoExport: boolean }
+export interface Capabilities { characters?: boolean; stableFast3d?: boolean; gemini: boolean; fal: boolean; hunyuanMotion: boolean; director: boolean; directorVoice: boolean; videoExport: boolean }
 export interface ProjectSummary { id: string; name: string; updatedAt: string; duration: number; objectCount: number; hasMotion: boolean; preview?: ProjectPreview }
 export const assetUrl = (id: string, download = false) => `/api/assets/${encodeURIComponent(id)}/file${download ? '?download=1' : ''}`;
 export class ApiError extends Error { constructor(public status: number, public code: string, message: string) { super(message); } }

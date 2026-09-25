@@ -1,5 +1,5 @@
 import { stableFast3d } from './stableFast3d';
-import { tripoProvider, type TripoProvider } from './tripo';
+import { falCharacterProvider, type CharacterProvider } from './characterProvider';
 import { createFalClient } from '@fal-ai/client';
 import { videoInput } from './videoInput';
 import { readFile } from 'node:fs/promises';
@@ -16,8 +16,8 @@ import { directorSceneContext, type DirectorInput, type DirectorResponse } from 
 import { directorProviderSchema, parseDirectorResponse } from './directorSchema';
 
 export interface Providers {
-  configured: { gemini: boolean; fal: boolean; hunyuanMotion: boolean; stableFast3d?: boolean; tripo?: boolean };
-  tripo?: TripoProvider;
+  configured: { gemini: boolean; fal: boolean; hunyuanMotion: boolean; stableFast3d?: boolean; characters?: boolean };
+  characters?: CharacterProvider;
   objectModel?(sourceAssetId: string): Promise<Buffer>;
   director(input: DirectorInput): Promise<DirectorResponse>;
   image(prompt: string, sourceAssetId?: string, styleAssetId?: string, referenceAssetIds?: string[]): Promise<Asset>;
@@ -55,8 +55,8 @@ export function liveProviders(store: FileStore): Providers {
     return store.asset(bytes, imageMime(bytes), 'reference');
   }
   return {
-    configured: { gemini: Boolean(geminiKey), fal: Boolean(falKey), hunyuanMotion: Boolean(falKey), stableFast3d: Boolean(process.env.STABILITY_API_KEY), tripo: Boolean(process.env.TRIPO_API_KEY) },
-    tripo: process.env.TRIPO_API_KEY ? tripoProvider() : undefined,
+    configured: { gemini: Boolean(geminiKey), fal: Boolean(falKey), hunyuanMotion: Boolean(falKey), stableFast3d: Boolean(process.env.STABILITY_API_KEY), characters: Boolean(falKey) },
+    characters: falKey ? falCharacterProvider() : undefined,
     objectModel: sourceAssetId => stableFast3d(store, sourceAssetId),
     async director(input) {
       if (!geminiKey) throw new AppError(503, 'GEMINI_NOT_CONFIGURED', 'Configure GEMINI_API_KEY on the server to talk to the director.');

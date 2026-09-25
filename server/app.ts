@@ -26,7 +26,7 @@ export async function createApp(options: { dataDir?: string; providers?: (store:
   const store = new FileStore(path.resolve(options.dataDir ?? process.env.DATA_DIR ?? 'data/studio')); await store.init();
   const providers = options.providers?.(store) ?? liveProviders(store), jobs = new Jobs(store, providers); await jobs.recover();
   const objectJobs = new ObjectJobs(store, providers); await objectJobs.recover();
-  const characterJobs = new CharacterJobs(store, providers.tripo); await characterJobs.recover();
+  const characterJobs = new CharacterJobs(store, providers.characters); await characterJobs.recover();
   const imageJobs = new ImageJobs(store, providers); await imageJobs.recover();
   const motionJobs = new MotionJobs(store, providers); await motionJobs.recover();
   const director = new Director(store, providers, motionJobs); await director.recover();

@@ -11,10 +11,11 @@ import { uid } from '../../src/core/project';
 export const referencePng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j2ioAAAAASUVORK5CYII=', 'base64');
 export function mockProviders(store: FileStore): Providers {
   return {
-    configured: { gemini: true, fal: true, hunyuanMotion: true, stableFast3d: true, tripo: true },
-    tripo: {
+    configured: { gemini: true, fal: true, hunyuanMotion: true, stableFast3d: true, characters: true },
+    characters: {
+      async prepareRig(url) { return url; },
       async submit(stage) { return `task_${stage}_${uid()}`; },
-      async poll(id) { return { task_id: id, status: 'success', progress: 100, output: { riggable: true, rig_type: 'biped', model_url: 'https://cdn.tripo3d.ai/test.glb' } }; },
+      async poll() { return { status: 'success', modelUrl: 'https://fal.media/test.glb' }; },
       async download() { return characterFixture(); },
     },
     async objectModel() { return modelFixture(true); },
