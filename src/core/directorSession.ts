@@ -9,7 +9,7 @@ import { captureDirectorFrame } from '../scene/directorCapture';
 import { DirectorVoice, type VoiceEvent, type VoiceStatus } from './directorVoice';
 
 interface ChatMessage extends DirectorMessage { id: string }
-interface DirectorState { messages: ChatMessage[]; proposal: DirectorProposal | null; execution: DirectorExecution | null; busy: boolean; error: string; voice: VoiceStatus; microphoneMuted: boolean; needsReview: boolean; yolo: boolean; targetObjectId: string | null }
+interface DirectorState { messages: ChatMessage[]; proposal: DirectorProposal | null; execution: DirectorExecution | null; busy: boolean; operation?: { label: string; startedAt: number }; executionStartedAt?: number; progressCheckedAt?: number; progressPaused?: boolean; error: string; voice: VoiceStatus; microphoneMuted: boolean; needsReview: boolean; yolo: boolean; targetObjectId: string | null }
 const RECOVERY = 'composition-director-execution';
 export class DirectorSession {
   readonly id: string;
@@ -45,6 +45,12 @@ export class DirectorSession {
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   private update(patch: Partial<DirectorState>) {
     if (Object.entries(patch).every(([key, value]) => this.state[key as keyof DirectorState] === value)) return;
+    if (patch.busy === false) patch.operation = undefined;
+    if (patch.execution) {
+      patch.progressCheckedAt = Date.now();
+      patch.progressPaused = false;
+      if (patch.execution.id !== this.state.execution?.id) patch.executionStartedAt = Date.now();
+    }
     this.state = { ...this.state, ...patch };
     this.voice?.setInputLocked(this.state.busy || this.state.voice === 'speaking');
     this.listeners.forEach(listener => listener());
@@ -76,7 +82,7 @@ export class DirectorSession {
   checkProgress = async () => {
     const expected = this.state.execution; if (!expected) return;
     try { const result = await api.directorExecution(expected.id); if (this.state.execution !== expected) return; this.autoApply = false; this.update({ execution: result, proposal: result.proposal, error: '', needsReview: true }); this.watch(); }
-    catch (error) { if (this.state.execution === expected) this.update({ error: (error as Error).message }); }
+    catch (error) { if (this.state.execution === expected) this.update({ error: (error as Error).message, progressPaused: true }); }
   };
   setActive(active: boolean) {
     this.active = active;
@@ -138,7 +144,7 @@ export class DirectorSession {
     if (this.state.busy) throw new Error('Wait for the current director response before sending another request.');
     this.requestRevision++;
     this.lastRequest = text;
-    this.update({ busy: true, error: '' }); const controller = new AbortController(); this.abort = controller;
+    this.update({ busy: true, operation: { label: 'Planning your scene', startedAt: Date.now() }, error: '' }); const controller = new AbortController(); this.abort = controller;
     try {
       const result = await api.directorTurn(this.input(text), controller.signal);
       if (controller.signal.aborted || !this.active || studio.get().project.id !== this.projectId) return { message: 'Request stopped.' };
@@ -162,7 +168,7 @@ export class DirectorSession {
     if (!stillAuthorized()) return;
     this.requestRevision++;
     if (decision === 'approve' && (this.state.needsReview || proposal.baseSignature !== sceneSignature(this.current().project))) { await this.decide('refresh', stillAuthorized, quiet); return; }
-    this.update({ busy: true, error: '' });
+    this.update({ busy: true, operation: { label: decision === 'cancel' ? 'Cancelling the request' : decision === 'refresh' ? 'Refreshing the plan' : 'Starting your changes', startedAt: Date.now() }, error: '' });
     try {
       const project = this.current().project;
       let result = await api.directorDecision(proposal, decision, project);
@@ -199,7 +205,7 @@ export class DirectorSession {
       this.poll = setTimeout(() => { void api.directorExecution(execution.id).then(result => {
         if (this.state.execution !== execution || !this.active) return;
         this.update({ execution: result, proposal: result.proposal }); this.remember(result); this.watch();
-      }).catch(error => { if (this.state.execution !== execution || !this.active) return; this.autoApply = false; this.update({ error: error.message, needsReview: true }); }); }, 1200);
+      }).catch(error => { if (this.state.execution !== execution || !this.active) return; this.autoApply = false; this.update({ error: error.message, needsReview: true, progressPaused: true }); }); }, 1200);
     } else if (execution.status === 'ready') {
       if (!this.autoApply || execution.proposal.status !== 'approved' || this.applied.has(execution.id)) return;
       if (execution.proposal.baseSignature !== sceneSignature(studio.get().project)) {

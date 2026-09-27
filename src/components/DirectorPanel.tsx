@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, CornerDownLeft, LoaderCircle, MapPin, Mic, MicOff, Minus, Play, RefreshCw, Send, Sparkles, Trash2, Undo2, X } from 'lucide-react';
+import { Check, CornerDownLeft, MapPin, Mic, MicOff, Minus, Play, RefreshCw, Send, Sparkles, Trash2, Undo2, X } from 'lucide-react';
 import { studio, useStudio } from '../core/store';
 import { directorSession, useDirector } from '../core/directorSession';
 import { sceneSignature } from '../core/proposals';
 import { api, type Capabilities } from '../core/api';
 import { CAMERA_ID, hasTarget } from '../core/project';
+import DirectorProgress from './DirectorProgress';
 import './director.css';
 
 export default function DirectorPanel({ open, active, onOpen, onClose }: { open: boolean; active: boolean; onOpen: () => void; onClose: () => void }) {
@@ -45,11 +46,10 @@ export default function DirectorPanel({ open, active, onOpen, onClose }: { open:
     <div className="director-messages" ref={messages} role="log" aria-label="Director conversation" aria-live="polite">
       {!state.messages.length && <div className="director-welcome"><h3>What are we making?</h3><p>{state.yolo ? 'YOLO is on: I will apply your requests directly.' : 'Build the scene, direct a performance, or find the right shot. I will check the plan with you before changing anything.'}</p><div className="director-examples">{['Add a desk here', 'Make the character wave', 'Frame the character with the camera'].map(prompt => <button key={prompt} onClick={() => { setText(prompt); input.current?.focus(); }}>{prompt}<CornerDownLeft size={13} /></button>)}</div></div>}
       {state.messages.map(message => <div key={message.id} className={`director-message ${message.role}`}><span>{message.role === 'assistant' ? 'Director' : 'You'}</span><p>{message.text}</p></div>)}
-      {state.busy && <div className="director-thinking" role="status"><LoaderCircle size={15} /> Thinking through your scene...</div>}
       {state.voice === 'speaking' && <div className="director-thinking" role="status"><Play size={15} /> Director is speaking...</div>}
     </div>
-    {pending && <section className="director-proposal" aria-label="Director proposal"><div className="director-proposal-title"><span>{working ? <LoaderCircle size={15} /> : <Sparkles size={15} />}{working ? 'Preparing your changes' : stale ? 'Scene changed · review needed' : 'Ready for your approval'}</span><small>{proposal.actions.length} {proposal.actions.length === 1 ? 'action' : 'actions'}</small></div><p>{proposal.summary}</p>
-      {working && <small>{execution?.preparation ? ({ 'object-concept': 'Generating the object image.', 'object-mesh': 'Building the 3D object.', character: 'Generating the character.', rig: 'Rigging the character.', motion: 'Generating the performance.' })[execution.preparation.stage] : 'Preparing the requested assets.'} Keep editing; changes apply only if the scene still matches.</small>}
+    <DirectorProgress state={state} onCheck={() => void session.checkProgress()} />
+    {pending && <section className="director-proposal" aria-label="Director proposal"><div className="director-proposal-title"><span><Sparkles size={15} />{working ? 'Approved changes' : stale ? 'Scene changed · review needed' : 'Ready for your approval'}</span><small>{proposal.actions.length} {proposal.actions.length === 1 ? 'action' : 'actions'}</small></div><p>{proposal.summary}</p>
       <div className="director-proposal-actions">
         {!working && <button className="button primary" disabled={state.busy || speechLocked || studio.directorBusy()} onClick={() => void session.decide(stale ? 'refresh' : 'approve')}>{stale ? <RefreshCw size={14} /> : <Check size={14} />}{stale ? 'Refresh & review' : execution?.status === 'failed' ? 'Retry preparation' : 'Apply'}</button>}
         {canPreview && <button className="button secondary" disabled={state.busy || speechLocked} onClick={() => editor.preview ? studio.patch({ preview: null }) : session.preview()}><Play size={13} />{editor.preview ? 'End preview' : 'Preview'}</button>}
@@ -58,7 +58,7 @@ export default function DirectorPanel({ open, active, onOpen, onClose }: { open:
       </div>
     </section>}
     {execution?.status === 'applied' && <div className="director-applied"><span><Check size={14} />{execution.proposal.actions.every(action => action.kind === 'set_placement') ? 'Marker placed' : 'Changes applied'}</span>{execution.proposal.actions.some(action => action.kind !== 'set_placement') && <button disabled={!editor.undoCount} onClick={studio.undo}><Undo2 size={14} /> Undo</button>}</div>}
-    {state.error && <div className="director-error" role="alert"><div><p>{state.error}</p>{working && <button className="director-retry" onClick={() => void session.checkProgress()}>Check progress again</button>}</div><button aria-label="Dismiss director error" onClick={session.clearError}><X size={14} /></button></div>}
+    {state.error && <div className="director-error" role="alert"><div><p>{state.error}</p></div><button aria-label="Dismiss director error" onClick={session.clearError}><X size={14} /></button></div>}
     {capabilities && !capabilities.director && <p className="director-config" role="status">{editor.project.demo ? 'Cached demo commands are ready. Unmatched requests and voice need a Gemini connection.' : 'Director needs a Gemini connection. Set GEMINI_API_KEY on the local server, then restart it.'}</p>}
     <form className="director-composer" onSubmit={event => { event.preventDefault(); void send(); }}>
       <textarea ref={input} aria-label="Message director" placeholder={speechLocked ? 'Wait for Director to finish speaking...' : 'Tell the director what you have in mind...'} value={text} maxLength={4000} onChange={event => setText(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} disabled={state.busy || speechLocked} rows={2} />
