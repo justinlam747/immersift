@@ -299,6 +299,8 @@ kbd { font: inherit; font-size: 11px; padding: 3px 6px; border: 1px solid var(--
   .keyframe { height: 26px; top: 0; }
 }
 @media (prefers-reduced-motion: no-preference) {
+  .lucide-loader-circle, .spin { animation: loading-spin .9s linear infinite; transform-origin: center; }
+  @keyframes loading-spin { to { transform: rotate(360deg); } }
   .scene-menu, .inspector, .modal { animation: arrive .16s ease-out; }
   @keyframes arrive { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
 }
