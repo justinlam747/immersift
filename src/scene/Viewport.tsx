@@ -341,6 +341,10 @@ export default function Viewport({ active = true }: { active?: boolean }) {
       wasPhoneControlled = s.phoneControl;
       if (editSource !== s.project || editId !== s.editingClip) { editSource = s.project; editId = s.editingClip; editView = clipPreview(s.project, s.editingClip); }
       const project = s.preview ?? editView ?? s.project;
+      // Dense splats are fill-rate sensitive. Keep the editor at CSS resolution;
+      // Director captures and video export use their own fixed-size renderers.
+      const pixelRatio = Math.min(devicePixelRatio, project.environment ? 1 : 2);
+      if (renderer.getPixelRatio() !== pixelRatio) renderer.setPixelRatio(pixelRatio);
       const inShot = s.camera === 'shot';
       const marker = s.preview ? s.directorPreviewPlacement : s.directorPlacement;
       placement.visible = !!marker;

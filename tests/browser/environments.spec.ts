@@ -1,10 +1,14 @@
 import { test, expect } from '@playwright/test';
 
+test.use({ deviceScaleFactor: 2 });
+
 test('builds, previews, films, saves and reuses a Gaussian filming set', async ({ page }) => {
   test.setTimeout(120000);
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   await page.goto('/#editor');
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
+  const pixelRatio = () => page.locator('canvas[aria-label="Interactive 3D character viewport"]').evaluate((canvas: HTMLCanvasElement) => canvas.width / canvas.clientWidth);
+  await expect.poll(pixelRatio).toBe(2);
   await page.getByRole('button', { name: 'Objects', exact: true }).click();
   await page.getByLabel('Objects section', { exact: true }).selectOption('environment');
   await page.getByLabel('Set description').fill('CLARIFY_SET');
@@ -29,6 +33,7 @@ test('builds, previews, films, saves and reuses a Gaussian filming set', async (
   await expect(page.getByRole('button', { name: 'Remove environment', exact: true })).toBeVisible();
   await expect(page.locator('.skybox-status')).toHaveCount(0);
   const original = await project(); expect(original.objects).toHaveLength(2); expect(original.environment.position[0]).toBe(.2); expect(original.objects.find((o: { name: string }) => o.name === 'Workbench').position[0]).toBe(2.4);
+  await expect.poll(pixelRatio).toBe(1);
   const captures = await page.evaluate(async () => {
     const d = '/src/scene/directorCapture.ts', s = '/src/core/store.ts', p = '/src/core/projectPreview.ts', r = '/src/scene/projectPreview.ts';
     const studio = (await import(s)).studio; studio.patch({ camera: 'shot' });
@@ -48,10 +53,11 @@ test('builds, previews, films, saves and reuses a Gaussian filming set', async (
       await new Promise<void>((resolve, reject) => { video.onloadeddata = () => resolve(); video.onerror = () => reject(new Error('Guide decode failed')); video.src = url; });
       await new Promise<void>(resolve => { video.onseeked = () => resolve(); video.currentTime = .3; });
       const canvas = document.createElement('canvas'); canvas.width = video.videoWidth; canvas.height = video.videoHeight; const ctx = canvas.getContext('2d')!; ctx.drawImage(video, 0, 0);
-      return Array.from(ctx.getImageData(canvas.width * .5, canvas.height * .2, 1, 1).data);
+      return { color: Array.from(ctx.getImageData(canvas.width * .5, canvas.height * .2, 1, 1).data), width: canvas.width, height: canvas.height };
     } finally { video.removeAttribute('src'); video.load(); URL.revokeObjectURL(url); }
   });
-  expect(guide[2]).toBeGreaterThan(guide[0] + 30);
+  expect(guide.color[2]).toBeGreaterThan(guide.color[0] + 30);
+  expect([guide.width, guide.height]).toEqual([1280, 720]);
   await page.getByLabel('Set name', { exact: true }).fill('Workshop template');
   await page.getByRole('button', { name: 'Save current set', exact: true }).click();
   await page.getByRole('button', { name: 'Create shot', exact: true }).click();
@@ -64,5 +70,9 @@ test('builds, previews, films, saves and reuses a Gaussian filming set', async (
   await page.reload();
   await expect.poll(async () => (await project()).environment.scale).toBe(1.2);
   await page.screenshot({ path: 'test-results/environment-set.png' });
+  await page.getByRole('button', { name: 'Objects', exact: true }).click();
+  await page.getByLabel('Objects section', { exact: true }).selectOption('environment');
+  await page.getByRole('button', { name: 'Remove environment', exact: true }).click();
+  await expect.poll(pixelRatio).toBe(2);
   expect(errors).toEqual([]);
 });
