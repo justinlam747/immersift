@@ -7,6 +7,12 @@ import { directorResponseSchema } from '../src/core/director';
 
 describe('Gemini director provider', () => {
   afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+  it('puts the action discriminator first for Gemini structured decoding', () => {
+    const schema = directorProviderSchema as any;
+    const actions = schema.oneOf.find((branch: any) => branch.properties.actions).properties.actions.items.oneOf;
+    expect(actions.some((action: any) => action.properties.kind.enum.includes('generate_environment'))).toBe(true);
+    for (const action of actions) expect(Object.keys(action.properties)[0]).toBe('kind');
+  });
   it('uses a compact provider schema while keeping application bounds strict', async () => {
     expect(JSON.stringify(directorProviderSchema)).toContain('create_object');
     for (const kind of ['generate_object', 'generate_character', 'pose_character']) expect(JSON.stringify(directorProviderSchema)).toContain(kind);
