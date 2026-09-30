@@ -380,7 +380,7 @@ export const studio = {
       project = editTransformKey(project, { objectId: CAMERA_ID, target: 'model', channel, time,
         value: pose[channel], gestureStart: baseline });
     }
-    commit(clip ? replaceClipTracks(state.project, clip.id, project.tracks) : { ...project, velocities: state.project.velocities }, 'Camera pose saved at the playhead.', selected ? { selectedKey: selected.id } : undefined);
+    commit(clip ? replaceClipTracks(state.project, clip.id, project.tracks) : { ...project, velocities: state.project.velocities }, undefined, selected ? { selectedKey: selected.id } : undefined);
   },
   recordCameraTake: (asset: AnimationAsset, start: number, expectedProject: Project) => {
     if (state.project !== expectedProject) throw new Error('The scene changed during recording. The take was not applied.');
