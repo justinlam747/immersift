@@ -42,6 +42,7 @@ describe('filming environments', () => {
     download.mockRejectedValueOnce(new Error('network unavailable'));
     expect((await recovered.refresh('job')).status).toBe('failed');
     const complete = await recovered.refresh('job'); expect(complete.status).toBe('completed'); expect(submit).toHaveBeenCalledTimes(1);
+    expect(complete.environment?.provenance.worldId).toBe('workshop-world');
     expect((await fs.requireAsset(complete.environment!.assetId)).role).toBe('environment');
     await recovered.refresh('job'); expect(download).toHaveBeenCalledTimes(2);
   });
@@ -53,7 +54,7 @@ describe('filming environments', () => {
   });
   it('retains successful SPZ downloads when a later asset download fails', async () => {
     const fs = await store(), provider = mockWorlds();
-    provider.poll = async () => ({ done: true, response: { id: 'world', assets: { splats: { spz_urls: { '500k': 'splats' } }, thumbnail_url: 'thumbnail' } } });
+    provider.poll = async () => ({ done: true, response: { world_id: 'world', assets: { splats: { spz_urls: { '500k': 'splats' } }, thumbnail_url: 'thumbnail' } } });
     let thumbnailAttempts = 0;
     const download = vi.fn(async (url: string) => { if (url === 'splats') return splatFixture(); if (++thumbnailAttempts === 1) throw new Error('Download failed'); return referencePng; });
     provider.download = download;

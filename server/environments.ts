@@ -6,7 +6,7 @@ import { AppError, type FileStore } from './storage';
 import { imageMime } from './media';
 
 export interface WorldResult {
-  id: string;
+  world_id: string;
   assets: { splats: { spz_urls: Record<string, string>; semantics_metadata?: { metric_scale_factor: number; ground_plane_offset: number } }; mesh?: { collider_mesh_url?: string }; thumbnail_url?: string };
 }
 export interface WorldProvider {
@@ -121,7 +121,7 @@ export class Environments {
           job.environment = environmentSchema.parse({ assetId: assets.splat, colliderAssetId: assets.collider, thumbnailAssetId: assets.thumbnail, name: job.name,
             position: [0, 0, 0], rotation: [0, 0, 0], scale: 1,
             metricScale: world.assets.splats.semantics_metadata?.metric_scale_factor ?? 1, groundOffset: world.assets.splats.semantics_metadata?.ground_plane_offset ?? 0,
-            provenance: { name: job.name, prompt: job.prompt, sourceAssetId: job.sourceAssetId, quality: job.quality, worldId: world.id, model: environmentCost(job.quality).model } });
+            provenance: { name: job.name, prompt: job.prompt, sourceAssetId: job.sourceAssetId, quality: job.quality, worldId: world.world_id, model: environmentCost(job.quality).model } });
           job.status = 'completed'; job.error = undefined;
         }
       } catch (error) { job.status = 'failed'; job.error = (error as Error).message; }

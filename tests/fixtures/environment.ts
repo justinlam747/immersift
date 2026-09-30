@@ -17,7 +17,7 @@ export function splatFixture() {
 }
 export function mockWorlds(): WorldProvider {
   return { async submit() { return 'world-operation'; },
-    async poll() { return { done: true, response: { id: 'workshop-world', assets: { splats: { spz_urls: { '500k': 'https://worldlabs.ai/test.spz' } } } } }; },
+    async poll() { return { done: true, response: { world_id: 'workshop-world', assets: { splats: { spz_urls: { '500k': 'https://worldlabs.ai/test.spz' } } } } }; },
     async download() { return splatFixture(); },
   };
 }
