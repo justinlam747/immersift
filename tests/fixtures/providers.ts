@@ -11,7 +11,7 @@ import { uid } from '../../src/core/project';
 export const referencePng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j2ioAAAAASUVORK5CYII=', 'base64');
 export function mockProviders(store: FileStore): Providers {
   return {
-    configured: { gemini: true, fal: true, hunyuanMotion: true, stableFast3d: true, characters: true },
+    configured: { environments: true, gemini: true, fal: true, hunyuanMotion: true, stableFast3d: true, characters: true },
     characters: {
       async prepareRig(url) { return url; },
       async submit(stage) { return `task_${stage}_${uid()}`; },
@@ -20,6 +20,13 @@ export function mockProviders(store: FileStore): Providers {
     },
     async objectModel() { return modelFixture(true); },
     async director(input) {
+      if (input.text.includes('CLARIFY_SET')) return { kind: 'message', message: 'Should this workshop be modern or rustic?' };
+      if (input.text.startsWith('Build a reusable filming set.')) return { kind: 'proposal', message: 'A workshop environment, editable workbench, and camera. Environment $1.26; procedural bench has no generation cost.', actions: [
+        { kind: 'generate_environment', name: 'Workshop', prompt: 'A furnished workshop without people or a central workbench', quality: 'standard' },
+        { kind: 'create_object', objectId: 'set-bench', spec: { name: 'Workbench', kind: 'box', dimensions: [2, 1, 1], referenceAssetIds: [], geometry: deskGeometry() }, position: [2, 0, 0], rotation: [0, 0, 0] },
+        { kind: 'camera_pose', position: [0, 1.4, 4], rotation: [0, 0, 0] },
+      ] };
+
       if (input.text === 'FAIL_DIRECTOR_TEST') throw new AppError(502, 'MOCK_FAILURE', 'Test director failed.');
       if (input.text === 'make the human dance' || input.text === 'Make someone dance') {
         const target = input.project.objects.find(object => object.id === input.context.objectId && !object.hidden && object.kind === 'humanoid');

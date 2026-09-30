@@ -2,9 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, CornerDownLeft, MapPin, Mic, MicOff, Minus, Play, RefreshCw, Send, Sparkles, Trash2, Undo2, X } from 'lucide-react';
 import { studio, useStudio } from '../core/store';
 import { directorSession, useDirector } from '../core/directorSession';
+import { directorAssetsReady } from '../core/director';
 import { sceneSignature } from '../core/proposals';
 import { api, type Capabilities } from '../core/api';
 import { CAMERA_ID, hasTarget } from '../core/project';
+import { environmentCost } from '../core/environment';
 import DirectorProgress from './DirectorProgress';
 import './director.css';
 
@@ -27,7 +29,7 @@ export default function DirectorPanel({ open, active, onOpen, onClose }: { open:
   const objects = editor.project.objects.filter(object => !object.hidden);
   const targetId = state.targetObjectId && hasTarget(editor.project, state.targetObjectId) ? state.targetObjectId : '';
   const voiceOn = state.voice !== 'off', micOn = voiceOn && !state.microphoneMuted, speechLocked = state.voice === 'speaking';
-  const canPreview = pending && !stale && !working && proposal.actions.every((action, index) => action.kind === 'generate_motion' ? !!execution?.animations[index] : action.kind === 'generate_object' || action.kind === 'generate_character' ? !!execution?.generatedObjects?.[index] : true);
+  const canPreview = pending && !stale && !working && directorAssetsReady(proposal.actions, execution);
   async function send(value = text) {
     if (!value.trim()) return;
     setText('');
@@ -50,8 +52,9 @@ export default function DirectorPanel({ open, active, onOpen, onClose }: { open:
     </div>
     <DirectorProgress state={state} onCheck={() => void session.checkProgress()} />
     {pending && <section className="director-proposal" aria-label="Director proposal"><div className="director-proposal-title"><span><Sparkles size={15} />{working ? 'Approved changes' : stale ? 'Scene changed · review needed' : 'Ready for your approval'}</span><small>{proposal.actions.length} {proposal.actions.length === 1 ? 'action' : 'actions'}</small></div><p>{proposal.summary}</p>
+      {proposal.actions.some(action => action.kind === 'generate_environment') && <p className="panel-copy">Environment estimate: ${proposal.actions.reduce((total, action) => total + (action.kind === 'generate_environment' ? environmentCost(action.quality).usd : 0), 0).toFixed(2)} USD. Prop generation is additional; its estimate is unavailable. Review the generated set before applying.</p>}
       <div className="director-proposal-actions">
-        {!working && <button className="button primary" disabled={state.busy || speechLocked || studio.directorBusy()} onClick={() => void session.decide(stale ? 'refresh' : 'approve')}>{stale ? <RefreshCw size={14} /> : <Check size={14} />}{stale ? 'Refresh & review' : execution?.status === 'failed' ? 'Retry preparation' : 'Apply'}</button>}
+        {!working && <button className="button primary" disabled={state.busy || speechLocked || studio.directorBusy()} onClick={() => void session.decide(stale ? 'refresh' : 'approve')}>{stale ? <RefreshCw size={14} /> : <Check size={14} />}{stale ? 'Refresh & review' : execution?.status === 'failed' ? 'Retry preparation' : proposal.actions.some(action => action.kind === 'generate_environment') && !directorAssetsReady(proposal.actions, execution) ? 'Generate set' : 'Apply'}</button>}
         {canPreview && <button className="button secondary" disabled={state.busy || speechLocked} onClick={() => editor.preview ? studio.patch({ preview: null }) : session.preview()}><Play size={13} />{editor.preview ? 'End preview' : 'Preview'}</button>}
         {!working && <button className="button secondary" disabled={state.busy || speechLocked} onClick={() => { input.current?.focus(); setText('Change the plan: '); }}>Revise</button>}
         <button className="button secondary" disabled={state.busy || speechLocked} onClick={() => void session.decide('cancel')}>Cancel</button>

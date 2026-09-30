@@ -39,7 +39,7 @@ export function createSkyboxController(scene: THREE.Scene, ground: THREE.Object3
   function update(next?: Skybox) {
     if (disposed) return;
     settings = next;
-    if (requested === next?.assetId) { apply(); return; }
+    if (requested === next?.assetId) { if (next) apply(); else restore(); return; }
     requested = next?.assetId; const token = ++generation; failure = ''; report('');
     request?.abort(); request = undefined;
     restore(); texture?.dispose(); texture = undefined;

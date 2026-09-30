@@ -4,8 +4,8 @@ import { api } from './api';
 import { studio } from './store';
 import { hasTarget, uid } from './project';
 import { sceneSignature } from './proposals';
-import { prepareDirectorActions, directorSceneContext, explicitDirectorDecision, type DirectorContext, type DirectorExecution, type DirectorMessage, type DirectorProposal, type DirectorTurn } from './director';
-import { captureDirectorFrame } from '../scene/directorCapture';
+import { directorAssetsReady, prepareDirectorActions, directorSceneContext, explicitDirectorDecision, type DirectorContext, type DirectorExecution, type DirectorMessage, type DirectorProposal, type DirectorTurn } from './director';
+import { captureDirectorFrame, prepareDirectorFrame } from '../scene/directorCapture';
 import { DirectorVoice, type VoiceEvent, type VoiceStatus } from './directorVoice';
 
 interface ChatMessage extends DirectorMessage { id: string }
@@ -146,6 +146,8 @@ export class DirectorSession {
     this.lastRequest = text;
     this.update({ busy: true, operation: { label: 'Planning your scene', startedAt: Date.now() }, error: '' }); const controller = new AbortController(); this.abort = controller;
     try {
+      await prepareDirectorFrame();
+      if (controller.signal.aborted || studio.get().project.id !== this.projectId) return { message: 'Request stopped.' };
       const result = await api.directorTurn(this.input(text), controller.signal);
       if (controller.signal.aborted || !this.active || studio.get().project.id !== this.projectId) return { message: 'Request stopped.' };
       if (result.proposal) { studio.patch({ preview: null }); this.update({ proposal: result.proposal, execution: null, needsReview: false }); }
@@ -177,9 +179,9 @@ export class DirectorSession {
         result = await api.directorDecision(result.proposal, 'cancel', project);
       }
       if (!this.active || studio.get().project.id !== this.projectId) { this.autoApply = false; return; }
-      this.autoApply = decision === 'approve' && stillAuthorized() && result.status !== 'cancelled'; this.remember(result);
+      this.autoApply = decision === 'approve' && (!proposal.actions.some(action => action.kind === 'generate_environment') || this.state.execution?.status === 'ready' && directorAssetsReady(proposal.actions, this.state.execution)) && stillAuthorized() && result.status !== 'cancelled'; this.remember(result);
       this.update({ proposal: result.proposal, execution: result, needsReview: false });
-      if (result.status === 'cancelled' || decision === 'refresh') studio.patch({ preview: null });
+      if (result.status === 'cancelled' || decision === 'refresh') { studio.clearDirectorStage(); studio.patch({ preview: null }); }
       if (!quiet && !this.voice) {
         if (result.status === 'cancelled') { const reply = 'Cancelled. Your scene has not changed.'; this.reply(reply); }
         else if (decision === 'refresh') { const reply = 'I refreshed the proposal for the current scene. Review the preview, then approve this version.'; this.reply(reply); }
@@ -194,7 +196,8 @@ export class DirectorSession {
       const current = this.current(), proposal = this.state.proposal;
       if (!proposal || proposal.baseSignature !== sceneSignature(current.project)) throw new Error('The scene changed. Refresh the proposal first.');
       const { project: preview, placement } = prepareDirectorActions(current.project, proposal.actions, this.state.execution?.animations, false, this.state.execution?.generatedObjects);
-      studio.patch({ preview, directorPreviewPlacement: placement ?? null, playing: false, selectionActive: false }); this.update({ error: '' });
+      studio.previewDirector(proposal.id, preview);
+      studio.patch({ directorPreviewPlacement: placement ?? null, playing: false, selectionActive: false }); this.update({ error: '' });
     } catch (error) { this.update({ error: (error as Error).message }); }
   };
   private watch() {
@@ -224,6 +227,8 @@ export class DirectorSession {
   async startVoice() {
     if (this.state.voice !== 'off') return;
     try {
+      await prepareDirectorFrame();
+      if (!this.active || studio.get().project.id !== this.projectId) return;
       const frame = captureDirectorFrame(); this.update({ error: '' }); this.cancelledTools.clear(); this.voiceApprovals.clear(); const epoch = ++this.voiceEpoch;
       const voice = new DirectorVoice(event => { if (epoch === this.voiceEpoch) void this.voiceEvent(event).catch(error => this.update({ error: error.message })); }, status => { if (epoch === this.voiceEpoch) { if (status === 'off') this.voice = undefined; this.update({ voice: status }); } }, error => { this.autoApply = false; this.update({ error, needsReview: !!this.state.execution }); });
       this.voice = voice;

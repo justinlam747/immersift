@@ -39,7 +39,7 @@ export class Director {
       catch (error) { return { message: `I need to adjust that plan before applying it. ${(error as Error).message}` }; }
       // These are server asset IDs, not model-provided URLs or arbitrary files.
       for (const action of result.actions) if (action.kind === 'create_object') await Promise.all(action.spec.referenceAssetIds.map(id => this.store.requireAsset(id, 'reference')));
-      for (const action of result.actions) if (action.kind === 'generate_object' && action.sourceAssetId) await this.store.requireAsset(action.sourceAssetId, 'reference');
+      for (const action of result.actions) if ((action.kind === 'generate_object' || action.kind === 'generate_environment') && action.sourceAssetId) await this.store.requireAsset(action.sourceAssetId, 'reference');
       for (const prior of await this.store.list<DirectorProposal>('director-proposals')) if (prior.sessionId === input.sessionId && prior.status === 'pending') await this.store.put('director-proposals', prior.id, { ...prior, status: 'cancelled' });
       const proposal: DirectorProposal = { id: uid(), sessionId: input.sessionId, projectId: input.project.id, revision: 1, baseSignature: sceneSignature(input.project), summary: result.message, actions: result.actions, status: 'pending', source };
       await this.store.put('director-proposals', proposal.id, proposal);
@@ -92,6 +92,7 @@ export class Director {
       }
       if (sceneSignature(project) !== proposal.baseSignature) throw new AppError(409, 'DIRECTOR_STALE', 'The scene changed. Refresh and review the proposal before approving.');
       if (existing && proposal.status === 'approved' && ['running', 'ready'].includes(existing.status)) return this.get(id);
+      if (proposal.actions.some(a => a.kind === 'generate_environment') && !this.providers.configured.environments) throw new AppError(503, 'WORLDLABS_NOT_CONFIGURED', 'Configure WORLDLABS_API_KEY to generate filming sets.');
       if (proposal.actions.some(a => a.kind === 'generate_motion') && !this.providers.configured.hunyuanMotion) throw new AppError(503, 'HUNYUAN_MOTION_NOT_CONFIGURED', 'Configure FAL_KEY to generate humanoid motion.');
       if (proposal.actions.some(a => a.kind === 'generate_character') && (!this.assets || !this.providers.configured.characters)) throw new AppError(503, 'CHARACTERS_NOT_CONFIGURED', 'Configure FAL_KEY to generate and rig characters.');
       if (proposal.actions.some(a => a.kind === 'generate_object') && (!this.assets || !this.providers.configured.stableFast3d)) throw new AppError(503, 'STABILITY_NOT_CONFIGURED', 'Configure STABILITY_API_KEY to generate 3D object meshes.');
@@ -114,7 +115,7 @@ export class Director {
   private async execute(record: ExecutionRecord) {
     try {
       for (const [index, action] of record.proposal.actions.entries()) {
-        if (action.kind === 'generate_object' || action.kind === 'generate_character') {
+        if (action.kind === 'generate_object' || action.kind === 'generate_character' || action.kind === 'generate_environment') {
           if (record.generatedObjects?.[index]) continue;
           const before = applyDirectorActions(record.project, record.proposal.actions.slice(0, index), record.animations, false, record.generatedObjects);
           const ids = (record.assetJobIds ??= {})[index] ??= {};

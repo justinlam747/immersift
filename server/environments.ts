@@ -1,0 +1,131 @@
+import { referenceImage } from './imageInputs';
+import { gunzipSync } from 'node:zlib';
+import { environmentCost, environmentSchema, type EnvironmentJob, type EnvironmentRequest } from '../src/core/environment';
+import { inspectModel } from '../src/core/modelAsset';
+import { AppError, type FileStore } from './storage';
+import { imageMime } from './media';
+
+export interface WorldResult {
+  id: string;
+  assets: { splats: { spz_urls: Record<string, string>; semantics_metadata?: { metric_scale_factor: number; ground_plane_offset: number } }; mesh?: { collider_mesh_url?: string }; thumbnail_url?: string };
+}
+export interface WorldProvider {
+  submit(input: EnvironmentRequest): Promise<string>;
+  poll(id: string): Promise<{ done: boolean; error?: { message?: string } | null; response?: WorldResult }>;
+  download(url: string): Promise<Buffer>;
+}
+export function worldProvider(store: FileStore): WorldProvider {
+  async function request(route: string, body?: unknown) {
+    const key = process.env.WORLDLABS_API_KEY;
+    if (!key) throw new AppError(503, 'WORLDLABS_NOT_CONFIGURED', 'Configure WORLDLABS_API_KEY to generate environments.');
+    const response = await fetch(`https://api.worldlabs.ai/marble/v1/${route}`, { method: body ? 'POST' : 'GET',
+      headers: { 'Content-Type': 'application/json', 'WLT-Api-Key': key }, signal: AbortSignal.timeout(120_000),
+      ...(body ? { body: JSON.stringify(body) } : {}) });
+    if (!response.ok) throw new AppError(502, 'WORLDLABS_REQUEST_FAILED', `World Labs returned HTTP ${response.status}. Check the API key, credits and operation status before retrying.`);
+    return response.json();
+  }
+  return {
+    async submit(input) {
+      const image = input.sourceAssetId ? await referenceImage(store, input.sourceAssetId) : undefined;
+      const world_prompt = image ? { type: 'image', text_prompt: input.prompt, image_prompt: {
+        source: 'data_base64', data_base64: image.data, extension: image.mimeType.split('/')[1].replace('jpeg', 'jpg'),
+      } } : { type: 'text', text_prompt: input.prompt };
+      const result = await request('worlds:generate', { display_name: input.name.slice(0, 64), model: environmentCost(input.quality).model, world_prompt });
+      if (typeof result.operation_id !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(result.operation_id)) throw new Error('World Labs returned no valid operation ID. Check provider history before starting another request.');
+      return result.operation_id;
+    },
+    poll: id => request(`operations/${encodeURIComponent(id)}`),
+    async download(url) {
+      for (let redirects = 0; redirects < 5; redirects++) {
+        const parsed = new URL(url);
+        if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port ||
+          !['worldlabs.ai', 'worldlabs-cdn.com', 'wlt-ai-cdn.art', 'storage.googleapis.com'].some(host => parsed.hostname === host || parsed.hostname.endsWith(`.${host}`)))
+          throw new AppError(502, 'WORLD_ASSET_URL', 'World Labs returned an unsupported asset location.');
+        const response = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(120_000) });
+        if (response.status >= 300 && response.status < 400 && response.headers.get('location')) { url = new URL(response.headers.get('location')!, url).href; continue; }
+        if (!response.ok || !response.body) throw new Error('Environment download failed. Retry preparation to download the same world.');
+        const reader = response.body.getReader(), chunks: Buffer[] = []; let size = 0;
+        try { while (true) { const { done, value } = await reader.read(); if (done) break; size += value.length;
+          if (size > 100_000_000) throw new Error('Environment asset exceeds 100 MB.'); chunks.push(Buffer.from(value));
+        } } finally { await reader.cancel(); }
+        return Buffer.concat(chunks);
+      }
+      throw new Error('Too many environment download redirects.');
+    },
+  };
+}
+
+export function inspectSpz(bytes: Buffer) {
+  const data = gunzipSync(bytes, { maxOutputLength: 150_000_000 });
+  if (data.length < 16 || data.readUInt32LE(0) !== 0x5053474e || ![2, 3, 4].includes(data.readUInt32LE(4)) ||
+    data.readUInt32LE(8) < 1 || data.readUInt32LE(8) > 600_000) throw new Error('Invalid or oversized environment splat asset.');
+}
+
+export class Environments {
+  private locks = new Map<string, Promise<EnvironmentJob>>();
+  constructor(private store: FileStore, private provider: WorldProvider) {}
+  private async exclusive(id: string, action: () => Promise<EnvironmentJob>) {
+    const previous = this.locks.get(id) ?? Promise.resolve();
+    const work = previous.catch(() => {}).then(action); this.locks.set(id, work);
+    try { return await work; } finally { if (this.locks.get(id) === work) this.locks.delete(id); }
+  }
+  get(id: string) { return this.store.get<EnvironmentJob>('environments', id); }
+  async recover() {
+    for (const job of await this.store.list<EnvironmentJob>('environments')) if (job.status === 'submitting') {
+      await this.store.put('environments', job.id, { ...job, status: 'failed', error: 'Submission was interrupted. Check World Labs history; this request will not be submitted twice.' });
+    }
+  }
+  create(id: string, projectId: string, input: EnvironmentRequest) {
+    return this.exclusive(id, async () => {
+      try {
+        const existing = await this.get(id);
+        if (existing.projectId !== projectId || Object.entries(input).some(([key, value]) => existing[key as keyof EnvironmentJob] !== value)) throw new AppError(409, 'ID_CONFLICT', 'This environment request ID is already in use.');
+        return existing;
+      } catch (error) { if (!(error instanceof AppError && error.status === 404)) throw error; }
+      if (input.sourceAssetId) await this.store.requireAsset(input.sourceAssetId, 'reference');
+      const job: EnvironmentJob = { ...input, id, projectId, createdAt: new Date().toISOString(), status: 'submitting' };
+      await this.store.put('environments', id, job);
+      try { job.operationId = await this.provider.submit(input); job.status = 'running'; }
+      catch (error) { job.status = 'failed'; job.error = (error as Error).message; }
+      await this.store.put('environments', id, job); return job;
+    });
+  }
+  refresh(id: string) {
+    return this.exclusive(id, async () => {
+      const job = await this.get(id);
+      if (job.status === 'completed' || !job.operationId) return job;
+      try {
+        const operation = await this.provider.poll(job.operationId);
+        if (operation.error) throw new Error(operation.error.message || 'World generation failed.');
+        if (!operation.done) { job.status = 'running'; job.error = undefined; }
+        else {
+          const world = operation.response;
+          const url = world?.assets?.splats?.spz_urls?.['500k'] ?? world?.assets?.splats?.spz_urls?.['100k'];
+          if (!world || !url) throw new Error('World Labs returned no bounded-resolution SPZ environment.');
+          const assets = job.assets ??= {};
+          if (!assets.splat) {
+            const bytes = await this.provider.download(url); inspectSpz(bytes);
+            assets.splat = (await this.store.asset(bytes, 'application/octet-stream', 'environment')).id;
+            await this.store.put('environments', id, job);
+          }
+          if (world.assets.mesh?.collider_mesh_url && !assets.collider) {
+            const mesh = await this.provider.download(world.assets.mesh.collider_mesh_url); inspectModel(mesh);
+            assets.collider = (await this.store.asset(mesh, 'model/gltf-binary', 'collider')).id;
+            await this.store.put('environments', id, job);
+          }
+          if (world.assets.thumbnail_url && !assets.thumbnail) {
+            const thumbnail = await this.provider.download(world.assets.thumbnail_url);
+            assets.thumbnail = (await this.store.asset(thumbnail, imageMime(thumbnail), 'reference')).id;
+            await this.store.put('environments', id, job);
+          }
+          job.environment = environmentSchema.parse({ assetId: assets.splat, colliderAssetId: assets.collider, thumbnailAssetId: assets.thumbnail, name: job.name,
+            position: [0, 0, 0], rotation: [0, 0, 0], scale: 1,
+            metricScale: world.assets.splats.semantics_metadata?.metric_scale_factor ?? 1, groundOffset: world.assets.splats.semantics_metadata?.ground_plane_offset ?? 0,
+            provenance: { name: job.name, prompt: job.prompt, sourceAssetId: job.sourceAssetId, quality: job.quality, worldId: world.id, model: environmentCost(job.quality).model } });
+          job.status = 'completed'; job.error = undefined;
+        }
+      } catch (error) { job.status = 'failed'; job.error = (error as Error).message; }
+      await this.store.put('environments', id, job); return job;
+    });
+  }
+}

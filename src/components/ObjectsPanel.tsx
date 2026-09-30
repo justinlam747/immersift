@@ -1,3 +1,4 @@
+import EnvironmentPanel from './EnvironmentPanel';
 import { useEffect, useState } from 'react';
 import { Box, Camera, Image, Move3D, Plus, Rotate3D, Save, Trash2, X } from 'lucide-react';
 import { api, type SavedObject } from '../core/api';
@@ -77,7 +78,7 @@ export default function ObjectsPanel({ onClose }: { onClose: () => void }) {
       </section>}
       {visited.includes('object') && <div hidden={section !== 'object'}><ObjectGenerationPanel key={s.project.id} previewTarget={section === 'object' ? previewTarget : null} /></div>}
       {visited.includes('character') && <div hidden={section !== 'character'}><CharacterGenerationPanel key={`character-${s.project.id}`} previewTarget={section === 'character' ? previewTarget : null} /></div>}
-      {visited.includes('environment') && <div hidden={section !== 'environment'}><SkyboxPanel /></div>}
+      {visited.includes('environment') && <div hidden={section !== 'environment'}><EnvironmentPanel key={s.project.id} /><SkyboxPanel /></div>}
       {error && <p role="alert" className="inline-error">{error}</p>}
     </div>
   </aside>;

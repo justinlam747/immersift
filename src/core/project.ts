@@ -1,6 +1,7 @@
 import { humanoidAppearanceSchema, type HumanoidAppearance } from './humanoidAppearance';
 import { VIDEO_MODELS, DEFAULT_VIDEO_MODEL, type VideoModelId, type VideoResolution } from './videoModels';
 import { Euler, MathUtils, Matrix4, Quaternion, Vector3 } from 'three';
+import { environmentSchema, type Environment } from './environment';
 import type { Skybox } from './skybox';
 import { validateVelocityKeys, velocitySceneTime, velocityTime, type VelocityKey, type VelocityTrack, type VelocityWindow } from './velocity';
 import { validateValueHandles, valueProgress, type Axis, type ValueHandles } from './valueGraph';
@@ -30,6 +31,7 @@ export interface SceneObject {
   id: string; kind: 'humanoid' | 'box'; name: string;
   dimensions: Vec3; position: Vec3; rotation: Vec3; scale: Vec3; referenceAssetIds: string[];
   hidden?: boolean;
+  pose?: Record<string, Vec3>;
   appearance?: HumanoidAppearance;
   geometry?: PropGeometry;
   modelAssetId?: string;
@@ -47,6 +49,7 @@ export interface Generation {
 }
 export interface ShotCamera { position: Vec3; rotation: Vec3 }
 export interface Project {
+  environment?: Environment;
   skybox?: Skybox;
   version: 2;
   id: string;
@@ -166,7 +169,7 @@ export function easeProgress(ease: Ease, t: number, power = 2) {
 export function sample(project: Project, target: string, channel: Channel, time: number, objectId = HUMANOID_ID): Vec3 {
   const object = project.objects.find(o => o.id === objectId);
   const cameraValue = objectId === CAMERA_ID && channel !== 'scale' ? project.camera?.[channel] : undefined;
-  const fallback = cameraValue ?? (target === 'model' && object ? object[channel] : defaultValue(target, channel));
+  const fallback = cameraValue ?? (channel === 'rotation' ? object?.pose?.[target] : undefined) ?? (target === 'model' && object ? object[channel] : defaultValue(target, channel));
   const clip = clipAt(project, time, objectId);
   return sampleTrack((clip?.tracks ?? project.tracks).find(t => t.objectId === objectId && t.target === target && t.channel === channel),
     clip ? clipSourceTime(clip, time) : motionTime(project, time, objectId), fallback);
@@ -288,6 +291,7 @@ export function validateProject(input: unknown): Project {
     !Number.isFinite(p.duration) || p.duration < 2 || p.duration > 10 || typeof p.demo !== 'boolean' ||
     !Array.isArray(p.objects) || p.objects.length > 32 || !Array.isArray(p.tracks) || p.tracks.length > 115) throw new Error('This file is not a compatible composition scene.');
   if (p.camera !== undefined && (!p.camera || !validVec(p.camera.position) || !validVec(p.camera.rotation))) throw new Error('Invalid camera pose.');
+  if (p.environment !== undefined) p.environment = environmentSchema.parse(p.environment);
   if (p.skybox !== undefined) {
     const s = p.skybox;
     if (!s || !validId(s.assetId) || typeof s.name !== 'string' || !s.name.trim() || s.name.length > 255 ||
@@ -296,6 +300,7 @@ export function validateProject(input: unknown): Project {
   }
   const objects = new Map<string, SceneObject>();
   for (const o of p.objects) {
+    if (o?.pose !== undefined && (o.kind !== 'humanoid' || !o.pose || Array.isArray(o.pose) || typeof o.pose !== 'object' || !Object.entries(o.pose).every(([id, value]) => BONES.some(bone => bone.id === id) && validVec(value)))) throw new Error('Invalid static character pose.');
     if (o?.geometry !== undefined && (o.kind !== 'box' || !propGeometrySchema.safeParse(o.geometry).success)) throw new Error('Invalid prop geometry.');
     if (o?.modelAssetId !== undefined && (!validId(o.modelAssetId) || o.geometry !== undefined)) throw new Error('Invalid object model.');
     if (!o || !validId(o.id) || o.id === CAMERA_ID || objects.has(o.id) || !['humanoid', 'box'].includes(o.kind) ||

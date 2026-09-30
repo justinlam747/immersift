@@ -17,6 +17,7 @@ import { cameraPreviewFrame, createShotCamera, MIN_PREVIEW_SCALE } from './shotC
 import { changeCameraView, registerCameraNavigation } from './cameraNavigation';
 import { phoneCamera } from './phoneCamera';
 import { createWebLine } from './webLine';
+import { createEnvironmentController } from './environment';
 import { createSkyboxController } from './skybox';
 
 export default function Viewport({ active = true }: { active?: boolean }) {
@@ -28,6 +29,7 @@ export default function Viewport({ active = true }: { active?: boolean }) {
   const [loading, setLoading] = useState(true);
   const [propStatus, setPropStatus] = useState('');
   const [appearanceStatus, setAppearanceStatus] = useState('');
+  const [environmentStatus, setEnvironmentStatus] = useState('');
   const [skyboxStatus, setSkyboxStatus] = useState('');
   const [frameScale, setFrameScale] = useState(1);
   const resizeCameraPreview = useRef<(scale: number, resetPosition?: boolean) => void>(() => {});
@@ -69,6 +71,7 @@ export default function Viewport({ active = true }: { active?: boolean }) {
     const ground = new THREE.Mesh(groundGeometry, groundMaterial); ground.rotation.x = -Math.PI / 2; ground.position.y = -.015; ground.receiveShadow = true; scene.add(ground);
     const grid = new THREE.GridHelper(40, 80, '#b5b4ae', '#d1d0c9'); grid.position.y = -.009; scene.add(grid);
     const skybox = createSkyboxController(scene, ground, setSkyboxStatus);
+    const environment = createEnvironmentController(scene, ground, setEnvironmentStatus);
     const placement = new THREE.Mesh(new THREE.RingGeometry(.1, .15, 40), new THREE.MeshBasicMaterial({ color: '#9c652f', side: THREE.DoubleSide, depthTest: false }));
     placement.rotation.x = -Math.PI / 2; placement.renderOrder = 100; placement.visible = false; scene.add(placement);
     const models = new Map<string, Mannequin>();
@@ -261,8 +264,8 @@ export default function Viewport({ active = true }: { active?: boolean }) {
       if (studio.get().exporting || studio.get().camera === 'shot' || studio.get().preview || dragging || transform.axis || start.distanceTo(new THREE.Vector2(event.clientX, event.clientY)) > 5) return;
       const rect = renderer.domElement.getBoundingClientRect(); pointer.set((event.clientX - rect.left) / rect.width * 2 - 1, -(event.clientY - rect.top) / rect.height * 2 + 1); ray.setFromCamera(pointer, camera);
       if (studio.get().directorPicking) {
-        const point = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
-        if (point && Math.abs(point.x) <= 20 && Math.abs(point.z) <= 20) studio.patch({ directorPlacement: [point.x, 0, point.z], directorPicking: false, status: 'Placement point set. Tell the director what belongs here.' });
+        const point = environment.placement(ray);
+        if (point && Math.abs(point.x) <= 20 && Math.abs(point.z) <= 20) studio.patch({ directorPlacement: [point.x, point.y, point.z], directorPicking: false, status: 'Placement point set. Tell the director what belongs here.' });
         return;
       }
       const humanoidMeshes = [...models.values()].filter(model => model.root.visible).flatMap(model => studio.get().showRig && studio.get().selectionActive ? [...model.markers.values(), ...model.meshes] : model.meshes);
@@ -341,10 +344,11 @@ export default function Viewport({ active = true }: { active?: boolean }) {
       const inShot = s.camera === 'shot';
       const marker = s.preview ? s.directorPreviewPlacement : s.directorPlacement;
       placement.visible = !!marker;
-      if (marker) placement.position.set(marker[0], .005, marker[2]);
+      if (marker) placement.position.set(marker[0], marker[1] + .005, marker[2]);
       if (piloting && (!inShot || s.phoneControl || s.playing || s.exporting || s.preview)) blur();
-      skybox.update(project.skybox);
-      grid.visible = s.showGrid && (!project.skybox || project.skybox.showFloor);
+      skybox.update(project.environment ? undefined : project.skybox);
+      environment.update(project.environment);
+      grid.visible = s.showGrid && !project.environment && (!project.skybox || project.skybox.showFloor);
       const poseChanged = phoneReleased || s.time !== lastTime || project !== lastProject;
       if (poseChanged && !dragging) { syncObjects(project, s.time); shot.sync(project, s.time); lastTime = s.time; lastProject = project; }
       const visibleSkins = project.objects.filter(object => object.kind === 'humanoid' && !object.hidden).map(object => models.get(object.id)?.appearance);
@@ -395,20 +399,22 @@ export default function Viewport({ active = true }: { active?: boolean }) {
         renderer.setViewport(0, 0, width, height); renderer.setScissorTest(false); renderer.clear();
         renderer.setViewport(frame.x, height - frame.y - frame.height, frame.width, frame.height);
         renderer.setScissor(frame.x, height - frame.y - frame.height, frame.width, frame.height); renderer.setScissorTest(true);
-        renderer.render(scene, shot.camera); renderer.setScissorTest(false); renderer.setViewport(0, 0, width, height);
-        if (skybox.isReady()) phoneCamera.preview(renderer.domElement, frame, width);
-      } else renderer.render(scene, camera);
+        environment.render(renderer, shot.camera); renderer.setScissorTest(false); renderer.setViewport(0, 0, width, height);
+        if (skybox.isReady() && environment.isReady()) phoneCamera.preview(renderer.domElement, frame, width);
+      } else environment.render(renderer, camera);
     });
     let directorRenderer: THREE.WebGLRenderer | undefined;
     const unregisterDirector = registerDirectorCapture(() => {
       const current = studio.get();
-      skybox.assertReady(current.project.skybox);
+      skybox.assertReady(current.project.environment ? undefined : current.project.skybox);
+      environment.assertReady(current.project.environment);
       syncObjects(current.project, current.time);
       if (current.project.objects.some(object => object.kind === 'box' && !object.hidden && !props.get(object.id)?.loaded)) throw new Error('Wait for object models to load before capturing the scene.');
       current.project.objects.filter(object => object.kind === 'humanoid' && !object.hidden).forEach(object => models.get(object.id)?.appearance.assertReady());
       const visibleHumanoidsReady = current.project.objects.filter(object => object.kind === 'humanoid' && !object.hidden).every(object => models.has(object.id));
       if (disposed || !visibleHumanoidsReady || dragging || current.exporting || current.phoneControl || !activeView.current) throw new Error('Finish loading, dragging or capture before asking the director.');
       directorRenderer ??= new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+      environment.assertPrepared(directorRenderer);
       directorRenderer.setPixelRatio(1); directorRenderer.setSize(768, 432); directorRenderer.toneMapping = renderer.toneMapping; directorRenderer.toneMappingExposure = renderer.toneMappingExposure;
       const view = (current.camera === 'shot' ? shot.camera : camera).clone(); view.aspect = 16 / 9; view.updateProjectionMatrix();
       const hidden = [grid, placement, transform.getHelper(), shot.body, shot.helper, ...[...models.values()].flatMap(model => [model.helper, ...model.markers.values()])];
@@ -416,9 +422,18 @@ export default function Viewport({ active = true }: { active?: boolean }) {
       try {
         syncObjects(current.project, current.time); hidden.forEach(object => { object.visible = false; }); models.forEach(model => model.highlightJoint(null));
         props.forEach(prop => prop.highlight(false));
-        directorRenderer.render(scene, view);
+        environment.render(directorRenderer, view);
         return { image: directorRenderer.domElement.toDataURL('image/jpeg', .75), view: { position: view.position.toArray() as Vec3, rotation: fromQuaternion(view.quaternion), fov: view.fov } };
       } finally { hidden.forEach((object, index) => { object.visible = visible[index]; }); lastProject = null; }
+    }, async () => {
+      const snapshot = studio.get().project;
+      await environment.ready(snapshot.environment);
+      if (disposed || studio.get().project !== snapshot) throw new Error('The scene changed while preparing the Director view. Try again.');
+      if (!snapshot.environment) return;
+      directorRenderer ??= new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
+      directorRenderer.setPixelRatio(1); directorRenderer.setSize(768, 432);
+      const view = (studio.get().camera === 'shot' ? shot.camera : camera).clone(); view.aspect = 16 / 9; view.updateProjectionMatrix();
+      await environment.prepare(directorRenderer, view);
     });
     const exportView = () => studio.get().project.camera ? undefined : JSON.stringify([...camera.position.toArray(), ...camera.quaternion.toArray(), camera.fov, camera.aspect].map(value => Number(value.toFixed(5))));
     const unregisterExport = registerGuideExporter(async () => {
@@ -430,10 +445,12 @@ export default function Viewport({ active = true }: { active?: boolean }) {
       const sourceSignature = sceneSignature(snapshot);
       syncObjects(snapshot, previousTime);
       await Promise.all(snapshot.objects.filter(object => object.kind === 'box' && !object.hidden).map(object => props.get(object.id)!.ready));
-      await skybox.ready(snapshot.skybox);
+      await skybox.ready(snapshot.environment ? undefined : snapshot.skybox);
+      await environment.ready(snapshot.environment);
       await Promise.all(snapshot.objects.filter(object => object.kind === 'humanoid' && !object.hidden).map(async object => { const model = await ensureModel(object.id, object.modelAssetId); await model.appearance.ready(object.appearance); }));
       if (disposed || sceneSignature(studio.get().project) !== sourceSignature || studio.get().preview || studio.get().exporting || studio.get().phoneControl || dragging) throw new Error('The scene changed while preparing capture. Try again.');
-      skybox.assertReady(snapshot.skybox);
+      skybox.assertReady(snapshot.environment ? undefined : snapshot.skybox);
+      environment.assertReady(snapshot.environment);
       const captureCamera = snapshot.camera ? shot.camera.clone() : camera.clone();
       const viewSignature = exportView();
       const capture = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
@@ -446,23 +463,24 @@ export default function Viewport({ active = true }: { active?: boolean }) {
         shot.show(false);
         grid.visible = false; placement.visible = false; models.forEach(model => { model.helper.visible = false; model.highlightJoint(null); model.markers.forEach(marker => marker.visible = false); });
         props.forEach(prop => prop.highlight(false));
+        await environment.prepare(capture, captureCamera);
         const blob = await recordCanvas(capture.domElement, snapshot.duration, time => {
           syncObjects(snapshot, time);
           if (snapshot.camera) {
             captureCamera.position.fromArray(sample(snapshot, 'model', 'position', time, CAMERA_ID));
             captureCamera.quaternion.copy(toQuaternion(sample(snapshot, 'model', 'rotation', time, CAMERA_ID)));
           }
-          capture.render(scene, captureCamera); studio.patch({ time });
+          environment.render(capture, captureCamera); studio.patch({ time });
         });
         return { blob, project: snapshot, viewSignature };
       } finally {
-        capture.dispose(); syncObjects(studio.get().project, previousTime); lastProject = null; lastTime = -1;
+        await environment.release(capture); capture.dispose(); syncObjects(studio.get().project, previousTime); lastProject = null; lastTime = -1;
         studio.patch({ exporting: false, time: previousTime });
       }
     // Opening a saved Output directly has no new Orbit framing to compare yet.
     }, () => viewed ? exportView() : undefined);
     return () => {
-      disposed = true; skybox.dispose(); blur(); unregisterNavigation(); unregisterExport(); unregisterDirector(); directorRenderer?.dispose(); placement.geometry.dispose(); placement.material.dispose(); renderer.setAnimationLoop(null); resize.disconnect(); shot.dispose(); webLine.dispose(); renderer.dispose();
+      disposed = true; void environment.dispose().then(() => { directorRenderer?.dispose(); renderer.dispose(); }); skybox.dispose(); blur(); unregisterNavigation(); unregisterExport(); unregisterDirector(); placement.geometry.dispose(); placement.material.dispose(); renderer.setAnimationLoop(null); resize.disconnect(); shot.dispose(); webLine.dispose();
       renderer.domElement.removeEventListener('pointerdown', pointerDown); renderer.domElement.removeEventListener('pointermove', pointerMove); renderer.domElement.removeEventListener('pointerup', pointerUp); renderer.domElement.removeEventListener('pointercancel', blur);
       renderer.domElement.removeEventListener('wheel', wheel);
       window.removeEventListener('keydown', keyDown); window.removeEventListener('keyup', keyUp); window.removeEventListener('blur', blur); document.removeEventListener('visibilitychange', visibility);
@@ -475,6 +493,7 @@ export default function Viewport({ active = true }: { active?: boolean }) {
     {state.camera === 'shot' && <button className="camera-frame-toggle icon-button" title={frameScale < 1 ? 'Reset camera preview' : 'Shrink camera preview'} aria-label={frameScale < 1 ? 'Reset camera preview' : 'Shrink camera preview'} aria-pressed={frameScale < 1} onClick={() => resizeCameraPreview.current(frameScale < 1 ? 1 : .72, frameScale < 1)}>{frameScale < 1 ? <Maximize2 size={18} /> : <Minimize2 size={18} />}</button>}
     {error && <div className="viewport-error" role="alert">{error}</div>}
     {appearanceStatus && <div role="status" className="skybox-status humanoid-status">{appearanceStatus}</div>}
+    {environmentStatus && <div className="skybox-status" role="status">{environmentStatus}</div>}
     {skyboxStatus && <div className="skybox-status" role="status">{skyboxStatus}</div>}
     {propStatus && <div className="viewport-notice" role="status">{propStatus}</div>}
     {state.directorPicking && <div className="director-placement-hint" role="status">Click the floor to place your marker <button onClick={() => studio.patch({ directorPicking: false })}>Cancel</button></div>}

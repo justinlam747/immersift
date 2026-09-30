@@ -11,7 +11,7 @@ export class AppError extends Error { constructor(public status: number, public 
 export class FileStore {
   private operations = new Map<string, Promise<unknown>>();
   constructor(readonly root: string) {}
-  async init() { await Promise.all(['assets', 'projects', 'objects', 'proposals', 'jobs', 'image-jobs', 'motion-jobs', 'object-jobs', 'character-jobs', 'director-proposals', 'director-executions', 'tmp'].map(dir => mkdir(path.join(this.root, dir), { recursive: true }))); }
+  async init() { await Promise.all(['assets', 'projects', 'objects', 'proposals', 'jobs', 'image-jobs', 'motion-jobs', 'object-jobs', 'character-jobs', 'director-proposals', 'director-executions', 'environments', 'sets', 'tmp'].map(dir => mkdir(path.join(this.root, dir), { recursive: true }))); }
   file(collection: string, id: string, extension = 'json') {
     if (!validId(id)) throw new AppError(400, 'INVALID_ID', 'Invalid record ID.');
     return path.join(this.root, collection, `${id}.${extension}`);
@@ -64,6 +64,11 @@ export class FileStore {
   async references(project: Project) {
     await Promise.all(project.objects.map(o => skinSettings(o.appearance).textureAssetId).filter((id): id is string => !!id).map(id => this.requireAsset(id, 'texture')));
     await Promise.all(project.objects.filter(o => o.modelAssetId).map(o => this.requireAsset(o.modelAssetId!, o.kind === 'humanoid' ? 'character' : 'model')));
+    if (project.environment) {
+      await this.requireAsset(project.environment.assetId, 'environment');
+      if (project.environment.colliderAssetId) await this.requireAsset(project.environment.colliderAssetId, 'collider');
+      if (project.environment.thumbnailAssetId) await this.requireAsset(project.environment.thumbnailAssetId, 'reference');
+    }
     if (project.skybox) await this.requireAsset(project.skybox.assetId, 'skybox');
     const ids = [...new Set(project.objects.flatMap(o => o.referenceAssetIds))];
     await Promise.all(ids.map(id => this.requireAsset(id, 'reference')));
