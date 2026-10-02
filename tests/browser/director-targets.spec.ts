@@ -17,6 +17,7 @@ async function open(page: Page) {
   });
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
   await page.getByRole('button', { name: 'Director', exact: true }).click();
+  await page.getByText('Options', { exact: true }).click();
 }
 async function ask(page: Page, text: string) {
   await page.getByRole('textbox', { name: 'Message director' }).fill(text);

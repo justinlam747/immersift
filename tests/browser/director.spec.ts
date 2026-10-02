@@ -11,6 +11,7 @@ async function openDirector(page: Page) {
   await page.getByRole('button', { name: 'Director', exact: true }).click();
 }
 async function markFloor(page: Page) {
+  await page.getByText('Options', { exact: true }).click();
   await page.getByRole('button', { name: 'Pick placement point', exact: true }).click();
   const canvas = page.getByLabel('Interactive 3D character viewport'); const bounds = (await canvas.boundingBox())!;
   await page.mouse.click(bounds.x + bounds.width * .3, bounds.y + bounds.height * .7);

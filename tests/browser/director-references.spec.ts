@@ -21,6 +21,7 @@ test('uploads a reference in Director and previews an image-only environment tas
   await page.getByRole('button', { name: 'Director', exact: true }).click();
   await page.getByLabel('Director reference images').setInputFiles({ name: 'room.png', mimeType: 'image/png', buffer: png });
   await expect(page.getByRole('button', { name: 'Remove reference room.png' })).toBeVisible();
+  await page.getByText('Options', { exact: true }).click();
   await page.getByLabel('Director environment quality').selectOption('draft');
   await page.getByRole('button', { name: 'Send to director' }).click();
   await expect(page.getByRole('button', { name: 'Generate set', exact: true })).toBeVisible();
