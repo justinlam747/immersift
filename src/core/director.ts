@@ -39,7 +39,9 @@ export const directorResponseSchema = z.discriminatedUnion('kind', [
 ]);
 export type DirectorResponse = z.infer<typeof directorResponseSchema>;
 export type DirectorResponseSource = 'demo-cache' | 'live';
-export const directorMessageSchema = z.object({ role: z.enum(['user', 'assistant']), text: z.string().max(4000) }).strict();
+export const directorReferenceSchema = z.object({ assetId: id, label: z.string().trim().min(1).max(120) }).strict();
+export type DirectorReference = z.infer<typeof directorReferenceSchema>;
+export const directorMessageSchema = z.object({ role: z.enum(['user', 'assistant']), text: z.string().max(4000), references: z.array(directorReferenceSchema).max(4).optional() }).strict();
 export type DirectorMessage = z.infer<typeof directorMessageSchema>;
 export const directorContextSchema = z.object({
   objectId: id.nullable(), clipId: id.nullable(), time,
@@ -49,6 +51,7 @@ export const directorContextSchema = z.object({
 export type DirectorContext = z.infer<typeof directorContextSchema>;
 export const directorInputSchema = z.object({ sessionId: id, project: z.unknown(), context: directorContextSchema,
   executionId: id.optional(), yolo: z.boolean().optional(),
+  references: z.array(directorReferenceSchema).max(4).optional(), environmentQuality: z.enum(['standard', 'draft']).optional(),
   messages: z.array(directorMessageSchema).max(30), text: z.string().trim().min(1).max(4000),
   image: z.string().max(1_400_000).regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/).optional(),
 }).strict();

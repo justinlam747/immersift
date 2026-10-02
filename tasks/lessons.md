@@ -1,5 +1,11 @@
 # Implementation lessons
 
+## Reference-driven Director tasks - 2026-10-02
+
+- Pass labeled reference assets as actual image bytes to the interpreting model and route the selected asset ID into the generation task. An ID mentioned in prose does not establish visual conditioning. Assert both Gemini's image parts and World Labs' submitted image payload, including the absence of invented text for an image-only request. See `server/providers.ts`, `server/directorReferences.ts`, and `tests/director-references.test.ts`.
+- Capture reference selection at the original user turn, before asynchronous voice tool calls or WebSocket acknowledgements. Correlate typed voice requests with a client request ID, retain the actual utterance rather than a model rewrite, and test replacing attachments before the delayed tool arrives. See `src/core/directorSession.ts` and `tests/director-reference-session.test.ts`.
+- Retained attachments provide context, not blanket authorization to condition every new asset or redesign a scene. Enforce plain reference-following environment scope server-side, preserve explicit modifications in the user's words, and leave separately requested text-described props unbound unless a source is explicitly selected. Test an environment reference alongside a new foreground prop. See `server/directorReferences.ts` and `tests/director-references.test.ts`.
+
 ## Composition workflow and video generation - 2026-09-19
 
 - Persist the application job ID and instructions locally and in the saved project before submitting a paid video request. Stop when either save fails. A lost response is ambiguous: poll or explicitly retry the same ID and input; never allocate a replacement automatically. The server must persist intent before provider submission and reject reuse with different input. See `src/components/OutputPage.tsx` and `server/jobs.ts`.

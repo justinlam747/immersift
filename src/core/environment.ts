@@ -3,8 +3,9 @@ import { z } from 'zod';
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/);
 const vector = z.tuple([z.number().finite().min(-10000).max(10000), z.number().finite().min(-10000).max(10000), z.number().finite().min(-10000).max(10000)]);
 export const environmentRequestSchema = z.object({
-  name: z.string().trim().min(1).max(120), prompt: z.string().trim().min(1).max(4000),
+  name: z.string().trim().min(1).max(120), prompt: z.string().trim().max(4000),
   sourceAssetId: id.optional(), quality: z.enum(['standard', 'draft']).default('standard'),
+  referenceMode: z.literal('follow').optional(),
 }).strict();
 export const environmentSchema = z.object({
   assetId: id, colliderAssetId: id.optional(), thumbnailAssetId: id.optional(),
@@ -16,6 +17,9 @@ export const environmentSchema = z.object({
 }).strict();
 export type Environment = z.infer<typeof environmentSchema>;
 export type EnvironmentRequest = z.infer<typeof environmentRequestSchema>;
+export function validateEnvironmentInput(input: EnvironmentRequest) {
+  if (!input.sourceAssetId && (!input.prompt.trim() || input.referenceMode === 'follow')) throw new Error('Choose a reference image or describe the environment.');
+}
 export interface EnvironmentJob extends EnvironmentRequest {
   id: string; projectId: string; status: 'submitting' | 'running' | 'completed' | 'failed';
   assets?: { splat?: string; collider?: string; thumbnail?: string };

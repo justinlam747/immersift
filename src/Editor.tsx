@@ -34,7 +34,11 @@ export default function Editor({ onHome, onOutput, active = true }: { onHome: ()
     catch (error) { studio.patch({ status: `Could not save project. ${(error as Error).message}` }); }
     finally { setSaving(false); setMenu(false); }
   }
-  function toggleSide(panel: typeof sidePanel) { setSidePanel(current => current === panel ? null : panel); studio.patch({ preview: null, playing: false }); setMenu(false); }
+  function toggleSide(panel: typeof sidePanel) {
+    const keepEnvironmentPreview = s.preview?.environment && (sidePanel === 'director' && panel === 'objects' || sidePanel === 'objects' && panel === 'director');
+    setSidePanel(current => current === panel ? null : panel);
+    studio.patch({ ...(keepEnvironmentPreview ? {} : { preview: null }), playing: false }); setMenu(false);
+  }
   const selectedObject = hasTarget(s.project, s.objectId);
   const [menu, setMenu] = useState(false);
   const [help, setHelp] = useState(false);

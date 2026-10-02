@@ -110,6 +110,19 @@ describe('director voice relay', () => {
     relay.client.send(JSON.stringify({ type: 'tool-result', id: 'keep-planning', result: 'Ready for review.' }));
     await vi.waitFor(() => expect(relay.remoteMessages.some(message => message.toolResponse?.functionResponses[0].id === 'keep-planning')).toBe(true));
   });
+  it('echoes typed request IDs and never rebinds a deferred plan to a newer reference turn', async () => {
+    const relay = await setup();
+    relay.client.send(JSON.stringify({ type: 'activity', active: true }));
+    await vi.waitFor(() => expect(relay.incoming.some(message => message.type === 'input-start' && message.turn === 1)).toBe(true));
+    relay.remote().send(JSON.stringify({ toolCall: { functionCalls: [{ id: 'old-reference', name: 'director_request', args: { request: 'Follow the room reference' } }] } }));
+    await new Promise(resolve => setTimeout(resolve, 40));
+    relay.client.send(JSON.stringify({ type: 'text', text: 'Use the chair image instead', requestId: 'typed-reference-snapshot' }));
+    await vi.waitFor(() => expect(relay.incoming).toContainEqual({ type: 'input-start', turn: 2, requestId: 'typed-reference-snapshot' }));
+    await vi.waitFor(() => expect(relay.remoteMessages.some(message => message.toolResponse?.functionResponses[0].id === 'old-reference')).toBe(true));
+    expect(relay.incoming.some(message => message.type === 'tool' && message.id === 'old-reference')).toBe(false);
+    relay.remote().send(JSON.stringify({ toolCall: { functionCalls: [{ id: 'new-reference', name: 'director_request', args: { request: 'Use chair' } }] } }));
+    await vi.waitFor(() => expect(relay.incoming.find(message => message.type === 'tool' && message.id === 'new-reference')).toMatchObject({ turn: 2, utterance: 'Use the chair image instead' }));
+  });
   it('resumes a long session with the same configured voice without exposing its handle to the browser', async () => {
     vi.stubEnv('GEMINI_LIVE_VOICE', 'Aoede');
     const relay = await setup();

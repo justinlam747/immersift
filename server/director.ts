@@ -9,6 +9,7 @@ import type { MotionJob } from '../src/core/api';
 import { demoDirectorResponse } from '../src/core/demoDirector';
 import type { DirectorAssets, DirectorAssetJobIds } from './directorAssets';
 import { directorTargetContext, resolveDirectorMotionTargets } from '../src/core/directorTargets';
+import { routeDirectorReferences, validateDirectorReferences } from './directorReferences';
 
 interface ExecutionRecord extends DirectorExecution { project: Project; motionJobIds: Record<string, string>; assetJobIds?: Record<string, DirectorAssetJobIds> }
 export const directorDecisionSchema = z.object({ sessionId: z.string().max(80), revision: z.number().int().positive(), decision: z.enum(['approve', 'cancel', 'applied', 'refresh']), project: z.unknown() }).strict();
@@ -27,6 +28,7 @@ export class Director {
   async turn(raw: unknown): Promise<DirectorTurn> {
     const parsed = directorInputSchema.parse(raw), input = directorTargetContext({ ...parsed, project: parseProject(JSON.stringify(parsed.project)) });
     return this.exclusive(input.sessionId, async () => {
+      await validateDirectorReferences(this.store, input);
       const active = input.executionId ? await this.get(input.executionId) : undefined;
       if (active && (active.proposal.projectId !== input.project.id || active.proposal.sessionId !== input.sessionId)) throw new AppError(409, 'DIRECTOR_SESSION_CHANGED', 'This execution belongs to another conversation.');
       const cached = demoDirectorResponse(input);
@@ -35,7 +37,7 @@ export class Director {
       const result = directorResponseSchema.parse(cached ?? await this.providers.director(input));
       if (result.kind === 'message') return { message: result.message, source };
       if (active?.status === 'running') return { message: 'I am still preparing your approved request. You can keep editing and talking with me. Cancel that request before starting another scene change.' };
-      try { result.actions = resolveDirectorMotionTargets(input, result.actions); applyDirectorActions(input.project, result.actions, {}, true); }
+      try { result.actions = routeDirectorReferences(input, resolveDirectorMotionTargets(input, result.actions)); applyDirectorActions(input.project, result.actions, {}, true); }
       catch (error) { return { message: `I need to adjust that plan before applying it. ${(error as Error).message}` }; }
       // These are server asset IDs, not model-provided URLs or arbitrary files.
       for (const action of result.actions) if (action.kind === 'create_object') await Promise.all(action.spec.referenceAssetIds.map(id => this.store.requireAsset(id, 'reference')));

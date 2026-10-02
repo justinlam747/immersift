@@ -20,8 +20,11 @@ export function mockProviders(store: FileStore): Providers {
     },
     async objectModel() { return modelFixture(true); },
     async director(input) {
+      if (input.references?.length && /reference|environment/i.test(input.text)) return { kind: 'proposal', message: 'Generate an environment following the attached reference.', actions: [
+        { kind: 'generate_environment', name: 'Reference environment', prompt: 'Invented workshop with open staging space', quality: 'standard' },
+      ] };
       if (input.text.includes('CLARIFY_SET')) return { kind: 'message', message: 'Should this workshop be modern or rustic?' };
-      if (input.text.startsWith('Build a reusable filming set.')) return { kind: 'proposal', message: 'A workshop environment, editable workbench, and camera. Environment $1.26; procedural bench has no generation cost.', actions: [
+      if (input.text.startsWith('Build a reusable filming set.') || input.text === 'A furnished workshop with an editable workbench') return { kind: 'proposal', message: 'A workshop environment, editable workbench, and camera. Environment $1.26; procedural bench has no generation cost.', actions: [
         { kind: 'generate_environment', name: 'Workshop', prompt: 'A furnished workshop without people or a central workbench', quality: 'standard' },
         { kind: 'create_object', objectId: 'set-bench', spec: { name: 'Workbench', kind: 'box', dimensions: [2, 1, 1], referenceAssetIds: [], geometry: deskGeometry() }, position: [2, 0, 0], rotation: [0, 0, 0] },
         { kind: 'camera_pose', position: [0, 1.4, 4], rotation: [0, 0, 0] },

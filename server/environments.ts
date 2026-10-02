@@ -1,6 +1,6 @@
 import { referenceImage } from './imageInputs';
 import { gunzipSync } from 'node:zlib';
-import { environmentCost, environmentSchema, type EnvironmentJob, type EnvironmentRequest } from '../src/core/environment';
+import { environmentCost, environmentSchema, validateEnvironmentInput, type EnvironmentJob, type EnvironmentRequest } from '../src/core/environment';
 import { inspectModel } from '../src/core/modelAsset';
 import { AppError, type FileStore } from './storage';
 import { imageMime } from './media';
@@ -26,8 +26,9 @@ export function worldProvider(store: FileStore): WorldProvider {
   }
   return {
     async submit(input) {
+      validateEnvironmentInput(input);
       const image = input.sourceAssetId ? await referenceImage(store, input.sourceAssetId) : undefined;
-      const world_prompt = image ? { type: 'image', text_prompt: input.prompt, image_prompt: {
+      const world_prompt = image ? { type: 'image', ...(input.prompt.trim() ? { text_prompt: input.prompt } : {}), image_prompt: {
         source: 'data_base64', data_base64: image.data, extension: image.mimeType.split('/')[1].replace('jpeg', 'jpg'),
       } } : { type: 'text', text_prompt: input.prompt };
       const result = await request('worlds:generate', { display_name: input.name.slice(0, 64), model: environmentCost(input.quality).model, world_prompt });
@@ -77,6 +78,7 @@ export class Environments {
   }
   create(id: string, projectId: string, input: EnvironmentRequest) {
     return this.exclusive(id, async () => {
+      validateEnvironmentInput(input);
       try {
         const existing = await this.get(id);
         if (existing.projectId !== projectId || Object.entries(input).some(([key, value]) => existing[key as keyof EnvironmentJob] !== value)) throw new AppError(409, 'ID_CONFLICT', 'This environment request ID is already in use.');
@@ -121,7 +123,7 @@ export class Environments {
           job.environment = environmentSchema.parse({ assetId: assets.splat, colliderAssetId: assets.collider, thumbnailAssetId: assets.thumbnail, name: job.name,
             position: [0, 0, 0], rotation: [0, 0, 0], scale: 1,
             metricScale: world.assets.splats.semantics_metadata?.metric_scale_factor ?? 1, groundOffset: world.assets.splats.semantics_metadata?.ground_plane_offset ?? 0,
-            provenance: { name: job.name, prompt: job.prompt, sourceAssetId: job.sourceAssetId, quality: job.quality, worldId: world.world_id, model: environmentCost(job.quality).model } });
+            provenance: { name: job.name, prompt: job.prompt, sourceAssetId: job.sourceAssetId, referenceMode: job.referenceMode, quality: job.quality, worldId: world.world_id, model: environmentCost(job.quality).model } });
           job.status = 'completed'; job.error = undefined;
         }
       } catch (error) { job.status = 'failed'; job.error = (error as Error).message; }

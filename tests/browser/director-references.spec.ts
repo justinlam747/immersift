@@ -1,0 +1,41 @@
+import { test, expect } from '@playwright/test';
+
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=', 'base64');
+test('keeps composer text when Enter is pressed during a reference upload', async ({ page }) => {
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/assets?role=reference', async route => { await gate; await route.continue(); });
+  await page.goto('/#editor');
+  await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
+  await page.getByRole('button', { name: 'Director', exact: true }).click();
+  await page.getByLabel('Message director').fill('Follow the reference image');
+  await page.getByLabel('Director reference images').setInputFiles({ name: 'room.png', mimeType: 'image/png', buffer: png });
+  await expect(page.getByText('Uploading references…')).toBeVisible();
+  await page.getByLabel('Message director').press('Enter');
+  await expect(page.getByLabel('Message director')).toHaveValue('Follow the reference image');
+  release(); await expect(page.getByRole('button', { name: 'Remove reference room.png' })).toBeVisible();
+});
+test('uploads a reference in Director and previews an image-only environment task', async ({ page }) => {
+  await page.goto('/#editor');
+  await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
+  await page.getByRole('button', { name: 'Director', exact: true }).click();
+  await page.getByLabel('Director reference images').setInputFiles({ name: 'room.png', mimeType: 'image/png', buffer: png });
+  await expect(page.getByRole('button', { name: 'Remove reference room.png' })).toBeVisible();
+  await page.getByLabel('Director environment quality').selectOption('draft');
+  await page.getByRole('button', { name: 'Send to director' }).click();
+  await expect(page.getByRole('button', { name: 'Generate set', exact: true })).toBeVisible();
+  await page.getByText('Reference environment · Follow reference image', { exact: true }).click();
+  await expect(page.getByText('Image only — no additional visual changes.', { exact: true })).toBeVisible();
+  const proposal = await page.evaluate(async () => { const sessionPath = '/src/core/directorSession.ts', storePath = '/src/core/store.ts'; const { studio } = await import(storePath); return (await import(sessionPath)).directorSession(studio.get().project.id).get().proposal; });
+  expect(proposal.actions).toHaveLength(1); expect(proposal.actions[0]).toMatchObject({ quality: 'draft', prompt: '', referenceMode: 'follow' });
+  await page.getByRole('button', { name: 'Generate set', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Apply', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
+  await page.getByRole('button', { name: 'End preview', exact: true }).click();
+  await page.getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect(page.getByText('Changes applied', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Clear director chat' }).click();
+  await expect(page.getByRole('button', { name: 'Remove reference room.png' })).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});

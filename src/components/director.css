@@ -1,4 +1,16 @@
 .assistant-panel.director-panel { display: flex; flex-direction: column; overflow: hidden; padding: 60px 18px 12px; gap: 0; width: 360px; flex-basis: 360px; }
+.director-references { display: grid; gap: 8px; margin-bottom: 8px; min-width: 0; }
+.director-references input[type=file] { width: 100%; min-width: 0; font-size: 10px; }
+.director-reference-strip { display: flex; gap: 8px; overflow-x: auto; max-width: 100%; }
+.director-reference-strip > div, .director-reference-strip figure { position: relative; flex: 0 0 76px; min-width: 0; margin: 0; }
+.director-reference-strip img { width: 76px; height: 54px; border-radius: 6px; object-fit: cover; }
+.director-reference-strip input { width: 76px; padding: 3px; font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); }
+.director-reference-strip button { position: absolute; top: 0; right: 0; display: grid; place-items: center; min-width: 24px; min-height: 24px; background: var(--panel); border: 1px solid var(--line); border-radius: 5px; color: var(--text); }
+.director-reference-strip figcaption { font-size: 10px; overflow-wrap: anywhere; }
+.director-quality { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--muted); font-size: 10px; }
+.director-quality select { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px; }
+.director-generation-inputs details { margin: 8px 0; font-size: 11px; }
+.director-generation-inputs img { display: block; width: 100%; max-height: 150px; object-fit: contain; margin-top: 8px; }
 .director-panel .panel-heading { margin-bottom: 17px; }
 .director-panel .panel-heading { flex: 0 0 auto; }
 .director-panel .eyebrow { display: flex; align-items: center; gap: 5px; }

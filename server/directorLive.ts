@@ -5,7 +5,7 @@ import { directorMessageSchema } from '../src/core/director';
 
 export const liveClientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('start'), sessionId: z.string().regex(/^[\w-]{1,80}$/), messages: z.array(directorMessageSchema).max(30), context: z.string().max(100000), image: z.string().max(1_400_000).optional(), demo: z.boolean().optional() }).strict(),
-  z.object({ type: z.literal('text'), text: z.string().trim().min(1).max(4000) }).strict(),
+  z.object({ type: z.literal('text'), text: z.string().trim().min(1).max(4000), requestId: z.string().regex(/^[\w-]{1,80}$/).optional() }).strict(),
   z.object({ type: z.literal('audio-end') }).strict(),
   z.object({ type: z.literal('activity'), active: z.boolean() }).strict(),
   z.object({ type: z.literal('tool-result'), id: z.string().max(100), result: z.string().max(20000), silent: z.boolean().optional() }).strict(),
@@ -93,10 +93,14 @@ export function attachDirectorLive(server: Server, options: { key?: string; conn
       if (!['director_request', 'director_decision', 'director_status'].includes(call.name)) return;
       const id = call.id, name = call.name; seen.add(id);
       // Wait for the input transcript to settle after speech. Interim fragments
-      // never count as approval. New audio must not discard scene planning or status calls.
+      // never count as approval. A deferred plan must not inherit a newer turn's
+      // utterance or reference selection.
       const originalTurn = turn, deadline = Date.now() + 6000;
       const dispatch = () => {
         if (closed || cancelled.has(id)) return;
+        if (originalTurn !== turn && name === 'director_request') {
+          forward({ toolResponse: { functionResponses: [{ id, name, response: { error: 'This request was superseded by a newer user turn.', scheduling: 'SILENT' } }] } }); return;
+        }
         if (originalTurn > lastReplyTurn && !userText.trim() && originalTurn === turn && Date.now() < deadline) { later(dispatch, 150); return; }
         if (originalTurn <= lastReplyTurn || !userText.trim()) {
           forward({ toolResponse: { functionResponses: [{ id, name, response: { error: 'Wait for a new user request.', scheduling: 'SILENT' } }] } }); return;
@@ -176,7 +180,7 @@ export function attachDirectorLive(server: Server, options: { key?: string; conn
         }
         const message = liveClientMessageSchema.parse(JSON.parse(raw.toString()));
         if (message.type === 'start') { if (started) return; started = true; cancelTimer(idleStart); context = message.context; demo = !!message.demo; connect(message.messages, message.image); }
-        else if (message.type === 'text') { discardReply(); userText = message.text; changed = Date.now(); turn++; send({ type: 'input-start', turn }); forward({ clientContent: { turns: [{ role: 'user', parts: [{ text: message.text }] }], turnComplete: true } }); }
+        else if (message.type === 'text') { discardReply(); userText = message.text; changed = Date.now(); turn++; send({ type: 'input-start', turn, ...(message.requestId ? { requestId: message.requestId } : {}) }); forward({ clientContent: { turns: [{ role: 'user', parts: [{ text: message.text }] }], turnComplete: true } }); }
         else if (message.type === 'audio-end') { forward({ realtimeInput: { audioStreamEnd: true } }); }
         else if (message.type === 'activity') { if (message.active && !activity) { discardReply(); turn++; userText = ''; send({ type: 'input-start', turn }); } activity = message.active; changed = Date.now(); }
         else if (message.type === 'context') { context = message.context; contextInput(message.image); }

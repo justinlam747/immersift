@@ -4,17 +4,21 @@ import { api } from './api';
 import { studio } from './store';
 import { hasTarget, uid } from './project';
 import { sceneSignature } from './proposals';
-import { directorAssetsReady, prepareDirectorActions, directorSceneContext, explicitDirectorDecision, type DirectorContext, type DirectorExecution, type DirectorMessage, type DirectorProposal, type DirectorTurn } from './director';
+import { directorAssetsReady, prepareDirectorActions, directorSceneContext, explicitDirectorDecision, type DirectorReference, type DirectorContext, type DirectorExecution, type DirectorMessage, type DirectorProposal, type DirectorTurn } from './director';
 import { captureDirectorFrame, prepareDirectorFrame } from '../scene/directorCapture';
 import { DirectorVoice, type VoiceEvent, type VoiceStatus } from './directorVoice';
 
 interface ChatMessage extends DirectorMessage { id: string }
-interface DirectorState { messages: ChatMessage[]; proposal: DirectorProposal | null; execution: DirectorExecution | null; busy: boolean; operation?: { label: string; startedAt: number }; executionStartedAt?: number; progressCheckedAt?: number; progressPaused?: boolean; error: string; voice: VoiceStatus; microphoneMuted: boolean; needsReview: boolean; yolo: boolean; targetObjectId: string | null }
+interface ReferenceSelection { references: DirectorReference[]; environmentQuality: 'standard' | 'draft' }
+interface DirectorState extends ReferenceSelection { uploading: boolean; referenceBytes: Record<string, number>; messages: ChatMessage[]; proposal: DirectorProposal | null; execution: DirectorExecution | null; busy: boolean; operation?: { label: string; startedAt: number }; executionStartedAt?: number; progressCheckedAt?: number; progressPaused?: boolean; error: string; voice: VoiceStatus; microphoneMuted: boolean; needsReview: boolean; yolo: boolean; targetObjectId: string | null }
 const RECOVERY = 'composition-director-execution';
 export class DirectorSession {
   readonly id: string;
-  private state: DirectorState = { messages: [], proposal: null, execution: null, busy: false, error: '', voice: 'off', microphoneMuted: false, needsReview: false, yolo: false, targetObjectId: null };
+  private state: DirectorState = { references: [], environmentQuality: 'standard', uploading: false, referenceBytes: {}, messages: [], proposal: null, execution: null, busy: false, error: '', voice: 'off', microphoneMuted: false, needsReview: false, yolo: false, targetObjectId: null };
   private lastRequest?: string;
+  private referenceEpoch = 0;
+  private voiceReferences = new Map<number, ReferenceSelection>();
+  private typedVoiceReferences = new Map<string, ReferenceSelection>();
   private listeners = new Set<() => void>();
   private voice?: DirectorVoice;
   private voiceEpoch = 0;
@@ -52,13 +56,43 @@ export class DirectorSession {
       if (patch.execution.id !== this.state.execution?.id) patch.executionStartedAt = Date.now();
     }
     this.state = { ...this.state, ...patch };
-    this.voice?.setInputLocked(this.state.busy || this.state.voice === 'speaking');
+    this.voice?.setInputLocked(this.state.busy || this.state.uploading || this.state.voice === 'speaking');
     this.listeners.forEach(listener => listener());
   }
-  private message(role: DirectorMessage['role'], text: string) { this.update({ messages: [...this.state.messages, { id: uid(), role, text }].slice(-100) }); }
+  private message(role: DirectorMessage['role'], text: string, references?: DirectorReference[]) { this.update({ messages: [...this.state.messages, { id: uid(), role, text, ...(references?.length ? { references } : {}) }].slice(-100) }); }
   private reply(text: string) { this.message('assistant', text); }
   setYolo = (yolo: boolean) => { this.update({ yolo }); this.voiceUpdate(); };
   setTarget = (targetObjectId: string | null) => { this.update({ targetObjectId }); this.voiceUpdate(); };
+  private referenceSelection(): ReferenceSelection { return { references: this.state.references.map(ref => ({ ...ref, label: ref.label.trim() || 'Reference' })), environmentQuality: this.state.environmentQuality }; }
+  private history() { return this.state.messages.slice(-30).map(({ role, text, references }) => ({ role, text: text.slice(0, 4000), ...(references?.length ? { references } : {}) })); }
+  setEnvironmentQuality = (environmentQuality: 'standard' | 'draft') => { this.update({ environmentQuality }); this.voiceUpdate(); };
+  removeReference = (assetId: string) => {
+    if (this.state.busy || this.state.uploading || this.state.voice === 'speaking') return;
+    const { [assetId]: _removed, ...referenceBytes } = this.state.referenceBytes;
+    this.update({ references: this.state.references.filter(ref => ref.assetId !== assetId), referenceBytes }); this.voiceUpdate();
+  };
+  labelReference = (assetId: string, label: string) => {
+    if (this.state.busy || this.state.uploading || this.state.voice === 'speaking') return;
+    this.update({ references: this.state.references.map(ref => ref.assetId === assetId ? { ...ref, label: label.slice(0, 120) } : ref) }); this.voiceUpdate();
+  };
+  attachReferences = async (files: File[]) => {
+    if (this.state.uploading || this.state.busy || this.state.voice === 'speaking') return;
+    const epoch = this.referenceEpoch;
+    this.update({ uploading: true, error: '' });
+    try {
+      this.current();
+      if (this.state.references.length + files.length > 4) throw new Error('Attach up to four reference images.');
+      if (files.some(file => !['image/png', 'image/jpeg', 'image/webp'].includes(file.type))) throw new Error('Choose PNG, JPEG or WebP images.');
+      if (Object.values(this.state.referenceBytes).reduce((sum, size) => sum + size, 0) + files.reduce((sum, file) => sum + file.size, 0) > 30_000_000) throw new Error('Reference images must total under 30 MB.');
+      const assets = await Promise.all(files.map(file => api.upload(file, 'reference')));
+      if (epoch !== this.referenceEpoch || !this.active || studio.get().project.id !== this.projectId) return;
+      const references = new Map(this.state.references.map(ref => [ref.assetId, ref]));
+      assets.forEach((asset, index) => { if (!references.has(asset.id)) references.set(asset.id, { assetId: asset.id, label: files[index].name.slice(0, 120) || 'Reference' }); });
+      this.update({ references: [...references.values()], referenceBytes: { ...this.state.referenceBytes, ...Object.fromEntries(assets.map(asset => [asset.id, asset.size])) } });
+      this.voiceUpdate();
+    } catch (error) { if (epoch === this.referenceEpoch) this.update({ error: (error as Error).message }); }
+    finally { if (epoch === this.referenceEpoch) this.update({ uploading: false }); }
+  };
   useTarget = async () => {
     const text = this.lastRequest ?? this.state.proposal?.summary;
     if (!text || this.state.busy || this.state.execution?.status === 'running') return;
@@ -73,11 +107,11 @@ export class DirectorSession {
     }
     this.stopVoice(); this.abort?.abort(); this.abort = undefined; clearTimeout(this.poll); this.poll = undefined;
     this.requestRevision++; this.voiceInputRevision++; this.autoApply = false; this.pendingTool = undefined;
-    this.lastRequest = undefined;
+    this.lastRequest = undefined; this.referenceEpoch++; this.voiceReferences.clear(); this.typedVoiceReferences.clear();
     this.cancelledTools.clear(); this.voiceApprovals.clear();
     try { localStorage.removeItem(RECOVERY); } catch { /* Recovery storage is optional. */ }
     studio.patch({ preview: null, directorPreviewPlacement: null, directorPicking: false });
-    this.update({ messages: [], proposal: null, execution: null, busy: false, error: '', voice: 'off', microphoneMuted: false, needsReview: false });
+    this.update({ references: [], referenceBytes: {}, uploading: false, messages: [], proposal: null, execution: null, busy: false, error: '', voice: 'off', microphoneMuted: false, needsReview: false });
   };
   checkProgress = async () => {
     const expected = this.state.execution; if (!expected) return;
@@ -86,7 +120,7 @@ export class DirectorSession {
   };
   setActive(active: boolean) {
     this.active = active;
-    if (!active) { this.stopVoice(); this.autoApply = false; this.abort?.abort(); clearTimeout(this.poll); this.update({ busy: false }); }
+    if (!active) { this.referenceEpoch++; this.update({ uploading: false }); this.stopVoice(); this.autoApply = false; this.abort?.abort(); clearTimeout(this.poll); this.update({ busy: false }); }
     else this.watch();
   }
   private current() {
@@ -102,35 +136,37 @@ export class DirectorSession {
     const clipId = current.project.clips?.find(clip => clip.id === current.selectedClip && clip.objectId === objectId)?.id ?? null;
     return { objectId, jointId: current.selectionActive && current.objectId === objectId ? current.selected : undefined, clipId, time: current.time, placement: current.directorPlacement };
   }
-  private input(text: string) {
+  private input(text: string, selection: ReferenceSelection) {
     const current = this.current(), frame = captureDirectorFrame();
-    return { sessionId: this.id, yolo: this.state.yolo, project: current.project, context: { ...this.context(), view: frame.view }, messages: this.state.messages.slice(-30).map(({ role, text }) => ({ role, text: text.slice(0, 4000) })), text, image: frame.image, ...(this.state.execution?.status === 'running' ? { executionId: this.state.execution.id } : {}) };
+    return { ...selection, sessionId: this.id, yolo: this.state.yolo, project: current.project, context: { ...this.context(), view: frame.view }, messages: this.history(), text, image: frame.image, ...(this.state.execution?.status === 'running' ? { executionId: this.state.execution.id } : {}) };
   }
   private voiceContext() {
     const current = this.current(), scene = directorSceneContext(current.project, this.context());
-    return JSON.stringify({ yolo: this.state.yolo, scene: { ...scene, objects: scene.objects.map(({ geometry: _geometry, ...object }) => object) }, proposal: this.state.proposal ? { id: this.state.proposal.id, revision: this.state.proposal.revision, summary: this.state.proposal.summary, status: this.state.proposal.status } : null, execution: this.state.execution?.status ?? null });
+    return JSON.stringify({ ...this.referenceSelection(), yolo: this.state.yolo, scene: { ...scene, objects: scene.objects.map(({ geometry: _geometry, ...object }) => object) }, proposal: this.state.proposal ? { id: this.state.proposal.id, revision: this.state.proposal.revision, summary: this.state.proposal.summary, status: this.state.proposal.status } : null, execution: this.state.execution?.status ?? null });
   }
   private voiceUpdate(withImage = false) {
     if (!this.voice || !this.active) return;
     try { this.voice.send({ type: 'context', context: this.voiceContext(), ...(withImage ? { image: captureDirectorFrame().image } : {}) }); } catch { /* A capture can be temporarily unavailable during editing. */ }
   }
   async send(text: string) {
-    const clean = text.trim(); if (!clean || this.state.busy) return;
+    const clean = text.trim() || (this.state.references.length ? 'Create an environment following the reference image' : ''); if (!clean || this.state.busy || this.state.uploading) return;
     if (this.state.voice === 'speaking') { this.update({ error: 'Wait for Director to finish speaking before sending another message.' }); return; }
     if (this.state.voice !== 'off') {
       this.voiceInputRevision++;
-      if (!this.voice?.send({ type: 'text', text: clean })) this.update({ error: 'Voice is connecting. Wait a moment, or stop voice to type.' });
-      else this.message('user', clean);
+      const requestId = uid(); this.typedVoiceReferences.set(requestId, this.referenceSelection());
+      if (this.typedVoiceReferences.size > 32) this.typedVoiceReferences.delete(this.typedVoiceReferences.keys().next().value!);
+      if (!this.voice?.send({ type: 'text', text: clean, requestId })) { this.typedVoiceReferences.delete(requestId); this.update({ error: 'Voice is connecting. Wait a moment, or stop voice to type.' }); }
+      else this.message('user', clean, this.referenceSelection().references);
       return;
     }
-    this.message('user', clean);
+    this.message('user', clean, this.referenceSelection().references);
     const decision = explicitDirectorDecision(clean);
     if (decision && this.state.proposal) { await this.decide(decision); return; }
     await this.plan(clean);
   }
-  private async plan(text: string, stillAuthorized: () => boolean = () => true): Promise<DirectorTurn> {
+  private async plan(text: string, stillAuthorized: () => boolean = () => true, selection = this.referenceSelection()): Promise<DirectorTurn> {
     const yolo = this.state.yolo;
-    const result = await this.requestPlan(text, yolo);
+    const result = await this.requestPlan(text, yolo, selection);
     if (yolo && this.state.yolo && result.proposal && stillAuthorized()) {
       await this.decide('approve', () => this.state.yolo && stillAuthorized(), true);
       const message = this.state.error || (this.state.execution?.status === 'applied' ? 'Done.' : this.state.execution && ['running', 'ready'].includes(this.state.execution.status) && this.state.proposal?.status === 'approved' && !this.state.needsReview ? 'On it.' : 'The scene changed. Please send your request again.');
@@ -140,7 +176,7 @@ export class DirectorSession {
     if (yolo && result.proposal && !this.voice) this.reply(result.message);
     return result;
   }
-  private async requestPlan(text: string, yolo: boolean): Promise<DirectorTurn> {
+  private async requestPlan(text: string, yolo: boolean, selection: ReferenceSelection): Promise<DirectorTurn> {
     if (this.state.busy) throw new Error('Wait for the current director response before sending another request.');
     this.requestRevision++;
     this.lastRequest = text;
@@ -148,7 +184,7 @@ export class DirectorSession {
     try {
       await prepareDirectorFrame();
       if (controller.signal.aborted || studio.get().project.id !== this.projectId) return { message: 'Request stopped.' };
-      const result = await api.directorTurn(this.input(text), controller.signal);
+      const result = await api.directorTurn(this.input(text, selection), controller.signal);
       if (controller.signal.aborted || !this.active || studio.get().project.id !== this.projectId) return { message: 'Request stopped.' };
       if (result.proposal) { studio.patch({ preview: null }); this.update({ proposal: result.proposal, execution: null, needsReview: false }); }
       else if (this.state.execution && ['applied', 'cancelled'].includes(this.state.execution.status)) this.update({ proposal: null, execution: null, needsReview: false });
@@ -234,7 +270,7 @@ export class DirectorSession {
       this.voice = voice;
       voice.setInputLocked(this.state.busy);
       this.update({ microphoneMuted: false });
-      await voice.start({ sessionId: this.id, context: this.voiceContext(), image: frame.image, demo: studio.get().project.demo, messages: this.state.messages.slice(-30).map(({ role, text }) => ({ role, text: text.slice(0, 4000) })) });
+      await voice.start({ sessionId: this.id, context: this.voiceContext(), image: frame.image, demo: studio.get().project.demo, messages: this.history() });
     } catch (error) { this.update({ error: (error as Error).message, voice: 'off' }); }
   }
   toggleMicrophone = () => {
@@ -247,6 +283,10 @@ export class DirectorSession {
     if (event.type === 'speech-start') { this.voiceUpdate(true); return; }
     if (event.type === 'input-start' && typeof event.turn === 'number' && Number.isInteger(event.turn)) {
       const proposal = this.state.proposal;
+      const typedSelection = typeof event.requestId === 'string' ? this.typedVoiceReferences.get(event.requestId) : undefined;
+      this.voiceReferences.set(event.turn, typedSelection ?? this.referenceSelection());
+      if (typeof event.requestId === 'string') this.typedVoiceReferences.delete(event.requestId);
+      if (this.voiceReferences.size > 32) this.voiceReferences.delete(this.voiceReferences.keys().next().value!);
       this.voiceApprovals.set(event.turn, { proposalId: proposal?.id, revision: proposal?.revision, consumed: false });
       if (this.voiceApprovals.size > 32) this.voiceApprovals.delete(this.voiceApprovals.keys().next().value!);
       return;
@@ -254,7 +294,7 @@ export class DirectorSession {
     if (event.type === 'reconnecting') { this.autoApply = false; if (this.state.execution) this.update({ needsReview: true }); return; }
     if (event.type === 'transcript' && (event.role === 'user' || event.role === 'assistant') && typeof event.text === 'string') {
       const id = `voice-${this.voiceEpoch}-${event.role}-${event.turn}`;
-      const message: ChatMessage = { id, role: event.role, text: event.text };
+      const message: ChatMessage = { id, role: event.role, text: event.text, ...(event.role === 'user' ? { references: (typeof event.turn === 'number' ? this.voiceReferences.get(event.turn) : undefined)?.references ?? this.referenceSelection().references } : {}) };
       this.update({ messages: this.state.messages.some(m => m.id === id) ? this.state.messages.map(m => m.id === id ? message : m) : [...this.state.messages, message].slice(-100) }); return;
     }
     if (event.type === 'tool-cancelled' && typeof event.id === 'string') {
@@ -270,7 +310,8 @@ export class DirectorSession {
     try {
       if (event.name === 'director_request') {
         const args = z.object({ request: z.string().trim().min(1).max(4000) }).parse(event.args);
-        result = await this.plan(args.request, authorized);
+        const selection = typeof event.turn === 'number' ? this.voiceReferences.get(event.turn) : undefined;
+        result = await this.plan(typeof event.utterance === 'string' && event.utterance.trim() ? event.utterance : args.request, authorized, selection ?? this.referenceSelection());
       } else if (event.name === 'director_decision') {
         const args = z.object({ decision: z.enum(['approve', 'cancel']), proposalId: z.string(), revision: z.number().int() }).parse(event.args);
         const proposal = this.state.proposal;

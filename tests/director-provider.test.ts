@@ -25,7 +25,7 @@ describe('Gemini director provider', () => {
     expect(result.kind).toBe('message');
     const body = JSON.parse(fetchMock.mock.calls[0][1].body);
     expect(body.generationConfig.responseJsonSchema).toEqual(directorProviderSchema);
-    expect(body.contents[0].parts[1].inlineData).toEqual({ mimeType: 'image/jpeg', data: 'YQ==' });
+    expect(body.contents[0].parts).toContainEqual({ inlineData: { mimeType: 'image/jpeg', data: 'YQ==' } });
     expect(JSON.stringify(body)).toContain('ANY visible humanoid');
     expect(JSON.stringify(body)).toContain('Tripo H3.1');
   });
