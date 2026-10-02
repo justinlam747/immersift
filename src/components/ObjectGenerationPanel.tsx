@@ -8,6 +8,7 @@ import { studio, useStudio } from '../core/store';
 import { uid, type Vec3 } from '../core/project';
 import { objectDimensions, objectJobInputSchema, type ObjectJob, type ObjectJobInput } from '../core/objectGeneration';
 import ObjectModelPreview from './ObjectModelPreview';
+import ProgressStatus from './ProgressStatus';
 
 export default function ObjectGenerationPanel({ previewTarget }: { previewTarget: HTMLDivElement | null }) {
   const { project, exporting, phoneControl } = useStudio();
@@ -95,12 +96,12 @@ export default function ObjectGenerationPanel({ previewTarget }: { previewTarget
     <label className="field-label">Start with<select aria-label="Object source" value={mode} onChange={event => setMode(event.target.value as 'image' | 'text')}><option value="image">Upload image</option><option value="text">Describe object</option></select></label>
     {mode === 'image' ? <><p className="panel-copy">PNG, JPG or WebP · one isolated object.</p><input ref={upload} type="file" hidden accept="image/png,image/jpeg,image/webp" aria-label="Object image" onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void importImage(file); }} /><button className="button secondary" disabled={blocked} onClick={() => upload.current?.click()}>Choose image</button></> : <><label className="field-label">Object description<textarea aria-label="Object description" value={prompt} maxLength={4000} onChange={event => setPrompt(event.target.value)} placeholder="A worn leather armchair with wooden legs" /></label><button className="button secondary" disabled={blocked || !prompt.trim() || !capabilities?.gemini} onClick={concept}>Generate concept</button>{capabilities && !capabilities.gemini && <p className="panel-copy">Connect Gemini on the server to generate concepts.</p>}</>}
     {jobs.length > 0 && <label className="field-label">Recent generations<select aria-label="Recent object generations" value={selected} onChange={event => setSelected(event.target.value)}>{jobs.map(item => <option value={item.id} key={item.id}>{item.name} · {item.stage === 'mesh' ? '3D' : 'Image'} · {item.status}</option>)}</select></label>}
-    {job?.status === 'running' && <p role="status">{job.stage === 'concept' ? 'Generating concept image...' : 'Generating 3D object...'}</p>}
+    {job?.status === 'running' && <ProgressStatus key={job.id} label={job.stage === 'concept' ? 'Generating concept image...' : 'Generating 3D object...'} startedAt={job.createdAt} />}
     {job?.status === 'failed' && <p role="alert" className="inline-error">{job.error}</p>}
     {job?.sourceAssetId && job.status !== 'running' && <button className="button secondary" disabled={blocked || !capabilities?.stableFast3d} onClick={mesh}>{job.stage === 'mesh' ? 'Regenerate 3D' : 'Generate 3D'}</button>}
     {capabilities && !capabilities.stableFast3d && <p className="panel-copy">Connect Stability on the server to generate 3D objects.</p>}
     {job?.modelAssetId && <><label className="field-label">Object name<input aria-label="Generated object name" value={name} maxLength={120} onChange={event => setName(event.target.value)} /></label><label className="field-label">Height (m)<input aria-label="Generated object height" type="number" min="0.05" max="20" step="0.05" value={height} onChange={event => setHeight(event.target.value)} /></label>{dimensions && <p className="panel-copy">{dimensions.map(value => value.toFixed(2)).join(' × ')} m · proportions preserved</p>}{dimensionError && <p role="alert" className="inline-error">{dimensionError}</p>}<button className="button primary" disabled={blocked || !dimensions || !name.trim() || project.objects.length >= 32} onClick={add}>Add to scene</button>{project.objects.length >= 32 && <p className="panel-copy">Remove an object to make room in this scene.</p>}</>}
     {pending && !busy && <p className="panel-copy">A saved request needs recovery.<button className="button secondary" disabled={exporting || phoneControl} onClick={() => void act(async () => {})}>Recover request</button></p>}
-    {busy && <p role="status">Saving request...</p>}{error && <p role="alert" className="inline-error">{error}</p>}
+    {busy && job?.status !== 'running' && <ProgressStatus label="Saving request..." />}{error && <p role="alert" className="inline-error">{error}</p>}
   </section>;
 }

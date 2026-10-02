@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, assetUrl } from '../core/api';
 import { HUMANOID_PRESETS, MAX_TEXTURE_BYTES, skinColors, skinSettings, textureDimensions, type HumanoidSkin } from '../core/humanoidAppearance';
 import { studio, useStudio } from '../core/store';
+import ProgressStatus from './ProgressStatus';
 
 export default function HumanoidAppearanceControls() {
   const state = useStudio(), object = state.project.objects.find(item => item.id === state.objectId)!;
@@ -37,6 +38,7 @@ export default function HumanoidAppearanceControls() {
       <p className="panel-copy">{object.modelAssetId ? 'Use a texture made for this character’s UV layout. Reset appearance restores its original materials.' : <>Use a texture made for this mannequin. Body color tints the texture; photos do not automatically wrap to fit. <a href="/models/humanoid-body-uv.svg" download>Download texture layout</a></>}</p>
       <button className="button secondary" disabled={object.appearance === undefined} onClick={() => change()}>Reset appearance</button>
     </fieldset>
+    {busy && <ProgressStatus label="Uploading texture..." />}
     {error && <p role="alert" className="inline-error">{error}</p>}
   </details>;
 }

@@ -8,6 +8,7 @@ import { saveCurrentProject } from '../core/projectSession';
 import type { SavedSet } from '../core/sets';
 import { studio, useStudio } from '../core/store';
 import DirectorProgress from './DirectorProgress';
+import ProgressStatus from './ProgressStatus';
 
 export default function EnvironmentPanel() {
   const editor = useStudio(), projectId = editor.project.id;
@@ -61,6 +62,7 @@ export default function EnvironmentPanel() {
         <button className="button secondary" disabled={state.busy} onClick={() => void session.decide('cancel')}>Cancel</button>
       </div></div>}
     <DirectorProgress state={state} onCheck={() => void session.checkProgress()} />
+    {busy && !state.busy && !running && <ProgressStatus label="Preparing your set request…" />}
     {state.error && <p role="alert" className="inline-error">{state.error}</p>}
     {environment && <fieldset disabled={blocked || !!editor.preview && !staging} className="skybox-controls environment-current"><h3>{environment.name}</h3>
       <p className="panel-copy">Align the floor and scale to your characters. Surroundings stay fixed; foreground props use normal object controls.</p>

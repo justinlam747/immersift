@@ -10,6 +10,7 @@ import { phoneCamera } from '../scene/phoneCamera';
 import OutputImages from './OutputImages';
 import ServiceIcon from './ServiceIcon';
 import OutputPromptField from './OutputPromptField';
+import ProgressStatus from './ProgressStatus';
 import { excludeVideoReference } from '../core/outputImages';
 import './output.css';
 
@@ -185,7 +186,7 @@ export default function OutputPage({ onBack }: { onBack: () => void }) {
             </div>
             {output && !stale && <p className="output-note">Uses your latest direction and references. Your previous video stays available until the new one is ready.</p>}
             {currentGuide && !output && <p className="output-note" role="status">Motion guide ready. Reused until your scene changes.</p>}
-            {busy && !pending && <div className="output-progress" role="status"><progress max={s.project.duration} value={s.exporting ? s.time : s.project.duration} /><p>{s.exporting ? `Preparing motion guide: ${s.time.toFixed(1)} / ${s.project.duration} seconds. Keep this tab visible.` : 'Preparing your motion guide…'}</p></div>}
+            {busy && !pending && <div className="output-progress"><ProgressStatus label={s.exporting ? `Preparing motion guide: ${s.time.toFixed(1)} / ${s.project.duration} seconds. Keep this tab visible.` : 'Preparing your motion guide…'} /><progress max={s.project.duration} value={s.exporting ? s.time : s.project.duration} /></div>}
             {stale && hasRequest && <div className="output-attention output-guide-update"><p>This request uses an earlier version of your composition.</p><button className="button secondary" disabled={busy || pending || imageBusy || promptBusy || s.phoneControl} onClick={() => void capture()}><RotateCw size={14} />Update motion guide</button></div>}
             {!busy && error && !pending && (!stale || !hasRequest) && <button className="text-link" onClick={() => void capture()}>Retry preparation</button>}
             {!pending && !canGenerate && !(stale && hasRequest) && <p className="output-note">{stale ? 'Update the motion guide before generating.' : !ready ? 'Waiting for the motion guide to load.' : imageBusy ? 'Reference images are still being prepared.' : promptBusy ? 'Waiting for direction optimization.' : !prompt.trim() ? 'Enter a direction to generate.' : null}</p>}
@@ -195,11 +196,11 @@ export default function OutputPage({ onBack }: { onBack: () => void }) {
             {!s.project.objects.some(o => !o.hidden) && <p className="inline-error">Add a visible object in the editor to prepare your motion guide.</p>}
             {capabilities && !capabilities.videoExport && <p className="inline-error">Video export is unavailable on the server. Install the video encoder and restart the server.</p>}
             {capabilities && !videoConfigured && <p className="inline-error">Set FAL_KEY on the server, then restart it.</p>}
-            {pending && !job && <section className="job-status" aria-live="polite"><strong>{missingJob ? 'Submission not confirmed' : 'Checking saved request…'}</strong>{missingJob && <><p>The server has no record of this request yet. Retry with the saved ID to avoid creating a duplicate.</p><button className="button secondary" disabled={busy || !!stale || !generation?.instructions} onClick={() => submit(s.project, jobId!, generation!.instructions!)}>Retry same request</button>{stale && <p>Undo scene changes to retry this guide. Status checks will continue.</p>}</>}</section>}
-            {job && <section className="job-status" aria-label="Generation status" aria-live="polite"><strong>{labels[job.status]}</strong><small>Request {job.id.slice(0, 8)}</small>{job.error && <p className="inline-error">{job.error}</p>}</section>}
+            {pending && !job && <section className="job-status"><ProgressStatus key={jobId} label={missingJob ? 'Submission not confirmed' : 'Checking saved request…'} />{missingJob && <><p>The server has no record of this request yet. Retry with the saved ID to avoid creating a duplicate.</p><button className="button secondary" disabled={busy || !!stale || !generation?.instructions} onClick={() => submit(s.project, jobId!, generation!.instructions!)}>Retry same request</button>{stale && <p>Undo scene changes to retry this guide. Status checks will continue.</p>}</>}</section>}
+            {job && <section className="job-status" aria-label="Generation status">{pending ? <ProgressStatus key={job.id} label={labels[job.status]} startedAt={job.createdAt} /> : <strong role="status">{labels[job.status]}</strong>}<small>Request {job.id.slice(0, 8)}</small>{job.error && <p className="inline-error">{job.error}</p>}</section>}
             {pending && <p className="output-note">You can return to the editor. Your saved request will still be here when you come back.</p>}
             {error && <p role="alert" className="inline-error">{error}</p>}
-            {connectionError ? <div className="output-attention" role="alert"><p>{connectionError}</p><button className="button secondary" onClick={() => setConnectionVersion(value => value + 1)}>Retry connection</button></div> : !capabilities && <p className="output-note" role="status">Checking output connection…</p>}
+            {connectionError ? <div className="output-attention" role="alert"><p>{connectionError}</p><button className="button secondary" onClick={() => setConnectionVersion(value => value + 1)}>Retry connection</button></div> : !capabilities && <ProgressStatus label="Checking output connection…" />}
           </section>
         </div>
         <section className="output-direction-panel" aria-label="Direction and references">

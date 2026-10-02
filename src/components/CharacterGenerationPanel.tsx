@@ -7,6 +7,7 @@ import { HUMANOID_DIMENSIONS, HUMANOID_ID, makeObject, uid, type Vec3 } from '..
 import { saveCurrentProject } from '../core/projectSession';
 import { studio, useStudio } from '../core/store';
 import ObjectModelPreview from './ObjectModelPreview';
+import ProgressStatus from './ProgressStatus';
 
 export default function CharacterGenerationPanel({ previewTarget }: { previewTarget: HTMLDivElement | null }) {
   const state = useStudio(), projectId = state.project.id, pendingKey = `composition-character-request:${projectId}`;
@@ -83,9 +84,9 @@ export default function CharacterGenerationPanel({ previewTarget }: { previewTar
     {capabilities && !capabilities.characters && <p className="panel-copy">Connect fal to generate characters.</p>}
     {pending && <button className="button secondary" disabled={blocked} onClick={() => void generate()}>Recover character request</button>}
     {jobs.length > 0 && <label className="field-label">Recent characters<select aria-label="Recent characters" value={selected} onChange={event => setSelected(event.target.value)}>{jobs.map(item => <option value={item.id} key={item.id}>{item.name} · {item.status}</option>)}</select></label>}
-    {job?.status === 'running' && <p role="status">{CHARACTER_STAGES[job.stage]}…</p>}
+    {job?.status === 'running' && <ProgressStatus key={job.id} label={`${CHARACTER_STAGES[job.stage]}…`} startedAt={job.createdAt} />}
     {job?.status === 'failed' && <><p role="alert" className="inline-error">{job.error}</p>{job.recoverable && <><button className="button secondary" disabled={blocked || !capabilities?.characters} onClick={() => void resume()}>Resume character request</button><p className="panel-copy">Continue the saved task without repeating completed generation steps.</p></>}{Object.keys(job.taskIds).length > 0 && <details><summary>Provider request IDs</summary>{Object.entries(job.taskIds).map(([stage, id]) => <p className="panel-copy" key={stage}>{stage}: {id}</p>)}</details>}</>}
     {job?.modelAssetId && <><button className="button primary" disabled={blocked || !size || state.project.objects.length >= 32} onClick={() => useCharacter(false)}>Add character to scene</button>{character && <button className="button secondary" disabled={blocked || !size} onClick={() => useCharacter(true)}>Use for {character.name}</button>}<p className="panel-copy">Replacing a character keeps its animation.</p><a className="button secondary" href={assetUrl(job.modelAssetId, true)} download>Download rigged GLB</a></>}
-    {busy && <p role="status">Saving character request…</p>}{error && <p role="alert" className="inline-error">{error}</p>}
+    {busy && job?.status !== 'running' && <ProgressStatus label="Saving character request…" />}{error && <p role="alert" className="inline-error">{error}</p>}
   </section>;
 }

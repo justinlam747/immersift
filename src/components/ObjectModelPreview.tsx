@@ -4,6 +4,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { createProp } from '../scene/prop';
 import { HUMANOID_DIMENSIONS, type SceneObject, type Vec3 } from '../core/project';
 import { createMannequin, type Mannequin } from '../scene/mannequin';
+import ProgressStatus from './ProgressStatus';
 
 type PreviewModel = Pick<SceneObject, 'kind' | 'modelAssetId' | 'geometry' | 'appearance'> & { dimensions?: Vec3 };
 const ignoreSize = () => {};
@@ -69,5 +70,5 @@ export default function ObjectModelPreview({ model, onSize = ignoreSize }: { mod
     return () => { disposed = true; frame.current = null; resize.disconnect(); controls.removeEventListener('change', render); controls.dispose(); prop.dispose(); renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove(); };
   }, [source, onSize]);
   useEffect(() => { frame.current?.(); }, [dimensions?.[0], dimensions?.[1], dimensions?.[2]]);
-  return <div className="object-model-preview"><div ref={host} />{status && <p role="status">{status}</p>}</div>;
+  return <div className="object-model-preview"><div ref={host} />{status && (status === 'Loading model...' ? <section className="model-preview-progress"><ProgressStatus key={source} label={status} /></section> : <p role="alert">{status}</p>)}</div>;
 }

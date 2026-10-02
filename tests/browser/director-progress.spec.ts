@@ -15,7 +15,7 @@ test('Director shows elapsed planning time and clears progress after a response'
   const progress = page.getByRole('region', { name: 'Director progress' });
   await expect(progress).toContainText('Planning your scene');
   await page.clock.fastForward(1000);
-  await expect(progress.locator('time')).not.toHaveText('0s');
+  await expect(progress.locator('time')).toHaveText('1s elapsed');
   await page.clock.fastForward(21000);
   await expect(progress).toContainText('taking longer than usual');
   release();

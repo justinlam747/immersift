@@ -3,6 +3,7 @@ import { api } from '../core/api';
 import { studio, useStudio } from '../core/store';
 import { MAX_SKYBOX_BYTES, type Skybox } from '../core/skybox';
 import { loadSkybox } from '../scene/skybox';
+import ProgressStatus from './ProgressStatus';
 
 export default function SkyboxPanel() {
   const { project, exporting } = useStudio();
@@ -39,6 +40,6 @@ export default function SkyboxPanel() {
         <label><input type="checkbox" checked={skybox.showFloor} onChange={event => update({ showFloor: event.target.checked })} />Show floor</label>
       </>}
     </fieldset>
-    {busy && <p role="status">Importing skybox…</p>}{error && <p role="alert" className="inline-error">{error}</p>}
+    {busy && <ProgressStatus label="Importing skybox…" />}{error && <p role="alert" className="inline-error">{error}</p>}
   </section>;
 }

@@ -3,6 +3,7 @@ import { Sparkles } from 'lucide-react';
 import { api } from '../core/api';
 import type { PromptTarget } from '../core/outputPrompts';
 import { studio, useStudio } from '../core/store';
+import ProgressStatus from './ProgressStatus';
 
 export default function OutputPromptField({ target, title, value, onChange, configured, disabled, optimizeDisabled = false, context = '', children, onBusyChange }: {
   target: PromptTarget; title: ReactNode; value: string; onChange: (value: string) => void;
@@ -39,6 +40,7 @@ export default function OutputPromptField({ target, title, value, onChange, conf
       <button className="output-prompt-optimize" aria-label={`${optimizedPrompt ? 'Reoptimize' : 'Optimize'} ${name} prompt`} disabled={disabled || optimizeDisabled || busy || !configured || !(value.trim() || context.trim())} onClick={() => void optimize()}><Sparkles size={14} />{busy ? 'Optimizing…' : optimizedPrompt ? 'Reoptimize' : 'Optimize'}</button>
     </div>
     {!configured && <p className="output-note">Connect Gemini on the server to optimize prompts.</p>}
+    {busy && <ProgressStatus label="Optimizing direction…" />}
     {error && <p className="inline-error" role="alert">{error}</p>}
   </div>;
 }

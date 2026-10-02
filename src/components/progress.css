@@ -1,0 +1,9 @@
+.progress-status { display: flex; align-items: flex-start; gap: 10px; min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--text); }
+.progress-status > svg { flex-shrink: 0; margin-top: 2px; color: var(--muted); }
+.progress-status-content { display: flex; flex-direction: column; gap: 5px; min-width: 0; flex: 1; }
+.progress-status-content > [role=status] { font-size: 11px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
+.progress-status-content > time { color: var(--muted); font-size: 10px; font-variant-numeric: tabular-nums; line-height: 1.5; }
+.director-progress > .progress-status { border: 0; padding: 0; background: transparent; }
+.object-model-preview > .model-preview-progress { position: absolute; inset: auto 12px 12px; }
+.output-uploads > .progress-status { grid-column: 1 / -1; }
+.job-status > .progress-status { flex: 1 1 100%; }
