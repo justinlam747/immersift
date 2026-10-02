@@ -1,7 +1,7 @@
 import EnvironmentPanel from './EnvironmentPanel';
 import { useEffect, useState } from 'react';
 import { Box, Camera, Image, Move3D, Plus, Rotate3D, Save, Trash2, X } from 'lucide-react';
-import { api, type SavedObject } from '../core/api';
+import { api, assetUrl, type SavedObject } from '../core/api';
 import { studio, useStudio } from '../core/store';
 import { CAMERA_ID, hasPrimaryCharacter, sample, type Vec3 } from '../core/project';
 import { objectFromSpec } from '../core/proposals';
@@ -29,6 +29,7 @@ export default function ObjectsPanel({ onClose }: { onClose: () => void }) {
   const blocked = s.exporting || s.phoneControl || !!s.preview;
   const full = s.project.objects.length >= 32;
   const previewModel = section === 'scene' ? object : section === 'library' ? saved?.object : undefined;
+  const environmentPreview = (s.preview ?? s.project).environment;
   const animated = s.project.tracks.some(track => track.objectId === s.objectId) || s.project.clips?.some(clip => clip.objectId === s.objectId);
   function changeSection(value: Section) {
     setSection(value); setVisited(items => items.includes(value) ? items : [...items, value]); setError('');
@@ -52,7 +53,7 @@ export default function ObjectsPanel({ onClose }: { onClose: () => void }) {
         {previewModel && <ObjectModelPreview model={{ ...previewModel, dimensions: previewModel.dimensions.map((value, axis) => value * (previewModel.scale?.[axis] ?? 1)) as Vec3 }} />}
         {section === 'scene' && !object && <div className="objects-preview-empty">{camera ? <Camera size={28} /> : <Box size={28} />}<span>{camera ? 'Camera · 16:9' : 'Select or add an object'}</span></div>}
         {section === 'library' && !saved && <div className="objects-preview-empty"><Box size={28} /><span>Your saved objects appear here</span></div>}
-        {section === 'environment' && <div className="objects-preview-empty"><Image size={28} /><span>{s.project.skybox ? 'View your panorama in the scene' : 'Scene environment'}</span></div>}
+        {section === 'environment' && (environmentPreview?.thumbnailAssetId ? <img className="environment-preview-image" src={assetUrl(environmentPreview.thumbnailAssetId)} alt={environmentPreview.name} /> : <div className="objects-preview-empty"><Image size={28} /><span>{s.project.skybox ? 'View your panorama in the scene' : 'Your environment preview appears here'}</span></div>)}
       </div>
     </section>
     <label className="field-label objects-section-select"><span className="sr-only">Objects section</span><select aria-label="Objects section" value={section} onChange={event => changeSection(event.target.value as Section)}>{Object.entries(sections).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>

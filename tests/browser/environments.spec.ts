@@ -26,6 +26,7 @@ test('builds, previews, films, saves and reuses a Gaussian filming set', async (
   await page.getByRole('button', { name: 'Preview set', exact: true }).click();
   await expect(page.locator('.skybox-status')).toHaveCount(0);
   expect((await project()).environment).toBeUndefined();
+  await page.getByText('Edit transforms', { exact: true }).click();
   await page.getByLabel('Environment position X').fill('0.2');
   await page.getByLabel('Workbench position X').fill('2.4');
   await page.getByRole('button', { name: 'End preview', exact: true }).click();
@@ -60,9 +61,14 @@ test('builds, previews, films, saves and reuses a Gaussian filming set', async (
   expect([guide.width, guide.height]).toEqual([1280, 720]);
   await page.getByLabel('Set name', { exact: true }).fill('Workshop template');
   await page.getByRole('button', { name: 'Save current set', exact: true }).click();
+  await expect(page.locator('.saved-set')).toContainText('Workshop template');
+  await page.getByRole('region', { name: 'Object preview', exact: true }).scrollIntoViewIfNeeded();
+  await page.locator('.objects-content').evaluate(element => { element.scrollTop = 0; });
+  await page.screenshot({ path: 'test-results/environment-panel-desktop.png' });
   await page.getByRole('button', { name: 'Create shot', exact: true }).click();
   await expect.poll(async () => (await project()).id).not.toBe(original.id);
   const shot = await project(); expect(shot.environment.assetId).toBe(original.environment.assetId); expect(shot.objects[0].id).not.toBe(original.objects[0].id); expect(shot.tracks).toEqual([]);
+  await page.getByText('Edit transforms', { exact: true }).click();
   await page.getByLabel('Environment scale').fill('1.2');
   await page.evaluate(async () => { const s = '/src/core/store.ts'; (await import(s)).studio.undo(); });
   expect((await project()).environment.scale).toBe(1);
@@ -72,6 +78,10 @@ test('builds, previews, films, saves and reuses a Gaussian filming set', async (
   await page.screenshot({ path: 'test-results/environment-set.png' });
   await page.getByRole('button', { name: 'Objects', exact: true }).click();
   await page.getByLabel('Objects section', { exact: true }).selectOption('environment');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('region', { name: 'Object preview', exact: true }).scrollIntoViewIfNeeded();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: 'test-results/environment-panel-mobile.png' });
   await page.getByRole('button', { name: 'Remove environment', exact: true }).click();
   await expect.poll(pixelRatio).toBe(2);
   expect(errors).toEqual([]);

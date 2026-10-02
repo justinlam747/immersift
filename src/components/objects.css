@@ -44,9 +44,29 @@
   .objects-content { overflow: visible; flex: 0 0 auto; padding-bottom: 0; }
 }
 
-.environment-panel { display: grid; gap: 14px; }
-.environment-panel textarea { width: 100%; resize: vertical; }
-.set-thumbnail { width: 100%; max-height: 150px; object-fit: cover; border-radius: 10px; }
-.environment-transform { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-.environment-transform input { width: 100%; }
-.saved-set { display: grid; gap: 8px; padding: 12px 0; border-top: 1px solid var(--line); }
+.environment-panel { display: grid; gap: 20px; }
+.environment-panel h3 { margin: 0; font-size: 12px; font-weight: 650; letter-spacing: -.2px; }
+.environment-section-heading { display: grid; gap: 8px; }
+.environment-panel textarea { width: 100%; min-height: 112px; resize: vertical; border: 1px solid var(--line); border-radius: 12px; color: var(--text); font: inherit; }
+.environment-panel textarea:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.environment-panel .skybox-controls { gap: 18px; min-width: 0; }
+.environment-panel .skybox-controls > .field-label { flex-direction: column; align-items: stretch; gap: 8px; }
+.environment-panel .panel-copy a { color: var(--muted); text-underline-offset: 3px; }
+.environment-panel input[type=file] { width: 100%; overflow: hidden; color: var(--muted); border: 1px solid var(--line); border-radius: 12px; }
+.environment-panel input[type=file]::file-selector-button { margin-right: 8px; padding: 6px 8px; border: 0; border-radius: 8px; color: var(--text); background: var(--raised); font: inherit; cursor: pointer; }
+.environment-preview-image { display: block; width: 100%; height: 100%; object-fit: cover; }
+.environment-reference { display: grid; gap: 10px; }
+.set-thumbnail { display: block; width: 100%; aspect-ratio: 16 / 9; max-height: 150px; object-fit: cover; border-radius: 12px; }
+.environment-transform { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.environment-panel .skybox-controls label:not(.field-label) { display: grid; gap: 8px; color: var(--muted); font-size: 10px; }
+.environment-panel .skybox-controls input:not([type=file]) { width: 100%; min-height: 40px; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--text); font-size: 11px; }
+.environment-panel .environment-current, .environment-panel .environment-library { padding-top: 20px; border-top: 1px solid var(--line); }
+.environment-adjustments { border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+.environment-adjustments summary { cursor: pointer; font-size: 11px; font-weight: 600; }
+.environment-adjustments summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 4px; }
+.environment-adjustments[open] > .skybox-controls { margin-top: 18px; }
+.environment-panel .director-proposal { padding: 14px; border: 1px solid var(--line); border-radius: 18px; background: var(--bg); font-size: 11px; line-height: 1.65; }
+.environment-panel .panel-actions { flex-wrap: wrap; }
+.saved-set { display: grid; gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 18px; background: var(--panel); }
+.saved-set > span { font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+.objects-content .skybox-panel { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--line); }
