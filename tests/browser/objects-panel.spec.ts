@@ -31,7 +31,8 @@ for (const mobile of [false, true]) test(`objects sidebar previews, edits, saves
   await page.getByRole('spinbutton', { name: 'position X', exact: true }).fill('3');
   await page.getByRole('spinbutton', { name: 'position X', exact: true }).press('Enter');
   const before = await project(page);
-  expect(before.tracks.some((track: { objectId: string }) => track.objectId === before.objects.at(-1).id)).toBe(true);
+  expect(before.tracks.some((track: { objectId: string }) => track.objectId === before.objects.at(-1).id)).toBe(false);
+  expect(before.objects.at(-1).globalPosition).toEqual([1.5, 0, 0]);
   await page.getByRole('button', { name: 'Objects', exact: true }).click();
   await panel.getByRole('button', { name: 'Remove object', exact: true }).click();
   expect((await project(page)).objects).toHaveLength(1);

@@ -83,7 +83,7 @@ export default function ValueTimeline() {
     </div>
     <div className="value-property-bar">
       {!clip && <TimelineObjectSelect />}
-      <select aria-label="Graph property" value={`${s.selected}:${s.channel}`} onChange={event => { const [target, channel] = event.target.value.split(':'); studio.select(target, channel as Channel); }}>
+      <select aria-label="Graph property" value={`${s.selected}:${s.channel}`} onChange={event => { const [target, channel] = event.target.value.split(':'); studio.select(target, channel as Channel, 'keyframe'); }}>
         {properties.map(property => <option key={`${property.target}:${property.channel}`} value={`${property.target}:${property.channel}`}>{property.target === 'model' ? '' : `${BONES.find(bone => bone.id === property.target)?.name ?? property.target} · `}{property.channel[0].toUpperCase() + property.channel.slice(1)}</option>)}
       </select>
       <div className="value-axes" aria-label="Value axis">{(['X', 'Y', 'Z'] as const).map((label, i) => <button key={label} aria-label={`${label} value axis`} aria-pressed={axis === i} onClick={() => setAxis(i as Axis)}>{label}</button>)}</div>

@@ -209,7 +209,7 @@ export default function Viewport({ active = true }: { active?: boolean }) {
       if (s.channel === 'scale' && selectedObject?.kind === 'humanoid') value = value.map((v, i) => v / (selectedObject.dimensions[i] / HUMANOID_DIMENSIONS[i])) as Vec3;
       if (s.channel === 'scale') value.forEach((v, i) => value[i] = Math.max(.05, Math.min(10, v)));
       const route = refinementBase ? refineRotationPath(refinementBase, value) : rotationPath;
-      studio.setValue(value, s.channel === 'rotation' ? route ?? undefined : undefined);
+      studio.setTransformValue(value, s.channel === 'rotation' ? route ?? undefined : undefined, true);
     });
     const ray = new THREE.Raycaster(), pointer = new THREE.Vector2(), start = new THREE.Vector2();
     let holding = false, piloting = false, previewPanning = false;

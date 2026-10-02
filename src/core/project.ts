@@ -35,6 +35,9 @@ export interface SceneObject {
   appearance?: HumanoidAppearance;
   geometry?: PropGeometry;
   modelAssetId?: string;
+  // Global translation shared by the static pose and all position animation.
+  // Older scenes omit this layer and retain their original world coordinates.
+  globalPosition?: Vec3;
 }
 export interface ImageRequest { id: string; prompt: string; guideAssetId?: string; count?: number; paired?: boolean; referenceAssetIds?: string[] }
 export interface Generation {
@@ -171,8 +174,24 @@ export function sample(project: Project, target: string, channel: Channel, time:
   const cameraValue = objectId === CAMERA_ID && channel !== 'scale' ? project.camera?.[channel] : undefined;
   const fallback = cameraValue ?? (channel === 'rotation' ? object?.pose?.[target] : undefined) ?? (target === 'model' && object ? object[channel] : defaultValue(target, channel));
   const clip = clipAt(project, time, objectId);
-  return sampleTrack((clip?.tracks ?? project.tracks).find(t => t.objectId === objectId && t.target === target && t.channel === channel),
+  const value = sampleTrack((clip?.tracks ?? project.tracks).find(t => t.objectId === objectId && t.target === target && t.channel === channel),
     clip ? clipSourceTime(clip, time) : motionTime(project, time, objectId), fallback);
+  return target === 'model' && channel === 'position' && object?.globalPosition
+    ? value.map((v, axis) => v + object.globalPosition![axis]) as Vec3 : value;
+}
+export function objectPosition(object: SceneObject): Vec3 {
+  return object.position.map((v, axis) => v + (object.globalPosition?.[axis] ?? 0)) as Vec3;
+}
+export function relativePosition(project: Project, objectId: string, value: Vec3): Vec3 {
+  const offset = project.objects.find(object => object.id === objectId)?.globalPosition;
+  return value.map((v, axis) => v - (offset?.[axis] ?? 0)) as Vec3;
+}
+export function translateObject(project: Project, objectId: string, delta: Vec3): Project {
+  const object = project.objects.find(value => value.id === objectId && !value.hidden);
+  if (!object || !validVec(delta)) throw new Error('Select a visible object and a valid position.');
+  const globalPosition = delta.map((v, axis) => v + (object.globalPosition?.[axis] ?? 0)) as Vec3;
+  if (!validVec(globalPosition)) throw new Error('Invalid global position.');
+  return { ...project, objects: project.objects.map(value => value.id === objectId ? { ...value, globalPosition } : value) };
 }
 // Between blocks, hold the previous end pose. Motion only advances inside a block.
 export function clipAt(project: Project, time: number, objectId: string) {
@@ -306,6 +325,7 @@ export function validateProject(input: unknown): Project {
     if (!o || !validId(o.id) || o.id === CAMERA_ID || objects.has(o.id) || !['humanoid', 'box'].includes(o.kind) ||
       (o.kind === 'box' && o.id === HUMANOID_ID) || typeof o.name !== 'string' || !o.name.trim() || o.name.length > 120 ||
       !validVec(o.dimensions, .05, 20) || !validVec(o.position) || !validVec(o.rotation) || !validVec(o.scale, .05, 10) ||
+      (o.globalPosition !== undefined && !validVec(o.globalPosition)) ||
       !Array.isArray(o.referenceAssetIds) || o.referenceAssetIds.length > 9 || !o.referenceAssetIds.every(validId) ||
       (o.hidden !== undefined && typeof o.hidden !== 'boolean') ||
       (o.appearance !== undefined && (!humanoidAppearanceSchema.safeParse(o.appearance).success || o.kind !== 'humanoid'))) throw new Error('Invalid scene object.');

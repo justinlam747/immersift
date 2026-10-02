@@ -7,7 +7,7 @@ export function staticSet(project: Project, name: string): Project {
     skybox: project.skybox ? structuredClone(project.skybox) : undefined,
     objects: project.objects.map(object => ({ ...structuredClone(object), id: uid(),
       ...(object.kind === 'humanoid' ? { pose: Object.fromEntries(BONES.map(bone => [bone.id, sample(project, bone.id, 'rotation', 0, object.id)])) } : {}),
-      position: sample(project, 'model', 'position', 0, object.id), rotation: sample(project, 'model', 'rotation', 0, object.id), scale: sample(project, 'model', 'scale', 0, object.id) })),
+      globalPosition: undefined, position: sample(project, 'model', 'position', 0, object.id), rotation: sample(project, 'model', 'rotation', 0, object.id), scale: sample(project, 'model', 'scale', 0, object.id) })),
     tracks: [], ...(project.camera ? { camera: { position: sample(project, 'model', 'position', 0, CAMERA_ID), rotation: sample(project, 'model', 'rotation', 0, CAMERA_ID) } } : {}),
   });
 }

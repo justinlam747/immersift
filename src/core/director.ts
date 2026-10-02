@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { environmentRequestSchema, environmentSchema, type Environment } from './environment';
 import { Vector3 } from 'three';
-import { BONES, CAMERA_ID, HUMANOID_ID, HUMANOID_DIMENSIONS, clipAt, clipSourceTime, motionTime, fromQuaternion, toQuaternion, unwrapRotation, makeCamera, sample, uid, validateProject, type AnimationAsset, type Project, type Vec3 } from './project';
+import { BONES, CAMERA_ID, HUMANOID_ID, HUMANOID_DIMENSIONS, clipAt, clipSourceTime, motionTime, fromQuaternion, toQuaternion, unwrapRotation, makeCamera, relativePosition, sample, uid, validateProject, type AnimationAsset, type Project, type Vec3 } from './project';
 import { applyProposal, objectFromSpec, objectSpecSchema, sceneSignature } from './proposals';
 import { clipProject, insertClip, replaceClipTracks, transformClip, validateAnimation } from './clips';
 import { propGeometrySchema } from './propGeometry';
@@ -178,10 +178,10 @@ export function prepareDirectorActions(project: Project, actions: DirectorAction
       }
       let asset: AnimationAsset;
       if (action.kind === 'animate') {
-        asset = validateAnimation({ id: uid(), name: action.name, kind, source: 'ai', duration: action.duration, tracks: action.tracks.map(t => ({ ...t, objectId, keys: t.keys.map(k => ({ ...k, id: uid() })) })) });
+        asset = validateAnimation({ id: uid(), name: action.name, kind, source: 'ai', duration: action.duration, tracks: action.tracks.map(t => ({ ...t, objectId, keys: t.keys.map(k => ({ ...k, id: uid(), value: t.target === 'model' && t.channel === 'position' ? relativePosition(next, objectId, k.value) : k.value })) })) });
       } else if (animations[String(index)]) asset = validateAnimation(animations[String(index)]);
       else if (allowPending) asset = { id: `pending-${index}`, name: action.prompt.slice(0, 120), kind: 'humanoid', source: 'ai', duration: action.duration,
-        tracks: [{ objectId, target: 'model', channel: 'position', keys: [0, action.duration].map(time => ({ id: uid(), time, value: sample(next, 'model', 'position', action.start, objectId), ease: 'linear' })) }] };
+        tracks: [{ objectId, target: 'model', channel: 'position', keys: [0, action.duration].map(time => ({ id: uid(), time, value: relativePosition(next, objectId, sample(next, 'model', 'position', action.start, objectId)), ease: 'linear' })) }] };
       else throw new Error('The generated motion is not ready yet.');
       next = insertClip(next, asset, objectId, action.start);
     }
@@ -197,7 +197,7 @@ export function rebaseMotion(asset: AnimationAsset, project: Project, start: num
   const delta = toQuaternion(anchorRotation).multiply(toQuaternion(rotation?.keys[0]?.value ?? [0, 0, 0]).invert());
   const track = motion.tracks.find(t => t.target === 'model' && t.channel === 'position');
   if (track?.keys.length) {
-    const origin = track.keys[0].value, anchor = sample(project, 'model', 'position', start, objectId);
+    const origin = track.keys[0].value, anchor = relativePosition(project, objectId, sample(project, 'model', 'position', start, objectId));
     track.keys = track.keys.map(key => ({ ...key, value: new Vector3(...key.value).sub(new Vector3(...origin)).applyQuaternion(delta).add(new Vector3(...anchor)).toArray() as Vec3 }));
   }
   let previous = anchorRotation;

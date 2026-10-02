@@ -16,7 +16,7 @@ function Lane({ target, channel, label, track, duration, offset }: { target: str
   const selected = s.selected === target && s.channel === channel;
   function down(event: React.PointerEvent, key: Keyframe) {
     event.stopPropagation(); event.preventDefault();
-    studio.select(target, channel); studio.seek(key.time + offset); studio.patch({ selectedKey: key.id });
+    studio.select(target, channel, 'keyframe'); studio.seek(key.time + offset); studio.patch({ selectedKey: key.id });
     drag.current = { id: key.id, x: event.clientX, time: key.time, width: rail.current!.getBoundingClientRect().width, active: false };
     event.currentTarget.setPointerCapture(event.pointerId);
   }
@@ -28,18 +28,18 @@ function Lane({ target, channel, label, track, duration, offset }: { target: str
   }
   function up() { if (drag.current?.active) studio.end(); drag.current = null; }
   return <div className={`timeline-lane ${selected ? 'lane-selected' : ''}`}>
-    <button className="lane-label" onClick={() => studio.select(target, channel)}><span className={`track-dot ${channel}`} /><span>{label}</span><span className="lane-count">{track?.keys.length || <span className="muted">&mdash;</span>}</span></button>
+    <button className="lane-label" onClick={() => studio.select(target, channel, 'keyframe')}><span className={`track-dot ${channel}`} /><span>{label}</span><span className="lane-count">{track?.keys.length || <span className="muted">&mdash;</span>}</span></button>
     <div ref={rail} className="lane-rail" onPointerDown={event => {
       if (event.target !== event.currentTarget) return;
-      const rect = event.currentTarget.getBoundingClientRect(); studio.select(target, channel); studio.seek(offset + (event.clientX - rect.left) / rect.width * duration);
+      const rect = event.currentTarget.getBoundingClientRect(); studio.select(target, channel, 'keyframe'); studio.seek(offset + (event.clientX - rect.left) / rect.width * duration);
     }}>
       <div className="lane-line" />
       {track?.keys.map(key => <button key={key.id} className={`keyframe ${s.selectedKey === key.id ? 'key-selected' : ''}`} style={{ left: `${key.time / duration * 100}%` }}
         aria-label={`${label} key at ${key.time.toFixed(2)} seconds`} title={`${key.time.toFixed(2)}s / ${key.ease}. Drag to retime.`}
         onPointerDown={e => down(e, key)} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up}
         onKeyDown={e => {
-          if (e.key === 'Enter') { e.preventDefault(); studio.select(target, channel); studio.seek(key.time + offset); studio.patch({ selectedKey: key.id }); }
-          if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); studio.select(target, channel); studio.seek(key.time + offset); studio.moveKey(key.id, offset + key.time + (e.key === 'ArrowRight' ? 1 : -1) / 30); }
+          if (e.key === 'Enter') { e.preventDefault(); studio.select(target, channel, 'keyframe'); studio.seek(key.time + offset); studio.patch({ selectedKey: key.id }); }
+          if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); studio.select(target, channel, 'keyframe'); studio.seek(key.time + offset); studio.moveKey(key.id, offset + key.time + (e.key === 'ArrowRight' ? 1 : -1) / 30); }
         }}><Diamond size={11} fill="currentColor" /></button>)}
     </div>
   </div>;
@@ -57,7 +57,7 @@ export default function Timeline({ collapsed = false, onOpenKeys }: { collapsed?
     keys: track.keys.map(key => ({ ...key, time: clipSceneTime(clip, key.time) - clip.start })).filter(key => key.time >= -1e-8 && key.time <= duration + 1e-8) }))
     : s.project.tracks.map(track => ({ ...track, keys: track.keys.map(key => ({ ...key, time: motionSceneTime(s.project, key.time, track.objectId) })) })), [s.project, clip, duration, graphMode]);
   if (collapsed) return null;
-  if (showBlocks) return <AnimationTimeline onManual={() => setView('keys')} />;
+  if (showBlocks) return <AnimationTimeline onManual={() => { studio.patch({ positionMode: 'keyframe' }); setView('keys'); }} />;
   const selectedBone = s.selected === 'model' ? 'chest' : s.selected;
   const boneName = BONES.find(b => b.id === selectedBone)?.name ?? 'Chest';
   const lanes: { target: string; channel: Channel; label: string }[] = clip ? tracks.map(track => ({ target: track.target, channel: track.channel,
@@ -70,7 +70,7 @@ export default function Timeline({ collapsed = false, onOpenKeys }: { collapsed?
   const selectedKey = tracks.flatMap(t => t.keys).find(k => k.id === s.selectedKey);
   const keyTimes = [...new Set(tracks.filter(t => t.objectId === s.objectId && t.target === s.selected && t.channel === s.channel).flatMap(t => t.keys.map(k => k.time)))].sort((a, b) => a - b);
   return <section className={`timeline${clip ? ' clip-keyframe-editor' : ''}${graphMode ? ' velocity-timeline' : ''}`} aria-label={clip ? `${clip.name} keyframes` : s.objectId === CAMERA_ID ? 'Camera animation timeline' : 'Model animation timeline'} style={{ '--timeline-duration': duration } as CSSProperties}>
-    <div className="clip-breadcrumb"><button onClick={() => { studio.patch({ editingClip: null, selectedKey: null, selectedVelocityKey: null, timelineMode: 'keys', selectionActive: false }); setView('blocks'); }}><ArrowLeft size={14} />All blocks</button><strong>{clip?.name ?? 'Manual keyframes'}</strong><span>{clip ? 'Edits affect this block only' : 'Scene keys'}</span></div>
+    <div className="clip-breadcrumb"><button onClick={() => { studio.patch({ editingClip: null, positionMode: 'global', selectedKey: null, selectedVelocityKey: null, timelineMode: 'keys', selectionActive: false }); setView('blocks'); }}><ArrowLeft size={14} />All blocks</button><strong>{clip?.name ?? 'Manual keyframes'}</strong><span>{clip ? 'Edits affect this block only' : 'Scene keys'}</span></div>
     {s.timelineMode === 'value' ? <ValueTimeline /> : s.timelineMode === 'velocity' ? <VelocityTimeline /> : <><div className="timeline-toolbar">
       <TimelineTransport keyTimes={keyTimes} duration={duration} offset={offset} />
       <div className="timeline-actions"><button className="button key-button" aria-label="Add key" title="Add key" onClick={studio.addKey} disabled={(!s.project.camera && !s.project.objects.some(o => !o.hidden)) || s.playing}><Plus size={15} /><span>Add key</span></button></div>

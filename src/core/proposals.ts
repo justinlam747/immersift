@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { humanoidAppearanceSchema } from './humanoidAppearance';
 import { propGeometrySchema } from './propGeometry';
-import { BONES, HUMANOID_ID, makeObject, sample, uid, validateProject, type Project, type SceneObject, type Track, type Vec3 } from './project';
+import { BONES, HUMANOID_ID, makeObject, relativePosition, sample, uid, validateProject, type Project, type SceneObject, type Track, type Vec3 } from './project';
 
 const vector = z.tuple([z.number().finite().min(-10000).max(10000), z.number().finite().min(-10000).max(10000), z.number().finite().min(-10000).max(10000)]);
 const dimensions = z.tuple([z.number().min(.05).max(20), z.number().min(.05).max(20), z.number().min(.05).max(20)]);
@@ -68,7 +68,7 @@ export function applyProposal(project: Project, proposal: Proposal): Project {
     }
   }
   if (content.kind === 'movement') {
-    const replacements: Track[] = content.tracks.map(t => ({ ...t, keys: t.keys.map(k => ({ ...k, id: uid() })) }));
+    const replacements: Track[] = content.tracks.map(t => ({ ...t, keys: t.keys.map(k => ({ ...k, id: uid(), value: t.target === 'model' && t.channel === 'position' ? relativePosition(next, t.objectId, k.value) : k.value })) }));
     // Validate replacements together before merging; duplicates must never silently overwrite each other.
     validateProject({ ...next, tracks: replacements });
     next.tracks = next.tracks.filter(t => !replacements.some(r => r.objectId === t.objectId && r.target === t.target && r.channel === t.channel)).concat(replacements);

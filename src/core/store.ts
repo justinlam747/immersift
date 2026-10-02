@@ -7,6 +7,7 @@ import { editTransformKey } from './keyEditing';
 import { clipPreview, clipProject, insertClip, replaceClipTracks, splitClip, transformClip } from './clips';
 import { MAX_SPEED, velocityAt, velocityTime, type VelocityKey } from './velocity';
 import { type Axis, type HandleSide, type Influences } from './valueGraph';
+import { objectPosition, translateObject } from './project';
 
 const STORAGE = 'take-one-scene-v1';
 function restore(): Project | undefined { try { const raw = localStorage.getItem(STORAGE); return raw ? parseProject(raw) : undefined; } catch { return undefined; } }
@@ -19,6 +20,7 @@ export interface EditorState {
   phoneControl: boolean;
   directorPlacement: Vec3 | null; directorPreviewPlacement: Vec3 | null; directorPicking: boolean;
   timelineMode: 'keys' | 'velocity' | 'value'; selectedVelocityKey: string | null;
+  positionMode: 'global' | 'keyframe';
 }
 const draft = restore();
 let hasDraft = !!draft;
@@ -30,6 +32,7 @@ let state: EditorState = {
   selectedClip: null, editingClip: null, phoneControl: false,
   directorPlacement: null, directorPreviewPlacement: null, directorPicking: false,
   timelineMode: 'keys', selectedVelocityKey: null,
+  positionMode: 'global',
 };
 const listeners = new Set<() => void>();
 const past: Project[] = [], future: Project[] = [];
@@ -169,7 +172,7 @@ export const studio = {
     const project = validateProject(input);
     directorStage = undefined; past.length = 0; future.length = 0; transaction = null; hasDraft = true;
     emit({ project, preview: null, playing: false, time: 0, objectId: primaryTarget(project), selected: 'model',
-      channel: 'position', mode: 'translate', space: 'world', selectedKey: null, selectedClip: null, editingClip: null,
+      channel: 'position', mode: 'translate', space: 'world', selectedKey: null, selectedClip: null, editingClip: null, positionMode: 'global',
       selectionActive: false, camera: 'orbit', undoCount: 0, redoCount: 0, directorPlacement: null, directorPicking: false, status: 'Project opened.' });
     emit({ timelineMode: 'keys', selectedVelocityKey: null });
     flushPersistence();
@@ -209,7 +212,7 @@ export const studio = {
     const t = state.time + Math.min(delta, .1), end = start + duration;
     emit({ time: t >= end ? (state.loop ? start + (t - start) % duration : end) : t, playing: t >= end ? state.loop : true });
   },
-  select: (selected: string, channel?: Channel) => emit({ selected, selectionActive: true, channel: channel ?? (selected === 'model' ? state.channel : 'rotation'),
+  select: (selected: string, channel?: Channel, positionMode: EditorState['positionMode'] = 'global') => emit({ selected, positionMode, selectionActive: true, channel: channel ?? (selected === 'model' ? state.channel : 'rotation'),
     mode: selected === 'model' ? (channel === 'rotation' ? 'rotate' : channel === 'scale' ? 'scale' : 'translate') : 'rotate', selectedKey: null, playing: false }),
   setMode: (mode: EditorState['mode']) => {
     if (state.objectId === CAMERA_ID && mode === 'scale') return;
@@ -222,6 +225,19 @@ export const studio = {
     editKeys((project, time, baseline) => editTransformKey(project, { objectId: state.objectId, target: state.selected, channel: state.channel,
       time, value, rotationPath, gestureStart: baseline }), `Key saved at ${keyTime.toFixed(2)}s. Undo is available.`);
     emit({ time: keyTime });
+  },
+  setTransformValue: (value: Vec3, rotationPath?: Vec3[], fromGizmo = false) => {
+    const object = state.project.objects.find(value => value.id === state.objectId && !value.hidden);
+    if (object && state.selected === 'model' && state.channel === 'position') {
+      if (state.positionMode === 'global') {
+        if (state.exporting || state.phoneControl || state.preview) return;
+        const origin = fromGizmo ? sample(clipPreview(state.project, state.editingClip), 'model', 'position', state.time, object.id) : objectPosition(object);
+        tryClipEdit(() => translateObject(state.project, object.id, value.map((v, axis) => v - origin[axis]) as Vec3), 'Object moved. Its entire animation moves with it.');
+        return;
+      }
+      if (!fromGizmo) value = value.map((v, axis) => v + (object.globalPosition?.[axis] ?? 0)) as Vec3;
+    }
+    studio.setValue(value, rotationPath);
   },
   addKey: () => studio.setValue(sample(clipPreview(state.project, state.editingClip), state.selected, state.channel, state.time, state.objectId)),
   moveKey: (id: string, time: number) => {
@@ -236,8 +252,8 @@ export const studio = {
     const key = track?.keys.find(k => k.id === id);
     if (!key) return false;
     const time = snapTime(clip ? clipSceneTime(clip, key.time) : motionSceneTime(state.project, key.time, state.objectId), state.project.duration);
-    if (state.selectedKey !== id || state.selectedVelocityKey !== null || state.playing || state.time !== time) {
-      emit({ selectedKey: id, selectedVelocityKey: null, playing: false, time });
+    if (state.selectedKey !== id || state.selectedVelocityKey !== null || state.positionMode !== 'keyframe' || state.playing || state.time !== time) {
+      emit({ selectedKey: id, selectedVelocityKey: null, positionMode: 'keyframe', playing: false, time });
     }
     return true;
   },
@@ -334,7 +350,7 @@ export const studio = {
   clear: () => { commit({ ...state.project, tracks: [], clips: [], velocities: undefined, demo: false }, 'All motion cleared. The character is now in its static rest pose.'); emit({ time: 0 }); },
   selectClip: (id: string, edit = false) => {
     const clip = state.project.clips?.find(value => value.id === id); if (!clip) return;
-    emit({ selectedClip: id, editingClip: edit ? id : null, selectedKey: null, selectedVelocityKey: null, objectId: clip.objectId, selected: 'model', channel: 'position', mode: 'translate',
+    emit({ selectedClip: id, editingClip: edit ? id : null, positionMode: edit ? 'keyframe' : 'global', selectedKey: null, selectedVelocityKey: null, objectId: clip.objectId, selected: 'model', channel: 'position', mode: 'translate',
       time: Math.max(clip.start, Math.min(clip.start + clip.duration, state.time)), playing: false, selectionActive: false });
   },
   addAnimation: (asset: AnimationAsset, start?: number) => {
@@ -430,7 +446,7 @@ export const studio = {
     if (duration < highest) { emit({ status: `Move or delete keys after ${duration}s before shortening the timeline.` }); return; }
     commit({ ...state.project, duration, velocities: state.project.velocities?.map(track => ({ ...track, duration: track.duration ?? state.project.duration })) }); emit({ time: Math.min(state.time, duration) });
   },
-  import: (raw: string) => { const project = parseProject(raw); commit(project, 'Scene loaded.'); emit({ time: 0, objectId: primaryTarget(project), selectionActive: false, selected: 'model', channel: 'position', mode: 'translate' }); },
+  import: (raw: string) => { const project = parseProject(raw); commit(project, 'Scene loaded.'); emit({ time: 0, positionMode: 'global', objectId: primaryTarget(project), selectionActive: false, selected: 'model', channel: 'position', mode: 'translate' }); },
   undo: () => {
     const snapshot = past.pop(); if (!snapshot) return; const project = restoreHistory(snapshot);
     future.push(state.project); emit({ project, preview: null, playing: false, time: Math.min(state.time, project.duration), selectedKey: null, selectedVelocityKey: null, undoCount: past.length, redoCount: future.length, status: 'Change undone.' }); persist();

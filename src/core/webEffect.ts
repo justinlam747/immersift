@@ -7,5 +7,6 @@ export function sampleWebEffect(project: Project, time: number): WebEffect | nul
   if (!hasCharacter(project) || !clip?.web || time > clip.start + clip.duration) return null;
   const sourceTime = clipSourceTime(clip, time);
   if (sourceTime < clip.web.start || sourceTime > clip.web.end) return null;
-  return { anchor: clip.web.anchor, progress: clip.web.start > 0 ? Math.min(1, (sourceTime - clip.web.start) / .15) : 1 };
+  const globalPosition = project.objects.find(object => object.id === HUMANOID_ID)?.globalPosition;
+  return { anchor: clip.web.anchor.map((v, axis) => v + (globalPosition?.[axis] ?? 0)) as Vec3, progress: clip.web.start > 0 ? Math.min(1, (sourceTime - clip.web.start) / .15) : 1 };
 }

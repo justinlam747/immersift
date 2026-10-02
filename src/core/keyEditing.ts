@@ -1,4 +1,4 @@
-import { putKey, snapTime, type Channel, type Project, type Vec3 } from './project';
+import { putKey, relativePosition, snapTime, type Channel, type Project, type Vec3 } from './project';
 import { refineRotationPath, simplifyRotationPath } from './rotationPath';
 
 interface KeyEdit {
@@ -14,7 +14,8 @@ export function editTransformKey(project: Project, edit: KeyEdit): Project {
   const currentKey = project.tracks.find(matches)?.keys.find(k => Math.abs(k.time - time) < 1 / 60);
   const incoming = channel === 'rotation' && !rotationPath && currentKey?.rotationPath
     ? simplifyRotationPath(refineRotationPath(currentKey.rotationPath, value)) : rotationPath;
-  let next = putKey(project, target, channel, time, value, currentKey?.ease ?? 'smooth', incoming, objectId);
+  const localValue = target === 'model' && channel === 'position' ? relativePosition(project, objectId, value) : value;
+  let next = putKey(project, target, channel, time, localValue, currentKey?.ease ?? 'smooth', incoming, objectId);
   if (channel === 'rotation') {
     const baseline = (gestureStart ?? project).tracks.find(matches);
     const index = baseline?.keys.findIndex(k => Math.abs(k.time - time) < 1 / 60) ?? -1;

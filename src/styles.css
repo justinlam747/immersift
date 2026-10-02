@@ -314,6 +314,9 @@ kbd { font: inherit; font-size: 11px; padding: 3px 6px; border: 1px solid var(--
 .panel-tabs button { flex: 1; min-height: 38px; border-radius: 9px; font-size: 11px; }
 .panel-tabs button[aria-selected=true] { background: var(--text); color: var(--panel); }
 .field-label { display: flex; flex-direction: column; gap: 8px; font-size: 11px; color: var(--muted); }
+.position-edit-scope { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; font-size: 10px; color: var(--muted); }
+.position-edit-scope button { min-height: 32px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 12px; color: var(--text); background: var(--panel); font-size: 10px; }
+.position-edit-scope button:hover { background: var(--raised); }
 .field-label input, .field-label select, .field-label textarea, .proposal-json { width: 100%; border: 1px solid var(--line); background: var(--bg); padding: 12px; border-radius: 12px; color: var(--text); font-size: 12px; line-height: 1.7; }
 textarea { resize: vertical; min-height: 85px; }
 textarea:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
