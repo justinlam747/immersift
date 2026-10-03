@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { applyDirectorActions, prepareDirectorActions, directorActionSchema, directorSceneContext, explicitDirectorDecision, rebaseMotion, type DirectorAction, type DirectorExecution } from '../src/core/director';
-import { CAMERA_ID, makeObject, makeProject, sample, type AnimationAsset } from '../src/core/project';
+import { applyDirectorActions, autosaveKeyframeTargets, prepareDirectorActions, directorActionSchema, directorSceneContext, explicitDirectorDecision, rebaseMotion, type DirectorAction, type DirectorExecution } from '../src/core/director';
+import { CAMERA_ID, makeObject, makeProject, putKey, sample, type AnimationAsset } from '../src/core/project';
 import { deskGeometry } from '../src/core/propGeometry';
 import { sceneSignature } from '../src/core/proposals';
 import { studio } from '../src/core/store';
@@ -63,6 +63,17 @@ describe('director commands', () => {
     expect(() => applyDirectorActions(makeProject(), [{ ...action, start: 9 }], {}, true)).toThrow('10 seconds');
     const replaced = applyDirectorActions(next, [{ ...action, replaceClipId: next.clips![0].id }], { 0: waveAsset() });
     expect(replaced.clips).toHaveLength(1);
+  });
+  it('saves unblocked keyframes as a block before adding director motion, without losing them', () => {
+    let project = putKey(makeProject(), 'model', 'position', 0, [1, 0, 0]);
+    project = putKey(project, 'model', 'position', 1, [2, 0, 0]);
+    const action: DirectorAction = { kind: 'generate_motion', prompt: 'Wave', start: 2, duration: 2 };
+    const next = applyDirectorActions(project, [action], { 0: waveAsset() });
+    expect(next.tracks.some(t => t.objectId === 'humanoid')).toBe(false);
+    expect(next.clips?.map(clip => [clip.start, clip.duration])).toEqual([[0, 2], [2, 2]]);
+    expect(sample(next, 'model', 'position', 1)).toEqual([2, 0, 0]);
+    expect(autosaveKeyframeTargets(project, [action])).toEqual(['Mannequin']);
+    expect(autosaveKeyframeTargets(next, [action])).toEqual([]);
   });
   it('retimes and removes animation with its target', () => {
     const project = applyDirectorActions(makeProject(), [{ kind: 'generate_motion', prompt: 'Wave', start: 0, duration: 2 }], { 0: waveAsset() });

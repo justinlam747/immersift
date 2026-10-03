@@ -3,7 +3,7 @@ import { environmentRequestSchema, environmentSchema, type Environment } from '.
 import { Vector3 } from 'three';
 import { BONES, CAMERA_ID, HUMANOID_ID, HUMANOID_DIMENSIONS, clipAt, clipSourceTime, motionTime, fromQuaternion, toQuaternion, unwrapRotation, makeCamera, relativePosition, sample, uid, validateProject, type AnimationAsset, type Project, type Vec3 } from './project';
 import { applyProposal, objectFromSpec, objectSpecSchema, sceneSignature } from './proposals';
-import { clipProject, insertClip, replaceClipTracks, transformClip, validateAnimation } from './clips';
+import { clipProject, insertClip, replaceClipTracks, saveUnblockedKeyframes, transformClip, validateAnimation } from './clips';
 import { propGeometrySchema } from './propGeometry';
 import { editTransformKey } from './keyEditing';
 
@@ -174,7 +174,7 @@ export function prepareDirectorActions(project: Project, actions: DirectorAction
         if (!clip) throw new Error('The animation to replace no longer exists.');
         next.clips = next.clips?.filter(c => c.id !== clip.id);
       } else if (next.tracks.some(t => t.objectId === objectId && t.keys.length) && !next.clips?.some(c => c.objectId === objectId)) {
-        throw new Error('This target has unblocked keyframes. Save them as an animation block before adding director motion.');
+        next = saveUnblockedKeyframes(next, objectId, action.start, action.start + action.duration);
       }
       let asset: AnimationAsset;
       if (action.kind === 'animate') {
@@ -188,6 +188,19 @@ export function prepareDirectorActions(project: Project, actions: DirectorAction
     next = validateProject(next);
   }
   return { project: next, placement };
+}
+
+/** Object names whose unblocked keyframes this proposal will auto-save into a block before adding director motion. */
+export function autosaveKeyframeTargets(project: Project, actions: DirectorAction[]): string[] {
+  const names = new Set<string>();
+  for (const action of actions) {
+    if ((action.kind !== 'animate' && action.kind !== 'generate_motion') || action.replaceClipId) continue;
+    const objectId = action.kind === 'generate_motion' ? action.objectId ?? HUMANOID_ID : action.objectId;
+    if (project.tracks.some(t => t.objectId === objectId && t.keys.length) && !project.clips?.some(c => c.objectId === objectId)) {
+      names.add(objectId === CAMERA_ID ? 'the camera' : project.objects.find(o => o.id === objectId)?.name ?? objectId);
+    }
+  }
+  return [...names];
 }
 
 export function rebaseMotion(asset: AnimationAsset, project: Project, start: number, objectId = HUMANOID_ID): AnimationAsset {

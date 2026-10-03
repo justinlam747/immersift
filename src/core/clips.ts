@@ -38,6 +38,18 @@ export function animationFromClip(project: Project, clip: AnimationClip): Animat
   return validateAnimation({ ...animationFromTracks({ ...project, duration: clip.sourceDuration, velocities: undefined }, clip.objectId, clip.name, clip.source, clip.tracks),
     range: { start: clip.sourceStart, end: clip.sourceEnd, duration: clip.duration }, velocityKeys: clip.velocityKeys, velocityWindow: clip.velocityWindow, ...(clip.web ? { web: clip.web } : {}) });
 }
+// Wrap an object's raw (unblocked) keyframes into blocks around [gapStart, gapEnd), so a new clip can take that time without losing them.
+export function saveUnblockedKeyframes(project: Project, objectId: string, gapStart: number, gapEnd: number): Project {
+  const tracks = project.tracks.filter(t => t.objectId === objectId && t.keys.length);
+  if (!tracks.length) return project;
+  const asset = animationFromTracks(project, objectId, 'Saved keyframes', 'edited');
+  let next: Project = { ...project, tracks: project.tracks.filter(t => t.objectId !== objectId) };
+  for (const [start, end] of [[0, Math.min(gapStart, asset.duration)], [gapEnd, asset.duration]] as [number, number][]) {
+    if (end - start >= 1 / 30 && tracks.some(t => t.keys.some(k => k.time > start - 1e-6 && k.time < end + 1e-6)))
+      next = insertClip(next, { ...asset, range: { start, end, duration: end - start } }, objectId, start);
+  }
+  return next;
+}
 export function insertClip(project: Project, input: AnimationAsset, objectId: string, start: number): Project {
   const asset = validateAnimation(input), kind = objectId === CAMERA_ID ? 'camera' : project.objects.find(o => o.id === objectId)?.kind;
   if (kind !== asset.kind) throw new Error(`Select a ${asset.kind === 'humanoid' ? 'character' : asset.kind} for this animation.`);

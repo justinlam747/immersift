@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, MapPin, Mic, MicOff, Minus, Play, RefreshCw, Send, Sparkles, Trash2, Undo2, X } from 'lucide-react';
 import { studio, useStudio } from '../core/store';
 import { directorSession, useDirector } from '../core/directorSession';
-import { directorAssetsReady } from '../core/director';
+import { autosaveKeyframeTargets, directorAssetsReady } from '../core/director';
 import { sceneSignature } from '../core/proposals';
 import { api, type Capabilities } from '../core/api';
 import { CAMERA_ID, hasTarget } from '../core/project';
@@ -25,6 +25,7 @@ export default function DirectorPanel({ open, active, onOpen, onClose }: { open:
   const proposal = state.proposal, execution = state.execution;
   const signature = useMemo(() => sceneSignature(editor.project), [editor.project]);
   const pending = proposal && !['applied', 'cancelled'].includes(proposal.status);
+  const autosave = pending ? autosaveKeyframeTargets(editor.project, proposal.actions) : [];
   const stale = pending && (state.needsReview || proposal.baseSignature !== signature);
   const working = execution?.status === 'running';
   const objects = editor.project.objects.filter(object => !object.hidden);
@@ -52,6 +53,7 @@ export default function DirectorPanel({ open, active, onOpen, onClose }: { open:
     <DirectorProgress state={state} onCheck={() => void session.checkProgress()} />
     {pending && <section className="director-proposal" aria-label="Director proposal"><div className="director-proposal-title"><span><Sparkles size={15} />{working ? 'Approved changes' : stale ? 'Scene changed · review needed' : 'Ready for your approval'}</span><small>{proposal.actions.length} {proposal.actions.length === 1 ? 'action' : 'actions'}</small></div><p>{proposal.summary}</p>
       {proposal.actions.some(action => action.kind === 'generate_environment') && <p className="panel-copy">Environment estimate: ${proposal.actions.reduce((total, action) => total + (action.kind === 'generate_environment' ? environmentCost(action.quality).usd : 0), 0).toFixed(2)} USD. Prop generation is additional; its estimate is unavailable. Review the generated set before applying.</p>}
+      {autosave.length > 0 && <small className="director-autosave-note">Existing keyframes on {autosave.join(', ')} will be saved as an animation block first, then director motion is added.</small>}
       <GenerationInputs actions={proposal.actions} />
       <div className="director-proposal-actions">
         {!working && <button className="button primary" disabled={state.busy || speechLocked || studio.directorBusy()} onClick={() => void session.decide(stale ? 'refresh' : 'approve')}>{stale ? <RefreshCw size={14} /> : <Check size={14} />}{stale ? 'Refresh & review' : execution?.status === 'failed' ? 'Retry preparation' : proposal.actions.some(action => action.kind === 'generate_environment') && !directorAssetsReady(proposal.actions, execution) ? 'Generate set' : 'Apply'}</button>}
