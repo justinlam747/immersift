@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Circle, MoreHorizontal, Pause, Play, Smartphone, Square, X } from 'lucide-react';
 import { phoneCamera, usePhoneCamera } from '../scene/phoneCamera';
 import { latencyPercentile } from '../core/phoneLatency';
+import type { CameraRecording } from '../core/phoneMotion';
 import DropdownMenu from './DropdownMenu';
 import PhonePairingCard from './PhonePairingCard';
 
@@ -45,6 +46,15 @@ export default function PhoneCameraPanel({ onClose }: { onClose: () => void }) {
         <input aria-label="Movement sensitivity" type="range" min="1" max="10" step="0.5" value={phone.translationScale} disabled={phone.recording} onChange={event => phoneCamera.setTranslationScale(Number(event.target.value))} />
         <small>{phone.recording ? 'Finish the take to change sensitivity.' : `10 cm on your phone = ${10 * phone.translationScale} cm in the scene.`}</small>
       </label>
+      <section className="phone-recording-settings" aria-label="Recording settings">
+        <label className="field-label">Save key every<select aria-label="Save key every" value={phone.recordingOptions.intervalFrames} disabled={phone.recording} onChange={event => phoneCamera.configureRecording({ ...phone.recordingOptions, intervalFrames: Number(event.target.value) })}>
+          {[1, 3, 6, 10, 15, 30].map(frames => <option key={frames} value={frames}>{frames === 1 ? 'Frame · 30 keys/s' : `${frames} frames · ${Number((frames / 30).toFixed(2))}s`}</option>)}
+        </select></label>
+        <label className="field-label">Interpolation<select aria-label="Recording interpolation" value={phone.recordingOptions.ease} disabled={phone.recording} onChange={event => phoneCamera.configureRecording({ ...phone.recordingOptions, ease: event.target.value as CameraRecording['ease'] })}>
+          <option value="linear">Linear</option><option value="smooth">Ease in & out</option><option value="ease-in">Ease in</option><option value="ease-out">Ease out</option>
+        </select></label>
+        <p className="small-copy">30 fps timeline. Saved keys only—live tracking and preview rate stay unchanged. Adjust individual keys in Animate.</p>
+      </section>
       {phone.recording ? <button className="button phone-record" onClick={phoneCamera.stop}><Square size={15} />Stop & save · {phone.elapsed.toFixed(1)}s</button>
         : <button className="button phone-record" disabled={!phone.aligned || phone.paused} onClick={phoneCamera.record}><Circle size={15} />Record camera move</button>}
       <button className="button secondary" disabled={!phone.aligned} onClick={phone.paused ? phoneCamera.resume : phoneCamera.pause}>

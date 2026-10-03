@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { Quaternion } from 'three';
 import { CAMERA_ID, fromQuaternion, sample, type Project } from '../core/project';
 import { phonePoseSchema, translationScaleSchema, type PhoneEvent, type PhonePairing, type PhonePose } from '../core/phoneProtocol';
-import { alignPhone, cameraTake, interpolateMotionSample, type MotionSample } from '../core/phoneMotion';
+import { alignPhone, cameraTake, cameraRecordingSchema, defaultCameraRecording, interpolateMotionSample, type CameraRecording, type MotionSample } from '../core/phoneMotion';
 import { studio } from '../core/store';
 import { changeCameraView } from './cameraNavigation';
 import { PhonePreview, initialPreviewState, type PreviewState } from './phonePreview';
@@ -12,13 +12,14 @@ interface State {
   aligned: boolean; recording: boolean; elapsed: number; message: string;
   paused: boolean; translationScale: number;
   preview: PreviewState;
+  recordingOptions: CameraRecording;
 }
-let state: State = { pairing: null, connected: false, tracking: 'waiting', aligned: false, recording: false, paused: false, translationScale: 5, elapsed: 0, message: '', preview: initialPreviewState };
+let state: State = { pairing: null, connected: false, tracking: 'waiting', aligned: false, recording: false, paused: false, translationScale: 5, elapsed: 0, message: '', preview: initialPreviewState, recordingOptions: defaultCameraRecording };
 const listeners = new Set<() => void>();
 let events: EventSource | undefined, watch: ReturnType<typeof setInterval> | undefined;
 let latest: PhonePose | undefined, receivedAt = 0, revision = 0;
 let mapPose: ReturnType<typeof alignPhone> | undefined, live: MotionSample | undefined;
-let take: { project: Project; start: number; limit: number; samples: MotionSample[]; pausedSeconds: number; pauseAt?: number } | undefined;
+let take: { project: Project; start: number; limit: number; samples: MotionSample[]; pausedSeconds: number; pauseAt?: number; options: CameraRecording } | undefined;
 const preview = typeof document === 'undefined' ? undefined : new PhonePreview(value => update({ preview: value }));
 let stateMessages: Promise<unknown> = Promise.resolve();
 function update(patch: Partial<State>) { state = { ...state, ...patch }; listeners.forEach(listener => listener()); }
@@ -34,7 +35,7 @@ function sendState() {
 function stopTake(message = 'Take saved. Open Animate to replay and adjust it.') {
   const finished = take; take = undefined;
   if (finished) {
-    try { studio.recordCameraTake(cameraTake(finished.samples), finished.start, finished.project); studio.persistNow(); }
+    try { studio.recordCameraTake(cameraTake(finished.samples, finished.options), finished.start, finished.project); studio.persistNow(); }
     catch (error) { message = (error as Error).message; }
   }
   mapPose = undefined; live = undefined;
@@ -101,6 +102,12 @@ export const phoneCamera = {
   get: () => state,
   subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
   pose: () => live,
+  configureRecording(options: CameraRecording) {
+    const parsed = cameraRecordingSchema.safeParse(options);
+    if (!parsed.success || take) return false;
+    update({ recordingOptions: parsed.data });
+    return true;
+  },
   positionDiagnostics: () => {
     const fresh = latest && performance.now() - receivedAt <= 500;
     return { received: fresh ? [...latest!.position] : null, mapped: fresh && live ? [...live.position] : null };
@@ -161,7 +168,7 @@ export const phoneCamera = {
     if (clips.some(clip => start >= clip.start && start < clip.start + clip.duration)) { update({ message: 'Move the playhead to an empty part of the camera track before recording.' }); return; }
     const end = Math.min(s.project.duration, ...clips.filter(clip => clip.start > start).map(clip => clip.start));
     if (end - start < 1 / 30) { update({ message: 'Move the playhead earlier to leave room for a take.' }); return; }
-    take = { project: s.project, start, limit: end - start, samples: [live], pausedSeconds: 0 };
+    take = { project: s.project, start, limit: end - start, samples: [live], pausedSeconds: 0, options: { ...state.recordingOptions } };
     update({ recording: true, elapsed: 0, message: 'Recording your camera movement…' }); sendState();
   },
   stop: () => stopTake(take ? undefined : 'Phone control paused. Saved camera motion is unchanged.'),

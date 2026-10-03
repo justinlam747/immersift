@@ -1,4 +1,5 @@
 import { Quaternion, Vector3 } from 'three';
+import { z } from 'zod';
 import { CAMERA_ID, fromQuaternion, toQuaternion, uid, unwrapRotation, type AnimationAsset, type ShotCamera, type Vec3 } from './project';
 import { validateAnimation } from './clips';
 import type { PhonePose } from './phoneProtocol';
@@ -19,7 +20,15 @@ export function alignPhone(origin: PhonePose, camera: ShotCamera, translationSca
   });
 }
 
-export function cameraTake(samples: MotionSample[]): AnimationAsset {
+export const cameraRecordingSchema = z.object({
+  intervalFrames: z.number().int().min(1).max(30),
+  ease: z.enum(['linear', 'smooth', 'ease-in', 'ease-out']),
+}).strict();
+export type CameraRecording = z.infer<typeof cameraRecordingSchema>;
+export const defaultCameraRecording: CameraRecording = { intervalFrames: 1, ease: 'linear' };
+
+export function cameraTake(samples: MotionSample[], options: CameraRecording = defaultCameraRecording): AnimationAsset {
+  const { intervalFrames, ease } = cameraRecordingSchema.parse(options);
   if (samples.length < 2) throw new Error('Record a little more movement before saving a take.');
   const first = samples[0].time;
   for (let i = 1; i < samples.length; i++) {
@@ -39,10 +48,13 @@ export function cameraTake(samples: MotionSample[]): AnimationAsset {
     const rotation = fromQuaternion(new Quaternion(...pose.quaternion));
     rotations.push(rotations.length ? unwrapRotation(rotation, rotations.at(-1)!) : rotation);
   }
+  const keyFrames = Array.from({ length: Math.floor(frames / intervalFrames) + 1 }, (_, i) => i * intervalFrames);
+  if (keyFrames.at(-1) !== frames) keyFrames.push(frames);
   return validateAnimation({ id: uid(), name: 'Phone camera take', kind: 'camera', source: 'edited', duration,
     tracks: (['position', 'rotation'] as const).map((channel, index) => ({ objectId: CAMERA_ID, target: 'model', channel,
-      keys: (index ? rotations : positions).map((value, frame) => ({ id: uid(), time: frame / 30, value, ease: 'linear' as const,
-        ...(channel === 'rotation' && frame > 0 ? { rotationPath: [rotations[frame - 1], value] } : {}),
+      keys: keyFrames.map((frame, keyIndex) => ({ id: uid(), time: frame / 30, value: (index ? rotations : positions)[frame], ease,
+        // Retain the captured rotation arc between sparse editable keys, including full turns.
+        ...(channel === 'rotation' && keyIndex > 0 ? { rotationPath: rotations.slice(keyFrames[keyIndex - 1], frame + 1) } : {}),
       })),
     })),
   });

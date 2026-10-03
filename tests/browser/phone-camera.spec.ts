@@ -159,6 +159,46 @@ test('phone stream drives a transient camera and records an undoable, persistent
   } finally { sender.close(); }
 });
 
+test('sparse camera keys keep live tracking and preview settings independent and remain editable', async ({ page }) => {
+  const sender = await pair(page);
+  const info = () => page.evaluate(async () => { const path = '/src/scene/phoneCamera.ts'; const camera = (await import(path)).phoneCamera; return { state: camera.get(), pose: camera.pose() }; });
+  try {
+    const interval = page.getByRole('combobox', { name: 'Save key every', exact: true });
+    const interpolation = page.getByRole('combobox', { name: 'Recording interpolation', exact: true });
+    await interval.selectOption('6'); await interpolation.selectOption('smooth');
+    const preview = (await info()).state.preview;
+    await page.getByRole('button', { name: 'Set starting pose', exact: true }).click();
+    await page.getByRole('button', { name: 'Record camera move', exact: true }).click();
+    await expect(interval).toBeDisabled(); await expect(interpolation).toBeDisabled();
+    const before = (await info()).pose;
+    const rejected = await page.evaluate(async () => { const path = '/src/scene/phoneCamera.ts'; return (await import(path)).phoneCamera.configureRecording({ intervalFrames: 30, ease: 'linear' }); });
+    expect(rejected).toBe(false);
+    await page.waitForTimeout(750);
+    const live = await info();
+    expect(live.pose.time - before.time).toBeGreaterThan(.4);
+    expect(live.pose.position).not.toEqual(before.position);
+    expect(live.state.preview.mode).toBe(preview.mode); expect(live.state.preview.fps).toBe(preview.fps);
+    await page.getByRole('button', { name: /Stop & save/ }).click();
+    const clip = (await scene(page)).project.clips[0];
+    for (const track of clip.tracks) {
+      const keys = track.keys;
+      expect(keys.length).toBeLessThan(Math.floor(clip.duration * 30));
+      expect(keys[0].time).toBe(0); expect(keys.at(-1).time).toBeCloseTo(clip.sourceDuration);
+      expect(keys.every((key: { ease: string }) => key.ease === 'smooth')).toBe(true);
+      for (let i = 1; i < keys.length - 1; i++) expect(keys[i].time - keys[i - 1].time).toBeCloseTo(.2);
+    }
+    await expect(interval).toBeEnabled();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await interval.scrollIntoViewIfNeeded(); await expect(interval).toBeVisible();
+    const bounds = (await interval.boundingBox())!; expect(bounds.x).toBeGreaterThanOrEqual(0); expect(bounds.x + bounds.width).toBeLessThanOrEqual(390);
+    await page.screenshot({ path: 'test-results/phone-camera-recording-options-mobile.png', fullPage: true });
+    await page.getByRole('button', { name: 'Close phone camera', exact: true }).click();
+    await page.evaluate(async () => { const path = '/src/core/store.ts'; const { studio } = await import(path); studio.selectClip(studio.get().project.clips[0].id, true); });
+    await page.getByRole('button', { name: 'Animate', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Phone camera take keyframes', exact: true })).toBeVisible();
+  } finally { sender.close(); }
+});
+
 test('limited tracking stops and saves the captured portion without reconnect jumps', async ({ page }) => {
   const sender = await pair(page);
   try {
