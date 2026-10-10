@@ -38,7 +38,7 @@ Dimensions use meters, Y points up, and object pivots are at their bottom center
 
 ## Animation blocks and the saved AI Spider-Man demo
 
-Animations live in each scene as editable blocks. Generate motion through **Regenerate** or Director, then apply it to the timeline. The separate Animation library and its browser cache have been removed; opening the app clears the old library cache.
+Animations live in each scene as editable blocks. Generate motion through Director, then apply it to the timeline. The separate Animation library and its browser cache have been removed; opening the app clears the old library cache.
 
 - Drag a block to move it. Drag either edge to make the same motion play faster or slower; this stretches playback rather than trimming the source. Blocks on the same object cannot overlap. Gaps hold the preceding block's end pose.
 - Move the playhead inside a selected block and choose **Split**. The two pieces preserve the original motion, including easing and rotation paths.

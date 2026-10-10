@@ -3,7 +3,6 @@ import { Bone, Check, Diamond, Download, Eye, Film, FolderOpen, HelpCircle, Mic,
 import { importProject, openSavedProject, saveCurrentProject } from './core/projectSession';
 import ProjectNameDialog from './components/ProjectNameDialog';
 import { CAMERA_ID, hasPrimaryCharacter, hasTarget } from './core/project';
-import AIPanel from './components/AIPanel';
 import ObjectsPanel from './components/ObjectsPanel';
 import ProjectsPanel from './components/ProjectsPanel';
 import { studio, useStudio } from './core/store';
@@ -24,7 +23,7 @@ export default function Editor({ onHome, onOutput, active = true }: { onHome: ()
   const s = useStudio();
   const [panel, setPanel] = useState<Panel>('scene');
   useEffect(() => { if (s.project.clips?.length) setPanel('animate'); }, [s.project.clips?.length]);
-  const [sidePanel, setSidePanel] = useState<'ai' | 'objects' | 'projects' | 'director' | 'phone' | null>(null);
+  const [sidePanel, setSidePanel] = useState<'objects' | 'projects' | 'director' | 'phone' | null>(null);
   const [saving, setSaving] = useState(false);
   const [naming, setNaming] = useState(false);
   async function save(goHome = false) {
@@ -132,7 +131,6 @@ export default function Editor({ onHome, onOutput, active = true }: { onHome: ()
             <div className="menu-separator" />
             <button disabled={!s.undoCount} onClick={() => { studio.undo(); setMenu(false); }}><Undo2 size={16} /> Undo</button>
             <button disabled={!s.redoCount} onClick={() => { studio.redo(); setMenu(false); }}><Redo2 size={16} /> Redo</button>
-            <button onClick={() => toggleSide('ai')}><Sparkles size={16} /> Regenerate</button>
             <div className="menu-separator" />
             <button role="switch" aria-label="Demo mode" aria-checked={s.project.demo} onClick={toggleDemo}><Sparkles size={16} /> Demo mode <span className={`menu-toggle ${s.project.demo ? 'is-checked' : ''}`} aria-hidden="true"><span /></span></button>
             <div className="menu-separator" />
@@ -168,7 +166,6 @@ export default function Editor({ onHome, onOutput, active = true }: { onHome: ()
       </div>
       {panel === 'animate' && <TimelinePanel />}
     </main>
-    {sidePanel === 'ai' && <AIPanel onClose={() => setSidePanel(null)} />}
     {sidePanel === 'objects' && <ObjectsPanel onClose={() => setSidePanel(null)} />}
     {sidePanel === 'phone' && <PhoneCameraPanel onClose={() => setSidePanel(null)} />}
     <DirectorPanel open={sidePanel === 'director'} active={active} onOpen={() => toggleSide('director')} onClose={() => setSidePanel(null)} />

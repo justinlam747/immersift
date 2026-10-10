@@ -317,7 +317,7 @@ kbd { font: inherit; font-size: 11px; padding: 3px 6px; border: 1px solid var(--
 .position-edit-scope { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; font-size: 10px; color: var(--muted); }
 .position-edit-scope button { min-height: 32px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 12px; color: var(--text); background: var(--panel); font-size: 10px; }
 .position-edit-scope button:hover { background: var(--raised); }
-.field-label input, .field-label select, .field-label textarea, .proposal-json { width: 100%; border: 1px solid var(--line); background: var(--bg); padding: 12px; border-radius: 12px; color: var(--text); font-size: 12px; line-height: 1.7; }
+.field-label input, .field-label select, .field-label textarea { width: 100%; border: 1px solid var(--line); background: var(--bg); padding: 12px; border-radius: 12px; color: var(--text); font-size: 12px; line-height: 1.7; }
 textarea { resize: vertical; min-height: 85px; }
 textarea:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .panel-copy { font-size: 12px; color: var(--muted); line-height: 1.8; }
@@ -339,13 +339,11 @@ textarea:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .dimension-fields label { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; font-size: 10px; color: var(--muted); }
 .dimension-fields input { width: 70%; padding: 8px; border: 1px solid var(--line); border-radius: 8px; font-size: 12px; background: var(--bg); color: var(--text); }
 .dimension-fields small { font-size: 10px; }
-.proposal-json { margin-top: 10px; font-size: 11px; min-height: 200px; }
 summary { font-size: 11px; color: var(--muted); cursor: pointer; padding: 6px 0; }
 .inline-error { padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--red); font-size: 11px; line-height: 1.7; overflow-wrap: anywhere; }
 .demo-label { color: var(--accent); background: var(--accent-soft); padding: 12px; border-radius: 12px; font-size: 11px; line-height: 1.7; }
 .demo-object-art { display: grid; place-items: center; height: 150px; background: var(--bg); border-radius: 14px; }
 .demo-object-art span { display: block; width: 75px; height: 92px; background: var(--line); border: 1px solid var(--faint); transform: skewY(-8deg); box-shadow: 13px 7px 0 var(--raised); }
-.preview-transport { display: flex; gap: 8px; }
 .preview-banner { position: absolute; top: 24px; left: 50%; transform: translateX(-50%); font-size: 11px; color: var(--accent); background: var(--accent-soft); border-radius: 10px; padding: 10px 14px; pointer-events: none; white-space: nowrap; }
 .object-details { margin-top: 10px; border-top: 1px solid var(--line); }
 .humanoid-appearance { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
@@ -375,27 +373,6 @@ summary { font-size: 11px; color: var(--muted); cursor: pointer; padding: 6px 0;
 .output-settings { display: flex; gap: 8px; }
 .output-settings span { padding: 7px 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 9px; font-size: 11px; }
 .assistant-panel video { display: block; width: 100%; aspect-ratio: 16 / 9; background: var(--text); border-radius: 14px; }
-.regenerate-intro { margin-top: -4px; }
-.regenerate-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; padding: 4px; background: var(--bg); border: 1px solid var(--line); border-radius: 14px; }
-.regenerate-actions button { min-width: 0; min-height: 68px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 5px; padding: 9px; border-radius: 10px; text-align: left; color: var(--muted); }
-.regenerate-actions button svg { color: var(--accent); }
-.regenerate-actions button span { color: var(--text); font-size: 11px; font-weight: 650; }
-.regenerate-actions button small { overflow: hidden; max-width: 100%; color: var(--faint); font-size: 8px; text-overflow: ellipsis; white-space: nowrap; }
-.regenerate-actions button.is-active { background: var(--text); color: var(--panel); }
-.regenerate-actions button.is-active span, .regenerate-actions button.is-active small { color: var(--panel); }
-.regenerate-actions button.is-active svg { color: var(--accent); }
-.regenerate-context { display: flex; flex-direction: column; gap: 5px; padding: 12px; background: var(--accent-soft); border: 1px solid oklch(90% .04 55); border-radius: 12px; }
-.regenerate-context span { color: var(--accent); font-size: 9px; font-weight: 700; letter-spacing: .8px; text-transform: uppercase; }
-.regenerate-context strong { font-size: 12px; overflow-wrap: anywhere; }
-.regenerate-context small { color: var(--muted); font-size: 10px; line-height: 1.5; }
-.regenerate-prompt textarea { min-height: 112px; }
-.regenerate-submit { min-height: 44px; }
-.regenerate-result { gap: 12px; }
-.regenerate-result h3 { overflow-wrap: anywhere; }
-.regenerate-result .concept-image { aspect-ratio: 16 / 9; }
-.regenerate-result .panel-copy { font-size: 11px; }
-.regenerate-panel .panel-actions .button { min-width: 0; }
-.regenerate-panel .panel-actions .primary { flex: 1.2; }
 .text-link { color: var(--muted); font-size: 11px; }
 .download-link { text-decoration: none; }
 .job-status { display: flex; flex-direction: column; gap: 9px; padding: 16px; border: 1px solid var(--line); border-radius: 14px; font-size: 12px; }

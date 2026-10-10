@@ -4,7 +4,7 @@ import type { ObjectJob, ObjectJobInput } from './objectGeneration';
 import type { CharacterJob, CharacterJobInput } from './characterGeneration';
 import type { PromptTarget, RefinedPrompt } from './outputPrompts';
 import type { AnimationAsset, ImageRequest, Project, SceneObject } from './project';
-import type { ObjectSpec, Proposal, ProposalKind } from './proposals';
+import type { ObjectSpec } from './proposals';
 import type { ProjectPreview } from './projectPreview';
 import type { DirectorDecision, DirectorExecution, DirectorInput, DirectorProposal, DirectorTurn } from './director';
 export interface Asset { id: string; mimeType: string; size: number; role: 'reference' | 'guide' | 'output' | 'skybox' | 'model' | 'character' | 'texture' | 'environment' | 'collider'; createdAt: string; duration?: number; width?: number; height?: number; firstFrameAssetId?: string; lastFrameAssetId?: string }
@@ -42,7 +42,6 @@ export const api = {
   projects: () => request<ProjectSummary[]>('/projects'),
   project: (id: string) => request<Project>(`/projects/${id}`),
   deleteProject: (id: string) => request<void>(`/projects/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  propose: (kind: ProposalKind, prompt: string, project: Project, objectId: string, signal: AbortSignal) => request<Proposal>('/proposals', { ...json({ kind, prompt, project, objectId, mode: 'live' }), signal }),
   saveObject: (object: ObjectSpec | SceneObject) => request<SavedObject>('/objects', json({ name: object.name, kind: object.kind, dimensions: object.dimensions, scale: object.scale, referenceAssetIds: object.referenceAssetIds, appearance: object.appearance, geometry: object.geometry, modelAssetId: object.modelAssetId })),
   objects: () => request<SavedObject[]>('/objects'),
   generate: (project: Project, prompt: string, id: string) => request<Job>('/jobs', json({ project, prompt, id, mode: 'live' })),

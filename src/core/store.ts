@@ -363,15 +363,6 @@ export const studio = {
       studio.selectClip(clip.id);
     }
   },
-  replaceAnimation: (id: string, asset: AnimationAsset) => {
-    const current = state.project.clips?.find(clip => clip.id === id);
-    if (!current) throw new Error('Select an animation block first.');
-    const without = { ...state.project, clips: state.project.clips?.filter(clip => clip.id !== id) };
-    const project = insertClip(without, asset, current.objectId, current.start);
-    const replacement = project.clips!.find(clip => clip.id !== id && clip.objectId === current.objectId && Math.abs(clip.start - current.start) < 1 / 60);
-    commit(project, 'Animation regenerated. Undo is available.');
-    if (replacement) studio.selectClip(replacement.id);
-  },
   transformClip: (id: string, start: number, duration: number) => {
     const current = state.project.clips?.find(clip => clip.id === id);
     if (current && Math.abs(current.start - start) < 1 / 60 && Math.abs(current.duration - duration) < 1 / 60) return;
@@ -431,7 +422,6 @@ export const studio = {
   object: (patch: Partial<Pick<SceneObject, 'name' | 'dimensions' | 'referenceAssetIds' | 'appearance' | 'modelAssetId'>>) => {
     commit(validateProject({ ...state.project, objects: state.project.objects.map(o => o.id === state.objectId ? { ...o, ...patch } : o) }), 'Object updated.');
   },
-  previewProposal: (proposal: Proposal) => { const preview = applyProposal(state.project, proposal); emit({ preview, playing: false, selectionActive: false, time: 0 }); },
   applyProposal: (proposal: Proposal) => {
     const project = applyProposal(state.project, proposal);
     if (proposal.mode === 'demo') project.demo = true;
