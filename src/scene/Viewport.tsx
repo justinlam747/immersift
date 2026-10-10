@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { createProp, propSignature } from './prop';
 import { registerDirectorCapture } from './directorCapture';
 import * as THREE from 'three';
@@ -24,7 +25,7 @@ function primaryPhoneMapping(mappings: readonly PhoneMapping[]) {
     ?? mappings.find(mapping => mapping.controller.get().targetId === CAMERA_ID) ?? mappings[0];
 }
 
-export default function Viewport({ active = true }: { active?: boolean }) {
+export default function Viewport({ active = true, toolsHost }: { active?: boolean; toolsHost: HTMLDivElement | null }) {
   const activeView = useRef(active);
   activeView.current = active;
   const host = useRef<HTMLDivElement>(null);
@@ -601,11 +602,11 @@ export default function Viewport({ active = true }: { active?: boolean }) {
     {skyboxStatus && <div className="skybox-status" role="status">{skyboxStatus}</div>}
     {propStatus && <div className="viewport-notice" role="status">{propStatus}</div>}
     {state.directorPicking && <div className="director-placement-hint" role="status">Click the floor to place your marker <button onClick={() => studio.patch({ directorPicking: false })}>Cancel</button></div>}
-    {!state.preview && !state.exporting && !error && <div className="viewport-tools">
+    {toolsHost && !state.preview && !state.exporting && !error && createPortal(<div className="viewport-tools">
       <button title="Move model (G)" aria-label="Move model" className={state.mode === 'translate' ? 'active' : ''} onClick={() => studio.setMode('translate')}><Move size={18} /></button>
       <button title="Rotate selected joint or model (R)" aria-label="Rotate selection" className={state.mode === 'rotate' ? 'active' : ''} onClick={() => studio.setMode('rotate')}><Rotate3D size={19} /></button>
       {!isSceneCamera(state.project, state.objectId) && <button title="Scale model (S)" aria-label="Scale model" className={state.mode === 'scale' ? 'active' : ''} onClick={() => studio.setMode('scale')}><Maximize size={17} /></button>}
-    </div>}
+    </div>, toolsHost)}
     {!state.project.objects.some(o => !o.hidden) && <div className="empty-scene"><Box size={30} /><h2>Add a character</h2><button className="button primary" onClick={studio.add}>Add sample mannequin</button></div>}
     {isSceneCamera(state.project, state.objectId) && state.selectionActive && state.camera === 'orbit' && <button className="button secondary camera-match" onClick={() => matchCamera.current()}>Set camera from this view</button>}
     <div className="viewport-bottom"><div className="camera-switch"><button title="Drag to orbit; scroll to zoom" className={state.camera === 'orbit' ? 'selected' : ''} onClick={() => changeCameraView('orbit')}><MousePointer2 size={15} /> Orbit</button><button title="Drag to aim; middle-drag to move preview; scroll to resize preview; WASD to move; Q/E up and down. Edits key at the playhead." className={state.camera === 'shot' ? 'selected' : ''} disabled={loading || !!error || !!state.preview} onClick={() => changeCameraView('shot')}><Camera size={15} /> Camera view</button></div></div>

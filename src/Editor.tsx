@@ -21,6 +21,7 @@ function saveFile(name: string, content: string) {
 
 export default function Editor({ onHome, onOutput, active = true }: { onHome: () => void; onOutput: () => void; active?: boolean }) {
   const s = useStudio();
+  const [toolsHost, setToolsHost] = useState<HTMLDivElement | null>(null);
   const [panel, setPanel] = useState<Panel>('scene');
   useEffect(() => { if (s.project.clips?.length) setPanel('animate'); }, [s.project.clips?.length]);
   const [sidePanel, setSidePanel] = useState<'objects' | 'projects' | 'director' | 'phone' | null>(null);
@@ -111,6 +112,7 @@ export default function Editor({ onHome, onOutput, active = true }: { onHome: ()
   return <div className="app-shell">
     <header className="app-header" inert={saving || s.phoneControl || s.exporting}>
       <button className="brand" aria-label="Back to projects" title="Save and return to projects" onClick={() => void save(true)}><span>immersift</span></button>
+      <div ref={setToolsHost} className="header-transform-tools" />
       <div className="header-actions">
         <button className="button secondary editor-output" onClick={onOutput}>Output</button>
         <button className={`icon-button ${sidePanel === 'phone' ? 'is-on' : ''}`} aria-label="Phone mapping" title="Map phones to characters and cameras" aria-expanded={sidePanel === 'phone'} onClick={() => toggleSide('phone')}><Smartphone size={19} /></button>
@@ -152,7 +154,7 @@ export default function Editor({ onHome, onOutput, active = true }: { onHome: ()
     </header>
     <div className={`workspace ${sidePanel ? 'with-panel' : ''}`} inert={saving || s.exporting}>
     <main inert={s.phoneControl} className={`editor-main panel-${panel}${s.selectionActive && selectedObject && !s.playing && !s.preview ? ' has-selection' : ''}`}>
-      <div className="stage-area"><Viewport active={active} />
+      <div className="stage-area"><Viewport active={active} toolsHost={toolsHost} />
         {s.preview && <div className="preview-banner">Suggestion preview · not applied</div>}
         {s.selectionActive && selectedObject && s.objectId !== CAMERA_ID && !s.playing && !s.preview && <Inspector onClose={() => studio.patch({ selectionActive: false })} />}
         {notice && <div className="notice"><Check size={15} /><span>{notice}</span><button aria-label="Dismiss notification" onClick={() => setNotice('')}><X size={14} /></button></div>}

@@ -83,7 +83,7 @@ kbd { font: inherit; font-size: 11px; padding: 3px 6px; border: 1px solid var(--
 .viewport { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; background: var(--raised); border-radius: 0; }
 .canvas-host { position: absolute; inset: 0; }
 .canvas-host canvas { display: block; width: 100%; height: 100%; touch-action: none; outline: none; }
-.viewport-tools { position: absolute; top: 220px; left: 12px; display: flex; flex-direction: column; padding: 3px; border: 1px solid var(--line); border-radius: 11px; background: var(--panel); gap: 2px; box-shadow: 0 3px 10px oklch(25% .01 90 / .025); }
+.viewport-tools { display: flex; flex-direction: row; padding: 3px; border: 1px solid var(--line); border-radius: 11px; background: var(--panel); gap: 2px; box-shadow: 0 3px 10px oklch(25% .01 90 / .025); }
 .viewport-tools button { width: 32px; height: 32px; display: grid; place-items: center; color: var(--muted); border-radius: 8px; }
 .viewport-tools button:hover { background: var(--raised); }
 .viewport-tools button.active { color: var(--accent); background: var(--accent-soft); }
@@ -95,7 +95,7 @@ kbd { font: inherit; font-size: 11px; padding: 3px 6px; border: 1px solid var(--
 .shot-frame span { position: absolute; left: 8px; bottom: 6px; color: var(--muted); font-size: 9px; font-weight: 500; }
 .camera-frame-toggle { position: absolute; z-index: 3; top: 56px; right: 12px; width: 32px; height: 32px; background: var(--panel); }
 .camera-match { position: absolute; left: 50%; bottom: calc(var(--timeline-overlay-height, 0px) + 76px); transform: translateX(-50%); }
-.shot-active .viewport-bottom, .shot-active .viewport-tools { z-index: 2; }
+.shot-active .viewport-bottom { z-index: 2; }
 @media (max-width: 700px) { .camera-match { left: auto; right: 52px; top: 96px; bottom: auto; transform: none; font-size: 10px; min-height: 32px; padding: 6px 10px; } }
 .empty-scene, .viewport-error { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); text-align: center; width: min(85%, 300px); padding: 28px; border: 1px solid var(--line); border-radius: 22px; background: var(--panel); }
 .empty-scene > svg { color: var(--muted); }
@@ -262,7 +262,6 @@ kbd { font: inherit; font-size: 11px; padding: 3px 6px; border: 1px solid var(--
   .redo-button { display: none; }
   .stage-area { padding: 0; }
   .viewport { border-radius: 0; }
-  .viewport-tools { top: 220px; left: 12px; }
   .viewport-bottom { bottom: calc(var(--timeline-overlay-height, 0px) + var(--timeline-tools-gap)); left: 12px; right: 12px; }
   .camera-switch button { min-height: 32px; }
   .inspector { top: auto; bottom: calc(var(--timeline-overlay-height, 0px) + var(--timeline-tools-gap)); right: 12px; left: 12px; width: auto; padding: 12px 16px; border-radius: 20px; }
