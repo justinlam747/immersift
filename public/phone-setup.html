@@ -1,6 +1,6 @@
 <!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Phone camera setup · composition</title>
-<style>@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700&display=swap');:root{--text:oklch(25% .01 90);--bg:oklch(98% .002 90);--raised:oklch(96% .004 90);--link:oklch(48% .12 44)}body{max-width:720px;margin:48px auto;padding:0 24px;font:16px/1.65 Manrope,sans-serif;color:var(--text);background:var(--bg)}code{font:inherit;background:var(--raised);padding:3px 6px;border-radius:4px}li{margin:12px 0}a{color:var(--link)}</style>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Phone camera setup · immersift</title>
+<style>@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700&display=swap');:root{--text:#292924;--bg:#fff;--raised:#f7f7f5;--link:#b45122}body{max-width:720px;margin:48px auto;padding:0 24px;font:16px/1.65 Manrope,sans-serif;color:var(--text);background:var(--bg)}code{font:inherit;background:var(--raised);padding:3px 6px;border-radius:4px}li{margin:12px 0}a{color:var(--link)}a:focus-visible{outline:2px solid #575c35;outline-offset:3px}</style>
 <h1>Phone camera setup</h1>
 <ol>
 <li>On Mac or Windows, stop the existing development server and run <code>npm run dev:phone</code> from the project folder. Open <a href="http://127.0.0.1:5173">the editor</a> in Chrome or Edge.</li>
@@ -13,7 +13,7 @@
 </ol>
 <p>This companion captures six-axis motion, not video. The phone's camera images stay on the phone. The returned preview is the rendered virtual scene, not an overlay on a real camera feed. Tracking loss or hiding the editor stops the take and saves the captured portion. Set the starting pose again before another take.</p>
 <p>The connection uses a temporary pairing code over your local network. Keep it on trusted Wi-Fi; the bridge is not intended for public hosting. The AI and file APIs remain bound to localhost.</p>
-<p>The QR is generated locally and expires after ten minutes unused. Choose <strong>New pairing code</strong> to refresh it and revoke the old session. Scan from inside Composition Camera, not the system Camera app. QR pairing avoids typing but still needs a working Wi-Fi or USB network; it does not repair a failed connection.</p>
+<p>The QR is generated locally and expires after ten minutes unused. Choose <strong>New pairing code</strong> to refresh it and revoke the old session. Scan from inside immersift Camera, not the system Camera app. QR pairing avoids typing but still needs a working Wi-Fi or USB network; it does not repair a failed connection.</p>
 <p>Statistics are hidden by default. To compare preview latency, enable <strong>three-dot menu → Debug information</strong> on the phone and editor. Start with <strong>JPEG baseline</strong>, run <strong>20 latency pulses</strong> on the phone, and export the results on the Mac. Switch to <strong>WebRTC</strong> and repeat at 60 and 30 fps. The pulse numbers estimate control-to-decoded-frame delay, not physical motion-to-screen latency. Keep the editor tab visible and export before switching modes.</p>
 <p>The native iPhone project compiles for iPhoneOS. Install it with Xcode and resolve any developer-trust prompt on the phone before testing; a simulator cannot validate ARKit hardware tracking or device latency.</p>
 </html>

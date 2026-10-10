@@ -32,12 +32,12 @@ private struct CameraScreen: View {
     var body: some View {
         VStack(spacing: 12) {
             HStack(spacing: 9) {
-                Text("composition").font(.system(size: 20, weight: .semibold))
+                Text("immersift").font(.system(size: 20, weight: .semibold))
                 Spacer()
                 HStack(spacing: 6) {
                     Circle().fill(controller.recording && !controller.paused ? CameraPalette.red : controller.aligned && !controller.paused ? CameraPalette.green : CameraPalette.muted).frame(width: 6, height: 6)
                     Text(status).font(.caption)
-                }.padding(.horizontal, 12).padding(.vertical, 8).background(.white, in: Capsule())
+                }.padding(.horizontal, 12).padding(.vertical, 8).background(CameraPalette.panel, in: Capsule())
                 Menu {
                     Toggle("Debug information", isOn: Binding(get: { controller.debugEnabled }, set: controller.setDebugEnabled))
                     if controller.active {
@@ -45,7 +45,7 @@ private struct CameraScreen: View {
                         Button("Disconnect", systemImage: "wifi.slash", role: .destructive) { controller.disconnect() }
                     }
                 } label: {
-                    Image(systemName: "ellipsis").frame(width: 44, height: 36).background(.white, in: RoundedRectangle(cornerRadius: 12))
+                    Image(systemName: "ellipsis").frame(width: 44, height: 36).background(CameraPalette.panel, in: RoundedRectangle(cornerRadius: 12))
                 }.accessibilityLabel("Camera options")
             }
             HStack(spacing: 16) {
@@ -61,7 +61,7 @@ private struct CameraScreen: View {
                     }
                     if controller.paused {
                         Label("Paused", systemImage: "pause.fill").font(.caption.weight(.semibold))
-                            .padding(12).background(.white.opacity(0.94), in: Capsule()).allowsHitTesting(false)
+                            .padding(12).background(CameraPalette.panel.opacity(0.94), in: Capsule()).allowsHitTesting(false)
                     }
                 }.aspectRatio(16 / 9, contentMode: .fit)
                     .clipShape(RoundedRectangle(cornerRadius: 22))
@@ -111,7 +111,7 @@ private struct CameraScreen: View {
                             Text(controller.positionReadout).font(.system(.caption2, design: .monospaced))
                         }
                     }.padding(16).textFieldStyle(.roundedBorder)
-                }.frame(width: 248).background(.white, in: RoundedRectangle(cornerRadius: 22))
+                }.frame(width: 248).background(CameraPalette.panel, in: RoundedRectangle(cornerRadius: 22))
                     .overlay(RoundedRectangle(cornerRadius: 22).stroke(CameraPalette.line, lineWidth: 1))
             }
         }.padding(16).foregroundStyle(CameraPalette.text).tint(CameraPalette.text).background(CameraPalette.background)
@@ -124,7 +124,7 @@ private struct CameraScreen: View {
                     }
                     PairingScanner(onScan: { pairing in pendingPairing = pairing; scanning = false }, onError: { scanMessage = $0 })
                         .clipShape(RoundedRectangle(cornerRadius: 18))
-                    Text(scanMessage.isEmpty ? "Point your camera at the QR code in Composition." : scanMessage)
+                    Text(scanMessage.isEmpty ? "Point your camera at the QR code in immersift." : scanMessage)
                         .font(.caption).foregroundStyle(CameraPalette.muted)
                 }.padding(16).background(CameraPalette.background).tint(CameraPalette.text)
             }
@@ -168,13 +168,14 @@ private struct CameraScreen: View {
 }
 
 private enum CameraPalette {
-    static let background = Color(red: 0.977, green: 0.976, blue: 0.970)
-    static let raised = Color(red: 0.950, green: 0.948, blue: 0.937)
-    static let line = Color(red: 0.881, green: 0.878, blue: 0.864)
-    static let text = Color(red: 0.136, green: 0.131, blue: 0.111)
-    static let muted = Color(red: 0.421, green: 0.413, blue: 0.382)
-    static let red = Color(red: 0.800, green: 0.270, blue: 0.234)
-    static let green = Color(red: 0.282, green: 0.504, blue: 0.384)
+    static let background = Color.white
+    static let panel = Color.white
+    static let raised = Color(red: 247 / 255, green: 247 / 255, blue: 245 / 255)
+    static let line = Color(red: 224 / 255, green: 224 / 255, blue: 219 / 255)
+    static let text = Color(red: 51 / 255, green: 45 / 255, blue: 35 / 255)
+    static let muted = Color(red: 117 / 255, green: 104 / 255, blue: 84 / 255)
+    static let red = Color(red: 169 / 255, green: 75 / 255, blue: 35 / 255)
+    static let green = Color(red: 87 / 255, green: 92 / 255, blue: 53 / 255)
 }
 
 private struct CameraButtonStyle: ButtonStyle {
@@ -182,7 +183,7 @@ private struct CameraButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: record ? 50 : 42)
-            .foregroundStyle(record ? Color.white : CameraPalette.text)
+            .foregroundStyle(record ? CameraPalette.panel : CameraPalette.text)
             .background(record ? CameraPalette.red : CameraPalette.raised, in: RoundedRectangle(cornerRadius: 14))
             .opacity(enabled ? configuration.isPressed ? 0.75 : 1 : 0.4)
     }
@@ -230,7 +231,7 @@ private struct CameraPairingCode: Decodable {
         case invalid, expired
         var errorDescription: String? {
             switch self {
-            case .invalid: return "This isn't a Composition pairing code. Scan the QR shown by Phone camera → Pair iPhone."
+            case .invalid: return "This isn't an immersift pairing code. Scan the QR shown by Phone camera → Pair iPhone."
             case .expired: return "This pairing code expired. Choose New pairing code on your computer."
             }
         }

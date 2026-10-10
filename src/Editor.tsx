@@ -113,7 +113,7 @@ export default function Editor({ onHome, onOutput, active = true }: { onHome: ()
 
   return <div className="app-shell">
     <header className="app-header" inert={saving || s.phoneControl || s.exporting}>
-      <button className="brand" aria-label="Back to projects" title="Save and return to projects" onClick={() => void save(true)}><span className="brand-mark"><Shapes size={23} strokeWidth={1.6} /></span><span>composition</span></button>
+      <button className="brand" aria-label="Back to projects" title="Save and return to projects" onClick={() => void save(true)}><span>immersift</span></button>
       <nav className="editor-modes" aria-label="Editor modes">
         <button className="icon-button" aria-label="Objects" title="Objects" aria-pressed={sidePanel === 'objects'} onClick={() => toggleSide('objects')}><Shapes size={19} /></button>
         <button className="icon-button" aria-label="Scene" title="Scene" aria-pressed={panel === 'scene'} onClick={() => choosePanel('scene')}><Eye size={19} /></button>

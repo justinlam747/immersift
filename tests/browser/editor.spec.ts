@@ -107,7 +107,7 @@ test('idle keys can be edited, retimed, undone, cleared, and restored', async ({
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/#editor');
-  await expect(page).toHaveTitle('composition');
+  await expect(page).toHaveTitle('immersift');
   await expect(page.getByRole('region', { name: 'Model animation timeline' })).toHaveCount(0);
   await expect(page.getByRole('complementary', { name: 'Pose controls' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Demo mode' })).toHaveCount(0);
@@ -170,7 +170,7 @@ test('mobile layout fits and the timeline stays usable', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/#editor');
-  await expect(page.getByText('composition', { exact: true })).toBeVisible();
+  await expect(page.getByText('immersift', { exact: true })).toBeVisible();
   const mobileHeader = await page.getByRole('banner').boundingBox();
   const mobileViewport = await page.getByRole('region', { name: 'Scene editor', exact: true }).boundingBox();
   expect(mobileViewport!.y).toBeLessThan(mobileHeader!.y);

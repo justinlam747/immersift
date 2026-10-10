@@ -1,6 +1,6 @@
-# composition
+# immersift
 
-A browser composition editor with humanoids, multiple box props, independent animation tracks, optional Gemini suggestions, and Seedance video generation through fal. Manual editing works without API credentials. The white interface uses Manrope.
+A browser composition editor with humanoids, multiple box props, independent animation tracks, optional Gemini suggestions, and Seedance video generation through fal. Manual editing works without API credentials. The white interface uses Manrope, with a cream sidebar and burnt-orange and olive accents.
 
 ## Run on Windows
 
@@ -112,7 +112,7 @@ Provider contracts checked against [Gemini structured outputs](https://ai.google
 
 The app opens to **Projects**, with a sidebar for all projects, the six most recent projects, and animated scenes. Create a named project, search, or sort by last edit or name. Cards show an actual first-frame preview, duration, object count, and last edit date. Previews use the saved camera when available; otherwise they frame the scene's visible objects. Title-only links in the sidebar quickly open projects; the current browser draft appears first. The three-dot menu on each card opens that project directly in **Output** or deletes it after confirmation. The sidebar becomes a compact icon rail on mobile. Hover lift, preview zoom, and staggered entrances respect reduced-motion preferences.
 
-In the editor, use the **Save current project** icon, **Ctrl+S / Cmd+S**, or **Scene menu ? Save project**. Click **composition** or **Scene menu ? All projects** to save and return home. **Rename project** is in the scene menu. Switching saved projects, creating another project, and importing scene JSON save the current draft before replacing it. A failed save keeps the current project available for retry. Opening a different project starts a fresh undo history.
+In the editor, use the **Save current project** icon, **Ctrl+S / Cmd+S**, or **Scene menu ? Save project**. Click **immersift** or **Scene menu ? All projects** to save and return home. **Rename project** is in the scene menu. Switching saved projects, creating another project, and importing scene JSON save the current draft before replacing it. A failed save keeps the current project available for retry. Opening a different project starts a fresh undo history.
 
 Projects, generated models, images, videos, and media are stored in `data/studio/` on the local server; this is not cloud storage. The browser keeps only a best-effort recovery draft, and browser quota failures do not block generation after the project is saved to the server. Refreshing `#editor` stays in the editor; opening the app's root URL opens the project home.
 

@@ -1,6 +1,6 @@
 import { DEFAULT_VIDEO_MODEL, DEFAULT_VIDEO_RESOLUTION, VIDEO_MODELS, estimateVideoCost, formatVideoCost, videoDurationValid, videoModel, type VideoModelId, type VideoResolution } from '../core/videoModels';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Download, Play, RotateCw, Shapes, X } from 'lucide-react';
+import { ArrowLeft, Download, Play, RotateCw, X } from 'lucide-react';
 import { api, ApiError, assetUrl, type Capabilities, type Job } from '../core/api';
 import { studio, useStudio } from '../core/store';
 import { uid, type Project } from '../core/project';
@@ -148,7 +148,7 @@ export default function OutputPage({ onBack }: { onBack: () => void }) {
     if (current) studio.generation({ ...current, instructions: value, imagePrompt: value });
   }
   return <div className="output-shell">
-    <header className="output-header"><div className="brand"><Shapes size={19} /><span>composition</span></div><button className="button secondary" disabled={busy || s.exporting} onClick={onBack}><ArrowLeft size={15} />Back to editor</button></header>
+    <header className="output-header"><div className="brand"><span>immersift</span></div><button className="button secondary" disabled={busy || s.exporting} onClick={onBack}><ArrowLeft size={15} />Back to editor</button></header>
     <main className="output-main" aria-label="Output workflow">
       <h1 className="sr-only" tabIndex={-1} ref={heading}>Output</h1>
       <div className="output-layout">

@@ -31,7 +31,6 @@
 .objects-add .field-label { flex: 1; min-width: 0; }
 .objects-add .button { flex-shrink: 0; }
 .objects-panel .button { min-height: 40px; padding: 10px 12px; font-size: 11px; }
-.objects-panel .button.primary { background: var(--text); color: var(--panel); border-color: var(--text); }
 .objects-panel .panel-section { border: 0; padding: 0; gap: 18px; }
 .objects-panel .panel-copy { font-size: 11px; line-height: 1.65; }
 .objects-panel .skybox-panel h3 { display: none; }

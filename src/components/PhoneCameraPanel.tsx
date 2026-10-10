@@ -23,7 +23,7 @@ export default function PhoneCameraPanel({ onClose }: { onClose: () => void }) {
       medianMs: latencyPercentile(diagnostic?.samples ?? [], .5), p95Ms: latencyPercentile(diagnostic?.samples ?? [], .95),
       measurement: 'Phone control event to decoded returned marker. Not physical motion-to-photon. Desktop receive-to-render excludes phone/network latency.' };
     const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
-    const a = document.createElement('a'); a.href = url; a.download = `composition-latency-${preview.mode}-${Date.now()}.json`; a.click(); URL.revokeObjectURL(url);
+    const a = document.createElement('a'); a.href = url; a.download = `immersift-latency-${preview.mode}-${Date.now()}.json`; a.click(); URL.revokeObjectURL(url);
   }
   const [enabled, setEnabled] = useState<boolean | null>(null);
   useEffect(() => {
