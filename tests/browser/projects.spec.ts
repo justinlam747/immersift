@@ -20,7 +20,7 @@ test('home creates, names, saves and reopens independent projects in a fresh bro
   await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Objects', exact: true }).click();
   await page.getByRole('button', { name: 'Add box', exact: true }).click();
   const first = await scene(page);
-  await page.getByRole('button', { name: 'Back to projects' }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'All projects', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Open project Courtyard study', exact: true })).toBeVisible();
   expect((await request.get(`/api/projects/${first.id}`)).ok()).toBeTruthy();
   await create(page, 'Evening light');
@@ -31,7 +31,7 @@ test('home creates, names, saves and reopens independent projects in a fresh bro
   await page.getByRole('textbox', { name: 'Project name' }).fill('Evening light / final');
   await page.getByRole('button', { name: 'Save name' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Back to projects' }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'All projects', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible();
   const fresh = await browser.newPage();
   try {
@@ -41,7 +41,7 @@ test('home creates, names, saves and reopens independent projects in a fresh bro
     await fresh.getByRole('button', { name: 'Open project Courtyard study', exact: true }).click();
     await expect.poll(() => scene(fresh)).toEqual(first);
     await expect(fresh.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
-    await fresh.getByRole('button', { name: 'Back to projects' }).click();
+    await fresh.getByRole('button', { name: 'Scene menu', exact: true }).click(); await fresh.getByRole('button', { name: 'All projects', exact: true }).click();
     await fresh.getByRole('textbox', { name: 'Search projects' }).fill('does-not-exist');
     await expect(fresh.getByRole('heading', { name: 'No matching projects' })).toBeVisible();
     await fresh.getByRole('button', { name: 'Clear search' }).click();
@@ -77,13 +77,13 @@ test('save failure keeps the editor and draft; retry then returns home', async (
   const before = await scene(page);
   await page.route('**/api/projects/*', route => route.request().method() === 'PUT'
     ? route.fulfill({ status: 500, json: { error: { code: 'WRITE_FAILED', message: 'Disk unavailable. Try again.' } } }) : route.continue());
-  await page.getByRole('button', { name: 'Back to projects' }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'All projects', exact: true }).click();
   await expect(page.locator('.status-message')).toContainText('Could not save project');
   await expect(page).toHaveURL(/#editor$/);
   expect(await scene(page)).toEqual(before);
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('take-one-scene-v1')!).id)).toBe(before.id);
   await page.unroute('**/api/projects/*');
-  await page.getByRole('button', { name: 'Back to projects' }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'All projects', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible();
 });
 
@@ -115,7 +115,7 @@ test('home handles loading failures, empty projects and mobile creation without 
   await create(page, 'Mobile composition');
   await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Save project' }).click();
   await expect(page.locator('.status-message')).toContainText('Project saved');
-  await page.getByRole('button', { name: 'Back to projects' }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'All projects', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Open project Mobile composition' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await expect(page.getByRole('img', { name: 'Preview of Mobile composition' })).toBeVisible();
@@ -189,7 +189,7 @@ test('project title links, neutral sorting menu and direct project output work',
   await expect(page.locator('.project-total, .sidebar-resume, .home-footer')).toHaveCount(0);
   await page.getByRole('link', { name: first.name, exact: true }).click();
   await expect.poll(async () => (await scene(page)).id).toBe(first.id);
-  await page.getByRole('button', { name: 'Back to projects' }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'All projects', exact: true }).click();
   const sort = page.getByRole('button', { name: 'Sort projects', exact: true });
   await sort.focus(); await sort.press('ArrowDown');
   await expect(page.getByRole('menuitemradio', { name: 'Last edited' })).toBeFocused();
@@ -215,7 +215,7 @@ test('project title links, neutral sorting menu and direct project output work',
 test('deletion can be cancelled and retried, then stays deleted after reload and creating another project', async ({ page, request }) => {
   await page.goto('/'); await create(page, 'Delete menu test');
   const project = await scene(page);
-  await page.getByRole('button', { name: 'Back to projects' }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'All projects', exact: true }).click();
   const action = page.getByRole('button', { name: 'Project actions for Delete menu test' });
   await action.click(); await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();

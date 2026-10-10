@@ -111,7 +111,6 @@ export default function Editor({ onHome, onOutput, active = true }: { onHome: ()
 
   return <div className="app-shell">
     <header className="app-header" inert={saving || s.phoneControl || s.exporting}>
-      <button className="brand" aria-label="Back to projects" title="Save and return to projects" onClick={() => void save(true)}><span>immersift</span></button>
       <div ref={setToolsHost} className="header-transform-tools" />
       <div className="header-actions">
         <button className="button secondary editor-output" onClick={onOutput}>Output</button>
