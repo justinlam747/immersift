@@ -62,7 +62,7 @@ test('cancel leaves the scene unchanged and a scene edit requires renewed approv
 
 test('YOLO applies requested changes directly and turning it off restores approval', async ({ page }) => {
   await openDirector(page);
-  await page.getByRole('checkbox', { name: 'YOLO mode' }).check();
+  await page.getByRole('switch', { name: 'YOLO mode' }).check();
   await ask(page, 'Frame the character with the camera');
   await expect(page.getByText('Changes applied', { exact: true })).toBeVisible();
   expect((await scene(page)).camera).toBeDefined();
@@ -70,7 +70,7 @@ test('YOLO applies requested changes directly and turning it off restores approv
   await expect(page.getByRole('log')).not.toContainText('approve');
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   expect((await scene(page)).camera).toBeUndefined();
-  await page.getByRole('checkbox', { name: 'YOLO mode' }).uncheck();
+  await page.getByRole('switch', { name: 'YOLO mode' }).uncheck();
   await ask(page, 'Frame the character with the camera');
   await expect(page.getByRole('region', { name: 'Director proposal' })).toBeVisible();
   expect((await scene(page)).camera).toBeUndefined();
@@ -81,10 +81,10 @@ test('turning YOLO off while planning prevents automatic approval', async ({ pag
   const gate = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/api/director/turns', async route => { const response = await route.fetch(); started = true; await gate; await route.fulfill({ response }); });
   await openDirector(page);
-  await page.getByRole('checkbox', { name: 'YOLO mode' }).check();
+  await page.getByRole('switch', { name: 'YOLO mode' }).check();
   await ask(page, 'Frame the character with the camera');
   await expect.poll(() => started).toBe(true);
-  await page.getByRole('checkbox', { name: 'YOLO mode' }).uncheck();
+  await page.getByRole('switch', { name: 'YOLO mode' }).uncheck();
   release();
   await expect(page.getByRole('region', { name: 'Director proposal' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Apply', exact: true })).toBeEnabled();
@@ -93,7 +93,7 @@ test('turning YOLO off while planning prevents automatic approval', async ({ pag
 
 test('YOLO waits for an editor operation without asking to repeat its approved request', async ({ page }) => {
   await openDirector(page);
-  await page.getByRole('checkbox', { name: 'YOLO mode' }).check();
+  await page.getByRole('switch', { name: 'YOLO mode' }).check();
   await page.route('**/api/director/proposals/*/decision', async route => {
     const response = await route.fetch();
     if (route.request().postDataJSON().decision === 'approve') await route.fulfill({ json: { ...await response.json(), status: 'ready' } });
@@ -304,7 +304,7 @@ test.describe('director voice', () => {
       if (data.type === 'start') ws.send(JSON.stringify({ type: 'ready' }));
     }); });
     await openDirector(page);
-    await page.getByRole('checkbox', { name: 'YOLO mode' }).check();
+    await page.getByRole('switch', { name: 'YOLO mode' }).check();
     await page.getByRole('button', { name: 'Start director voice' }).click();
     await expect(page.getByRole('button', { name: 'Mute director microphone' })).toContainText('listening');
     socket.send(JSON.stringify({ type: 'input-start', turn: 1 }));

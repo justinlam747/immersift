@@ -51,7 +51,7 @@ test('normal mode offers visible objects and uses the selected character for an 
 
 test('YOLO chooses Human by name without a picker interaction or an approval prompt', async ({ page }) => {
   await open(page);
-  await page.getByRole('checkbox', { name: 'YOLO mode' }).check();
+  await page.getByRole('switch', { name: 'YOLO mode' }).check();
   await ask(page, 'make the human dance');
   await expect(page.getByText('Changes applied', { exact: true })).toBeVisible();
   expect((await scene(page)).clips![0].objectId).toBe('human-custom-id');
