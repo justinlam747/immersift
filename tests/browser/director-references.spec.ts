@@ -40,3 +40,42 @@ test('uploads a reference in Director and previews an image-only environment tas
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+test('shows photo-only references above the composer with hover and keyboard removal', async ({ page }) => {
+  await page.goto('/#editor');
+  await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
+  await page.getByRole('button', { name: 'Director', exact: true }).click();
+  await page.getByLabel('Director reference images').setInputFiles({ name: 'room.png', mimeType: 'image/png', buffer: png });
+  const references = page.getByRole('region', { name: 'Director references' });
+  const image = references.getByRole('img', { name: 'room.png' });
+  const remove = references.getByRole('button', { name: 'Remove reference room.png' });
+  await expect(image).toBeVisible();
+  await expect(references.locator('input:not([type="file"]), figcaption')).toHaveCount(0);
+  await expect(page.locator('.director-composer .director-references')).toHaveCount(0);
+  const referenceBox = await references.boundingBox(), composerBox = await page.locator('.director-composer').boundingBox();
+  expect(referenceBox!.y + referenceBox!.height).toBeLessThan(composerBox!.y);
+  await page.mouse.move(0, 0);
+  await expect(remove).toHaveCSS('opacity', '0');
+  await image.hover();
+  await expect(remove).toHaveCSS('opacity', '1');
+  await page.mouse.move(0, 0);
+  await expect(remove).toHaveCSS('opacity', '0');
+  await remove.focus();
+  await expect(remove).toHaveCSS('opacity', '1');
+  await page.keyboard.press('Enter');
+  await expect(image).toHaveCount(0);
+});
+
+test('keeps reference removal available on touch screens', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  await page.goto('/#editor');
+  await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
+  await page.getByRole('button', { name: 'Director', exact: true }).click();
+  await page.getByLabel('Director reference images').setInputFiles({ name: 'room.png', mimeType: 'image/png', buffer: png });
+  const remove = page.getByRole('button', { name: 'Remove reference room.png' });
+  await expect(remove).toHaveCSS('opacity', '1');
+  await remove.tap();
+  await expect(remove).toHaveCount(0);
+  await context.close();
+});

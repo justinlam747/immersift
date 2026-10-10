@@ -1,5 +1,5 @@
 .assistant-panel.director-panel { display: flex; flex-direction: column; overflow: hidden; padding: 60px 18px 12px; gap: 0; width: 360px; flex-basis: 360px; }
-.director-references { display: grid; gap: 8px; margin-bottom: 12px; min-width: 0; }
+.director-references { flex: 0 0 auto; display: grid; gap: 8px; margin-bottom: 12px; min-width: 0; }
 .director-attach { display: inline-flex; align-items: center; gap: 6px; justify-self: start; min-height: 32px; font-size: 11px; color: var(--muted); cursor: pointer; }
 .director-attach > svg, .director-mic > svg { width: 16px; height: 16px; flex-shrink: 0; }
 .director-attach input { position: absolute; width: 1px; height: 1px; padding: 0; opacity: 0; }
@@ -7,11 +7,13 @@
 .director-attach:has(input:disabled) { opacity: .45; cursor: not-allowed; }
 .director-reference-strip:empty { display: none; }
 .director-reference-strip { display: flex; gap: 8px; overflow-x: auto; max-width: 100%; }
-.director-reference-strip > div, .director-reference-strip figure { position: relative; flex: 0 0 76px; min-width: 0; margin: 0; }
-.director-reference-strip img { width: 76px; height: 54px; border-radius: 6px; object-fit: cover; }
-.director-reference-strip input { width: 76px; padding: 3px; font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); }
-.director-reference-strip button { position: absolute; top: 0; right: 0; display: grid; place-items: center; min-width: 24px; min-height: 24px; background: var(--panel); border: 1px solid var(--line); border-radius: 5px; color: var(--text); }
-.director-reference-strip figcaption { font-size: 10px; overflow-wrap: anywhere; }
+.director-reference-strip > div, .director-reference-strip figure { position: relative; flex: 0 0 64px; min-width: 0; margin: 0; }
+.director-reference-strip img { display: block; width: 64px; height: 48px; border: 1px solid var(--line); border-radius: 12px; object-fit: cover; }
+.director-references .director-reference-strip .director-reference-remove { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 20px; height: 20px; padding: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 7px; color: var(--muted); opacity: 0; pointer-events: none; }
+.director-references .director-reference-strip > div:hover .director-reference-remove, .director-references .director-reference-strip > div:focus-within .director-reference-remove { opacity: 1; pointer-events: auto; }
+.director-reference-remove:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+@media (hover: none) { .director-references .director-reference-strip .director-reference-remove { width: 24px; height: 24px; opacity: 1; pointer-events: auto; } }
+@media (prefers-reduced-motion: no-preference) { .director-reference-remove { transition: opacity .16s ease; } }
 .director-quality { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--muted); font-size: 10px; }
 .director-quality select { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px; }
 .director-generation-inputs details { margin: 8px 0; font-size: 11px; }
