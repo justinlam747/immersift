@@ -58,7 +58,7 @@ export default function HomePage({ onOpen, onOutput }: { onOpen: () => void; onO
 
   return <div className="home-shell">
     <aside className="home-sidebar" aria-label="Workspace sidebar">
-      <div className="brand home-brand"><span className="brand-mark"><Shapes size={25} strokeWidth={1.6} /></span><span>composition<span className="brand-period">.</span></span></div>
+      <div className="brand home-brand"><span className="brand-mark"><Shapes size={25} strokeWidth={1.6} /></span><span>immersift<span className="brand-period">.</span></span></div>
       <button ref={newProjectButton} className="button primary new-project-button" disabled={!!opening} onClick={() => setCreating(true)}><Plus size={17} />New project</button>
       <nav className="home-navigation" aria-label="Project collections"><span className="sidebar-label">WORKSPACE</span>{collections.map(item => <button key={item.id} aria-label={item.label} title={item.label} aria-current={collection === item.id ? 'page' : undefined} onClick={() => { setCollection(item.id); setQuery(''); }}><item.icon size={17} strokeWidth={1.6} /><span>{item.label}</span>{!loading && <small>{item.count}</small>}</button>)}</nav>
       {quickProjects.length > 0 && <nav className="sidebar-project-links" aria-label="Quick access projects">{quickProjects.map(project => <a key={project.id} href="#editor" title={project.name} aria-disabled={!!opening} onClick={event => { event.preventDefault(); if (!opening) void open(project.id); }}>{project.name}</a>)}</nav>}

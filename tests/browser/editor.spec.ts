@@ -182,7 +182,7 @@ test('mobile layout fits and the timeline stays usable', async ({ page }) => {
   await expect(page.getByText('Keys on this track')).toHaveCount(0);
   await expect(page.locator('.library, .motion-note, .next-step, .statusbar')).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Model animation timeline' })).toHaveCount(0);
-  await page.screenshot({ path: 'test-results/composition-scene-mobile.png', fullPage: true });
+  await page.screenshot({ path: 'test-results/immersift-scene-mobile.png', fullPage: true });
   await expect(page.getByRole('button', { name: 'Pose', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Objects', exact: true }).click();
   await page.getByRole('button', { name: /^Mannequin/ }).click();
@@ -193,7 +193,7 @@ test('mobile layout fits and the timeline stays usable', async ({ page }) => {
   const selectedViewport = await page.getByRole('region', { name: 'Scene editor', exact: true }).boundingBox();
   expect(selectedViewport!.width).toBe(mobileViewport!.width);
   expect(selectedViewport!.height).toBe(mobileViewport!.height);
-  await page.screenshot({ path: 'test-results/composition-pose-mobile.png', fullPage: true });
+  await page.screenshot({ path: 'test-results/immersift-pose-mobile.png', fullPage: true });
   await page.getByRole('button', { name: 'Scene menu', exact: true }).click();
   await page.getByRole('switch', { name: 'Demo mode' }).click();
   await page.getByRole('button', { name: 'Scene menu', exact: true }).click();

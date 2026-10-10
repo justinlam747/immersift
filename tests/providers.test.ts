@@ -11,8 +11,8 @@ vi.mock('@fal-ai/client', () => ({ createFalClient: (config: unknown) => { mocks
 
 describe('live provider request contracts (transport mocked, no paid calls)', () => {
   let store: FileStore, directory: string;
-  beforeEach(async () => { vi.clearAllMocks(); vi.stubEnv('GEMINI_API_KEY', 'test-only-gemini-key'); vi.stubEnv('FAL_KEY', 'test-only-fal-key'); directory = await mkdtemp(path.join(os.tmpdir(), 'composition-provider-test-')); store = new FileStore(directory); await store.init(); });
-  afterEach(async () => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); const resolved = path.resolve(directory); if (resolved.startsWith(path.join(os.tmpdir(), 'composition-provider-test-'))) await rm(resolved, { recursive: true, force: true }); });
+  beforeEach(async () => { vi.clearAllMocks(); vi.stubEnv('GEMINI_API_KEY', 'test-only-gemini-key'); vi.stubEnv('FAL_KEY', 'test-only-fal-key'); directory = await mkdtemp(path.join(os.tmpdir(), 'immersift-provider-test-')); store = new FileStore(directory); await store.init(); });
+  afterEach(async () => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); const resolved = path.resolve(directory); if (resolved.startsWith(path.join(os.tmpdir(), 'immersift-provider-test-'))) await rm(resolved, { recursive: true, force: true }); });
   it('requests Gemini JSON, then an image, and stores its actual bytes under a reference ID', async () => {
     const content = { kind: 'object', object: { name: 'Oak plinth', kind: 'box', dimensions: [1, .5, 1], referenceAssetIds: [] } };
     const fetchMock = vi.fn().mockResolvedValueOnce(Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(content) }] } }] })).mockResolvedValueOnce(Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ inlineData: { mimeType: 'image/png', data: referencePng.toString('base64') } }] } }] }));

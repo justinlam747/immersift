@@ -1,4 +1,4 @@
-# composition
+# Immersift
 
 A browser composition editor with humanoids, multiple box props, independent animation tracks, optional Gemini suggestions, and Seedance video generation through fal. Manual editing works without API credentials. The white interface uses Manrope.
 
@@ -50,7 +50,7 @@ Portable files are [the scene](public/demos/spider-man.scene.json), [the animati
 
 ## Cameras
 
-**Phone camera** connects an ARKit iPhone companion to the Mac or Windows editor for live position/orientation control, a returned virtual-shot preview, and editable recorded camera blocks. Run `npm run dev:phone`, then open the phone icon to pair. The companion Xcode project is in `ios/CompositionCamera.xcodeproj`; building/installing it requires a Mac. See [setup, controls and device acceptance](docs/phone-camera.md) and the [JPEG vs WebRTC latency experiment](docs/phone-latency-experiment.md). The native app compiles for iPhoneOS; physical iPhone acceptance and measured device latency remain required.
+**Phone camera** connects an ARKit iPhone companion to the Mac or Windows editor for live position/orientation control, a returned virtual-shot preview, and editable recorded camera blocks. Run `npm run dev:phone`, then open the phone icon to pair. The companion Xcode project is in `ios/ImmersiftCamera.xcodeproj`; building/installing it requires a Mac. See [setup, controls and device acceptance](docs/phone-camera.md) and the [JPEG vs WebRTC latency experiment](docs/phone-latency-experiment.md). The native app compiles for iPhoneOS; physical iPhone acceptance and measured device latency remain required.
 
 **Camera view** adds a scene camera and looks through its fixed 16:9 frame. Drag in the frame to aim, use WASD to move, and Q/E to move down/up (Shift moves faster). These edits save position and rotation keys at the current playhead; choose another time in **Animate** to build a camera move. **Key camera** keys both channels. Drag timeline keys to retime the move, or use the **Velocity** lane to adjust its speed. No lens settings are needed.
 
@@ -108,7 +108,7 @@ Provider contracts checked against [Gemini structured outputs](https://ai.google
 
 The app opens to **Projects**, with a sidebar for all projects, the six most recent projects, and animated scenes. Create a named project, search, or sort by last edit or name. Cards show an actual first-frame preview, duration, object count, and last edit date. Previews use the saved camera when available; otherwise they frame the scene's visible objects. Title-only links in the sidebar quickly open projects; the current browser draft appears first. The three-dot menu on each card opens that project directly in **Output** or deletes it after confirmation. The sidebar becomes a compact icon rail on mobile. Hover lift, preview zoom, and staggered entrances respect reduced-motion preferences.
 
-In the editor, use the **Save current project** icon, **Ctrl+S / Cmd+S**, or **Scene menu ? Save project**. Click **composition** or **Scene menu ? All projects** to save and return home. **Rename project** is in the scene menu. Switching saved projects, creating another project, and importing scene JSON save the current draft before replacing it. A failed save keeps the current project available for retry. Opening a different project starts a fresh undo history.
+In the editor, use the **Save current project** icon, **Ctrl+S / Cmd+S**, or **Scene menu ? Save project**. Click **immersift** or **Scene menu ? All projects** to save and return home. **Rename project** is in the scene menu. Switching saved projects, creating another project, and importing scene JSON save the current draft before replacing it. A failed save keeps the current project available for retry. Opening a different project starts a fresh undo history.
 
 Projects, generated models, images, videos, and media are stored in `data/studio/` on the local server; this is not cloud storage. The browser keeps only a best-effort recovery draft, and browser quota failures do not block generation after the project is saved to the server. Refreshing `#editor` stays in the editor; opening the app's root URL opens the project home.
 

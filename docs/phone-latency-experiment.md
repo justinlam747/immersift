@@ -5,8 +5,8 @@ This experiment compares the existing 480×270 JPEG preview (about 6 fps) with a
 ## Run on a physical iPhone
 
 1. On the Mac, run `npm run dev:phone` and open `http://127.0.0.1:5173/#editor` in Chrome or Edge. Keep this tab visible. Use the same trusted Wi-Fi as the phone.
-2. Open `ios/CompositionCamera.xcodeproj`, select your signing team and physical iPhone, then build/run. Approve Camera and Local Network access. ARKit uses camera frames locally; only poses leave the phone.
-3. Open **Phone camera → Pair iPhone** in Composition. Tap **Scan pairing code** in the iPhone companion and scan the desktop QR. If multiple addresses appear, choose the reachable address before scanning. Manual entry remains available. Frame the starting shot and press **Set starting pose**.
+2. Open `ios/ImmersiftCamera.xcodeproj`, select your signing team and physical iPhone, then build/run. Approve Camera and Local Network access. ARKit uses camera frames locally; only poses leave the phone.
+3. Open **Phone camera → Pair iPhone** in Immersift. Tap **Scan pairing code** in the iPhone companion and scan the desktop QR. If multiple addresses appear, choose the reachable address before scanning. Manual entry remains available. Frame the starting shot and press **Set starting pose**.
 4. Move forward/backward, sideways, pan, tilt, and roll. Watch the Mac's response separately from the phone's returned view. Movement sensitivity defaults to 5×; set it to 1× for a metric baseline and keep the same sensitivity between comparison runs. Rotation is unchanged.
 5. Enable **three-dot menu → Debug information** on both the phone and the Mac's phone panel. Leave **JPEG baseline** selected. Press **Run 20 latency pulses** in the phone viewfinder. Keep both apps visible and avoid switching modes during the run. On completion choose **Export latency results** on the Mac. Hiding phone debug cancels a running test and clears its marker.
 6. Select **WebRTC** on the Mac. Wait for the received frame rate to stabilize. Run and export another 20 pulses at 60 fps, then repeat at 30 fps. Exports contain every successful sample, timeout count, nearest-rank median/p95, capture rate/copy time, receiver stats, and browser details.
@@ -42,7 +42,7 @@ Workspace verification after the QR pairing update: 99 unit/server tests passed,
 Compile the native companion without signing:
 
 ```sh
-xcodebuild -project ios/CompositionCamera.xcodeproj -scheme CompositionCamera -configuration Debug -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
+xcodebuild -project ios/ImmersiftCamera.xcodeproj -scheme ImmersiftCamera -configuration Debug -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
 ```
 
 On 2026-09-19, the companion compiled and signed with Xcode 26.4 and was installed on the paired iPhone 17 Pro Max. After resolving the initial developer-trust prompt, the user reported successful connection and rotation, then changing XYZ values with translation too subtle to interpret. The light-controls update adds 1×–10× movement sensitivity with a 5× default and puts position readouts behind Debug; see [translation diagnosis](phone-camera.md#diagnosing-rotation-without-translation). The updated native build passes. Physical movement acceptance and device latency results remain **pending**; no hardware timing result has been established.

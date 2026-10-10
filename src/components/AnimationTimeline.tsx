@@ -62,9 +62,9 @@ export default function AnimationTimeline({ onManual }: { onManual: (id: string)
         return <div className="clip-lane" key={object.id}>
           <button className="lane-label" onClick={() => { studio.selectObject(object.id); if (!clips.length) onManual(object.id); }}>{object.name}</button>
           <div className="clip-rail" aria-label={`${object.name} animation track`} onPointerDown={event => { if (event.target === event.currentTarget) { const rect = event.currentTarget.getBoundingClientRect(); studio.seek((event.clientX - rect.left) / rect.width * s.project.duration); } }}
-            onDragOver={event => { if (event.dataTransfer.types.includes('application/x-composition-animation')) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; } }}
+            onDragOver={event => { if (event.dataTransfer.types.includes('application/x-immersift-animation')) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; } }}
             onDrop={event => {
-              event.preventDefault(); const asset = animationLibrary.get().find(value => value.id === event.dataTransfer.getData('application/x-composition-animation')); if (!asset) return;
+              event.preventDefault(); const asset = animationLibrary.get().find(value => value.id === event.dataTransfer.getData('application/x-immersift-animation')); if (!asset) return;
               const expected = object.id === CAMERA_ID ? 'camera' : s.project.objects.find(value => value.id === object.id)?.kind;
               if (asset.kind !== expected) { studio.patch({ status: 'Drop this animation onto a matching object track.' }); return; }
               const rect = event.currentTarget.getBoundingClientRect(); studio.selectObject(object.id); studio.addAnimation(asset, (event.clientX - rect.left) / rect.width * s.project.duration);

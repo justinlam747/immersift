@@ -12,7 +12,7 @@ import { DirectorSpeech, type DirectorSpeechStatus } from './directorSpeech';
 
 interface ChatMessage extends DirectorMessage { id: string }
 interface DirectorState { messages: ChatMessage[]; proposal: DirectorProposal | null; execution: DirectorExecution | null; busy: boolean; error: string; voice: VoiceStatus; speech: DirectorSpeechStatus; needsReview: boolean }
-const RECOVERY = 'composition-director-execution';
+const RECOVERY = 'immersift-director-execution';
 export class DirectorSession {
   readonly id: string;
   private state: DirectorState = { messages: [], proposal: null, execution: null, busy: false, error: '', voice: 'off', speech: 'idle', needsReview: false };

@@ -4,7 +4,7 @@ import AVFoundation
 import VisionKit
 
 @main
-struct CompositionCameraApp: App {
+struct ImmersiftCameraApp: App {
     @StateObject private var controller = MotionController()
     @Environment(\.scenePhase) private var phase
 
@@ -32,7 +32,7 @@ private struct CameraScreen: View {
     var body: some View {
         VStack(spacing: 12) {
             HStack(spacing: 9) {
-                Text("composition").font(.system(size: 20, weight: .semibold))
+                Text("immersift").font(.system(size: 20, weight: .semibold))
                 Spacer()
                 HStack(spacing: 6) {
                     Circle().fill(controller.recording && !controller.paused ? CameraPalette.red : controller.aligned && !controller.paused ? CameraPalette.green : CameraPalette.muted).frame(width: 6, height: 6)
@@ -124,7 +124,7 @@ private struct CameraScreen: View {
                     }
                     PairingScanner(onScan: { pairing in pendingPairing = pairing; scanning = false }, onError: { scanMessage = $0 })
                         .clipShape(RoundedRectangle(cornerRadius: 18))
-                    Text(scanMessage.isEmpty ? "Point your camera at the QR code in Composition." : scanMessage)
+                    Text(scanMessage.isEmpty ? "Point your camera at the QR code in Immersift." : scanMessage)
                         .font(.caption).foregroundStyle(CameraPalette.muted)
                 }.padding(16).background(CameraPalette.background).tint(CameraPalette.text)
             }
@@ -204,7 +204,7 @@ private struct CameraPairingCode: Decodable {
     static func parse(_ text: String) throws -> CameraPairingCode {
         guard text.utf8.count <= 1024, let data = text.data(using: .utf8),
               let value = try? JSONDecoder().decode(Self.self, from: data),
-              value.type == "composition-camera", value.version == 1,
+              value.type == "immersift-camera", value.version == 1,
               value.code.utf8.count == 8, value.code.utf8.allSatisfy({ (48...57).contains($0) }),
               value.expiresAt.isFinite, value.expiresAt > 0, value.expiresAt <= 9_007_199_254_740_991,
               value.expiresAt.rounded() == value.expiresAt,
@@ -230,7 +230,7 @@ private struct CameraPairingCode: Decodable {
         case invalid, expired
         var errorDescription: String? {
             switch self {
-            case .invalid: return "This isn't a Composition pairing code. Scan the QR shown by Phone camera → Pair iPhone."
+            case .invalid: return "This isn't an Immersift pairing code. Scan the QR shown by Phone camera → Pair iPhone."
             case .expired: return "This pairing code expired. Choose New pairing code on your computer."
             }
         }

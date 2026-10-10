@@ -148,7 +148,7 @@ test('delayed recovery cannot replace or apply over a newer approved request', a
     const apiPath = '/src/core/api.ts', storePath = '/src/core/store.ts', projectPath = '/src/core/project.ts';
     const api = (await import(apiPath)).api, project = (await import(storePath)).studio.get().project;
     const result = await api.directorTurn({ sessionId: (await import(projectPath)).uid(), project, context: { objectId: null, clipId: null, time: 0, placement: null }, messages: [], text: 'Frame the character with the camera' });
-    localStorage.setItem('composition-director-execution', JSON.stringify({ projectId: project.id, sessionId: result.proposal.sessionId, executionId: result.proposal.id }));
+    localStorage.setItem('immersift-director-execution', JSON.stringify({ projectId: project.id, sessionId: result.proposal.sessionId, executionId: result.proposal.id }));
     return { id: result.proposal.id, proposal: { ...result.proposal, status: 'approved' }, status: 'ready', animations: {} };
   });
   let release!: () => void, started = false;

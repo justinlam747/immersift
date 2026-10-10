@@ -3,7 +3,7 @@ import { validateAnimation } from './clips';
 import type { AnimationAsset } from './project';
 import { savedSpiderAnimations as spiderAnimations } from './savedSpiderAnimations';
 
-const STORAGE = 'composition-animation-library-v1';
+const STORAGE = 'immersift-animation-library-v1';
 function restore(): AnimationAsset[] {
   try {
     const raw = JSON.parse(localStorage.getItem(STORAGE) ?? '[]');

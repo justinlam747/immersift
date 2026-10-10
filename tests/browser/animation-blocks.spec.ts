@@ -78,7 +78,7 @@ test('double-click opens independent keys, velocity edits persist, and cached an
   await page.getByRole('button', { name: 'Animations', exact: true }).click();
   await expect(page.locator('.animation-asset')).toHaveCount(4);
   const downloading = page.waitForEvent('download'); await page.getByRole('button', { name: 'Export animation library' }).click();
-  const download = await downloading; expect(download.suggestedFilename()).toBe('composition-animations.json');
+  const download = await downloading; expect(download.suggestedFilename()).toBe('immersift-animations.json');
   await download.saveAs('test-results-blocks/cached-animations.json');
   await page.reload(); await page.getByRole('button', { name: 'Animate', exact: true }).click(); await page.getByRole('button', { name: 'Animations', exact: true }).click();
   await expect(page.locator('.animation-asset')).toHaveCount(4);

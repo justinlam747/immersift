@@ -6,7 +6,7 @@
     { "title": "Runway Gen-4 Video Prompting Guide", "url": "https://help.runwayml.com/hc/en-us/articles/39789879462419-Gen-4-Video-Prompting-Guide", "takeaway": "Start with one clear scene and concrete motion. Add compatible details incrementally; use positive descriptions." },
     { "title": "Runway Camera Terms, Prompts, & Examples", "url": "https://help.runwayml.com/hc/en-us/articles/46749315925395-Camera-Terms-Prompts-Examples", "takeaway": "Camera position, focus, movement and lens treatment describe distinct aspects of a shot." }
   ],
-  "authorship": "Original Composition vocabulary and examples informed by the linked references; no scraped prompt collection. These are creative suggestions, not model guarantees.",
+  "authorship": "Original Immersift vocabulary and examples informed by the linked references; no scraped prompt collection. These are creative suggestions, not model guarantees.",
   "rules": [
     "Infer from meaning, not keyword matching. Preserve explicit subjects, actions, identities and artistic medium.",
     "Composition frames and motion guide own staging, poses, scale and camera movement. Do not invent a replacement shot.",

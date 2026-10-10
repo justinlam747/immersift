@@ -15,7 +15,7 @@ const job = { model: 'veo-3.1-generate-preview', prompt: 'Pan across a forest', 
 afterEach(() => vi.unstubAllGlobals());
 describe('Veo generation', () => {
   it('routes saved jobs to Veo without fal and rejects model changes on retry', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'composition-veo-test-'));
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'immersift-veo-test-'));
     try {
       const store = new Store(directory); await store.init();
       const provider = mockProviders(store); provider.configured.fal = false;
@@ -43,7 +43,7 @@ describe('Veo generation', () => {
       project.generation.videoModel = 'seedance';
       await expect(jobs.create('veo-job', project, 'A slow pan')).rejects.toMatchObject({ code: 'ID_CONFLICT' });
     } finally {
-      if (path.resolve(directory).startsWith(path.join(os.tmpdir(), 'composition-veo-test-'))) await rm(directory, { recursive: true, force: true });
+      if (path.resolve(directory).startsWith(path.join(os.tmpdir(), 'immersift-veo-test-'))) await rm(directory, { recursive: true, force: true });
     }
   });
   it('submits direction and duration to Gemini and retains the operation ID', async () => {

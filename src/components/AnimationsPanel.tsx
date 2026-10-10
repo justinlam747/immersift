@@ -10,7 +10,7 @@ export default function AnimationsPanel({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState('');
   function download() {
     const url = URL.createObjectURL(new Blob([JSON.stringify(assets, null, 2)], { type: 'application/json' }));
-    const link = document.createElement('a'); link.href = url; link.download = 'composition-animations.json'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const link = document.createElement('a'); link.href = url; link.download = 'immersift-animations.json'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   return <aside id="animations-panel" className="assistant-panel animations-panel" aria-label="Animation library">
     <div className="panel-heading"><h2><FolderOpen size={21} />Animations</h2><button className="icon-button" aria-label="Close animations panel" onClick={onClose}><X size={19} /></button></div>
@@ -23,7 +23,7 @@ export default function AnimationsPanel({ onClose }: { onClose: () => void }) {
       <button className="icon-button" aria-label="Export animation library" title="Export library" onClick={download}><Download size={17} /></button>
       <button className="icon-button" aria-label="Import animation library" title="Import library" onClick={() => input.current?.click()}><FolderOpen size={17} /></button>
     </div></div>
-    <div className="animation-assets">{assets.map(asset => <div className="animation-asset" key={asset.id} draggable onDragStart={event => { event.dataTransfer.setData('application/x-composition-animation', asset.id); event.dataTransfer.effectAllowed = 'copy'; }}>
+    <div className="animation-assets">{assets.map(asset => <div className="animation-asset" key={asset.id} draggable onDragStart={event => { event.dataTransfer.setData('application/x-immersift-animation', asset.id); event.dataTransfer.effectAllowed = 'copy'; }}>
       <div><strong>{asset.name}</strong><span>{(asset.range?.duration ?? asset.duration).toFixed(1)}s · {asset.source === 'prepared' ? 'Prepared' : asset.source === 'ai' ? 'AI generated' : 'Saved edit'}</span></div>
       <button aria-label={`Add ${asset.name}`} title="Add to timeline" onClick={() => studio.addAnimation(asset)}><Plus size={18} /></button>
     </div>)}</div>

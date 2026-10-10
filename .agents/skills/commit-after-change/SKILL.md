@@ -1,6 +1,6 @@
 ---
 name: commit-after-change
-description: Automatically commit each completed logical change in the Composition repository after relevant verification. Use when finishing code, tests, documentation, configuration, or skill edits; skip read-only tasks and changes the user explicitly wants left uncommitted.
+description: Automatically commit each completed logical change in the Immersift repository after relevant verification. Use when finishing code, tests, documentation, configuration, or skill edits; skip read-only tasks and changes the user explicitly wants left uncommitted.
 ---
 
 # Commit after each change

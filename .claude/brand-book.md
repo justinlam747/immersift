@@ -1,4 +1,4 @@
-# composition
+# Immersift
 
 A mobile-first videography editor. Use the user's direction: a white theme, rounded corners, one font and minimal persistent controls.
 
