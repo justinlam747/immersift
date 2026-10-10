@@ -69,7 +69,7 @@ private struct CameraScreen: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
-                        Text(controller.active ? "Frame your shot" : "Connect your camera").font(.headline)
+                        Text(controller.active ? controller.povMode ? "Perform your character" : "Frame your shot" : "Connect your camera").font(.headline)
                         if !controller.active {
                             Button(action: scanPairingCode) { Label("Scan pairing code", systemImage: "qrcode.viewfinder") }.buttonStyle(CameraButtonStyle())
                             Text("Open Phone camera → Pair iPhone on your computer, then scan its QR code.").font(.caption).foregroundStyle(CameraPalette.muted)
@@ -160,9 +160,9 @@ private struct CameraScreen: View {
 
     private var status: String {
         if !controller.active { return "Not connected" }
-        if controller.paused { return controller.recording ? "Take paused" : "Camera paused" }
+        if controller.paused { return controller.recording ? "Take paused" : controller.povMode ? "Character paused" : "Camera paused" }
         if controller.recording { return "Recording" }
-        if controller.aligned { return "Live camera" }
+        if controller.aligned { return controller.povMode ? "Character POV" : "Live camera" }
         return controller.trackingReady ? "Ready" : "Finding the room"
     }
 }

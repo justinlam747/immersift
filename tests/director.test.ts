@@ -70,8 +70,9 @@ describe('director commands', () => {
     const action: DirectorAction = { kind: 'generate_motion', prompt: 'Wave', start: 2, duration: 2 };
     const next = applyDirectorActions(project, [action], { 0: waveAsset() });
     expect(next.tracks.some(t => t.objectId === 'humanoid')).toBe(false);
-    expect(next.clips?.map(clip => [clip.start, clip.duration])).toEqual([[0, 2], [2, 2]]);
+    expect(next.clips?.map(clip => [clip.start, clip.duration])).toEqual([[0, 2], [2, 2], [4, 1]]);
     expect(sample(next, 'model', 'position', 1)).toEqual([2, 0, 0]);
+    expect(sample(next, 'model', 'position', 4.5)).toEqual(sample(project, 'model', 'position', 4.5));
     expect(autosaveKeyframeTargets(project, [action])).toEqual(['Mannequin']);
     expect(autosaveKeyframeTargets(next, [action])).toEqual([]);
   });

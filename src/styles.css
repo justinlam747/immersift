@@ -743,3 +743,10 @@ summary { font-size: 11px; color: var(--muted); cursor: pointer; padding: 6px 0;
   .clip-breadcrumb { gap: 8px; padding: 8px; }.clip-breadcrumb span { display: none; }
   .animation-block strong { font-size: 9px; }.animation-block small { font-size: 9px; }
 }
+.pov-view-label, .pov-film-label {
+  position: absolute; pointer-events: none; z-index: 3;
+  background: var(--panel); color: var(--text);
+  padding: 6px 10px; border-radius: 8px; font-size: 12px;
+}
+.pov-view-label { top: 72px; left: 64px; }
+.pov-film-label { bottom: 24px; right: 24px; }

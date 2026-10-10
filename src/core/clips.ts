@@ -44,8 +44,12 @@ export function saveUnblockedKeyframes(project: Project, objectId: string, gapSt
   if (!tracks.length) return project;
   const asset = animationFromTracks(project, objectId, 'Saved keyframes', 'edited');
   let next: Project = { ...project, tracks: project.tracks.filter(t => t.objectId !== objectId) };
-  for (const [start, end] of [[0, Math.min(gapStart, asset.duration)], [gapEnd, asset.duration]] as [number, number][]) {
-    if (end - start >= 1 / 30 && tracks.some(t => t.keys.some(k => k.time > start - 1e-6 && k.time < end + 1e-6)))
+  // Once an existing block begins, sampling holds its final pose between blocks;
+  // raw keys are no longer active. Do not revive them or overlap existing blocks.
+  const rawEnd = Math.min(asset.duration, ...(project.clips ?? []).filter(clip => clip.objectId === objectId).map(clip => clip.start));
+  for (const [start, end] of [[0, Math.min(gapStart, rawEnd)], [gapEnd, rawEnd]] as [number, number][]) {
+    // A key outside this interval can still supply a held/interpolated value here.
+    if (end - start >= 1 / 30 - 1e-8)
       next = insertClip(next, { ...asset, range: { start, end, duration: end - start } }, objectId, start);
   }
   return next;

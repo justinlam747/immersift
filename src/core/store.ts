@@ -4,7 +4,7 @@ import { applyProposal, sceneSignature, type Proposal } from './proposals';
 import { prepareDirectorActions, type DirectorExecution } from './director';
 import { simplifyRotationPath } from './rotationPath';
 import { editTransformKey } from './keyEditing';
-import { clipPreview, clipProject, insertClip, replaceClipTracks, splitClip, transformClip } from './clips';
+import { clipPreview, clipProject, insertClip, replaceClipTracks, saveUnblockedKeyframes, splitClip, transformClip } from './clips';
 import { MAX_SPEED, velocityAt, velocityTime, type VelocityKey } from './velocity';
 import { type Axis, type HandleSide, type Influences } from './valueGraph';
 import { objectPosition, translateObject } from './project';
@@ -399,12 +399,17 @@ export const studio = {
     commit(clip ? replaceClipTracks(state.project, clip.id, project.tracks) : { ...project, velocities: state.project.velocities }, undefined, selected ? { selectedKey: selected.id } : undefined);
   },
   recordCameraTake: (asset: AnimationAsset, start: number, expectedProject: Project) => {
+    studio.recordPhoneTake(asset, start, expectedProject, CAMERA_ID);
+  },
+  recordPhoneTake: (asset: AnimationAsset, start: number, expectedProject: Project, objectId: string) => {
     if (state.project !== expectedProject) throw new Error('The scene changed during recording. The take was not applied.');
-    const existing = new Set(state.project.clips?.map(clip => clip.id));
-    const project = insertClip(state.project, asset, CAMERA_ID, start);
+    if (objectId !== CAMERA_ID && !state.project.objects.some(object => object.id === objectId && object.kind === 'humanoid' && !object.hidden)) throw new Error('The POV character is no longer available.');
+    const base = objectId === CAMERA_ID ? state.project : saveUnblockedKeyframes(state.project, objectId, start, start + asset.duration);
+    const existing = new Set(base.clips?.map(clip => clip.id));
+    const project = insertClip(base, asset, objectId, start);
     const id = project.clips!.find(clip => !existing.has(clip.id))!.id;
-    commit(project, 'Phone camera take saved. Drag its block to move or slow it down.');
-    emit({ objectId: CAMERA_ID, selectedClip: id, editingClip: null, time: start, selectionActive: false });
+    commit(project, objectId === CAMERA_ID ? 'Phone camera take saved. Drag its block to move or slow it down.' : 'Phone POV take saved. Open Animate to replay the character performance.');
+    emit({ objectId, selectedClip: id, editingClip: null, time: start, selectionActive: false });
   },
   removeObject: (objectId = state.objectId) => {
     const project = { ...state.project, objects: state.project.objects.filter(o => o.id !== objectId), tracks: state.project.tracks.filter(t => t.objectId !== objectId), clips: state.project.clips?.filter(clip => clip.objectId !== objectId), velocities: state.project.velocities?.filter(track => track.objectId !== objectId) };

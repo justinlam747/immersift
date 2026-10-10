@@ -13,6 +13,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
     @Published private(set) var aligned = false
     @Published private(set) var recording = false
     @Published private(set) var paused = false
+    @Published private(set) var povMode = false
     @Published private(set) var translationScale = 5.0
     @Published private(set) var debugEnabled = false
     @Published private(set) var positionReadout = "Waiting for ARKit position…"
@@ -165,11 +166,12 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
                         } else if ["preview-config", "signal", "render-stats"].contains(event["type"] as? String ?? "") {
                             self.deliver(event)
                         } else if event["type"] as? String == "state" {
+                            self.povMode = event["mode"] as? String == "pov"
                             self.aligned = event["aligned"] as? Bool ?? false
                             self.recording = event["recording"] as? Bool ?? false
                             self.paused = event["paused"] as? Bool ?? false
                             if let scale = event["translationScale"] as? Double, (1...10).contains(scale), self.settingsUpdate == nil { self.translationScale = scale }
-                            self.message = self.paused ? "Reposition your phone, then resume. The shot stays here." : self.recording ? "Recording movement. Stop to save it." : self.aligned ? "Move to frame your shot. Record when ready." : "Set your starting pose to begin."
+                            self.message = self.paused ? "Reposition your phone, then resume. Your pose stays here." : self.recording ? "Recording movement. Stop to save it." : self.aligned ? self.povMode ? "The phone is your eyes. Look and walk to perform." : "Move to frame your shot. Record when ready." : "Set your starting pose to begin."
                         }
                     }
                 @unknown default: break

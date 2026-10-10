@@ -4,10 +4,11 @@ import { loadModel, disposeModel } from './modelAsset';
 import { assetUrl } from '../core/api';
 import type { Environment } from '../core/environment';
 
-// Spark owns renderer-specific GPU buffers: captures cannot reuse the editor's instance.
+// Spark sorting is view-specific. Each camera needs its own state even when two
+// viewports share a WebGL renderer.
 export function createEnvironmentController(scene: THREE.Scene, ground: THREE.Object3D, report: (text: string) => void = () => {}) {
   const root = new THREE.Group(); scene.add(root);
-  const renderers = new Map<THREE.WebGLRenderer, SparkRenderer>();
+  const renderers = new Map<THREE.WebGLRenderer, Map<THREE.Camera, SparkRenderer>>();
   let settings: Environment | undefined, key = '', epoch = 0, disposed = false, loaded = false, error = '';
   let splats: SplatMesh | undefined, collider: THREE.Object3D | undefined;
   let pending: Promise<void> = Promise.resolve();
@@ -50,35 +51,40 @@ export function createEnvironmentController(scene: THREE.Scene, ground: THREE.Ob
     update(next);
     if (disposed || error || next && !loaded) throw new Error(error || 'Wait for the filming environment to load.');
   }
-  function rendererFor(renderer: THREE.WebGLRenderer) {
-    let spark = renderers.get(renderer);
-    if (!spark) { spark = new SparkRenderer({ renderer, maxPixelRadius: 256, enableLod: false }); renderers.set(renderer, spark); scene.add(spark); }
-    for (const value of renderers.values()) value.visible = value === spark;
+  function rendererFor(renderer: THREE.WebGLRenderer, camera: THREE.Camera) {
+    let views = renderers.get(renderer);
+    if (!views) { views = new Map(); renderers.set(renderer, views); }
+    let spark = views.get(camera);
+    if (!spark) { spark = new SparkRenderer({ renderer, maxPixelRadius: 256, enableLod: false }); views.set(camera, spark); scene.add(spark); }
+    for (const states of renderers.values()) for (const value of states.values()) value.visible = value === spark;
     return spark;
   }
   async function release(renderer: THREE.WebGLRenderer) {
-    const spark = renderers.get(renderer); if (!spark) return;
-    renderers.delete(renderer); scene.remove(spark); spark.autoUpdate = false; spark.sortDirty = false;
-    clearTimeout(spark.sortTimeoutId); spark.sortTimeoutId = undefined;
-    // Spark's GPU readback and worker sort outlive render(). Do not free their targets early.
-    while (spark.sorting) await new Promise(resolve => setTimeout(resolve, 10));
-    spark.dispose();
+    const views = renderers.get(renderer); if (!views) return;
+    renderers.delete(renderer);
+    await Promise.all([...views.values()].map(async spark => {
+      scene.remove(spark); spark.autoUpdate = false; spark.sortDirty = false;
+      clearTimeout(spark.sortTimeoutId); spark.sortTimeoutId = undefined;
+      // Spark's GPU readback and worker sort outlive render(). Do not free their targets early.
+      while (spark.sorting) await new Promise(resolve => setTimeout(resolve, 10));
+      spark.dispose();
+    }));
   }
   return {
     update, assertReady,
     isReady: () => !disposed && !error && (!settings || loaded),
     async ready(next?: Environment) { update(next); const token = epoch; await pending; if (token !== epoch) throw new Error('Environment changed while loading.'); assertReady(next); },
     assertPrepared(renderer: THREE.WebGLRenderer) {
-      if (settings && !renderers.has(renderer)) throw new Error('Prepare the environment before capturing this view.');
+      if (settings && !renderers.get(renderer)?.size) throw new Error('Prepare the environment before capturing this view.');
     },
     async prepare(renderer: THREE.WebGLRenderer, camera: THREE.Camera) {
       if (!settings) return;
       assertReady(settings); scene.updateMatrixWorld(true); camera.updateMatrixWorld(true);
-      await rendererFor(renderer).update({ scene, camera });
+      await rendererFor(renderer, camera).update({ scene, camera });
     },
     render(renderer: THREE.WebGLRenderer, camera: THREE.Camera) {
-      if (settings && loaded) rendererFor(renderer);
-      else for (const value of renderers.values()) value.visible = false;
+      if (settings && loaded) rendererFor(renderer, camera);
+      else for (const states of renderers.values()) for (const value of states.values()) value.visible = false;
       renderer.render(scene, camera);
     },
     release,
