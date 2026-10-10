@@ -5,7 +5,7 @@ async function project(page: Page) { return page.evaluate(async () => { const pa
 async function open(page: Page) {
   await page.goto('/#editor');
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
-  await page.getByRole('button', { name: 'Objects', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Objects', exact: true }).click();
   await page.getByLabel('Objects section', { exact: true }).selectOption('character');
   return page.getByRole('region', { name: 'Generate character', exact: true });
 }
@@ -54,7 +54,7 @@ test('generates a rigged character, preserves animation when replacing, and surv
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
   expect((await project(page)).objects[0].modelAssetId).toBe(assetId);
   await expect(page.getByRole('alert')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Objects', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Objects', exact: true }).click();
   await page.getByLabel('Objects section', { exact: true }).selectOption('character');
   await expect(panel.getByRole('button', { name: 'Add character to scene', exact: true })).toBeEnabled();
   const preview = page.getByRole('region', { name: 'Object preview', exact: true });
@@ -100,7 +100,7 @@ test('recovers a lost submission response without another job and fits a mobile 
   await panel.getByRole('button', { name: 'Generate rigged character', exact: true }).click();
   await expect(panel.getByRole('button', { name: 'Recover character request' })).toBeVisible();
   await page.reload();
-  await page.getByRole('button', { name: 'Objects', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Objects', exact: true }).click();
   await page.getByLabel('Objects section', { exact: true }).selectOption('character');
   await panel.getByRole('button', { name: 'Recover character request' }).click();
   await expect(panel.getByRole('button', { name: 'Add character to scene', exact: true })).toBeEnabled();

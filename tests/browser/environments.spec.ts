@@ -9,10 +9,10 @@ test('builds, previews, films, saves and reuses a Gaussian filming set', async (
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
   const pixelRatio = () => page.locator('canvas[aria-label="Interactive 3D character viewport"]').evaluate((canvas: HTMLCanvasElement) => canvas.width / canvas.clientWidth);
   await expect.poll(pixelRatio).toBe(2);
-  await page.getByRole('button', { name: 'Objects', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Objects', exact: true }).click();
   await page.getByLabel('Objects section', { exact: true }).selectOption('environment');
   await expect(page.getByLabel('Set description')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Objects', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Objects', exact: true }).click();
   await page.getByRole('button', { name: 'Director', exact: true }).click();
   await page.getByLabel('Message director').fill('CLARIFY_SET');
   await page.getByRole('button', { name: 'Send to director' }).click();
@@ -29,7 +29,7 @@ test('builds, previews, films, saves and reuses a Gaussian filming set', async (
   await page.getByRole('button', { name: 'Preview', exact: true }).click();
   await expect(page.locator('.skybox-status')).toHaveCount(0);
   expect((await project()).environment).toBeUndefined();
-  await page.getByRole('button', { name: 'Objects', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Objects', exact: true }).click();
   await page.getByLabel('Objects section', { exact: true }).selectOption('environment');
   await page.getByText('Edit transforms', { exact: true }).click();
   await page.getByLabel('Environment position X').fill('0.2');
@@ -37,7 +37,7 @@ test('builds, previews, films, saves and reuses a Gaussian filming set', async (
   await page.getByRole('button', { name: 'Director', exact: true }).click();
   await page.getByRole('button', { name: 'End preview', exact: true }).click();
   await page.getByRole('button', { name: 'Apply', exact: true }).click();
-  await page.getByRole('button', { name: 'Objects', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Objects', exact: true }).click();
   await page.getByLabel('Objects section', { exact: true }).selectOption('environment');
   await expect(page.getByRole('button', { name: 'Remove environment', exact: true })).toBeVisible();
   await expect(page.locator('.skybox-status')).toHaveCount(0);
@@ -84,7 +84,7 @@ test('builds, previews, films, saves and reuses a Gaussian filming set', async (
   await page.reload();
   await expect.poll(async () => (await project()).environment.scale).toBe(1.2);
   await page.screenshot({ path: 'test-results/environment-set.png' });
-  await page.getByRole('button', { name: 'Objects', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Objects', exact: true }).click();
   await page.getByLabel('Objects section', { exact: true }).selectOption('environment');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('region', { name: 'Object preview', exact: true }).scrollIntoViewIfNeeded();

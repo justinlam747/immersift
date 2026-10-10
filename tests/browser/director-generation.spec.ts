@@ -28,7 +28,7 @@ test('Director generates real model assets and edits the imported rig with undo,
   await expect.poll(() => page.evaluate(async () => {
     try { const path = '/src/scene/directorCapture.ts'; return (await import(path)).captureDirectorFrame().image.startsWith('data:image/jpeg'); } catch { return false; }
   })).toBe(true);
-  await page.getByRole('button', { name: 'Animate', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Animate', exact: true }).click();
   await page.getByLabel('Timeline playhead', { exact: true }).fill('1');
   await page.screenshot({ path: testInfo.outputPath('generated-rig.png'), fullPage: true });
   await ask(page, 'Move the generated astronaut to the left and lower its arm');
@@ -57,7 +57,7 @@ test('Director generates real model assets and edits the imported rig with undo,
   expect(posed.clips![0].id).toBe(edited.clips![0].id);
   expect(posed.clips![0].tracks.find(track => track.target === 'forearm.R')!.keys[0].value).toEqual([-60, 0, 0]);
   expect(posed.clips![0].tracks.find(track => track.target === 'arm.L')).toEqual(edited.clips![0].tracks[0]);
-  await page.getByRole('button', { name: 'Save current project', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Save project', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Saving project' })).toHaveCount(0);
   await page.reload(); await expect.poll(async () => (await scene(page)).objects.find(object => object.id === actor.id)?.modelAssetId).toBe(actor.modelAssetId);
   expect((await scene(page)).clips![0].name).toBe('Lower left arm'); expect(errors).toEqual([]);

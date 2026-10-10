@@ -4,7 +4,7 @@ import { loadSampleScene, sampleAnimation, sampleScene } from './helpers/animati
 async function ready(page: Page) {
   await page.emulateMedia({ reducedMotion: 'reduce' }); await page.goto('/#editor');
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
-  await page.getByRole('button', { name: 'Animate', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Animate', exact: true }).click();
 }
 async function state(page: Page) { return page.evaluate(async () => { const path = '/src/core/store.ts'; return (await import(path)).studio.get(); }); }
 async function loadSequence(page: Page) {
@@ -80,7 +80,7 @@ test('saved animation sequence supports playback, block stretch, move and split 
   expect(project.clips[2].sourceEnd).toBe(project.clips[3].sourceStart);
   await page.waitForTimeout(450); await page.reload();
   expect((await state(page)).project).toEqual(project);
-  await page.getByRole('button', { name: 'Animate', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Animate', exact: true }).click();
   await page.getByRole('slider', { name: 'Timeline playhead' }).fill('5');
   await page.locator('.camera-switch').getByRole('button', { name: 'Camera view', exact: true }).click();
   await page.screenshot({ path: 'test-results-blocks/sequence-desktop.png', fullPage: true });

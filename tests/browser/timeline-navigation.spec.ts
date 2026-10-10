@@ -8,7 +8,7 @@ for (const width of [1440, 390]) test(`manual and camera keyframes always return
   await page.addInitScript(value => localStorage.setItem('take-one-scene-v1', JSON.stringify(value)), project);
   await page.goto('/#editor');
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
-  await page.getByRole('button', { name: 'Animate', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Animate', exact: true }).click();
   const back = page.getByRole('button', { name: 'All blocks', exact: true });
   await expect(back).toBeVisible();
   for (const mode of ['keys', 'value', 'velocity']) {
@@ -34,7 +34,7 @@ for (const width of [1440, 390]) test(`long object names fit the keyframe ruler 
   const project = putKey({ ...makeProject(), objects: [object], camera: makeCamera() }, 'model', 'position', 0, [0, 0, 0], 'smooth', undefined, object.id);
   await page.addInitScript(value => localStorage.setItem('take-one-scene-v1', JSON.stringify(value)), project);
   await page.goto('/#editor');
-  await page.getByRole('button', { name: 'Animate', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Animate', exact: true }).click();
   for (const mode of ['keys', 'velocity']) {
     await page.getByLabel('Timeline mode', { exact: true }).selectOption(mode);
     const selector = page.getByLabel('Animated object', { exact: true });

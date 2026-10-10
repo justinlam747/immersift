@@ -28,7 +28,7 @@ test('camera view moves the saved camera, supports keyframes and reload, and kee
   expect((await cameraState(page)).project.tracks).toEqual(initial.project.tracks);
   await page.getByRole('button', { name: 'Scene menu', exact: true }).click();
   await page.getByRole('button', { name: 'Redo', exact: true }).click();
-  await page.getByRole('button', { name: 'Animate', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Animate', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Camera animation timeline' })).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Animated object' })).toHaveValue('__shot_camera__');
   await page.getByRole('slider', { name: 'Timeline playhead' }).fill('5');
@@ -44,13 +44,13 @@ test('camera view moves the saved camera, supports keyframes and reload, and kee
   await page.reload(); await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
   expect((await cameraState(page)).project).toEqual(keyed.project);
   await page.locator('.camera-switch').getByRole('button', { name: 'Camera view', exact: true }).click();
-  await page.getByRole('button', { name: 'Animate', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Animate', exact: true }).click();
   await page.screenshot({ path: 'test-results/shot-camera-desktop.png', fullPage: true });
   expect(errors).toEqual([]);
 });
 
 test('camera is selectable without scale controls, deletable and undoable', async ({ page }) => {
-  await ready(page); await page.getByRole('button', { name: 'Objects', exact: true }).click();
+  await ready(page); await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Objects', exact: true }).click();
   await page.getByLabel('New object type').selectOption('camera');
   await page.getByRole('button', { name: 'Add camera', exact: true }).click();
   await page.getByRole('button', { name: 'Close objects panel', exact: true }).click();
@@ -104,7 +104,7 @@ test('camera-only projects retain a valid timeline selection through import and 
     const { makeProject, makeCamera } = await import(corePath); const { studio } = await import(storePath);
     studio.import(JSON.stringify({ ...makeProject(), objects: [], camera: makeCamera() }));
   });
-  await page.getByRole('button', { name: 'Animate', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Animate', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Camera animation timeline' })).toBeVisible();
   await page.getByRole('button', { name: 'Add key', exact: true }).click();
   expect((await cameraState(page)).project.tracks[0].objectId).toBe('__shot_camera__');

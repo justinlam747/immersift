@@ -11,7 +11,7 @@ for (const mobile of [false, true]) test(`whole-character position shifts all fr
     const project = insertClip(makeProject(), animationFromTracks(source, 'humanoid', 'Walk', 'edited'), 'humanoid', 0);
     studio.openProject(project); studio.seek(2); return structuredClone(project);
   });
-  await page.getByRole('button', { name: 'Objects', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Objects', exact: true }).click();
   await page.getByRole('button', { name: 'Edit transforms', exact: true }).click();
   const inspector = page.getByRole('complementary', { name: 'Pose controls' });
   await expect(inspector.getByText('Global position', { exact: true })).toBeVisible();

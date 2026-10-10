@@ -64,9 +64,6 @@ kbd { font: inherit; font-size: 11px; padding: 3px 6px; border: 1px solid var(--
 .header-actions .editor-output:hover { background: var(--raised); }
 .app-header .icon-button { width: 32px; height: 32px; border-radius: 9px; }
 .app-header .icon-button svg { width: 16px; height: 16px; }
-.editor-modes { position: absolute; top: 42px; left: 0; display: flex; flex-direction: column; gap: 4px; flex-shrink: 0; }
-.editor-modes .icon-button { border: 1px solid var(--line); background: var(--panel); }
-.editor-modes .icon-button[aria-pressed=true], .editor-modes .icon-button[aria-pressed=true]:hover { background: var(--accent); color: var(--panel); border-color: var(--accent); }
 .icon-button { width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); border-radius: 12px; }
 .icon-button:not(:disabled):hover { background: var(--raised); color: var(--text); }
 .button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; border-radius: 12px; padding: 11px 16px; font-size: 12px; font-weight: 650; min-height: 40px; white-space: nowrap; }

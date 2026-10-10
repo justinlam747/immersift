@@ -17,7 +17,7 @@ test('home creates, names, saves and reopens independent projects in a fresh bro
   await expect(page.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible();
   await expect(page.locator('canvas')).toHaveCount(0);
   await create(page, 'Courtyard study');
-  await page.getByRole('button', { name: 'Objects', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Objects', exact: true }).click();
   await page.getByRole('button', { name: 'Add box', exact: true }).click();
   const first = await scene(page);
   await page.getByRole('button', { name: 'Back to projects' }).click();
@@ -89,7 +89,7 @@ test('save failure keeps the editor and draft; retry then returns home', async (
 
 test('importing scene JSON preserves the current project before opening the imported scene', async ({ page, request }) => {
   await page.goto('/'); await create(page, 'Before file import');
-  await page.getByRole('button', { name: 'Objects', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Objects', exact: true }).click();
   await page.getByRole('button', { name: 'Add box', exact: true }).click();
   const original = await scene(page);
   const incoming = { ...makeProject(), name: 'Imported scene' };
@@ -113,7 +113,7 @@ test('home handles loading failures, empty projects and mobile creation without 
   await page.screenshot({ path: 'test-results-projects/projects-empty-mobile.png', fullPage: true });
   await page.unroute('**/api/projects');
   await create(page, 'Mobile composition');
-  await page.getByRole('button', { name: 'Save current project' }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Save project' }).click();
   await expect(page.locator('.status-message')).toContainText('Project saved');
   await page.getByRole('button', { name: 'Back to projects' }).click();
   await expect(page.getByRole('button', { name: 'Open project Mobile composition' })).toBeVisible();

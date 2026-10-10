@@ -9,7 +9,7 @@ for (const mobile of [false, true]) test(`objects sidebar previews, edits, saves
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   await page.goto('/#editor');
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
-  await page.getByRole('button', { name: 'Objects', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Objects', exact: true }).click();
   const panel = page.getByRole('complementary', { name: 'Scene objects' });
   const preview = panel.getByRole('region', { name: 'Object preview', exact: true });
   await expect(preview.locator('canvas')).toHaveCount(1);
@@ -33,7 +33,7 @@ for (const mobile of [false, true]) test(`objects sidebar previews, edits, saves
   const before = await project(page);
   expect(before.tracks.some((track: { objectId: string }) => track.objectId === before.objects.at(-1).id)).toBe(false);
   expect(before.objects.at(-1).globalPosition).toEqual([1.5, 0, 0]);
-  await page.getByRole('button', { name: 'Objects', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Objects', exact: true }).click();
   await panel.getByRole('button', { name: 'Remove object', exact: true }).click();
   expect((await project(page)).objects).toHaveLength(1);
   expect((await project(page)).tracks).toHaveLength(0);
@@ -60,7 +60,7 @@ for (const mobile of [false, true]) test(`objects sidebar previews, edits, saves
 test('switching sidebar tools keeps drafts and uses only the top preview', async ({ page }) => {
   await page.goto('/#editor');
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
-  await page.getByRole('button', { name: 'Objects', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Objects', exact: true }).click();
   const panel = page.getByRole('complementary', { name: 'Scene objects' });
   await panel.getByLabel('Objects section').selectOption('object');
   await panel.getByLabel('Object source').selectOption('text');
@@ -87,7 +87,7 @@ test('editing a customized object keeps its preview renderer until the appearanc
   await page.goto('/#editor');
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
   await page.evaluate(async () => { const path = '/src/core/store.ts'; (await import(path)).studio.object({ appearance: { preset: 'graphite' } }); });
-  await page.getByRole('button', { name: 'Objects', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Objects', exact: true }).click();
   const panel = page.getByRole('complementary', { name: 'Scene objects' });
   const preview = panel.getByRole('region', { name: 'Object preview', exact: true });
   await expect(preview.locator('canvas')).toHaveCount(1);

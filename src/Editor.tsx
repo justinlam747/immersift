@@ -111,12 +111,6 @@ export default function Editor({ onHome, onOutput, active = true }: { onHome: ()
   return <div className="app-shell">
     <header className="app-header" inert={saving || s.phoneControl || s.exporting}>
       <button className="brand" aria-label="Back to projects" title="Save and return to projects" onClick={() => void save(true)}><span>immersift</span></button>
-      <nav className="editor-modes" aria-label="Editor modes">
-        <button className="icon-button" aria-label="Objects" title="Objects" aria-pressed={sidePanel === 'objects'} onClick={() => toggleSide('objects')}><Shapes size={19} /></button>
-        <button className="icon-button" aria-label="Scene" title="Scene" aria-pressed={panel === 'scene'} onClick={() => choosePanel('scene')}><Eye size={19} /></button>
-        <button className="icon-button" aria-label="Animate" title="Animate" aria-pressed={panel === 'animate'} onClick={() => choosePanel('animate')} disabled={!sceneCameras(s.project).length && !s.project.objects.some(o => !o.hidden)}><Film size={19} /></button>
-        <button className="icon-button" aria-label="Save current project" title="Save project (Ctrl+S)" onClick={() => void save()}><Save size={18} /></button>
-      </nav>
       <div className="header-actions">
         <button className="button secondary editor-output" onClick={onOutput}>Output</button>
         <button className={`icon-button ${sidePanel === 'phone' ? 'is-on' : ''}`} aria-label="Phone mapping" title="Map phones to characters and cameras" aria-expanded={sidePanel === 'phone'} onClick={() => toggleSide('phone')}><Smartphone size={19} /></button>
@@ -124,6 +118,10 @@ export default function Editor({ onHome, onOutput, active = true }: { onHome: ()
         <div className="menu-wrap" ref={menuRef}>
           <button ref={menuButton} className={`icon-button ${menu ? 'is-on' : ''}`} aria-label="Scene menu" aria-expanded={menu} aria-controls="scene-menu" onClick={() => setMenu(!menu)}><MoreHorizontal size={22} /></button>
           {menu && <div id="scene-menu" className="scene-menu">
+            <button aria-pressed={sidePanel === 'objects'} onClick={() => toggleSide('objects')}><Shapes size={16} />Objects</button>
+            <button aria-pressed={panel === 'scene'} onClick={() => choosePanel('scene')}><Eye size={16} />Scene</button>
+            <button aria-pressed={panel === 'animate'} onClick={() => choosePanel('animate')} disabled={!sceneCameras(s.project).length && !s.project.objects.some(o => !o.hidden)}><Film size={16} />Animate</button>
+            <div className="menu-separator" />
             <button className="project-name-action" onClick={() => { setMenu(false); setNaming(true); }} aria-label="Rename project"><Pencil size={16} /><span>{s.project.name}</span></button>
             <div className="menu-separator" />
             <button disabled={!s.undoCount} onClick={() => { studio.undo(); setMenu(false); }}><Undo2 size={16} /> Undo</button>

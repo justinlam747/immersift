@@ -148,7 +148,7 @@ test('an extra-only scene can preview, pilot, edit and animate its own camera', 
   expect(piloted.tracks.find(track => track.channel === 'position')!.keys[0].value).not.toEqual(piloted.cameras![0].position);
   expect(piloted.camera).toBeUndefined();
   await page.getByRole('button', { name: 'Orbit', exact: true }).click();
-  await page.getByRole('button', { name: 'Objects', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Objects', exact: true }).click();
   const objects = page.getByRole('complementary', { name: 'Scene objects', exact: true });
   await expect(objects.getByRole('combobox', { name: 'Selected object', exact: true })).toHaveValue(id);
   await expect(objects.getByRole('region', { name: 'Object preview', exact: true })).toContainText('Handheld B');
@@ -156,7 +156,7 @@ test('an extra-only scene can preview, pilot, edit and animate its own camera', 
   await inspector.getByRole('spinbutton', { name: 'position X', exact: true }).fill('2.5');
   await inspector.getByRole('spinbutton', { name: 'position X', exact: true }).press('Enter');
   await expect.poll(async () => (await scene(page)).project.tracks.find(track => track.objectId === id && track.channel === 'position')!.keys[0].value[0]).toBe(2.5);
-  await page.getByRole('button', { name: 'Animate', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Animate', exact: true }).click();
   const timeline = page.getByRole('region', { name: 'Handheld B animation timeline', exact: true });
   await expect(timeline.getByRole('combobox', { name: 'Animated object', exact: true })).toHaveValue(id);
   await expect(timeline.getByRole('button', { name: /^Scale/ })).toHaveCount(0);
@@ -275,7 +275,7 @@ test('POV and a secondary camera stay independent, reject a shared target, and s
     expect(saved.project.camera).toEqual(original.camera); expect(saved.project.cameras).toEqual(original.cameras);
     expect(saved.project.objects).toEqual(original.objects);
     await panel.getByRole('button', { name: 'Close phone mapping', exact: true }).click();
-    await page.getByRole('button', { name: 'Animate', exact: true }).click();
+    await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Animate', exact: true }).click();
     const lane = page.locator('.clip-lane').filter({ has: page.getByRole('button', { name: extra.name, exact: true }) });
     await expect(lane.getByRole('button', { name: 'Phone camera take animation block', exact: true })).toBeVisible();
     await page.reload();

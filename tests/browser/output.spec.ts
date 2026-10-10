@@ -62,7 +62,7 @@ test('direction and guide survive reload while scene edits automatically refresh
   await expect(page.getByRole('textbox', { name: 'Video instructions' })).toHaveValue('Soft daylight and natural materials');
   expect((await scene(page)).generation.guideAssetId).toBe(guide);
   await page.getByRole('button', { name: 'Back to editor' }).click();
-  await page.getByRole('button', { name: 'Objects', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Objects', exact: true }).click();
   await page.getByRole('button', { name: 'Add box', exact: true }).click();
   await clickOutput(page); await waitForGuide(page);
   expect((await scene(page)).generation.guideAssetId).not.toBe(guide);

@@ -39,7 +39,7 @@ test('director clarifies, previews, applies and saves a desk with undo/redo', as
   await page.screenshot({ path: 'test-results-director/director-desktop.png' });
   await page.getByRole('button', { name: 'Undo', exact: true }).click(); expect((await scene(page)).objects).toHaveLength(1);
   await page.getByRole('button', { name: 'Director', exact: true }).focus(); await page.keyboard.press('Control+Shift+Z'); expect((await scene(page)).objects).toHaveLength(2);
-  await page.getByRole('button', { name: 'Save current project' }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Save project' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Saving project' })).toHaveCount(0);
   await page.reload(); await expect.poll(async () => (await scene(page)).objects.length).toBe(2);
   expect((await scene(page)).objects[1]!.geometry!.parts).toHaveLength(5);

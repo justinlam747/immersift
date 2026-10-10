@@ -8,7 +8,7 @@ async function project(page: Page) {
 async function open(page: Page) {
   await page.goto('/#editor');
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
-  await page.getByRole('button', { name: 'Objects', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Objects', exact: true }).click();
   await page.getByLabel('Objects section', { exact: true }).selectOption('object');
 }
 test('uploads, previews, sizes, adds, reuses and captures a textured object', async ({ page }) => {
@@ -28,7 +28,7 @@ test('uploads, previews, sizes, adds, reuses and captures a textured object', as
   expect((await project(page)).objects.at(-1)!.modelAssetId).toBe(generated.modelAssetId);
   await page.evaluate(async () => { const s = '/src/core/store.ts', a = '/src/core/api.ts'; await (await import(a)).api.saveObject((await import(s)).studio.get().project.objects.at(-1)); });
   await page.getByRole('button', { name: 'Close objects panel' }).click();
-  await page.getByRole('button', { name: 'Objects', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Objects', exact: true }).click();
   await page.getByLabel('Objects section', { exact: true }).selectOption('library');
   await page.getByLabel('Saved object', { exact: true }).selectOption({ label: 'Blue cabinet' });
   await page.getByRole('button', { name: 'Add to scene', exact: true }).click();
@@ -36,7 +36,7 @@ test('uploads, previews, sizes, adds, reuses and captures a textured object', as
   await page.reload();
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
   expect((await project(page)).objects.filter((o: { modelAssetId?: string }) => o.modelAssetId)).toHaveLength(2);
-  await page.getByRole('button', { name: 'Objects', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Objects', exact: true }).click();
   await page.getByLabel('Objects section', { exact: true }).selectOption('object');
   await expect(page.getByRole('button', { name: 'Add to scene', exact: true })).toBeEnabled();
   await page.getByRole('button', { name: 'Add to scene', exact: true }).scrollIntoViewIfNeeded();
@@ -87,7 +87,7 @@ test('reviews text concepts before conversion and recovers a lost submission res
   await page.getByRole('button', { name: 'Recover request' }).click();
   await page.getByRole('button', { name: 'Generate 3D', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Add to scene', exact: true })).toBeEnabled();
-  await page.reload(); await page.getByRole('button', { name: 'Objects', exact: true }).click();
+  await page.reload(); await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Objects', exact: true }).click();
   await page.getByLabel('Objects section', { exact: true }).selectOption('object');
   await expect(page.getByRole('button', { name: 'Add to scene', exact: true })).toBeEnabled();
   expect((await project(page)).objects).toHaveLength(1);
@@ -116,7 +116,7 @@ test('restores an unsent request after reload without submitting it automaticall
   await page.getByRole('button', { name: 'Generate concept', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Recover request' })).toBeVisible();
   const before = await project(page);
-  await page.reload(); await page.getByRole('button', { name: 'Objects', exact: true }).click();
+  await page.reload(); await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Objects', exact: true }).click();
   await page.getByLabel('Objects section', { exact: true }).selectOption('object');
   await expect(page.getByRole('button', { name: 'Recover request' })).toBeVisible();
   expect((await project(page)).id).toBe(before.id); expect(submissions).toBe(1);

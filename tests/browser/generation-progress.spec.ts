@@ -11,7 +11,7 @@ for (const mobile of [false, true]) test(`character progress keeps elapsed time 
     status, stage, createdAt, progress: 0, taskIds: {},
   }] }));
   async function open() {
-    await page.getByRole('button', { name: 'Objects', exact: true }).click();
+    await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Objects', exact: true }).click();
     await page.getByLabel('Objects section', { exact: true }).selectOption('character');
   }
   await page.goto('/#editor'); await open();

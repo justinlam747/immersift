@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test';
 test('Space toggles playback from editor controls without repeating or interrupting typing', async ({ page }) => {
   await page.goto('/#editor');
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
-  await page.getByRole('button', { name: 'Animate', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Animate', exact: true }).click();
   await page.keyboard.down('Space');
   await expect(page.getByRole('button', { name: 'Pause timeline', exact: true })).toBeVisible();
   await page.keyboard.down('Space');
@@ -124,7 +124,7 @@ test('idle keys can be edited, retimed, undone, cleared, and restored', async ({
   await expect(page.getByRole('switch', { name: 'Demo mode' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Scene menu', exact: true }).click();
   await page.evaluate(async () => { const fixturePath = '/tests/fixtures/project.ts', storePath = '/src/core/store.ts', projectPath = '/src/core/project.ts'; const studio = (await import(storePath)).studio; studio.openProject((await import(fixturePath)).seedIdle(studio.get().project)); });
-  await page.getByRole('button', { name: 'Animate', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Animate', exact: true }).click();
   await expect(page.getByRole('button', { name: /Chest key at/ })).toHaveCount(5);
   await page.getByRole('button', { name: 'Chest', exact: true }).click();
   await page.getByLabel('Selected joint', { exact: true }).selectOption('chest');
@@ -134,7 +134,7 @@ test('idle keys can be edited, retimed, undone, cleared, and restored', async ({
   await page.getByRole('button', { name: 'Scene menu', exact: true }).click();
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(rotationX).toHaveValue('0.00');
-  await page.getByRole('button', { name: 'Animate', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Animate', exact: true }).click();
   await page.getByRole('button', { name: 'Play timeline' }).click();
   await expect.poll(async () => Number((await page.getByLabel('Current time').innerText()).split(' / ')[0])).toBeGreaterThan(.2);
   await page.getByRole('button', { name: 'Pause timeline' }).click();
@@ -151,10 +151,10 @@ test('idle keys can be edited, retimed, undone, cleared, and restored', async ({
   await expect(page.getByRole('button', { name: /Chest key at/ })).toHaveCount(5);
   await page.waitForTimeout(450);
   await page.reload();
-  await page.getByRole('button', { name: 'Objects', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Objects', exact: true }).click();
   await page.getByRole('button', { name: 'Edit transforms', exact: true }).click();
   await page.getByLabel('Selected joint', { exact: true }).selectOption('chest');
-  await page.getByRole('button', { name: 'Animate', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Animate', exact: true }).click();
   await expect(page.getByRole('button', { name: /Chest key at/ })).toHaveCount(5);
   await page.screenshot({ path: 'test-results/editor-desktop.png', fullPage: true });
   expect(errors).toEqual([]);
@@ -177,7 +177,7 @@ test('mobile layout fits and the timeline stays usable', async ({ page }) => {
   await expect(page.getByRole('region', { name: 'Model animation timeline' })).toHaveCount(0);
   await page.screenshot({ path: 'test-results/composition-scene-mobile.png', fullPage: true });
   await expect(page.getByRole('button', { name: 'Pose', exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Objects', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Objects', exact: true }).click();
   await page.getByRole('button', { name: 'Edit transforms', exact: true }).click();
   await page.getByLabel('Selected joint', { exact: true }).selectOption('head');
   await expect(page.getByRole('spinbutton', { name: 'rotation X', exact: true })).toBeVisible();
@@ -189,7 +189,7 @@ test('mobile layout fits and the timeline stays usable', async ({ page }) => {
   await page.screenshot({ path: 'test-results/composition-pose-mobile.png', fullPage: true });
   await expect(page.getByRole('region', { name: 'Model animation timeline' })).toHaveCount(0);
   await page.evaluate(async () => { const fixturePath = '/tests/fixtures/project.ts', storePath = '/src/core/store.ts', projectPath = '/src/core/project.ts'; const studio = (await import(storePath)).studio; studio.openProject((await import(fixturePath)).seedIdle(studio.get().project)); });
-  await page.getByRole('button', { name: 'Animate', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Animate', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Model animation timeline' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight)).toBe(true);
@@ -199,7 +199,7 @@ test('mobile layout fits and the timeline stays usable', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Add sample mannequin', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Scene menu', exact: true }).click();
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
-  await page.getByRole('button', { name: 'Animate', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Animate', exact: true }).click();
   if (await page.getByRole('button', { name: 'Dismiss notification' }).count()) await page.getByRole('button', { name: 'Dismiss notification' }).click();
   await page.screenshot({ path: 'test-results/editor-mobile.png', fullPage: true });
 });
@@ -218,7 +218,7 @@ test('selected body parts render without shader errors', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/#editor');
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
-  await page.getByRole('button', { name: 'Objects', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Objects', exact: true }).click();
   await page.getByRole('button', { name: 'Edit transforms', exact: true }).click();
   await page.getByLabel('Selected joint', { exact: true }).selectOption('head');
   await expect(page.getByLabel('Selected joint', { exact: true })).toHaveValue('head');
