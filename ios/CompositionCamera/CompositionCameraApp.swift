@@ -72,7 +72,7 @@ private struct CameraScreen: View {
                         Text(controller.active ? controller.povMode ? "Perform your character" : "Frame your shot" : "Connect your camera").font(.headline)
                         if !controller.active {
                             Button(action: scanPairingCode) { Label("Scan pairing code", systemImage: "qrcode.viewfinder") }.buttonStyle(CameraButtonStyle())
-                            Text("Open Phone camera → Pair iPhone on your computer, then scan its QR code.").font(.caption).foregroundStyle(CameraPalette.muted)
+                            Text("Open Phone mapping → Pair iPhone on your computer, then scan its QR code.").font(.caption).foregroundStyle(CameraPalette.muted)
                             if !scanMessage.isEmpty { Text(scanMessage).font(.caption).foregroundStyle(CameraPalette.red) }
                             DisclosureGroup("Enter manually", isExpanded: $manualPairing) {
                                 VStack(spacing: 12) {
@@ -231,7 +231,7 @@ private struct CameraPairingCode: Decodable {
         case invalid, expired
         var errorDescription: String? {
             switch self {
-            case .invalid: return "This isn't an immersift pairing code. Scan the QR shown by Phone camera → Pair iPhone."
+            case .invalid: return "This isn't an immersift pairing code. Scan the QR shown by Phone mapping → Pair iPhone."
             case .expired: return "This pairing code expired. Choose New pairing code on your computer."
             }
         }

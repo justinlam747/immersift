@@ -5,18 +5,18 @@ import { readFile } from 'node:fs/promises';
 import { WebSocket, WebSocketServer } from 'ws';
 import type { Express, Response } from 'express';
 import express from 'express';
-import { desktopSignalSchema, phoneMessageSchema, phoneStateSchema, type PhoneEvent, type PhonePairing } from '../src/core/phoneProtocol';
+import { MAX_PAIRED_PHONES, desktopSignalSchema, phoneMessageSchema, phoneStateSchema, type PhoneEvent, type PhonePairing } from '../src/core/phoneProtocol';
 import { AppError } from './storage';
 
 interface Session extends PhonePairing { phone?: WebSocket; viewers: Set<Response>; lastSeq: number; lastTime: number }
 export class PhoneRelay {
-  private session?: Session;
+  private sessions = new Map<string, Session>();
   private server = createServer(async (req, res) => {
     let url: URL;
     try { url = new URL(req.url ?? '/', 'http://localhost'); }
     catch { res.writeHead(400).end(); return; }
-    const session = this.session;
-    if (req.method !== 'GET' || url.pathname !== '/receiver' || req.headers.origin || !session || Date.now() > session.expiresAt || url.searchParams.get('code') !== session.code) {
+    const session = this.findCode(url.searchParams.get('code'));
+    if (req.method !== 'GET' || url.pathname !== '/receiver' || req.headers.origin || !session) {
       res.writeHead(404).end(); return;
     }
     try {
@@ -34,19 +34,18 @@ export class PhoneRelay {
       let url: URL;
       try { url = new URL(req.url ?? '/', 'http://localhost'); }
       catch { socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n'); return; }
-      const session = this.session;
+      const session = this.findCode(url.searchParams.get('code'));
       // This dedicated listener exposes no project files or paid-provider API.
-      if (++attempts > 30 || req.headers.origin || url.pathname !== '/phone' || !session || Date.now() > session.expiresAt ||
-        url.searchParams.get('code') !== session.code || session.phone) { socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n'); return; }
+      if (++attempts > 30 || req.headers.origin || url.pathname !== '/phone' || !session || session.phone) { socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n'); return; }
       this.sockets.handleUpgrade(req, socket, head, phone => {
         session.phone = phone; session.lastSeq = -1; session.lastTime = -1;
         session.expiresAt = Date.now() + 60 * 60_000;
-        this.emit({ type: 'connection', connected: true });
+        this.emit(session, { type: 'connection', connected: true });
         phone.send(JSON.stringify({ type: 'connected' }));
         let count = 0, start = Date.now();
         phone.on('message', (data, binary) => {
           if (Date.now() - start > 1000) { count = 0; start = Date.now(); }
-          if (binary || ++count > 90 || session !== this.session) { phone.close(1008, 'Invalid stream'); return; }
+          if (binary || ++count > 90 || this.sessions.get(session.id) !== session) { phone.close(1008, 'Invalid stream'); return; }
           try {
             const message = phoneMessageSchema.parse(JSON.parse(data.toString()));
             if (message.type !== 'signal' && data.toString().length > 4096) { phone.close(1008, 'Message too large'); return; }
@@ -54,14 +53,14 @@ export class PhoneRelay {
               if (message.seq <= session.lastSeq || message.time <= session.lastTime) return;
               session.lastSeq = message.seq; session.lastTime = message.time;
             }
-            this.emit(message);
+            this.emit(session, message);
           } catch { phone.close(1008, 'Invalid pose'); }
         });
         phone.on('error', () => phone.terminate());
         phone.on('close', () => {
           if (session.phone !== phone) return;
           session.phone = undefined;
-          if (this.session === session) this.emit({ type: 'connection', connected: false });
+          if (this.sessions.get(session.id) === session) this.emit(session, { type: 'connection', connected: false });
         });
       });
     });
@@ -73,14 +72,18 @@ export class PhoneRelay {
     });
     this.port = (this.server.address() as { port: number }).port;
     this.timer = setInterval(() => {
-      if (this.session && Date.now() > this.session.expiresAt) this.end();
-      else this.session?.viewers.forEach(res => res.write(': heartbeat\n\n'));
+      for (const session of this.sessions.values()) {
+        if (Date.now() > session.expiresAt) this.end(session.id);
+        else session.viewers.forEach(res => res.write(': heartbeat\n\n'));
+      }
     }, 1000);
     this.timer.unref();
     return this.port;
   }
-  pair(): PhonePairing {
-    this.end();
+  pair(replaceId?: string): PhonePairing {
+    if (replaceId) this.end(replaceId);
+    for (const session of this.sessions.values()) if (Date.now() > session.expiresAt) this.end(session.id);
+    if (this.sessions.size >= MAX_PAIRED_PHONES) throw new AppError(409, 'PHONE_SESSIONS_FULL', `Disconnect a phone before adding another. Up to ${MAX_PAIRED_PHONES} phones can be paired.`);
     // Enumeration order is not reachability: Windows often lists WSL before Wi-Fi.
     // Keep every adapter selectable, but prefer LAN over link-local and virtual links.
     const hosts = [...new Set(Object.entries(networkInterfaces()).flatMap(([name, entries]) =>
@@ -88,18 +91,25 @@ export class PhoneRelay {
         priority: /vethernet|wsl|hyper-v|vmware|virtualbox|docker|loopback|^veth|^virbr|^utun|^tun\d|^tap\d|^wg\d|tailscale|zerotier/i.test(name)
           ? 2 : net.address.startsWith('169.254.') ? 1 : 0,
       }))).sort((a, b) => a.priority - b.priority).map(net => net.address))];
-    const session: Session = { id: randomBytes(24).toString('hex'), code: String(randomInt(10_000_000, 100_000_000)),
+    let code: string;
+    do { code = String(randomInt(10_000_000, 100_000_000)); } while (this.findCode(code));
+    const session: Session = { id: randomBytes(24).toString('hex'), code,
       addresses: hosts.map(host => `${host}:${this.port}`), expiresAt: Date.now() + 10 * 60_000, viewers: new Set(), lastSeq: -1, lastTime: -1 };
-    this.session = session;
+    this.sessions.set(session.id, session);
     return { id: session.id, code: session.code, addresses: session.addresses, expiresAt: session.expiresAt };
   }
   private require(id: string) {
-    if (!this.session || this.session.id !== id || Date.now() > this.session.expiresAt) throw new AppError(404, 'PHONE_SESSION_ENDED', 'Pair the phone again.');
-    return this.session;
+    const session = this.sessions.get(id);
+    if (!session || Date.now() > session.expiresAt) throw new AppError(404, 'PHONE_SESSION_ENDED', 'Pair the phone again.');
+    return session;
   }
-  private emit(event: PhoneEvent) {
+  private findCode(code: string | null) {
+    if (!code) return undefined;
+    return [...this.sessions.values()].find(session => session.code === code && Date.now() <= session.expiresAt);
+  }
+  private emit(session: Session, event: PhoneEvent) {
     const message = `data: ${JSON.stringify(event)}\n\n`;
-    this.session?.viewers.forEach(res => { if (res.writableLength > 64_000) { res.end(); this.session?.viewers.delete(res); } else res.write(message); });
+    session.viewers.forEach(res => { if (res.writableLength > 64_000) { res.end(); session.viewers.delete(res); } else res.write(message); });
   }
   routes(app: Express) {
     app.post('/api/phone/session', (_req, res) => res.status(201).json(this.pair()));
@@ -130,12 +140,14 @@ export class PhoneRelay {
       if (phone?.readyState === WebSocket.OPEN) phone.send(JSON.stringify({ type: 'state', ...parsed.data }));
       res.sendStatus(204);
     });
-    app.delete('/api/phone/:id', (req, res) => { this.require(req.params.id); this.end(); res.sendStatus(204); });
+    app.delete('/api/phone/:id', (req, res) => { this.require(req.params.id); this.end(req.params.id); res.sendStatus(204); });
   }
-  end() {
-    const session = this.session; if (!session) return;
-    this.emit({ type: 'ended' }); this.session = undefined;
-    session.viewers.forEach(res => res.end()); session.viewers.clear(); session.phone?.terminate();
+  end(id?: string) {
+    const sessions = id ? [this.sessions.get(id)].filter((session): session is Session => !!session) : [...this.sessions.values()];
+    for (const session of sessions) {
+      this.emit(session, { type: 'ended' }); this.sessions.delete(session.id);
+      session.viewers.forEach(res => res.end()); session.viewers.clear(); session.phone?.terminate();
+    }
   }
   async close() {
     this.end(); clearInterval(this.timer); this.sockets.close();

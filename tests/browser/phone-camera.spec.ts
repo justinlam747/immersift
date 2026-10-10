@@ -11,7 +11,7 @@ declare global { interface Window {
 async function scene(page: Page) { return page.evaluate(async () => { const path = '/src/core/store.ts'; return (await import(path)).studio.get(); }); }
 async function pair(page: Page) {
   await page.goto('/#editor'); await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
-  await page.getByRole('button', { name: 'Phone camera', exact: true }).click();
+  await page.getByRole('button', { name: 'Phone mapping', exact: true }).click();
   await page.getByRole('button', { name: 'Pair iPhone', exact: true }).click();
   const code = await page.locator('.phone-pairing strong').innerText();
   const phone = new WebSocket(`ws://127.0.0.1:3004/phone?code=${code}`); await once(phone, 'open');
@@ -146,7 +146,7 @@ test('phone stream drives a transient camera and records an undoable, persistent
     expect(clip.tracks[0].keys.at(-1).value).not.toEqual(clip.tracks[0].keys[0].value);
     expect(recorded.project.objects).toEqual(original.objects);
     await expect.poll(() => previews).toBeGreaterThan(0);
-    await page.getByRole('button', { name: 'Close phone camera', exact: true }).click();
+    await page.getByRole('button', { name: 'Close phone mapping', exact: true }).click();
     await page.getByRole('button', { name: 'Scene menu', exact: true }).click();
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
     expect((await scene(page)).project).toEqual(original);
@@ -163,6 +163,7 @@ test('sparse camera keys keep live tracking and preview settings independent and
   const sender = await pair(page);
   const info = () => page.evaluate(async () => { const path = '/src/scene/phoneCamera.ts'; const camera = (await import(path)).phoneCamera; return { state: camera.get(), pose: camera.pose() }; });
   try {
+    await page.getByText('Recording settings', { exact: true }).click();
     const interval = page.getByRole('combobox', { name: 'Save key every', exact: true });
     const interpolation = page.getByRole('combobox', { name: 'Recording interpolation', exact: true });
     await interval.selectOption('6'); await interpolation.selectOption('smooth');
@@ -192,7 +193,7 @@ test('sparse camera keys keep live tracking and preview settings independent and
     await interval.scrollIntoViewIfNeeded(); await expect(interval).toBeVisible();
     const bounds = (await interval.boundingBox())!; expect(bounds.x).toBeGreaterThanOrEqual(0); expect(bounds.x + bounds.width).toBeLessThanOrEqual(390);
     await page.screenshot({ path: 'test-results/phone-camera-recording-options-mobile.png', fullPage: true });
-    await page.getByRole('button', { name: 'Close phone camera', exact: true }).click();
+    await page.getByRole('button', { name: 'Close phone mapping', exact: true }).click();
     await page.evaluate(async () => { const path = '/src/core/store.ts'; const { studio } = await import(path); studio.selectClip(studio.get().project.clips[0].id, true); });
     await page.getByRole('button', { name: 'Animate', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Phone camera take keyframes', exact: true })).toBeVisible();
@@ -277,7 +278,7 @@ test('compares actual JPEG and WebRTC pixels, measures 20 pulses and cleans up o
     if (['jpeg', 'preview-config', 'signal', 'render-stats'].includes(message.type)) void receiver.evaluate(value => window.receiver.accept(value), message).catch(() => {});
   });
   try {
-    await receiver.goto('http://127.0.0.1:5174/phone-receiver.html');
+    await receiver.goto(new URL('/phone-receiver.html', page.url()).href);
     await expect(receiver.locator('#hud')).toBeHidden();
     await expect(receiver.getByRole('alert')).toBeHidden();
     await receiver.evaluate(() => window.receiver.accept({ type: 'debug', enabled: true }));
@@ -289,6 +290,7 @@ test('compares actual JPEG and WebRTC pixels, measures 20 pulses and cleans up o
     await expect(pulse).toBeEnabled(); await expect(receiver.locator('#disconnected')).toBeHidden(); await pulse.click();
     await expect.poll(() => diagnostics.at(-1)?.samples.length, { timeout: 20000 }).toBe(20);
     expect(diagnostics.at(-1)?.timedOut).toBe(0);
+    await page.getByText('Preview settings', { exact: true }).click();
     await page.getByRole('combobox', { name: 'Preview mode' }).selectOption('webrtc');
     await expect(receiver.locator('#video')).toBeVisible();
     await expect.poll(() => diagnostics.at(-1)?.fps, { timeout: 15000 }).toBeGreaterThan(0);

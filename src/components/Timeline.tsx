@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ArrowLeft, Diamond, Plus, Trash2 } from 'lucide-react';
-import { BONES, CAMERA_ID, clipSceneTime, motionSceneTime, type Channel, type Track, type Keyframe } from '../core/project';
+import { BONES, clipSceneTime, getSceneCamera, hasTarget, motionSceneTime, type Channel, type Track, type Keyframe } from '../core/project';
 import { studio, useStudio } from '../core/store';
 import AnimationTimeline from './AnimationTimeline';
 import VelocityTimeline from './VelocityTimeline';
@@ -49,8 +49,9 @@ export default function Timeline({ collapsed = false, onOpenKeys }: { collapsed?
   const s = useStudio();
   const [view, setView] = useState<'auto' | 'blocks' | 'keys'>('auto');
   const graphMode = s.timelineMode !== 'keys';
+  const camera = getSceneCamera(s.project, s.objectId);
   const clip = s.project.clips?.find(value => value.id === s.editingClip);
-  const showBlocks = !clip && (view === 'blocks' || view === 'auto' && !!(s.project.clips?.length || (!s.project.tracks.length && s.objectId !== CAMERA_ID)));
+  const showBlocks = !clip && (view === 'blocks' || view === 'auto' && !!(s.project.clips?.length || (!s.project.tracks.length && !camera)));
   useEffect(() => { if (!showBlocks) onOpenKeys?.(); }, [showBlocks, onOpenKeys]);
   const duration = clip?.duration ?? s.project.duration, offset = clip?.start ?? 0, time = Math.max(0, Math.min(duration, s.time - offset));
   const tracks = useMemo(() => graphMode ? [] : clip ? clip.tracks.map(track => ({ ...track,
@@ -64,16 +65,16 @@ export default function Timeline({ collapsed = false, onOpenKeys }: { collapsed?
     label: track.target === 'model' ? track.channel[0].toUpperCase() + track.channel.slice(1) : BONES.find(bone => bone.id === track.target)?.name ?? track.target })) : [
     { target: 'model', channel: 'position', label: 'Position' },
     { target: 'model', channel: 'rotation', label: 'Rotation' },
-    ...(s.objectId === CAMERA_ID ? [] : [{ target: 'model', channel: 'scale' as const, label: 'Scale' }]),
+    ...(camera ? [] : [{ target: 'model', channel: 'scale' as const, label: 'Scale' }]),
     ...(s.project.objects.find(o => o.id === s.objectId)?.kind === 'humanoid' ? [{ target: selectedBone, channel: 'rotation' as const, label: boneName }] : []),
   ];
   const selectedKey = tracks.flatMap(t => t.keys).find(k => k.id === s.selectedKey);
   const keyTimes = [...new Set(tracks.filter(t => t.objectId === s.objectId && t.target === s.selected && t.channel === s.channel).flatMap(t => t.keys.map(k => k.time)))].sort((a, b) => a - b);
-  return <section className={`timeline${clip ? ' clip-keyframe-editor' : ''}${graphMode ? ' velocity-timeline' : ''}`} aria-label={clip ? `${clip.name} keyframes` : s.objectId === CAMERA_ID ? 'Camera animation timeline' : 'Model animation timeline'} style={{ '--timeline-duration': duration } as CSSProperties}>
+  return <section className={`timeline${clip ? ' clip-keyframe-editor' : ''}${graphMode ? ' velocity-timeline' : ''}`} aria-label={clip ? `${clip.name} keyframes` : camera ? `${camera.name} animation timeline` : 'Model animation timeline'} style={{ '--timeline-duration': duration } as CSSProperties}>
     <div className="clip-breadcrumb"><button onClick={() => { studio.patch({ editingClip: null, positionMode: 'global', selectedKey: null, selectedVelocityKey: null, timelineMode: 'keys', selectionActive: false }); setView('blocks'); }}><ArrowLeft size={14} />All blocks</button><strong>{clip?.name ?? 'Manual keyframes'}</strong><span>{clip ? 'Edits affect this block only' : 'Scene keys'}</span></div>
     {s.timelineMode === 'value' ? <ValueTimeline /> : s.timelineMode === 'velocity' ? <VelocityTimeline /> : <><div className="timeline-toolbar">
       <TimelineTransport keyTimes={keyTimes} duration={duration} offset={offset} />
-      <div className="timeline-actions"><button className="button key-button" aria-label="Add key" title="Add key" onClick={studio.addKey} disabled={(!s.project.camera && !s.project.objects.some(o => !o.hidden)) || s.playing}><Plus size={15} /><span>Add key</span></button></div>
+      <div className="timeline-actions"><button className="button key-button" aria-label="Add key" title="Add key" onClick={studio.addKey} disabled={!hasTarget(s.project, s.objectId) || s.playing}><Plus size={15} /><span>Add key</span></button></div>
       <TimelineModeSelect />
       {!clip && <label className="duration-label">Duration <select aria-label="Timeline duration" value={s.project.duration} onChange={e => studio.duration(Number(e.target.value))}>{Array.from({ length: 9 }, (_, i) => i + 2).map(n => <option key={n} value={n}>{n} s</option>)}</select></label>}
     </div>

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Bone, Check, Diamond, Download, Eye, Film, FolderOpen, HelpCircle, Mic, MoreHorizontal, Pencil, Redo2, RotateCcw, Save, Shapes, Smartphone, Sparkles, Trash2, Undo2, X } from 'lucide-react';
 import { importProject, openSavedProject, saveCurrentProject } from './core/projectSession';
 import ProjectNameDialog from './components/ProjectNameDialog';
-import { CAMERA_ID, hasPrimaryCharacter, hasTarget } from './core/project';
+import { CAMERA_ID, hasPrimaryCharacter, hasTarget, sceneCameras } from './core/project';
 import ObjectsPanel from './components/ObjectsPanel';
 import ProjectsPanel from './components/ProjectsPanel';
 import { studio, useStudio } from './core/store';
@@ -117,12 +117,12 @@ export default function Editor({ onHome, onOutput, active = true }: { onHome: ()
       <nav className="editor-modes" aria-label="Editor modes">
         <button className="icon-button" aria-label="Objects" title="Objects" aria-pressed={sidePanel === 'objects'} onClick={() => toggleSide('objects')}><Shapes size={19} /></button>
         <button className="icon-button" aria-label="Scene" title="Scene" aria-pressed={panel === 'scene'} onClick={() => choosePanel('scene')}><Eye size={19} /></button>
-        <button className="icon-button" aria-label="Animate" title="Animate" aria-pressed={panel === 'animate'} onClick={() => choosePanel('animate')} disabled={!s.project.camera && !s.project.objects.some(o => !o.hidden)}><Film size={19} /></button>
+        <button className="icon-button" aria-label="Animate" title="Animate" aria-pressed={panel === 'animate'} onClick={() => choosePanel('animate')} disabled={!sceneCameras(s.project).length && !s.project.objects.some(o => !o.hidden)}><Film size={19} /></button>
         <button className="icon-button" aria-label="Save current project" title="Save project (Ctrl+S)" onClick={() => void save()}><Save size={18} /></button>
       </nav>
       <div className="header-actions">
         <button className="button secondary editor-output" onClick={onOutput}>Output</button>
-        <button className={`icon-button ${sidePanel === 'phone' ? 'is-on' : ''}`} aria-label="Phone camera" title="Record camera movement with your phone" aria-expanded={sidePanel === 'phone'} onClick={() => toggleSide('phone')}><Smartphone size={19} /></button>
+        <button className={`icon-button ${sidePanel === 'phone' ? 'is-on' : ''}`} aria-label="Phone mapping" title="Map phones to characters and cameras" aria-expanded={sidePanel === 'phone'} onClick={() => toggleSide('phone')}><Smartphone size={19} /></button>
         <button className={`icon-button ${sidePanel === 'director' ? 'is-on' : ''}`} aria-label="Director" title="Talk to Director" aria-expanded={sidePanel === 'director'} onClick={() => toggleSide('director')}><Mic size={18} /></button>
         <div className="menu-wrap" ref={menuRef}>
           <button ref={menuButton} className={`icon-button ${menu ? 'is-on' : ''}`} aria-label="Scene menu" aria-expanded={menu} aria-controls="scene-menu" onClick={() => setMenu(!menu)}><MoreHorizontal size={22} /></button>
@@ -186,7 +186,7 @@ export default function Editor({ onHome, onOutput, active = true }: { onHome: ()
           <span className="modal-symbol"><Diamond size={23} /></span><h2 id="modal-heading">A few simple moves.</h2>
           <ol><li>In <strong>Scene</strong>, click a body part to highlight it and open its controls. Click empty space to close them.</li><li>Drag the handles or enter values to pose the character. Edits save a key at the current time.</li><li><strong>Animate</strong> lets you play, scrub and retime those keys.</li><li>Turn on <strong>Demo mode</strong> in the three-dot menu for cached Director classroom commands. The toggle does not alter your scene or camera.</li></ol>
           <div className="shortcut-grid"><span><kbd>G</kbd> Move</span><span><kbd>R</kbd> Rotate</span><span><kbd>S</kbd> Scale</span><span><kbd>K</kbd> Add key</span><span><kbd>Space</kbd> Play / pause</span><span><kbd>Ctrl Z</kbd> Undo</span></div>
-          <p className="help-disclosure">Use the phone camera control to pair an iPhone and record handheld camera movement. Choose Output to preview your composition, add video direction, and generate with Seedance. Live AI is optional.</p>
+          <p className="help-disclosure">Use Phone mapping to pair iPhones by QR code, choose POV or camera roles, and record movement. Choose Output to preview your composition, add video direction, and generate with Seedance. Live AI is optional.</p>
         </>}
       </section>
     </div>}

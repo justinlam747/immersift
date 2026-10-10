@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { MousePointer2, Move, Rotate3D, Maximize, Camera, Box, Minimize2, Maximize2 } from 'lucide-react';
-import { BONES, CAMERA_ID, HUMANOID_DIMENSIONS, HUMANOID_ID, clipAt, clipSourceTime, hasCharacter, hasTarget, type Project, MAX_ROTATION_PATH_POINTS, fromQuaternion, rotationPathTo, sample, toQuaternion, unwrapRotation, type Vec3 } from '../core/project';
+import { BONES, CAMERA_ID, MAX_SCENE_CAMERAS, HUMANOID_DIMENSIONS, HUMANOID_ID, clipAt, clipSourceTime, getSceneCamera, isSceneCamera, sceneCameras, hasCharacter, hasTarget, type Project, MAX_ROTATION_PATH_POINTS, fromQuaternion, rotationPathTo, sample, toQuaternion, unwrapRotation, type Vec3 } from '../core/project';
 import { clipPreview } from '../core/clips';
 import { studio, useStudio } from '../core/store';
 import { refineRotationPath } from '../core/rotationPath';
@@ -15,10 +15,15 @@ import { registerGuideExporter, recordCanvas } from './guideExport';
 import { gizmoSizeForPart } from './gizmoSize';
 import { cameraFrame, cameraPreviewFrame, createShotCamera, MIN_PREVIEW_SCALE, SHOT_ASPECT } from './shotCamera';
 import { changeCameraView, registerCameraNavigation } from './cameraNavigation';
-import { phoneCamera, registerPhonePovAnchor, usePhoneCamera } from './phoneCamera';
+import { phoneMappings, registerPhonePovAnchor, usePhoneMappings, type PhoneMapping } from './phoneCamera';
 import { createWebLine } from './webLine';
 import { createEnvironmentController } from './environment';
 import { createSkyboxController } from './skybox';
+
+function primaryPhoneMapping(mappings: readonly PhoneMapping[]) {
+  return mappings.find(mapping => mapping.controller.get().mode === 'pov')
+    ?? mappings.find(mapping => mapping.controller.get().targetId === CAMERA_ID) ?? mappings[0];
+}
 
 export default function Viewport({ active = true }: { active?: boolean }) {
   const activeView = useRef(active);
@@ -34,8 +39,12 @@ export default function Viewport({ active = true }: { active?: boolean }) {
   const [frameScale, setFrameScale] = useState(1);
   const resizeCameraPreview = useRef<(scale: number, resetPosition?: boolean) => void>(() => {});
   const state = useStudio();
-  const phone = usePhoneCamera();
-  const inPov = state.phoneControl && phone.mode === 'pov';
+  const mappings = usePhoneMappings();
+  const liveMappings = mappings.filter(mapping => mapping.controller.get().aligned);
+  const primaryMapping = primaryPhoneMapping(liveMappings);
+  const phone = primaryMapping?.controller.get();
+  const inPov = state.phoneControl && phone?.mode === 'pov';
+  const monitors = state.phoneControl ? sceneCameras(state.project).filter(view => inPov || view.id !== phone?.targetId).slice(0, 3) : [];
   useEffect(() => {
     const container = host.current!;
     let viewed = false;
@@ -54,15 +63,32 @@ export default function Viewport({ active = true }: { active?: boolean }) {
     const orbit = new OrbitControls(camera, renderer.domElement); orbit.target.set(0, .95, 0); orbit.enableDamping = true; orbit.minDistance = .5; orbit.maxDistance = 16; orbit.maxPolarAngle = Math.PI * .49;
     orbit.update();
     const shot = createShotCamera(scene);
-    const povCamera = new THREE.PerspectiveCamera(65, SHOT_ASPECT, .03, 60);
+    const shots = new Map([[CAMERA_ID, shot]]);
+    const povCameras = new Map<string, THREE.PerspectiveCamera>();
+    function syncCameras(project: Project, time: number) {
+      const ids = new Set(sceneCameras(project).map(view => view.id));
+      for (const [id, view] of shots) if (id !== CAMERA_ID && !ids.has(id)) { void environment.releaseView(renderer, view.camera); view.dispose(); shots.delete(id); }
+      for (const id of ids) { if (!shots.has(id)) shots.set(id, createShotCamera(scene, id)); shots.get(id)!.sync(project, time); }
+    }
+    function selectedCamera() { return shots.get(studio.get().objectId) ?? shot; }
+    function hideCameras() { shots.forEach(view => view.show(false)); }
     function editorPose() { return { position: camera.position.toArray() as Vec3, rotation: fromQuaternion(camera.quaternion) }; }
-    function enterCamera() {
-      if (!studio.get().project.camera) studio.addCamera(editorPose());
-      studio.patch({ camera: 'shot', playing: false, objectId: CAMERA_ID, selected: 'model', channel: 'position', mode: 'translate', selectionActive: false });
+    function enterCamera(preferredId = studio.get().objectId) {
+      const project = studio.get().project;
+      if (!isSceneCamera(project, preferredId) && !project.camera) {
+        const cameras = sceneCameras(project);
+        if (cameras.length >= MAX_SCENE_CAMERAS && preferredId !== CAMERA_ID) preferredId = cameras[0].id;
+        else studio.addCamera(editorPose());
+      }
+      const objectId = isSceneCamera(studio.get().project, preferredId) ? preferredId : CAMERA_ID;
+      syncCameras(studio.get().project, studio.get().time);
+      studio.patch({ camera: 'shot', playing: false, objectId, selected: 'model', channel: 'position', mode: 'translate', selectionActive: false });
       renderer.domElement.focus({ preventScroll: true });
     }
     matchCamera.current = () => {
-      studio.begin(); studio.addCamera(editorPose()); studio.cameraPose(editorPose()); studio.end();
+      studio.begin();
+      if (!isSceneCamera(studio.get().project, studio.get().objectId)) studio.addCamera(editorPose());
+      studio.cameraPose(editorPose(), studio.get().objectId); studio.end();
       enterCamera();
     };
     scene.add(new THREE.HemisphereLight('#ffffff', '#b5b2a9', 2.1));
@@ -104,6 +130,7 @@ export default function Viewport({ active = true }: { active?: boolean }) {
       modelLoads.set(id, { assetId, promise: load }); return load;
     }
     function syncObjects(project: Project, time: number) {
+      syncCameras(project, time);
       const currentObjects = new Map(project.objects.map(object => [object.id, object]));
       wantedModels.clear(); project.objects.filter(object => object.kind === 'humanoid').forEach(object => wantedModels.set(object.id, object.modelAssetId));
       for (const [id, assetId] of failedModels) if (!wantedModels.has(id) || wantedModels.get(id) !== assetId) { failedModels.delete(id); if (!failedModels.size) setError(''); }
@@ -162,7 +189,7 @@ export default function Viewport({ active = true }: { active?: boolean }) {
         headRotation: sample(before.project, 'head', 'rotation', before.time, objectId), parentRotation: fromQuaternion(parent),
         eyeOffset: eye.toArray() as Vec3, scale: model.root.scale.toArray() as Vec3 };
     });
-    function selectedRoot() { return studio.get().objectId === CAMERA_ID ? shot.camera : selectedModel()?.root ?? props.get(studio.get().objectId)?.root; }
+    function selectedRoot() { return isSceneCamera(studio.get().project, studio.get().objectId) ? selectedCamera().camera : selectedModel()?.root ?? props.get(studio.get().objectId)?.root; }
 
     const transform = new TransformControls(camera, renderer.domElement); transform.setSize(.8); scene.add(transform.getHelper());
     const partBounds = new THREE.Box3(), partSize = new THREE.Vector3(), pivotPosition = new THREE.Vector3();
@@ -172,12 +199,12 @@ export default function Viewport({ active = true }: { active?: boolean }) {
     let refinementBase: Vec3[] | null = null;
     let dragging = false, disposed = false, last = performance.now(), frameRequest = -1, lastSelection = '', lastMode = '', lastSpace = '', lastTime = -1, lastProject: unknown = null;
     let editSource: Project | null = null, editId: string | null = null, editView: Project | null = null;
-    const unregisterNavigation = registerCameraNavigation(async view => {
+    const unregisterNavigation = registerCameraNavigation(async (view, cameraId) => {
       if (disposed) return;
-      if (view === 'shot') enterCamera();
+      if (view === 'shot') enterCamera(cameraId);
       else {
-        if (view === 'orbit' && studio.get().project.camera && camera.position.distanceTo(shot.camera.position) < 1) {
-          orbit.target.copy(shot.camera.position); camera.position.copy(orbit.target).add(new THREE.Vector3(3, 1.5, 4)); orbit.update();
+        if (view === 'orbit' && isSceneCamera(studio.get().project, studio.get().objectId) && camera.position.distanceTo(selectedCamera().camera.position) < 1) {
+          orbit.target.copy(selectedCamera().camera.position); camera.position.copy(orbit.target).add(new THREE.Vector3(3, 1.5, 4)); orbit.update();
         }
         studio.patch({ camera: view, selectionActive: false });
       }
@@ -249,8 +276,9 @@ export default function Viewport({ active = true }: { active?: boolean }) {
       piloting = false; studio.end();
     }
     function savePilot() {
-      studio.cameraPose({ position: shot.camera.position.toArray() as Vec3,
-        rotation: unwrapRotation(fromQuaternion(shot.camera.quaternion), sample(studio.get().project, 'model', 'rotation', studio.get().time, CAMERA_ID)) });
+      const target = selectedCamera().camera, id = studio.get().objectId;
+      studio.cameraPose({ position: target.position.toArray() as Vec3,
+        rotation: unwrapRotation(fromQuaternion(target.quaternion), sample(studio.get().project, 'model', 'rotation', studio.get().time, id)) }, id);
     }
     function pointerDown(event: PointerEvent) {
       start.set(event.clientX, event.clientY);
@@ -271,7 +299,7 @@ export default function Viewport({ active = true }: { active?: boolean }) {
         event.preventDefault(); moveCameraPreview(event.movementX, event.movementY); return;
       }
       if (s.phoneControl || s.exporting || s.playing || s.preview || !holding || dragging || s.camera !== 'shot') return;
-      const activeCamera = shot.camera;
+      const activeCamera = selectedCamera().camera;
       const look = new THREE.Euler().setFromQuaternion(activeCamera.quaternion, 'YXZ');
       look.y -= event.movementX * .004; look.x = THREE.MathUtils.clamp(look.x - event.movementY * .004, -1.5, 1.5); activeCamera.quaternion.setFromEuler(look);
       if (s.camera === 'shot') savePilot();
@@ -288,7 +316,7 @@ export default function Viewport({ active = true }: { active?: boolean }) {
         return;
       }
       const humanoidMeshes = [...models.values()].filter(model => model.root.visible).flatMap(model => studio.get().showRig && studio.get().selectionActive ? [...model.markers.values(), ...model.meshes] : model.meshes);
-      const hits = ray.intersectObjects([...humanoidMeshes, ...[...props.values()].filter(p => p.root.visible).flatMap(p => p.meshes), ...(shot.body.visible ? [shot.body] : [])], false);
+      const hits = ray.intersectObjects([...humanoidMeshes, ...[...props.values()].filter(p => p.root.visible).flatMap(p => p.meshes), ...[...shots.values()].filter(view => view.body.visible).map(view => view.body)], false);
       if (hits[0]) {
         const propId = hits[0].object.userData.objectId;
         const model = typeof propId === 'string' ? models.get(propId) : undefined;
@@ -348,7 +376,7 @@ export default function Viewport({ active = true }: { active?: boolean }) {
       updateCameraFrame(width, height);
     }
     const resize = new ResizeObserver(resizeViewport); resize.observe(container);
-    let wasPhoneControlled = false;
+    let wasPhoneControlled = false, lastPhoneTargets = '';
     renderer.setAnimationLoop(() => {
       if (disposed) return;
       const now = performance.now(), dt = Math.min((now - last) / 1000, .1); last = now; studio.tick(dt);
@@ -372,23 +400,34 @@ export default function Viewport({ active = true }: { active?: boolean }) {
       skybox.update(project.environment ? undefined : project.skybox);
       environment.update(project.environment);
       grid.visible = s.showGrid && !project.environment && (!project.skybox || project.skybox.showFloor);
-      const pov = s.phoneControl ? phoneCamera.pov() : undefined;
-      const poseChanged = phoneReleased || s.time !== lastTime || project !== lastProject;
-      if (poseChanged && !dragging) { syncObjects(project, s.time); shot.sync(project, s.time); lastTime = s.time; lastProject = project; }
+      const controls = phoneMappings.get().filter(mapping => mapping.controller.get().aligned);
+      const primary = primaryPhoneMapping(controls);
+      const pov = primary?.controller.pov();
+      const targets = controls.map(mapping => `${mapping.id}:${mapping.controller.get().targetId}`).join(',');
+      const poseChanged = phoneReleased || targets !== lastPhoneTargets || s.time !== lastTime || project !== lastProject;
+      lastPhoneTargets = targets;
+      if (poseChanged && !dragging) { syncObjects(project, s.time); lastTime = s.time; lastProject = project; }
       const visibleSkins = project.objects.filter(object => object.kind === 'humanoid' && !object.hidden).map(object => models.get(object.id)?.appearance);
       setAppearanceStatus(visibleSkins.find(skin => skin?.error)?.error ?? (visibleSkins.some(skin => skin && !skin.loaded) ? 'Loading humanoid textures...' : ''));
-      const phonePose = s.phoneControl ? phoneCamera.pose() : undefined;
-      if (phonePose && !pov) { shot.camera.position.fromArray(phonePose.position); shot.camera.quaternion.fromArray(phonePose.quaternion); }
-      if (pov) {
-        const model = models.get(pov.objectId);
-        if (model) {
-          model.root.position.fromArray(pov.position); model.root.quaternion.fromArray(pov.quaternion);
-          for (const [id, rotation] of Object.entries(pov.joints)) model.setJointPose(id, rotation);
-          model.root.scale.fromArray(pov.scale); model.setJointPose('head', pov.headRotation);
+      for (const mapping of controls) {
+        const pose = mapping.controller.pose(), performance = mapping.controller.pov();
+        if (performance) {
+          const model = models.get(performance.objectId);
+          if (model) {
+            model.root.position.fromArray(performance.position); model.root.quaternion.fromArray(performance.quaternion);
+            for (const [id, rotation] of Object.entries(performance.joints)) model.setJointPose(id, rotation);
+            model.root.scale.fromArray(performance.scale); model.setJointPose('head', performance.headRotation);
+          }
+          let view = povCameras.get(mapping.id);
+          if (!view) { view = new THREE.PerspectiveCamera(65, SHOT_ASPECT, .03, 60); povCameras.set(mapping.id, view); }
+          view.position.fromArray(performance.view.position); view.quaternion.fromArray(performance.view.quaternion);
+        } else if (pose) {
+          const view = shots.get(mapping.controller.get().targetId ?? CAMERA_ID);
+          if (view) { view.camera.position.fromArray(pose.position); view.camera.quaternion.fromArray(pose.quaternion); }
         }
-        povCamera.position.fromArray(pov.view.position); povCamera.quaternion.fromArray(pov.view.quaternion);
       }
-      shot.show(!!project.camera && !inShot);
+      for (const [id, view] of povCameras) if (!phoneMappings.get().some(mapping => mapping.id === id)) { void environment.releaseView(renderer, view); povCameras.delete(id); }
+      shots.forEach((view, id) => view.show(isSceneCamera(project, id) && !inShot && !controls.length));
       models.forEach((model, id) => {
         const selected = s.selectionActive && s.objectId === id;
         model.highlightJoint(!s.preview && selected && !s.playing && s.selected !== 'model' ? s.selected : null);
@@ -404,7 +443,7 @@ export default function Viewport({ active = true }: { active?: boolean }) {
       if (selection && transform.object) {
         if (selection !== sizedSelection || poseChanged || dragging) {
           if (selectedModel()) selectedModel()!.getPartBounds(s.selected, partBounds).getSize(partSize);
-          else if (s.objectId === CAMERA_ID) partSize.set(.5, .5, .5);
+          else if (isSceneCamera(project, s.objectId)) partSize.set(.5, .5, .5);
           else partBounds.setFromObject(selectedRoot()!).getSize(partSize);
           partDiameter = Math.max(partSize.x, partSize.y, partSize.z, .05);
           if (s.selected === 'model') partDiameter *= .55;
@@ -424,37 +463,48 @@ export default function Viewport({ active = true }: { active?: boolean }) {
       if (orbit.enabled) orbit.update();
       if (inShot && !s.phoneControl && !s.playing && !s.preview && [...keys].some(key => movementKeys.has(key))) {
         beginPilot();
-        moveCamera(shot.camera, dt);
+        moveCamera(selectedCamera().camera, dt);
         savePilot();
       }
-      if (pov) {
-        const width = container.clientWidth, height = container.clientHeight;
-        const frame = cameraFrame(width, height);
-        renderer.setViewport(0, 0, width, height); renderer.setScissorTest(false);
-        renderer.clear();
-        renderer.setViewport(frame.x, height - frame.y - frame.height, frame.width, frame.height);
-        renderer.setScissor(frame.x, height - frame.y - frame.height, frame.width, frame.height); renderer.setScissorTest(true);
-        shot.show(false);
-        const model = models.get(pov.objectId);
-        if (model) model.root.visible = false;
-        try { environment.render(renderer, povCamera); }
-        finally { if (model) model.root.visible = true; }
-        renderer.setScissorTest(false); renderer.setViewport(0, 0, width, height);
-        // Return only the character's eyes to the phone, before drawing the film monitor.
-        if (skybox.isReady() && environment.isReady()) phoneCamera.preview(renderer.domElement, frame, width);
-        if (project.camera) {
-          const w = Math.min(width * .32, 360), h = w / SHOT_ASPECT;
-          renderer.setViewport(width - w - 16, 16, w, h); renderer.setScissor(width - w - 16, 16, w, h); renderer.setScissorTest(true);
-          environment.render(renderer, shot.camera);
-          renderer.setScissorTest(false); renderer.setViewport(0, 0, width, height);
-        }
-      } else if (inShot) {
-        const width = container.clientWidth, height = container.clientHeight, frame = cameraPreviewFrame(width, height, previewScale, previewOffsetX, previewOffsetY);
+      const width = container.clientWidth, height = container.clientHeight;
+      function renderFrame(view: THREE.PerspectiveCamera, frame: ReturnType<typeof cameraFrame>, hiddenCharacter?: string) {
         renderer.setViewport(0, 0, width, height); renderer.setScissorTest(false); renderer.clear();
         renderer.setViewport(frame.x, height - frame.y - frame.height, frame.width, frame.height);
         renderer.setScissor(frame.x, height - frame.y - frame.height, frame.width, frame.height); renderer.setScissorTest(true);
-        environment.render(renderer, shot.camera); renderer.setScissorTest(false); renderer.setViewport(0, 0, width, height);
-        if (skybox.isReady() && environment.isReady()) phoneCamera.preview(renderer.domElement, frame, width);
+        const model = hiddenCharacter ? models.get(hiddenCharacter) : undefined;
+        if (model) model.root.visible = false;
+        try { environment.render(renderer, view); }
+        finally { if (model) model.root.visible = true; renderer.setScissorTest(false); renderer.setViewport(0, 0, width, height); }
+      }
+      if (primary) {
+        hideCameras();
+        const frame = cameraFrame(width, height);
+        const phoneView = (mapping: typeof primary) => mapping.controller.pov() ? povCameras.get(mapping.id) : shots.get(mapping.controller.get().targetId ?? CAMERA_ID)?.camera;
+        for (const mapping of controls) {
+          const view = phoneView(mapping);
+          if (!view || mapping === primary || !mapping.controller.previewDue()) continue;
+          renderFrame(view, frame, mapping.controller.pov()?.objectId);
+          if (skybox.isReady() && environment.isReady()) mapping.controller.preview(renderer.domElement, frame, width);
+        }
+        const view = phoneView(primary);
+        if (view) {
+          renderFrame(view, frame, pov?.objectId);
+          if (skybox.isReady() && environment.isReady()) primary.controller.preview(renderer.domElement, frame, width);
+        }
+        const monitors = sceneCameras(project).filter(view => pov || view.id !== primary.controller.get().targetId).slice(0, 3);
+        const w = Math.min(width * .25, 220), h = w / SHOT_ASPECT;
+        monitors.forEach((monitor, index) => {
+          const view = shots.get(monitor.id);
+          if (!view) return;
+          const x = width - (w + 8) * (index + 1) - 8;
+          renderer.setViewport(x, 16, w, h); renderer.setScissor(x, 16, w, h); renderer.setScissorTest(true);
+          environment.render(renderer, view.camera);
+        });
+        renderer.setScissorTest(false); renderer.setViewport(0, 0, width, height);
+      } else if (inShot) {
+        const frame = cameraPreviewFrame(width, height, previewScale, previewOffsetX, previewOffsetY);
+        renderFrame(selectedCamera().camera, frame);
+        for (const mapping of phoneMappings.get()) if (skybox.isReady() && environment.isReady()) mapping.controller.preview(renderer.domElement, frame, width);
       } else environment.render(renderer, camera);
     });
     let directorRenderer: THREE.WebGLRenderer | undefined;
@@ -471,8 +521,8 @@ export default function Viewport({ active = true }: { active?: boolean }) {
       directorRenderer ??= new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
       environment.assertPrepared(directorRenderer);
       directorRenderer.setPixelRatio(1); directorRenderer.setSize(768, 432); directorRenderer.toneMapping = renderer.toneMapping; directorRenderer.toneMappingExposure = renderer.toneMappingExposure;
-      const view = directorView.copy(current.camera === 'shot' ? shot.camera : camera); view.aspect = 16 / 9; view.updateProjectionMatrix();
-      const hidden = [grid, placement, transform.getHelper(), shot.body, shot.helper, ...[...models.values()].flatMap(model => [model.helper, ...model.markers.values()])];
+      const view = directorView.copy(current.camera === 'shot' ? selectedCamera().camera : camera); view.aspect = 16 / 9; view.updateProjectionMatrix();
+      const hidden = [grid, placement, transform.getHelper(), ...[...shots.values()].flatMap(view => [view.body, view.helper]), ...[...models.values()].flatMap(model => [model.helper, ...model.markers.values()])];
       const visible = hidden.map(object => object.visible);
       try {
         syncObjects(current.project, current.time); hidden.forEach(object => { object.visible = false; }); models.forEach(model => model.highlightJoint(null));
@@ -487,7 +537,7 @@ export default function Viewport({ active = true }: { active?: boolean }) {
       if (!snapshot.environment) return;
       directorRenderer ??= new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
       directorRenderer.setPixelRatio(1); directorRenderer.setSize(768, 432);
-      const view = directorView.copy(studio.get().camera === 'shot' ? shot.camera : camera); view.aspect = 16 / 9; view.updateProjectionMatrix();
+      const view = directorView.copy(studio.get().camera === 'shot' ? selectedCamera().camera : camera); view.aspect = 16 / 9; view.updateProjectionMatrix();
       await environment.prepare(directorRenderer, view);
     });
     const exportView = () => studio.get().project.camera ? undefined : JSON.stringify([...camera.position.toArray(), ...camera.quaternion.toArray(), camera.fov, camera.aspect].map(value => Number(value.toFixed(5))));
@@ -515,7 +565,7 @@ export default function Viewport({ active = true }: { active?: boolean }) {
       capture.setViewport((1280 - width) / 2, (720 - height) / 2, width, height);
       studio.patch({ exporting: true, playing: false }); orbit.enabled = false; transform.detach(); lastSelection = '';
       try {
-        shot.show(false);
+        hideCameras();
         grid.visible = false; placement.visible = false; models.forEach(model => { model.helper.visible = false; model.highlightJoint(null); model.markers.forEach(marker => marker.visible = false); });
         props.forEach(prop => prop.highlight(false));
         await environment.prepare(capture, captureCamera);
@@ -535,7 +585,7 @@ export default function Viewport({ active = true }: { active?: boolean }) {
     // Opening a saved Output directly has no new Orbit framing to compare yet.
     }, () => viewed ? exportView() : undefined);
     return () => {
-      disposed = true; void environment.dispose().then(() => { directorRenderer?.dispose(); renderer.dispose(); }); skybox.dispose(); blur(); unregisterNavigation(); unregisterPov(); unregisterExport(); unregisterDirector(); placement.geometry.dispose(); placement.material.dispose(); renderer.setAnimationLoop(null); resize.disconnect(); shot.dispose(); webLine.dispose();
+      disposed = true; void environment.dispose().then(() => { directorRenderer?.dispose(); renderer.dispose(); }); skybox.dispose(); blur(); unregisterNavigation(); unregisterPov(); unregisterExport(); unregisterDirector(); placement.geometry.dispose(); placement.material.dispose(); renderer.setAnimationLoop(null); resize.disconnect(); shots.forEach(view => view.dispose()); povCameras.clear(); webLine.dispose();
       renderer.domElement.removeEventListener('pointerdown', pointerDown); renderer.domElement.removeEventListener('pointermove', pointerMove); renderer.domElement.removeEventListener('pointerup', pointerUp); renderer.domElement.removeEventListener('pointercancel', blur);
       renderer.domElement.removeEventListener('wheel', wheel);
       window.removeEventListener('keydown', keyDown); window.removeEventListener('keyup', keyUp); window.removeEventListener('blur', blur); document.removeEventListener('visibilitychange', visibility);
@@ -544,9 +594,9 @@ export default function Viewport({ active = true }: { active?: boolean }) {
     };
   }, []);
   return <section className={`viewport${state.camera === 'shot' && !inPov ? ' shot-active' : ''}`} aria-label="Scene editor" aria-busy={loading && !error}>
-    <div ref={host} className="canvas-host"><div className="shot-frame" hidden={state.camera !== 'shot' || inPov} aria-label="Camera frame"><span>Camera · 16:9 · {Math.round(frameScale * 100)}%</span></div></div>
-    {inPov && <div className="pov-view-label">Character POV{phone.paused ? ' · Paused' : ''}</div>}
-    {inPov && state.project.camera && <div className="pov-film-label">Film camera · 16:9</div>}
+    <div ref={host} className="canvas-host"><div className="shot-frame" hidden={state.camera !== 'shot' || inPov} aria-label="Camera frame"><span>{getSceneCamera(state.project, state.objectId)?.name ?? 'Camera'} · 16:9 · {Math.round(frameScale * 100)}%</span></div></div>
+    {inPov && <div className="pov-view-label">Character POV{phone?.paused ? ' · Paused' : ''}</div>}
+    {monitors.map((monitor, index) => <div key={monitor.id} className="pov-film-label" style={{ right: `calc(16px + ${index} * (min(25%, 220px) + 8px))` }}>{monitor.id === CAMERA_ID ? 'Film camera' : monitor.name} · 16:9</div>)}
     {state.camera === 'shot' && !inPov && <button className="camera-frame-toggle icon-button" title={frameScale < 1 ? 'Reset camera preview' : 'Shrink camera preview'} aria-label={frameScale < 1 ? 'Reset camera preview' : 'Shrink camera preview'} aria-pressed={frameScale < 1} onClick={() => resizeCameraPreview.current(frameScale < 1 ? 1 : .72, frameScale < 1)}>{frameScale < 1 ? <Maximize2 size={18} /> : <Minimize2 size={18} />}</button>}
     {error && <div className="viewport-error" role="alert">{error}</div>}
     {appearanceStatus && <div role="status" className="skybox-status humanoid-status">{appearanceStatus}</div>}
@@ -557,10 +607,10 @@ export default function Viewport({ active = true }: { active?: boolean }) {
     {!state.preview && !state.exporting && !error && <div className="viewport-tools">
       <button title="Move model (G)" aria-label="Move model" className={state.mode === 'translate' ? 'active' : ''} onClick={() => studio.setMode('translate')}><Move size={18} /></button>
       <button title="Rotate selected joint or model (R)" aria-label="Rotate selection" className={state.mode === 'rotate' ? 'active' : ''} onClick={() => studio.setMode('rotate')}><Rotate3D size={19} /></button>
-      {state.objectId !== CAMERA_ID && <button title="Scale model (S)" aria-label="Scale model" className={state.mode === 'scale' ? 'active' : ''} onClick={() => studio.setMode('scale')}><Maximize size={17} /></button>}
+      {!isSceneCamera(state.project, state.objectId) && <button title="Scale model (S)" aria-label="Scale model" className={state.mode === 'scale' ? 'active' : ''} onClick={() => studio.setMode('scale')}><Maximize size={17} /></button>}
     </div>}
     {!state.project.objects.some(o => !o.hidden) && <div className="empty-scene"><Box size={30} /><h2>Add a character</h2><button className="button primary" onClick={studio.add}>Add sample mannequin</button></div>}
-    {state.objectId === CAMERA_ID && state.selectionActive && state.camera === 'orbit' && <button className="button secondary camera-match" onClick={() => matchCamera.current()}>Set camera from this view</button>}
+    {isSceneCamera(state.project, state.objectId) && state.selectionActive && state.camera === 'orbit' && <button className="button secondary camera-match" onClick={() => matchCamera.current()}>Set camera from this view</button>}
     <div className="viewport-bottom"><div className="camera-switch"><button title="Drag to orbit; scroll to zoom" className={state.camera === 'orbit' ? 'selected' : ''} onClick={() => changeCameraView('orbit')}><MousePointer2 size={15} /> Orbit</button><button title="Drag to aim; middle-drag to move preview; scroll to resize preview; WASD to move; Q/E up and down. Edits key at the playhead." className={state.camera === 'shot' ? 'selected' : ''} disabled={loading || !!error || !!state.preview} onClick={() => changeCameraView('shot')}><Camera size={15} /> Camera view</button></div></div>
   </section>;
 }

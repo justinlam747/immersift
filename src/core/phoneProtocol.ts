@@ -1,9 +1,11 @@
 import { z } from 'zod';
 
+export const MAX_PAIRED_PHONES = 8;
+
 const coordinate = z.number().finite().min(-1000).max(1000);
 export const translationScaleSchema = z.number().finite().min(1).max(10);
 export const phoneStateSchema = z.object({ aligned: z.boolean(), recording: z.boolean(),
-  mode: z.enum(['camera', 'pov']).optional(),
+  mode: z.enum(['camera', 'pov', 'secondary']).optional(),
   paused: z.boolean().optional(), translationScale: translationScaleSchema.optional() }).strict();
 export const phonePoseSchema = z.object({
   type: z.literal('pose'), version: z.literal(1),

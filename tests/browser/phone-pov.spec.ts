@@ -18,8 +18,8 @@ async function pairPov(page: Page, prepare?: () => Promise<void>, targetId = 'hu
   await page.goto('/#editor');
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
   if (prepare) await prepare();
-  await page.getByRole('button', { name: 'Phone camera', exact: true }).click();
-  const mode = page.getByRole('combobox', { name: 'Connection mode', exact: true });
+  await page.getByRole('button', { name: 'Phone mapping', exact: true }).click();
+  const mode = page.getByRole('combobox', { name: 'Phone role', exact: true });
   await expect(mode).toHaveValue('camera');
   await mode.selectOption('pov');
   await expect(page.getByRole('combobox', { name: 'POV character', exact: true })).toHaveValue(targetId);
@@ -74,13 +74,13 @@ test('POV maps gaze independently from horizontal travel without creating a came
     await expect.poll(async () => distance((await phoneInfo(page)).pov!.position, looking.position)).toBeCloseTo(.3, 6);
     expect((await phoneInfo(page)).pov!.headRotation).toEqual(looking.headRotation);
     expect((await scene(page)).project).toEqual(original);
-    await expect(page.getByRole('combobox', { name: 'Connection mode', exact: true })).toBeDisabled();
+    await expect(page.getByRole('combobox', { name: 'Phone role', exact: true })).toBeDisabled();
     await expect(page.getByRole('combobox', { name: 'POV character', exact: true })).toBeDisabled();
     await page.getByRole('button', { name: 'Return to editing', exact: true }).click();
     expect((await phoneInfo(page)).pov).toBeUndefined();
     expect((await scene(page)).phoneControl).toBe(false);
     expect((await scene(page)).project).toEqual(original);
-    await expect(page.getByRole('combobox', { name: 'Connection mode', exact: true })).toBeEnabled();
+    await expect(page.getByRole('combobox', { name: 'Phone role', exact: true })).toBeEnabled();
     expect(errors).toEqual([]);
   } finally { sender.close(); }
 });
@@ -128,7 +128,7 @@ test('records an undoable persistent character take while preserving the film ca
     expect(recorded.project.camera).toEqual(original.camera);
     expect(recorded.phoneControl).toBe(false);
     await page.screenshot({ path: 'test-results/phone-pov-take.png', fullPage: true });
-    await page.getByRole('button', { name: 'Close phone camera', exact: true }).click();
+    await page.getByRole('button', { name: 'Close phone mapping', exact: true }).click();
     await page.getByRole('button', { name: 'Scene menu', exact: true }).click();
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
     expect((await scene(page)).project).toEqual(original);

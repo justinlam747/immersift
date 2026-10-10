@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Diamond, Plus, RotateCcw, Trash2 } from 'lucide-react';
-import { BONES, CAMERA_ID, clipSceneTime, clipSourceTime, defaultValue, motionSceneTime, motionTime, sampleTrack, type Channel, type Keyframe } from '../core/project';
+import { BONES, clipSceneTime, clipSourceTime, defaultValue, getSceneCamera, motionSceneTime, motionTime, sampleTrack, type Channel, type Keyframe } from '../core/project';
 import { type Axis, type HandleSide } from '../core/valueGraph';
 import { studio, useStudio } from '../core/store';
 import TimelineTransport from './TimelineTransport';
@@ -19,6 +19,7 @@ function Field({ label, value, onCommit }: { label: string; value: number; onCom
 
 export default function ValueTimeline() {
   const s = useStudio(), [axis, setAxis] = useState<Axis>(0);
+  const camera = getSceneCamera(s.project, s.objectId);
   const clip = s.project.clips?.find(value => value.id === s.editingClip);
   const duration = clip?.duration ?? s.project.duration, offset = clip?.start ?? 0;
   const toScene = (time: number) => clip ? clipSceneTime(clip, time) : motionSceneTime(s.project, time, s.objectId);
@@ -29,7 +30,7 @@ export default function ValueTimeline() {
   const drag = useRef<{ id: string; side?: HandleSide; x: number; y: number; time: number; value: number; width: number; height: number; min: number; max: number; active: boolean } | null>(null);
   const graph = useMemo(() => {
     const object = s.project.objects.find(value => value.id === s.objectId);
-    const fallback = s.objectId === CAMERA_ID && s.channel !== 'scale' ? s.project.camera![s.channel]
+    const fallback = camera && s.channel !== 'scale' ? camera[s.channel]
       : s.selected === 'model' && object ? object[s.channel] : defaultValue(s.selected, s.channel);
     const times = [...new Set([...Array.from({ length: 241 }, (_, i) => offset + duration * i / 240),
       ...track?.keys.map(key => toScene(key.time)).filter(time => time >= offset && time <= offset + duration) ?? []])].sort((a, b) => a - b);
@@ -73,7 +74,7 @@ export default function ValueTimeline() {
       d.value - (event.clientY - d.y) / d.height * (d.max - d.min));
   }
   const properties = [...new Map([
-    ...(['position', 'rotation', ...(s.objectId === CAMERA_ID ? [] : ['scale'])] as Channel[]).map(channel => ({ target: 'model', channel })),
+    ...(['position', 'rotation', ...(camera ? [] : ['scale'])] as Channel[]).map(channel => ({ target: 'model', channel })),
     ...(clip?.tracks ?? s.project.tracks).filter(t => t.objectId === s.objectId),
     { target: s.selected, channel: s.channel },
   ].map(property => [`${property.target}:${property.channel}`, property])).values()];

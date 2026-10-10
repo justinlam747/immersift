@@ -1,4 +1,4 @@
-import { CAMERA_ID, HUMANOID_ID, clipTimelineTime, makeCamera, makeObject, makeProject, snapTime, uid, validateProject, type AnimationAsset, type AnimationClip, type Project, type Track } from './project';
+import { CAMERA_ID, HUMANOID_ID, clipTimelineTime, isSceneCamera, makeCamera, makeObject, makeProject, snapTime, uid, validateProject, type AnimationAsset, type AnimationClip, type Project, type Track } from './project';
 
 export function clipProject(project: Project, clip: AnimationClip): Project {
   return { ...project, clips: undefined, velocities: undefined, tracks: clip.tracks, duration: Math.max(2, clip.sourceDuration) };
@@ -26,7 +26,7 @@ export function validateAnimation(input: unknown): AnimationAsset {
   return { ...asset, tracks };
 }
 export function animationFromTracks(project: Project, objectId: string, name: string, source: AnimationAsset['source'], tracks = project.tracks): AnimationAsset {
-  const kind = objectId === CAMERA_ID ? 'camera' : project.objects.find(o => o.id === objectId)?.kind;
+  const kind = isSceneCamera(project, objectId) ? 'camera' : project.objects.find(o => o.id === objectId)?.kind;
   if (!kind) throw new Error('Select an object first.');
   const velocity = project.velocities?.find(track => track.objectId === objectId);
   return validateAnimation({ id: uid(), name: name.trim().slice(0, 120) || 'Untitled animation', kind, source, duration: project.duration,
@@ -55,7 +55,7 @@ export function saveUnblockedKeyframes(project: Project, objectId: string, gapSt
   return next;
 }
 export function insertClip(project: Project, input: AnimationAsset, objectId: string, start: number): Project {
-  const asset = validateAnimation(input), kind = objectId === CAMERA_ID ? 'camera' : project.objects.find(o => o.id === objectId)?.kind;
+  const asset = validateAnimation(input), kind = isSceneCamera(project, objectId) ? 'camera' : project.objects.find(o => o.id === objectId)?.kind;
   if (kind !== asset.kind) throw new Error(`Select a ${asset.kind === 'humanoid' ? 'character' : asset.kind} for this animation.`);
   const at = snapTime(start, 10);
   const clip: AnimationClip = { id: uid(), name: asset.name, source: asset.source, objectId, start: at, duration: asset.range?.duration ?? asset.duration,

@@ -662,6 +662,15 @@ summary { font-size: 11px; color: var(--muted); cursor: pointer; padding: 6px 0;
 .phone-sensitivity small { color: var(--muted); line-height: 1.5; }
 .phone-recording-settings { display: grid; gap: 12px; margin: 16px 0; }
 .phone-recording-settings .small-copy { margin: 0; color: var(--muted); }
+.phone-mapping-picker { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
+.phone-mapping-picker .button { min-height: 38px; padding: 8px 10px; }
+.phone-mapping-picker select { white-space: nowrap; }
+.phone-mapping-role { margin: 0; }
+.phone-mapping-panel .small-copy { color: var(--muted); line-height: 1.6; }
+.phone-mapping-panel .phone-sensitivity { margin: 4px 0; }
+.phone-details { border-top: 1px solid var(--line); padding-top: 12px; font-size: 12px; }
+.phone-details summary { cursor: pointer; color: var(--muted); padding: 4px 0; }
+.phone-details summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 4px; }
 .project-dialog p strong { overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: no-preference) {
   .dropdown-menu { animation: arrive .16s cubic-bezier(.22, 1, .36, 1); }

@@ -51,6 +51,7 @@ export interface Generation {
   uploadedImageAssetIds?: string[];
 }
 export interface ShotCamera { position: Vec3; rotation: Vec3 }
+export interface SceneCamera extends ShotCamera { id: string; name: string }
 export interface Project {
   environment?: Environment;
   skybox?: Skybox;
@@ -66,6 +67,7 @@ export interface Project {
   clips?: AnimationClip[];
   velocities?: VelocityTrack[];
   camera?: ShotCamera;
+  cameras?: SceneCamera[];
   generation?: Generation;
 }
 export interface BoneDefinition { id: string; name: string; parent: string | null; offset: Vec3; rest: Vec3 }
@@ -93,13 +95,21 @@ export const uid = () => crypto.randomUUID();
 export const HUMANOID_ID = 'humanoid';
 export const HUMANOID_DIMENSIONS: Vec3 = [.7, 1.9, .4];
 export const CAMERA_ID = '__shot_camera__';
+export const MAX_SCENE_CAMERAS = 16;
 export function makeCamera(): ShotCamera {
   const position: Vec3 = [3.1, 2.1, 5.2];
   const rotation = fromQuaternion(new Quaternion().setFromRotationMatrix(new Matrix4().lookAt(new Vector3(...position), new Vector3(0, .95, 0), new Vector3(0, 1, 0))));
   return { position, rotation };
 }
-export const hasTarget = (project: Project, id: string) => id === CAMERA_ID ? !!project.camera : project.objects.some(o => o.id === id && !o.hidden);
-export const primaryTarget = (project: Project) => project.objects.find(o => !o.hidden)?.id ?? (project.camera ? CAMERA_ID : HUMANOID_ID);
+export function sceneCameras(project: Project): SceneCamera[] {
+  return [...(project.camera ? [{ ...project.camera, id: CAMERA_ID, name: 'Camera' }] : []), ...project.cameras ?? []];
+}
+export function getSceneCamera(project: Project, id: string): SceneCamera | undefined {
+  return id === CAMERA_ID ? project.camera ? { ...project.camera, id, name: 'Camera' } : undefined : project.cameras?.find(camera => camera.id === id);
+}
+export const isSceneCamera = (project: Project, id: string) => !!getSceneCamera(project, id);
+export const hasTarget = (project: Project, id: string) => isSceneCamera(project, id) || project.objects.some(o => o.id === id && !o.hidden);
+export const primaryTarget = (project: Project) => project.objects.find(o => !o.hidden)?.id ?? sceneCameras(project)[0]?.id ?? HUMANOID_ID;
 export const hasCharacter = (project: Project) => project.objects.some(o => o.kind === 'humanoid' && !o.hidden);
 export const hasPrimaryCharacter = (project: Project) => project.objects.some(o => o.id === HUMANOID_ID && o.kind === 'humanoid' && !o.hidden);
 export function makeObject(kind: SceneObject['kind'], count = 0): SceneObject {
@@ -171,7 +181,7 @@ export function easeProgress(ease: Ease, t: number, power = 2) {
 }
 export function sample(project: Project, target: string, channel: Channel, time: number, objectId = HUMANOID_ID): Vec3 {
   const object = project.objects.find(o => o.id === objectId);
-  const cameraValue = objectId === CAMERA_ID && channel !== 'scale' ? project.camera?.[channel] : undefined;
+  const cameraValue = target === 'model' && channel !== 'scale' ? getSceneCamera(project, objectId)?.[channel] : undefined;
   const fallback = cameraValue ?? (channel === 'rotation' ? object?.pose?.[target] : undefined) ?? (target === 'model' && object ? object[channel] : defaultValue(target, channel));
   const clip = clipAt(project, time, objectId);
   const value = sampleTrack((clip?.tracks ?? project.tracks).find(t => t.objectId === objectId && t.target === target && t.channel === channel),
@@ -308,7 +318,7 @@ export function validateProject(input: unknown): Project {
   const p = structuredClone(input) as Project;
   if (!p || p.version !== 2 || !validId(p.id) || p.rig !== 'take-one-mannequin-v1' || p.fps !== 30 || typeof p.name !== 'string' || p.name.length > 120 ||
     !Number.isFinite(p.duration) || p.duration < 2 || p.duration > 10 || typeof p.demo !== 'boolean' ||
-    !Array.isArray(p.objects) || p.objects.length > 32 || !Array.isArray(p.tracks) || p.tracks.length > 115) throw new Error('This file is not a compatible composition scene.');
+    !Array.isArray(p.objects) || p.objects.length > 32 || !Array.isArray(p.tracks) || p.tracks.length > 115 + MAX_SCENE_CAMERAS * 2) throw new Error('This file is not a compatible composition scene.');
   if (p.camera !== undefined && (!p.camera || !validVec(p.camera.position) || !validVec(p.camera.rotation))) throw new Error('Invalid camera pose.');
   if (p.environment !== undefined) p.environment = environmentSchema.parse(p.environment);
   if (p.skybox !== undefined) {
@@ -331,6 +341,15 @@ export function validateProject(input: unknown): Project {
       (o.appearance !== undefined && (!humanoidAppearanceSchema.safeParse(o.appearance).success || o.kind !== 'humanoid'))) throw new Error('Invalid scene object.');
     objects.set(o.id, o);
   }
+  const cameraIds = new Set<string>(p.camera ? [CAMERA_ID] : []);
+  if (p.cameras !== undefined) {
+    if (!Array.isArray(p.cameras) || p.cameras.length + cameraIds.size > MAX_SCENE_CAMERAS) throw new Error(`A scene supports up to ${MAX_SCENE_CAMERAS} cameras.`);
+    for (const camera of p.cameras) {
+      if (!camera || !validId(camera.id) || camera.id === CAMERA_ID || camera.id === HUMANOID_ID || objects.has(camera.id) || cameraIds.has(camera.id) ||
+        typeof camera.name !== 'string' || !camera.name.trim() || camera.name.length > 120 || !validVec(camera.position) || !validVec(camera.rotation)) throw new Error('Invalid scene camera.');
+      cameraIds.add(camera.id);
+    }
+  }
   // Retain saved assets and job IDs from retired-provider projects. New requests use Seedance.
   if (p.generation && ['veo', 'ltx-draft'].includes(p.generation.videoModel as string)) p.generation.videoModel = DEFAULT_VIDEO_MODEL;
   const generationImages = new Set(Array.isArray(p.generation?.imageAssetIds) ? p.generation.imageAssetIds : []);
@@ -351,17 +370,17 @@ export function validateProject(input: unknown): Project {
     (p.generation.instructions !== undefined && (typeof p.generation.instructions !== 'string' || p.generation.instructions.length > 4000)))) throw new Error('Invalid generation assets.');
   const known = new Set(BONES.map(b => b.id)), seenTracks = new Set<string>(), seenKeys = new Set<string>();
   if (p.velocities !== undefined) {
-    if (!Array.isArray(p.velocities) || p.velocities.length > 33) throw new Error('Invalid velocity tracks.');
+    if (!Array.isArray(p.velocities) || p.velocities.length > 32 + MAX_SCENE_CAMERAS) throw new Error('Invalid velocity tracks.');
     const ids = new Set<string>();
     for (const track of p.velocities) {
-      if (!track || !(objects.has(track.objectId) || track.objectId === CAMERA_ID && p.camera) || ids.has(track.objectId) || !Array.isArray(track.keys)) throw new Error('Invalid velocity track.');
+      if (!track || !(objects.has(track.objectId) || cameraIds.has(track.objectId)) || ids.has(track.objectId) || !Array.isArray(track.keys)) throw new Error('Invalid velocity track.');
       if (track.duration !== undefined && (!Number.isFinite(track.duration) || track.duration <= 0 || track.duration > p.duration)) throw new Error('Invalid velocity duration.');
       validateVelocityKeys(track.keys, track.duration ?? p.duration); ids.add(track.objectId);
     }
   }
   for (const track of p.tracks) {
     if (!track || !['position', 'rotation', 'scale'].includes(track.channel) || !Array.isArray(track.keys) || track.keys.length > 1000 ||
-      (track.objectId === CAMERA_ID ? (!p.camera || track.target !== 'model' || track.channel === 'scale') :
+      (cameraIds.has(track.objectId) ? (track.target !== 'model' || track.channel === 'scale') :
         (!objects.has(track.objectId) || (track.target !== 'model' && (objects.get(track.objectId)?.kind !== 'humanoid' || !known.has(track.target) || track.channel !== 'rotation'))))) throw new Error('Unsupported object or bone track.');
     const id = `${track.objectId}:${trackId(track.target, track.channel)}`;
     if (seenTracks.has(id)) throw new Error('Duplicate animation track.');

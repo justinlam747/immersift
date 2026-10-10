@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { Box, Camera, Image, Move3D, Plus, Rotate3D, Save, Trash2, X } from 'lucide-react';
 import { api, assetUrl, type SavedObject } from '../core/api';
 import { studio, useStudio } from '../core/store';
-import { CAMERA_ID, hasPrimaryCharacter, sample, type Vec3 } from '../core/project';
+import { getSceneCamera, hasPrimaryCharacter, MAX_SCENE_CAMERAS, sample, sceneCameras, type Vec3 } from '../core/project';
 import { objectFromSpec } from '../core/proposals';
 import ObjectGenerationPanel from './ObjectGenerationPanel';
 import CharacterGenerationPanel from './CharacterGenerationPanel';
@@ -24,7 +24,8 @@ export default function ObjectsPanel({ onClose }: { onClose: () => void }) {
   const [newKind, setNewKind] = useState<'box' | 'humanoid' | 'camera'>('box');
   useEffect(() => { let active = true; api.objects().then(items => { if (active) setLibrary(items); }).catch(reason => { if (active) setError(reason.message); }); return () => { active = false; }; }, []);
   const objects = s.project.objects.filter(object => !object.hidden);
-  const object = objects.find(item => item.id === s.objectId), camera = s.objectId === CAMERA_ID && !!s.project.camera;
+  const cameras = sceneCameras(s.project);
+  const object = objects.find(item => item.id === s.objectId), camera = getSceneCamera(s.project, s.objectId);
   const saved = library.find(item => item.id === savedId) ?? library[0];
   const blocked = s.exporting || s.phoneControl || !!s.preview;
   const full = s.project.objects.length >= 32;
@@ -51,7 +52,7 @@ export default function ObjectsPanel({ onClose }: { onClose: () => void }) {
       <div className="objects-preview-heading"><span>Preview</span><Rotate3D size={14} aria-label="Drag a model to orbit" /></div>
       <div className="objects-preview-content" ref={setPreviewTarget}>
         {previewModel && <ObjectModelPreview model={{ ...previewModel, dimensions: previewModel.dimensions.map((value, axis) => value * (previewModel.scale?.[axis] ?? 1)) as Vec3 }} />}
-        {section === 'scene' && !object && <div className="objects-preview-empty">{camera ? <Camera size={28} /> : <Box size={28} />}<span>{camera ? 'Camera · 16:9' : 'Select or add an object'}</span></div>}
+        {section === 'scene' && !object && <div className="objects-preview-empty">{camera ? <Camera size={28} /> : <Box size={28} />}<span>{camera ? `${camera.name} · 16:9` : 'Select or add an object'}</span></div>}
         {section === 'library' && !saved && <div className="objects-preview-empty"><Box size={28} /><span>Your saved objects appear here</span></div>}
         {section === 'environment' && (environmentPreview?.thumbnailAssetId ? <img className="environment-preview-image" src={assetUrl(environmentPreview.thumbnailAssetId)} alt={environmentPreview.name} /> : <div className="objects-preview-empty"><Image size={28} /><span>{s.project.skybox ? 'View your panorama in the scene' : 'Your environment preview appears here'}</span></div>)}
       </div>
@@ -59,10 +60,10 @@ export default function ObjectsPanel({ onClose }: { onClose: () => void }) {
     <label className="field-label objects-section-select"><span className="sr-only">Objects section</span><select aria-label="Objects section" value={section} onChange={event => changeSection(event.target.value as Section)}>{Object.entries(sections).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
     <div className="objects-content">
       {section === 'scene' && <section className="objects-scene" aria-label="Edit scene objects">
-        <label className="field-label">In this scene<select aria-label="Selected object" value={object?.id ?? (camera ? CAMERA_ID : '')} onChange={event => { studio.selectObject(event.target.value); studio.patch({ selectionActive: false }); }}>
+        <label className="field-label">In this scene<select aria-label="Selected object" value={object?.id ?? camera?.id ?? ''} onChange={event => { studio.selectObject(event.target.value); studio.patch({ selectionActive: false }); }}>
           {!object && !camera && <option value="" disabled>Select an object</option>}
           {objects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-          {s.project.camera && <option value={CAMERA_ID}>Camera</option>}
+          {cameras.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select></label>
         {(object || camera) && <fieldset className="objects-edit" disabled={blocked}>
           <div className="objects-selection-meta"><span>{camera ? 'Camera' : object?.kind === 'humanoid' ? 'Character' : 'Object'}</span><span>{animated ? 'Animated' : 'Static'}</span></div>
@@ -70,8 +71,8 @@ export default function ObjectsPanel({ onClose }: { onClose: () => void }) {
           <div className="objects-edit-actions"><button className="button secondary" onClick={edit}><Move3D size={14} />Edit transforms</button><button className="icon-button danger-text" aria-label={camera ? 'Remove camera' : 'Remove object'} title="Remove from scene · Undo available" onClick={() => studio.removeObject(s.objectId)}><Trash2 size={16} /></button></div>
           {object && <button className="objects-save" disabled={saving} onClick={() => void save()}><Save size={13} />{saving ? 'Saving...' : 'Save to library'}</button>}
         </fieldset>}
-        {!objects.length && !s.project.camera && <p className="panel-copy">Your scene is empty. Add an object below.</p>}
-        <div className="objects-add"><label className="field-label">Add to scene<select aria-label="New object type" value={newKind} onChange={event => setNewKind(event.target.value as typeof newKind)}><option value="box">Box</option><option value="humanoid">Humanoid</option><option value="camera">Camera</option></select></label><button className="button secondary" disabled={blocked || (newKind === 'camera' ? !!s.project.camera : full || newKind === 'humanoid' && hasPrimaryCharacter(s.project))} onClick={() => { if (newKind === 'camera') studio.addCamera(); else if (newKind === 'humanoid') studio.add(); else studio.addBox(); }}><Plus size={15} />Add {newKind}</button></div>
+        {!objects.length && !cameras.length && <p className="panel-copy">Your scene is empty. Add an object below.</p>}
+        <div className="objects-add"><label className="field-label">Add to scene<select aria-label="New object type" value={newKind} onChange={event => setNewKind(event.target.value as typeof newKind)}><option value="box">Box</option><option value="humanoid">Humanoid</option><option value="camera">Camera</option></select></label><button className="button secondary" disabled={blocked || (newKind === 'camera' ? cameras.length >= MAX_SCENE_CAMERAS : full || newKind === 'humanoid' && hasPrimaryCharacter(s.project))} onClick={() => { if (newKind === 'camera') { if (s.project.camera) studio.addSceneCamera(); else studio.addCamera(); } else if (newKind === 'humanoid') studio.add(); else studio.addBox(); }}><Plus size={15} />Add {newKind}</button></div>
         {full && <p className="panel-copy">Scene limit reached. Remove an object to add another.</p>}
       </section>}
       {section === 'library' && <section className="objects-library" aria-label="Saved objects">

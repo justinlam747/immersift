@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CAMERA_ID, sample, toQuaternion, type Project } from '../core/project';
+import { CAMERA_ID, isSceneCamera, sample, toQuaternion, type Project } from '../core/project';
 
 export const SHOT_ASPECT = 16 / 9;
 export const SHOT_FOV = 38;
@@ -26,19 +26,19 @@ export function cameraPreviewFrame(width: number, height: number, scale: number,
   };
 }
 
-export function createShotCamera(scene: THREE.Scene) {
+export function createShotCamera(scene: THREE.Scene, objectId = CAMERA_ID) {
   const camera = new THREE.PerspectiveCamera(SHOT_FOV, SHOT_ASPECT, .05, 60);
   const body = new THREE.Mesh(new THREE.BoxGeometry(.26, .18, .18), new THREE.MeshBasicMaterial({ color: '#b66b40', wireframe: true }));
-  body.userData.objectId = CAMERA_ID;
+  body.userData.objectId = objectId;
   const guide = new THREE.PerspectiveCamera(SHOT_FOV, SHOT_ASPECT, .12, .8);
   const helper = new THREE.CameraHelper(guide);
   const color = new THREE.Color('#b66b40');
   helper.setColors(color, color, color, color, color);
   scene.add(camera, body, helper);
   function sync(project: Project, time: number) {
-    if (!project.camera) return;
-    camera.position.fromArray(sample(project, 'model', 'position', time, CAMERA_ID));
-    camera.quaternion.copy(toQuaternion(sample(project, 'model', 'rotation', time, CAMERA_ID)));
+    if (!isSceneCamera(project, objectId)) return;
+    camera.position.fromArray(sample(project, 'model', 'position', time, objectId));
+    camera.quaternion.copy(toQuaternion(sample(project, 'model', 'rotation', time, objectId)));
     camera.updateMatrixWorld(true);
   }
   function show(visible: boolean) {

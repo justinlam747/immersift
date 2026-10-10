@@ -27,7 +27,7 @@ export default function PhonePairingCard({ pairing, connected, onRenew }: { pair
       </>}
       <span className="field-label">Manual pairing code</span><strong>{pairing.code}</strong>
       {!address && <><span className="field-label">Computer address</span>{pairing.addresses.length ? pairing.addresses.map(value => <p key={value}>{value}</p>) : <p>Connect this computer to a local network first.</p>}</>}
-      <p className="panel-copy small-copy">Use the same Wi-Fi network or a working USB network. If several addresses appear, choose one your phone can reach. Expires in {Math.max(1, Math.ceil((pairing.expiresAt - now) / 60000))} min.</p>
+      <p className="panel-copy small-copy">Same Wi-Fi network. Expires in {Math.max(1, Math.ceil((pairing.expiresAt - now) / 60000))} min.</p>
     </>}
     <button className="button secondary" onClick={onRenew}>New pairing code</button>
   </div>;

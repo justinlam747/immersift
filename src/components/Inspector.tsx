@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Diamond, Focus, X } from 'lucide-react';
 import { api, assetUrl } from '../core/api';
-import { BONES, CAMERA_ID, clipAt, clipSourceTime, objectPosition, relativePosition, type Channel, type Vec3, sample } from '../core/project';
+import { BONES, clipAt, clipSourceTime, getSceneCamera, objectPosition, relativePosition, type Channel, type Vec3, sample } from '../core/project';
 import { clipPreview } from '../core/clips';
 import { studio, useStudio } from '../core/store';
 import { changeCameraView } from '../scene/cameraNavigation';
@@ -28,7 +28,7 @@ export default function Inspector({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const object = s.project.objects.find(o => o.id === s.objectId);
-  const isCamera = s.objectId === CAMERA_ID && !!s.project.camera;
+  const camera = getSceneCamera(s.project, s.objectId), isCamera = !!camera;
   async function centerView() {
     if (s.camera !== 'orbit') await changeCameraView('orbit');
     const current = studio.get();
@@ -50,13 +50,13 @@ export default function Inspector({ onClose }: { onClose: () => void }) {
   const onKey = (clip?.tracks ?? project.tracks).find(t => t.objectId === s.objectId && t.target === s.selected && t.channel === s.channel)?.keys.some(k => Math.abs(k.time - (clip ? clipSourceTime(clip, s.time) : s.time)) < 1 / 60);
   const channels: Channel[] = isCamera ? ['position', 'rotation'] : s.selected === 'model' ? ['position', 'rotation', 'scale'] : ['rotation'];
   return <aside className="inspector" aria-label="Pose controls">
-    <div className="inspector-heading"><h2>{isCamera ? 'Camera' : object?.kind === 'humanoid' ? 'Pose' : object?.name ?? 'Object'}</h2><button className="icon-button center-object" title="Center view on this object" onClick={() => void centerView()}><Focus size={15} />Center view</button><button className="icon-button" aria-label="Close pose controls" onClick={onClose}><X size={18} /></button></div>
+    <div className="inspector-heading"><h2>{camera?.name ?? (object?.kind === 'humanoid' ? 'Pose' : object?.name ?? 'Object')}</h2><button className="icon-button center-object" title="Center view on this object" onClick={() => void centerView()}><Focus size={15} />Center view</button><button className="icon-button" aria-label="Close pose controls" onClick={onClose}><X size={18} /></button></div>
     {object?.kind === 'humanoid' && <label className="joint-select-label"><span className="sr-only">Selected joint</span><select aria-label="Selected joint" value={s.selected} onChange={e => studio.select(e.target.value, e.target.value === 'model' ? 'position' : 'rotation')}><option value="model">Whole character</option>{BONES.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}
     <div className="transform-row"><div className="transform-tabs">{channels.map(channel => <button key={channel} className={s.channel === channel ? 'selected' : ''} onClick={() => studio.setMode(channel === 'position' ? 'translate' : channel === 'rotation' ? 'rotate' : 'scale')}>{channel === 'position' ? 'Move' : channel === 'rotation' ? 'Rotate' : 'Scale'}</button>)}</div>{s.selected === 'model' && <select className="space-select" aria-label="Transform coordinate space" value={s.space} onChange={e => studio.patch({ space: e.target.value as 'local' | 'world' })}><option value="world">World</option><option value="local">Local</option></select>}</div>
     {objectPositionEdit && <div className="position-edit-scope"><span>{globalMove ? 'Global position' : 'Animation position'}</span><button type="button" onClick={() => studio.patch({ positionMode: globalMove ? 'keyframe' : 'global', selectedKey: null })}>{globalMove ? 'Edit position keys' : 'Move whole object'}</button></div>}
     <div className="axis-fields">{value.map((v, i) => <AxisInput key={`${s.selected}:${s.channel}:${s.positionMode}:${i}`} axis={i} value={v} channel={s.channel} onCommit={n => { const updated = [...transformValue()] as Vec3; updated[i] = n; studio.setTransformValue(updated); }} />)}</div>
     {!globalMove && <div className="pose-time"><label>Time <input aria-label="Pose time" type="number" min="0" max={s.project.duration} step={1 / 30} value={Number(s.time.toFixed(2))} onChange={e => { const n = Number(e.target.value); if (Number.isFinite(n)) studio.seek(n); }} />s</label><button className="button primary save-key" disabled={(!object && !isCamera) || s.playing} onClick={studio.addKey}><Diamond size={14} fill={onKey ? 'currentColor' : 'none'} />{onKey ? 'Update key' : 'Add key'}</button></div>}
-    {isCamera && <div className="panel-actions"><button className="button secondary" onClick={() => changeCameraView(s.camera === 'shot' ? 'orbit' : 'shot')}>{s.camera === 'shot' ? 'Scene view' : 'Camera view'}</button><button className="button danger-text" onClick={() => studio.removeObject(CAMERA_ID)}>Delete camera</button></div>}
+    {isCamera && <div className="panel-actions"><button className="button secondary" onClick={() => changeCameraView(s.camera === 'shot' ? 'orbit' : 'shot')}>{s.camera === 'shot' ? 'Scene view' : 'Camera view'}</button><button className="button danger-text" onClick={() => studio.removeObject(s.objectId)}>Delete camera</button></div>}
     {object?.kind === 'humanoid' && <HumanoidAppearanceControls key={`${s.project.id}:${object.id}`} />}
     {s.selected === 'model' && object && <details className="object-details"><summary>Object details</summary>
       <ObjectFields object={object} onChange={studio.object} />

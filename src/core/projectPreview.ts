@@ -1,4 +1,4 @@
-import { BONES, CAMERA_ID, sample, type Project, type SceneObject, type ShotCamera, type Vec3 } from './project';
+import { BONES, CAMERA_ID, sample, type Project, type SceneObject, type SceneCamera, type ShotCamera, type Vec3 } from './project';
 import { sampleWebEffect, type WebEffect } from './webEffect';
 
 export interface ProjectPreview {
@@ -7,6 +7,7 @@ export interface ProjectPreview {
   objects: Pick<SceneObject, 'id' | 'kind' | 'dimensions' | 'position' | 'rotation' | 'scale' | 'appearance' | 'geometry' | 'modelAssetId'>[];
   poses: Record<string, Record<string, Vec3>>;
   camera?: ShotCamera;
+  cameras?: SceneCamera[];
   web?: WebEffect;
 }
 
@@ -30,5 +31,9 @@ export function projectPreview(project: Project): ProjectPreview {
       position: sample(project, 'model', 'position', 0, CAMERA_ID),
       rotation: sample(project, 'model', 'rotation', 0, CAMERA_ID),
     } } : {}),
+    ...(project.cameras?.length ? { cameras: project.cameras.map(camera => ({ ...camera,
+      position: sample(project, 'model', 'position', 0, camera.id),
+      rotation: sample(project, 'model', 'rotation', 0, camera.id),
+    })) } : {}),
   };
 }

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { environmentRequestSchema, environmentSchema, type Environment } from './environment';
 import { Vector3 } from 'three';
-import { BONES, CAMERA_ID, HUMANOID_ID, HUMANOID_DIMENSIONS, clipAt, clipSourceTime, motionTime, fromQuaternion, toQuaternion, unwrapRotation, makeCamera, relativePosition, sample, uid, validateProject, type AnimationAsset, type Project, type Vec3 } from './project';
+import { BONES, CAMERA_ID, HUMANOID_ID, HUMANOID_DIMENSIONS, clipAt, clipSourceTime, getSceneCamera, isSceneCamera, sceneCameras, motionTime, fromQuaternion, toQuaternion, unwrapRotation, makeCamera, relativePosition, sample, uid, validateProject, type AnimationAsset, type Project, type Vec3 } from './project';
 import { applyProposal, objectFromSpec, objectSpecSchema, sceneSignature } from './proposals';
 import { clipProject, insertClip, replaceClipTracks, saveUnblockedKeyframes, transformClip, validateAnimation } from './clips';
 import { propGeometrySchema } from './propGeometry';
@@ -86,6 +86,7 @@ export function directorSceneContext(project: Project, context: DirectorContext)
     objects: project.objects.filter(o => !o.hidden).map(o => ({ ...o, position: sample(project, 'model', 'position', context.time, o.id), rotation: sample(project, 'model', 'rotation', context.time, o.id), scale: sample(project, 'model', 'scale', context.time, o.id),
       ...(o.kind === 'humanoid' ? { jointPose: Object.fromEntries(BONES.map(bone => [bone.id, sample(project, bone.id, 'rotation', context.time, o.id)])) } : {}) })),
     camera: project.camera ? { position: sample(project, 'model', 'position', context.time, CAMERA_ID), rotation: sample(project, 'model', 'rotation', context.time, CAMERA_ID) } : null,
+    cameras: sceneCameras(project).map(camera => ({ ...camera, position: sample(project, 'model', 'position', context.time, camera.id), rotation: sample(project, 'model', 'rotation', context.time, camera.id) })),
     clips: project.clips?.map(({ id, name, objectId, start, duration }) => ({ id, name, objectId, start, duration })) ?? [],
     tracks: project.tracks.map(t => ({ objectId: t.objectId, target: t.target, channel: t.channel, keys: t.keys.filter((_, i) => i === 0 || i === t.keys.length - 1) })),
   };
@@ -151,8 +152,9 @@ export function prepareDirectorActions(project: Project, actions: DirectorAction
       if (patch.dimensions) dimensions.parse(patch.dimensions);
       next.objects = next.objects.map(o => o.id === object.id ? { ...o, ...patch } : o);
     } else if (action.kind === 'delete_object') {
-      if (!next.objects.some(o => o.id === action.objectId) && !(action.objectId === CAMERA_ID && next.camera)) throw new Error('The target no longer exists.');
+      if (!next.objects.some(o => o.id === action.objectId) && !isSceneCamera(next, action.objectId)) throw new Error('The target no longer exists.');
       next.objects = next.objects.filter(o => o.id !== action.objectId);
+      next.cameras = next.cameras?.filter(camera => camera.id !== action.objectId);
       next.tracks = next.tracks.filter(t => t.objectId !== action.objectId);
       next.clips = next.clips?.filter(c => c.objectId !== action.objectId);
       next.velocities = next.velocities?.filter(v => v.objectId !== action.objectId);
@@ -166,7 +168,7 @@ export function prepareDirectorActions(project: Project, actions: DirectorAction
     } else {
       const objectId = action.kind === 'generate_motion' ? action.objectId ?? HUMANOID_ID : action.objectId;
       if (objectId === CAMERA_ID && !next.camera) next.camera = makeCamera();
-      const kind = objectId === CAMERA_ID ? 'camera' : next.objects.find(o => o.id === objectId && !o.hidden)?.kind;
+      const kind = isSceneCamera(next, objectId) ? 'camera' : next.objects.find(o => o.id === objectId && !o.hidden)?.kind;
       if (!kind) throw new Error('Add a visible target before animating it.');
       if (action.kind === 'generate_motion' && kind !== 'humanoid') throw new Error('Generate body motion for a humanoid; use keyframes for props and cameras.');
       if (action.replaceClipId) {
@@ -197,7 +199,7 @@ export function autosaveKeyframeTargets(project: Project, actions: DirectorActio
     if ((action.kind !== 'animate' && action.kind !== 'generate_motion') || action.replaceClipId) continue;
     const objectId = action.kind === 'generate_motion' ? action.objectId ?? HUMANOID_ID : action.objectId;
     if (project.tracks.some(t => t.objectId === objectId && t.keys.length) && !project.clips?.some(c => c.objectId === objectId)) {
-      names.add(objectId === CAMERA_ID ? 'the camera' : project.objects.find(o => o.id === objectId)?.name ?? objectId);
+      names.add(objectId === CAMERA_ID ? 'the camera' : getSceneCamera(project, objectId)?.name ?? project.objects.find(o => o.id === objectId)?.name ?? objectId);
     }
   }
   return [...names];

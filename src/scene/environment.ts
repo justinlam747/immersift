@@ -9,6 +9,7 @@ import type { Environment } from '../core/environment';
 export function createEnvironmentController(scene: THREE.Scene, ground: THREE.Object3D, report: (text: string) => void = () => {}) {
   const root = new THREE.Group(); scene.add(root);
   const renderers = new Map<THREE.WebGLRenderer, Map<THREE.Camera, SparkRenderer>>();
+  const releasing = new Set<Promise<void>>();
   let settings: Environment | undefined, key = '', epoch = 0, disposed = false, loaded = false, error = '';
   let splats: SplatMesh | undefined, collider: THREE.Object3D | undefined;
   let pending: Promise<void> = Promise.resolve();
@@ -59,16 +60,29 @@ export function createEnvironmentController(scene: THREE.Scene, ground: THREE.Ob
     for (const states of renderers.values()) for (const value of states.values()) value.visible = value === spark;
     return spark;
   }
-  async function release(renderer: THREE.WebGLRenderer) {
-    const views = renderers.get(renderer); if (!views) return;
-    renderers.delete(renderer);
-    await Promise.all([...views.values()].map(async spark => {
-      scene.remove(spark); spark.autoUpdate = false; spark.sortDirty = false;
-      clearTimeout(spark.sortTimeoutId); spark.sortTimeoutId = undefined;
+  function disposeView(spark: SparkRenderer) {
+    scene.remove(spark); spark.autoUpdate = false; spark.sortDirty = false;
+    clearTimeout(spark.sortTimeoutId); spark.sortTimeoutId = undefined;
+    const work = (async () => {
       // Spark's GPU readback and worker sort outlive render(). Do not free their targets early.
       while (spark.sorting) await new Promise(resolve => setTimeout(resolve, 10));
       spark.dispose();
-    }));
+    })();
+    releasing.add(work);
+    void work.finally(() => releasing.delete(work));
+    return work;
+  }
+  async function releaseView(renderer: THREE.WebGLRenderer, camera: THREE.Camera) {
+    const views = renderers.get(renderer), spark = views?.get(camera);
+    if (!spark) return;
+    views!.delete(camera);
+    if (!views!.size) renderers.delete(renderer);
+    await disposeView(spark);
+  }
+  async function release(renderer: THREE.WebGLRenderer) {
+    const views = renderers.get(renderer); if (!views) return;
+    renderers.delete(renderer);
+    await Promise.all([...views.values()].map(disposeView));
   }
   return {
     update, assertReady,
@@ -87,7 +101,7 @@ export function createEnvironmentController(scene: THREE.Scene, ground: THREE.Ob
       else for (const states of renderers.values()) for (const value of states.values()) value.visible = false;
       renderer.render(scene, camera);
     },
-    release,
+    release, releaseView,
     placement(ray: THREE.Raycaster) {
       if (collider) { root.updateMatrixWorld(true); const hit = ray.intersectObject(collider, true)[0]; if (hit) return hit.point; }
       root.updateMatrixWorld(true);
@@ -95,6 +109,6 @@ export function createEnvironmentController(scene: THREE.Scene, ground: THREE.Ob
       if (settings) plane.applyMatrix4(root.matrixWorld);
       return ray.ray.intersectPlane(plane, new THREE.Vector3());
     },
-    async dispose() { disposed = true; epoch++; scene.remove(root); await Promise.all([...renderers.keys()].map(release)); clear(); },
+    async dispose() { disposed = true; epoch++; scene.remove(root); await Promise.all([...renderers.keys()].map(release)); await Promise.all(releasing); clear(); },
   };
 }

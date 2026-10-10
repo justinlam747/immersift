@@ -7,7 +7,7 @@ import { phonePairingCodeSchema } from '../../src/core/phonePairing';
 async function openPairing(page: Page) {
   await page.goto('/#editor');
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
-  await page.getByRole('button', { name: 'Phone camera', exact: true }).click();
+  await page.getByRole('button', { name: 'Phone mapping', exact: true }).click();
   await page.getByRole('button', { name: 'Pair iPhone', exact: true }).click();
   await expect(page.getByRole('img', { name: 'iPhone pairing QR code' })).toBeVisible();
 }

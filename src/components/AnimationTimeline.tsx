@@ -1,7 +1,7 @@
 import { useRef, type CSSProperties } from 'react';
 import { Box, Camera, Diamond, Play, Pause, Scissors, Trash2, UserRound } from 'lucide-react';
 import { validateAnimation } from '../core/clips';
-import { CAMERA_ID, motionSceneTime, type AnimationClip } from '../core/project';
+import { isSceneCamera, motionSceneTime, sceneCameras, type AnimationClip } from '../core/project';
 import { studio, useStudio } from '../core/store';
 
 function ClipBlock({ clip, duration }: { clip: AnimationClip; duration: number }) {
@@ -44,7 +44,7 @@ export default function AnimationTimeline({ onManual }: { onManual: (id: string)
   const s = useStudio();
   const selected = s.project.clips?.find(clip => clip.id === s.selectedClip);
   const objects = s.project.objects.filter(object => !object.hidden).map(object => ({ id: object.id, name: object.name, icon: object.kind === 'humanoid' ? UserRound : Box }));
-  if (s.project.camera) objects.push({ id: CAMERA_ID, name: 'Camera', icon: Camera });
+  objects.push(...sceneCameras(s.project).map(camera => ({ id: camera.id, name: camera.name, icon: Camera })));
   const splittable = selected && s.time > selected.start && s.time < selected.start + selected.duration;
   return <section className="timeline block-timeline" aria-label="Animation blocks timeline" style={{ '--timeline-duration': s.project.duration } as CSSProperties}>
     <div className="timeline-toolbar">
@@ -68,7 +68,7 @@ export default function AnimationTimeline({ onManual }: { onManual: (id: string)
               let asset;
               try { asset = validateAnimation(JSON.parse(event.dataTransfer.getData('application/x-composition-animation'))); }
               catch { studio.patch({ status: 'This animation could not be read. Generate it again.' }); return; }
-              const expected = object.id === CAMERA_ID ? 'camera' : s.project.objects.find(value => value.id === object.id)?.kind;
+              const expected = isSceneCamera(s.project, object.id) ? 'camera' : s.project.objects.find(value => value.id === object.id)?.kind;
               if (asset.kind !== expected) { studio.patch({ status: 'Drop this animation onto a matching object track.' }); return; }
               const rect = event.currentTarget.getBoundingClientRect(); studio.selectObject(object.id); studio.addAnimation(asset, (event.clientX - rect.left) / rect.width * s.project.duration);
             }}>

@@ -6,7 +6,7 @@ import { studio, useStudio } from '../core/store';
 import { uid, type Project } from '../core/project';
 import { sceneSignature, videoReferences } from '../core/proposals';
 import { exportGuide, guideViewSignature } from '../scene/guideExport';
-import { phoneCamera } from '../scene/phoneCamera';
+import { phoneMappings } from '../scene/phoneCamera';
 import OutputImages from './OutputImages';
 import ServiceIcon from './ServiceIcon';
 import OutputPromptField from './OutputPromptField';
@@ -192,7 +192,7 @@ export default function OutputPage({ onBack }: { onBack: () => void }) {
             {!pending && !canGenerate && !(stale && hasRequest) && <p className="output-note">{stale ? 'Update the motion guide before generating.' : !ready ? 'Waiting for the motion guide to load.' : imageBusy ? 'Reference images are still being prepared.' : promptBusy ? 'Waiting for direction optimization.' : !prompt.trim() ? 'Enter a direction to generate.' : null}</p>}
             {!validDuration && <p className="inline-error">{selectedModel.name} needs a whole duration of {selectedModel.minDuration}–{selectedModel.maxDuration} seconds. Adjust the timeline or choose another model.</p>}
             {s.project.demo && <div className="output-attention"><p>Turn off Demo mode to generate. Your animation stays intact.</p><button className="button secondary" onClick={studio.disableDemo}>Turn off Demo mode</button></div>}
-            {s.phoneControl && <div className="output-attention"><p>Finish phone control to use your saved camera motion.</p><button className="button secondary" onClick={phoneCamera.stop}>Stop phone control</button></div>}
+            {s.phoneControl && <div className="output-attention"><p>Finish phone control to use your saved camera motion.</p><button className="button secondary" onClick={phoneMappings.stopAll}>Stop phone control</button></div>}
             {!s.project.objects.some(o => !o.hidden) && <p className="inline-error">Add a visible object in the editor to prepare your motion guide.</p>}
             {capabilities && !capabilities.videoExport && <p className="inline-error">Video export is unavailable on the server. Install the video encoder and restart the server.</p>}
             {capabilities && !videoConfigured && <p className="inline-error">Set FAL_KEY on the server, then restart it.</p>}

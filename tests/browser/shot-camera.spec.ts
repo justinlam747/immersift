@@ -14,7 +14,7 @@ test('camera view moves the saved camera, supports keyframes and reload, and kee
   await ready(page);
   const cameraSwitch = page.locator('.camera-switch');
   await expect(cameraSwitch.getByRole('button')).toHaveText(['Orbit', 'Camera view']);
-  await expect(page.getByRole('button', { name: 'Phone camera', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Phone mapping', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'AR', exact: true })).toHaveCount(0);
   await cameraSwitch.getByRole('button', { name: 'Camera view', exact: true }).click();
   await expect(page.getByLabel('Camera frame', { exact: true })).toBeVisible();

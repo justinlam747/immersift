@@ -130,18 +130,21 @@ export class PhonePreview {
       if (this.slowWindows >= 8) void this.configure('webrtc', 30);
     }
   }
+  captureDue(now = performance.now()) {
+    return !!this.session && !this.busy && now - this.at >= (this.state.mode === 'jpeg' ? 160 : 1000 / this.state.fps - 1)
+      && (this.state.mode === 'jpeg' || this.pc?.connectionState === 'connected');
+  }
   frame(source: HTMLCanvasElement, frame: { x: number; y: number; width: number; height: number }, cssWidth: number, appliedPose: boolean) {
     const now = performance.now();
-    if (appliedPose && !this.poseRendered) { this.renderDelays.push(now - this.receivedAt); this.poseRendered = true; }
-    if (!this.session || this.busy || now - this.at < (this.state.mode === 'jpeg' ? 160 : 1000 / this.state.fps - 1)) return;
-    if (this.state.mode === 'webrtc' && this.pc?.connectionState !== 'connected') return;
+    if (!this.captureDue(now)) return;
     const context = this.canvas.getContext('2d'); if (!context || !cssWidth) return;
+    if (appliedPose && !this.poseRendered) { this.renderDelays.push(now - this.receivedAt); this.poseRendered = true; }
     const begin = performance.now(), ratio = source.width / cssWidth;
     context.drawImage(source, frame.x * ratio, frame.y * ratio, frame.width * ratio, frame.height * ratio, 0, 0, this.canvas.width, this.canvas.height);
     if (this.ready && this.pulseId !== 0) drawLatencyMarker(context, this.pulseId);
     this.copyTime += performance.now() - begin; this.frameCount++; this.at = now;
     if (this.state.mode === 'webrtc') { this.track?.requestFrame(); return; }
-    const session = this.session, generation = this.generation; this.busy = true;
+    const session = this.session!, generation = this.generation; this.busy = true;
     this.canvas.toBlob(blob => {
       if (!blob || session !== this.session || generation !== this.generation) { if (generation === this.generation) this.busy = false; return; }
       void fetch(`/api/phone/${session}/preview`, { method: 'POST', body: blob, signal: AbortSignal.timeout(1500) })

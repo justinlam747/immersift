@@ -47,7 +47,7 @@ describe('phone relay', () => {
     const response = await fetch(`${url}/receiver?code=${pairing.code}`);
     expect(response.status).toBe(200); expect(await response.text()).toContain('Run 20 latency pulses');
     expect((await fetch(`${url}/receiver?code=${pairing.code}`, { headers: { Origin: 'https://foreign.example' } })).status).toBe(404);
-    relay.pair(); expect((await fetch(`${url}/receiver?code=${pairing.code}`)).status).toBe(404);
+    relay.pair(pairing.id); expect((await fetch(`${url}/receiver?code=${pairing.code}`)).status).toBe(404);
   });
   it('relays bounded preview configuration and SDP only for the active session', async () => {
     const { pairing, port, app, relay } = await setup();
@@ -60,7 +60,7 @@ describe('phone relay', () => {
     await request(app).post(`/api/phone/${pairing.id}/signal`).send({ ...config, fps: 500 }).expect(400);
     await request(app).post(`/api/phone/${pairing.id}/signal`).send({ type: 'signal', version: 1, streamId: config.streamId, kind: 'offer', sdp: 'a'.repeat(64001) }).expect(400);
     await request(app).post('/api/phone/wrong/signal').send(config).expect(404);
-    relay.pair(); await request(app).post(`/api/phone/${pairing.id}/signal`).send(config).expect(404);
+    relay.pair(pairing.id); await request(app).post(`/api/phone/${pairing.id}/signal`).send(config).expect(404);
   });
   it('accepts a paired native sender and returns only desktop preview/state data', async () => {
     const { pairing, port, app } = await setup();
@@ -90,7 +90,7 @@ describe('phone relay', () => {
       expect(error.message).toContain('403');
     }
     const phone = new WebSocket(`ws://127.0.0.1:${port}/phone?code=${pairing.code}`); await once(phone, 'open');
-    const closed = once(phone, 'close'); const next = relay.pair(); await closed;
+    const closed = once(phone, 'close'); const next = relay.pair(pairing.id); await closed;
     expect(next.id).not.toBe(pairing.id);
   });
   it('rejects malformed WebSocket URLs without taking down the listener', async () => {
@@ -100,5 +100,83 @@ describe('phone relay', () => {
     socket.write('GET http://[ HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n');
     expect((await response)[0].toString()).toContain('400 Bad Request'); socket.destroy();
     const phone = new WebSocket(`ws://127.0.0.1:${port}/phone?code=${pairing.code}`); await once(phone, 'open'); phone.close();
+  });
+  it('keeps multiple phones paired and renews or removes only the selected session', async () => {
+    const { relay, pairing: first, port, app } = await setup();
+    const second = relay.pair();
+    const phones = [first, second].map(pairing => new WebSocket(`ws://127.0.0.1:${port}/phone?code=${pairing.code}`));
+    await Promise.all(phones.map(phone => once(phone, 'open')));
+    const url = `http://127.0.0.1:${port}`;
+    for (const pairing of [first, second]) expect((await fetch(`${url}/receiver?code=${pairing.code}`)).status).toBe(200);
+    const states = phones.map(phone => once(phone, 'message'));
+    await request(app).post(`/api/phone/${first.id}/state`).send({ aligned: true, recording: false, mode: 'pov' }).expect(204);
+    await request(app).post(`/api/phone/${second.id}/state`).send({ aligned: true, recording: false, mode: 'secondary' }).expect(204);
+    expect((await Promise.all(states)).map(message => JSON.parse(message[0].toString()).mode)).toEqual(['pov', 'secondary']);
+    const duplicate = new WebSocket(`ws://127.0.0.1:${port}/phone?code=${second.code}`);
+    expect((await new Promise<Error>(resolve => duplicate.once('error', resolve))).message).toContain('403');
+    const firstClosed = once(phones[0], 'close');
+    const renewed = relay.pair(first.id); await firstClosed;
+    expect((await fetch(`${url}/receiver?code=${first.code}`)).status).toBe(404);
+    expect((await fetch(`${url}/receiver?code=${second.code}`)).status).toBe(200);
+    expect(phones[1].readyState).toBe(WebSocket.OPEN);
+    await request(app).delete(`/api/phone/${renewed.id}`).expect(204);
+    const preview = once(phones[1], 'message');
+    await request(app).post(`/api/phone/${second.id}/preview`).set('Content-Type', 'image/jpeg').send(Buffer.from([255, 216, 255, 217])).expect(204);
+    expect((await preview)[1]).toBe(true);
+  });
+  it('isolates each pose and preview signal to its paired desktop stream', async () => {
+    const { relay, pairing: first, port, app } = await setup();
+    const second = relay.pair();
+    const server = app.listen(0, '127.0.0.1'); await once(server, 'listening');
+    const address = server.address() as { port: number };
+    const abort = new AbortController();
+    const readers: ReadableStreamDefaultReader<Uint8Array>[] = [];
+    try {
+      for (const pairing of [first, second]) {
+        const response = await fetch(`http://127.0.0.1:${address.port}/api/phone/${pairing.id}/events`, { signal: abort.signal });
+        readers.push(response.body!.getReader());
+      }
+      const nextEvent = readers.map(reader => {
+        let buffer = '';
+        return async () => {
+          while (!buffer.includes('\n\n')) buffer += new TextDecoder().decode((await reader.read()).value);
+          const boundary = buffer.indexOf('\n\n'), message = buffer.slice(0, boundary); buffer = buffer.slice(boundary + 2);
+          return JSON.parse(message.replace(/^data: /, ''));
+        };
+      });
+      expect(await Promise.all(nextEvent.map(next => next()))).toEqual([{ type: 'connection', connected: false }, { type: 'connection', connected: false }]);
+      const phones = [first, second].map(pairing => new WebSocket(`ws://127.0.0.1:${port}/phone?code=${pairing.code}`));
+      await Promise.all(phones.map(phone => once(phone, 'open')));
+      expect(await Promise.all(nextEvent.map(next => next()))).toEqual([{ type: 'connection', connected: true }, { type: 'connection', connected: true }]);
+      const poses = phones.map((_phone, index) => ({ type: 'pose', version: 1, seq: 1, time: 1, tracking: 'normal', position: [index + 1, 0, 0], quaternion: [0, 0, 0, 1] }));
+      phones.forEach((phone, index) => phone.send(JSON.stringify(poses[index])));
+      expect(await Promise.all(nextEvent.map(next => next()))).toEqual(poses);
+      const streamId = 'de346203-e0f9-4a58-8af8-8469b0193206';
+      const answer = { type: 'signal', version: 1, streamId, kind: 'answer', sdp: 'phone-two' };
+      phones[1].send(JSON.stringify(answer)); expect(await nextEvent[1]()).toEqual(answer);
+      phones[0].send(JSON.stringify({ type: 'settings', translationScale: 2 }));
+      expect(await nextEvent[0]()).toEqual({ type: 'settings', translationScale: 2 });
+    } finally {
+      abort.abort(); readers.forEach(reader => { void reader.cancel().catch(() => {}); });
+      server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
+    }
+  });
+  it('bounds concurrent sessions and releases a slot when one is removed', async () => {
+    const { relay, pairing, app } = await setup();
+    for (let index = 1; index < 8; index++) relay.pair();
+    await request(app).post('/api/phone/session').expect(409);
+    await request(app).delete(`/api/phone/${pairing.id}`).expect(204);
+    await request(app).post('/api/phone/session').expect(201);
+  });
+  it('expires idle sessions independently', async () => {
+    const clock = vi.spyOn(Date, 'now');
+    const at = 1000000; clock.mockReturnValue(at);
+    try {
+      const { relay, pairing: first, app } = await setup();
+      clock.mockReturnValue(at + 5 * 60000); const second = relay.pair();
+      clock.mockReturnValue(at + 11 * 60000);
+      await request(app).get(`/api/phone/${first.id}/events`).expect(404);
+      await request(app).post(`/api/phone/${second.id}/state`).send({ aligned: false, recording: false }).expect(204);
+    } finally { clock.mockRestore(); }
   });
 });
