@@ -126,7 +126,7 @@ export default function ValueTimeline() {
       </div>
       <div className="playhead-area"><div className="playhead" style={{ left: `${x(s.time)}%` }}><span /></div><input className="scrubber" aria-label="Timeline playhead" type="range" min="0" max={duration} step={1 / 30} value={Math.max(0, Math.min(duration, s.time - offset))} onChange={event => studio.seek(offset + Number(event.target.value))} /></div>
     </div></div>
-    <div className="timeline-footer value-footer"><span>{selected ? 'Drag yellow handles to ease' : 'Select a key for handles'}</span><div className="key-options">{selected && <>
+    <div className="timeline-footer value-footer"><span>{selected ? 'Drag orange handles to ease' : 'Select a key for handles'}</span><div className="key-options">{selected && <>
       <Field key={`${selected.id}-time`} label="Time" value={toScene(selected.time) - offset} onCommit={value => studio.updateValueKey(selected.id, offset + value, axis, selected.value[axis])} />
       <Field key={`${selected.id}-${axis}`} label="Value" value={selected.value[axis]} onCommit={value => studio.updateValueKey(selected.id, toScene(selected.time), axis, value)} />
       <button className="icon-button" aria-label="Reset value handles" title="Restore this axis's original interpolation" onClick={() => studio.resetValueHandles(selected.id, axis)}><RotateCcw size={14} /></button>

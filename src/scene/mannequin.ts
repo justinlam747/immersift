@@ -92,14 +92,14 @@ export function buildMannequin(asset: THREE.Group, custom?: { assetId: string; r
   const reverseBones = new Map([...bones].map(([id, bone]) => [bone, id]));
   const markers = new Map<string, THREE.Mesh>();
   const markerGeometry = new THREE.OctahedronGeometry(.02 / normalization);
-  const markerMaterial = new THREE.MeshBasicMaterial({ color: '#389576', depthTest: false });
+  const markerMaterial = new THREE.MeshBasicMaterial({ color: '#b45122', depthTest: false });
   for (const [id, bone] of bones) {
     const marker = new THREE.Mesh(markerGeometry, markerMaterial);
     marker.renderOrder = 5; marker.userData.boneId = id; bone.add(marker); markers.set(id, marker);
   }
   const helper = new THREE.SkeletonHelper(root);
   const helperMaterial = helper.material as THREE.LineBasicMaterial;
-  helperMaterial.color.set('#438872'); helperMaterial.depthTest = false; helperMaterial.transparent = true; helperMaterial.opacity = .55; helper.renderOrder = 4;
+  helperMaterial.color.set('#b45122'); helperMaterial.depthTest = false; helperMaterial.transparent = true; helperMaterial.opacity = .55; helper.renderOrder = 4;
   function majorJoint(bone: THREE.Object3D | null): string | undefined {
     while (bone) { const id = reverseBones.get(bone as THREE.Bone); if (id) return id; bone = bone.parent; }
     return undefined;

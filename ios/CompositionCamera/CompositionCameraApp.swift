@@ -170,12 +170,13 @@ private struct CameraScreen: View {
 private enum CameraPalette {
     static let background = Color.white
     static let panel = Color.white
-    static let raised = Color(red: 247 / 255, green: 247 / 255, blue: 245 / 255)
+    static let raised = Color.white
     static let line = Color(red: 224 / 255, green: 224 / 255, blue: 219 / 255)
     static let text = Color(red: 51 / 255, green: 45 / 255, blue: 35 / 255)
     static let muted = Color(red: 117 / 255, green: 104 / 255, blue: 84 / 255)
-    static let red = Color(red: 169 / 255, green: 75 / 255, blue: 35 / 255)
-    static let green = Color(red: 87 / 255, green: 92 / 255, blue: 53 / 255)
+    static let accent = Color(red: 180 / 255, green: 81 / 255, blue: 34 / 255)
+    static let red = accent
+    static let green = accent
 }
 
 private struct CameraButtonStyle: ButtonStyle {

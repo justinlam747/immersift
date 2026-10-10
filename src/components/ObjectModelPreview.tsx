@@ -36,7 +36,7 @@ export default function ObjectModelPreview({ model, onSize = ignoreSize }: { mod
     try { renderer = new WebGLRenderer({ antialias: true }); } catch { setStatus('This browser could not start the 3D preview.'); return; }
     const container = host.current!; renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); container.appendChild(renderer.domElement);
     renderer.domElement.setAttribute('aria-label', kind === 'humanoid' ? 'Character 3D preview' : 'Object 3D preview');
-    const scene = new Scene(); scene.background = new Color('#f3f2ef');
+    const scene = new Scene(); scene.background = new Color('#ffffff');
     scene.add(new HemisphereLight('#ffffff', '#b5b2a9', 3));
     const light = new DirectionalLight('#ffffff', 3); light.position.set(3, 5, 4); scene.add(light);
     const camera = new PerspectiveCamera(38, 1, .01, 100);

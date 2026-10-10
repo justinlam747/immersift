@@ -1,6 +1,6 @@
 # immersift
 
-A browser composition editor with humanoids, multiple box props, independent animation tracks, optional Gemini suggestions, and Seedance video generation through fal. Manual editing works without API credentials. The white interface uses Manrope, with a cream sidebar and burnt-orange and olive accents.
+A browser composition editor with humanoids, multiple box props, independent animation tracks, optional Gemini suggestions, and Seedance video generation through fal. Manual editing works without API credentials. The white interface uses Manrope, with white surfaces throughout and orange accents.
 
 ## Run on Windows
 

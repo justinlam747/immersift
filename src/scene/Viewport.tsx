@@ -57,7 +57,7 @@ export default function Viewport({ active = true }: { active?: boolean }) {
     renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.1;
     renderer.domElement.setAttribute('aria-label', 'Interactive 3D character viewport');
     renderer.domElement.tabIndex = 0; container.appendChild(renderer.domElement);
-    const scene = new THREE.Scene(); scene.background = new THREE.Color('#f3f2ef'); scene.fog = new THREE.Fog('#f3f2ef', 6, 18);
+    const scene = new THREE.Scene(); scene.background = new THREE.Color('#ffffff'); scene.fog = new THREE.Fog('#ffffff', 6, 18);
     const content = new THREE.Group(); scene.add(content);
     const camera = new THREE.PerspectiveCamera(38, 1, .05, 60); camera.position.set(3.1, 2.1, 5.2);
     const orbit = new OrbitControls(camera, renderer.domElement); orbit.target.set(0, .95, 0); orbit.enableDamping = true; orbit.minDistance = .5; orbit.maxDistance = 16; orbit.maxPolarAngle = Math.PI * .49;
@@ -101,7 +101,7 @@ export default function Viewport({ active = true }: { active?: boolean }) {
     const grid = new THREE.GridHelper(40, 80, '#b5b4ae', '#d1d0c9'); grid.position.y = -.009; scene.add(grid);
     const skybox = createSkyboxController(scene, ground, setSkyboxStatus);
     const environment = createEnvironmentController(scene, ground, setEnvironmentStatus);
-    const placement = new THREE.Mesh(new THREE.RingGeometry(.1, .15, 40), new THREE.MeshBasicMaterial({ color: '#9c652f', side: THREE.DoubleSide, depthTest: false }));
+    const placement = new THREE.Mesh(new THREE.RingGeometry(.1, .15, 40), new THREE.MeshBasicMaterial({ color: '#b45122', side: THREE.DoubleSide, depthTest: false }));
     placement.rotation.x = -Math.PI / 2; placement.renderOrder = 100; placement.visible = false; scene.add(placement);
     const models = new Map<string, Mannequin>();
     const modelLoads = new Map<string, { assetId?: string; promise: Promise<Mannequin> }>();

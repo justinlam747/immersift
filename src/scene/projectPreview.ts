@@ -13,7 +13,7 @@ function createPreviewRenderer() {
   renderer.setSize(640, 360); renderer.setPixelRatio(1);
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.1;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  const scene = new THREE.Scene(); scene.background = new THREE.Color('#f3f2ef');
+  const scene = new THREE.Scene(); scene.background = new THREE.Color('#ffffff');
   const content = new THREE.Group(); scene.add(content);
   const webContent = new THREE.Group(); scene.add(webContent);
   const webLine = createWebLine(webContent);
