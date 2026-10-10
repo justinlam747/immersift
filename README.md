@@ -26,7 +26,7 @@ Copy-Item .env.example .env
 
 For generated rigged humanoids, configure `FAL_KEY` and use **Objects → Generate character · Tripo + Meshy**. Tripo H3.1 generates the mesh and Meshy rigs it through fal. Download its rigged GLB, add it to the scene, or use it for an existing humanoid while keeping its animation. See [Tripo setup and recovery](docs/tripo-characters.md).
 
-1. Start with the static mannequin. Use the **Objects**, **Scene**, and **Animate** icons at the top left. Open **Objects** to add boxes or select an object. Maximum: 32 objects. The manual add flow retains one primary humanoid; Director demo scenes can contain additional independently posed humanoids.
+1. Start with the static mannequin. Use the **Objects**, **Scene**, and **Animate** icons at the top left. Open **Objects** to add boxes or select an object. Maximum: 32 objects. The manual add flow retains one primary humanoid; Director scenes can contain additional independently posed humanoids.
 2. Click an object or body part to open its floating controls. Whole-object **Move** changes global placement; animation **Move**, **Rotate**, and **Scale** write keys on that object's track at the current time. Joint controls write local rotation keys. New objects have no motion tracks.
 3. Open **Object details** to change a name or dimensions, add reference images, save an object to the library, or delete it. Saved objects retain references and size at the playhead and respawn static.
 4. Open **Animate**. The timeline overlays the composition without resizing the scene. Drag the timeline's top divider to make it smaller or larger; its down-chevron minimizes it to a playback strip, and the up-chevron restores it. The focused divider also supports Up/Down arrows and Home/End. Its object selector chooses whose position, rotation, scale, and selected joint tracks appear. Drag keys to retime or delete selected keys. Press Space to play.
@@ -36,7 +36,7 @@ For generated rigged humanoids, configure `FAL_KEY` and use **Objects → Genera
 
 Dimensions use meters, Y points up, and object pivots are at their bottom centers. Scale multiplies base dimensions. Editing dimensions changes geometry throughout the timeline. Clearing motion returns objects to their base transforms.
 
-## Animation blocks and the saved AI Spider-Man demo
+## Animation blocks
 
 Animations live in each scene as editable blocks. Generate motion through Director, then apply it to the timeline. The separate Animation library and its browser cache have been removed; opening the app clears the old library cache.
 
@@ -48,7 +48,6 @@ Animations live in each scene as editable blocks. Generate motion through Direct
 - Scene saves include each block's full animation source, so playback works without a separate cache.
 - Accepted AI movement suggestions are added as blocks. Live generation still needs the configured provider; saved scene playback does not.
 
-The standalone [Spider-Man scene](public/demos/spider-man.scene.json), [generation provenance](public/demos/spider-man.provenance.json), and [rendered guide MP4](public/demos/spider-man-guide.mp4) remain available. Use **Open scene** to load the scene JSON. Its three AI-generated blocks contain their own editable keys and replay locally. With `FAL_KEY` in `.env`, `npx tsx scripts/generate-spider-motion.ts` generates the source FBX files in `data/spider-man-hunyuan`. `npx tsx scripts/retarget-spider-motion.ts` prepares candidate scene data; add `--publish` after reviewing to update the standalone scene. The old `scripts/export-spider-demo.ts` produces an authored fallback scene and should not publish the AI demo.
 
 ## Cameras
 
@@ -68,14 +67,13 @@ Open the sparkle button. The panel sits beside the canvas on desktop and opens a
 
 Suggestions have an editable JSON view and **Preview in scene**. Preview never enters saved scene state. Apply is enabled after validation and creates one undoable change. Unknown IDs, unsupported tracks, invalid dimensions/times, duplicates, and stale proposals are rejected before mutation.
 
-**Demo mode** in the scene menu changes Director into a cached-first recording mode without changing the current scene or camera. It recognizes the prepared classroom build, “move the desk 2 m farther from the chairs,” and “remove the humanoids” requests, returning the same proposal and wording every time. The classroom uses the existing mannequin as its presenter plus four evenly spaced seated humanoids. Unmatched requests fall back to live Gemini. Typed cached commands work without credentials; voice recognition and unmatched requests still require Gemini. Turning Demo off keeps all scene edits. No prepared Seedance output is bundled.
 
 ## Guide and output video
 
 1. Frame and optionally animate the scene camera, then choose **Output** from the Scene menu. This opens a separate output page; **Back to editor** restores the scene and framing. Scenes without a camera use the current Orbit view.
 2. **Automatic motion guide:** opening Output records the scene camera and animation without editor helpers, then prepares an H.264 MP4. Keep the tab visible while it records. Enter direction while the guide prepares; no separate preview creation or review checkbox is needed. A saved guide is reused until the scene or its Orbit framing changes. Guide preparation does not use AI credits.
 3. **Direction:** enter instructions and review the optional appearance references. Generate images with **Gemini** here, download them, and check **Use for video** to send selected images to Seedance. Images are generated from their own text prompt; the scene is not modified. Generated images stay in the project gallery, and video requests accept nine unique references including object references. Instructions and images remain saved when you return to editing or reload. Image requests use saved IDs, so checking status or recovering a lost response does not submit another paid request.
-4. **Generate & download:** choose Seedance 2.0 Fast (lower latency), Mini (lightweight), or Standard (full model), and 480p (faster drafts) or 720p (more detail). Resolve any listed prerequisites and choose **Generate with Seedance**. This uploads the guide and references to fal and starts a paid request using your account. Demo mode can be turned off here without changing the animation.
+4. **Generate & download:** choose Seedance 2.0 Fast (lower latency), Mini (lightweight), or Standard (full model), and 480p (faster drafts) or 720p (more detail). Resolve any listed prerequisites and choose **Generate with Seedance**. This uploads the guide and references to fal and starts a paid request using your account.
 5. The output page shows preparation, queue, generation, completion, and failures. You can return to editing and reopen Output to resume checking a saved request. Success provides playback and **Download video**. Output bytes are saved locally, so projects do not depend on expiring provider URLs.
 
 Defaults for new guides: Seedance 2.0 Fast, five seconds, 480p, 16:9, generated audio off. All three Seedance tiers receive the same motion guide and appearance references. Shorter clips and 480p reduce generation time; provider queue times vary, so no fixed turnaround is promised. Existing projects without a model selection retain Standard at 720p. The guide preserves viewport framing inside a 1280×720 frame with margins as needed. Editing timelines remain 2–10 seconds; Seedance output requires a whole duration of 4–10 seconds. Up to nine unique reference images are submitted. Limits: 50 MB guides, 30 MB per reference, 100 MB outputs.
@@ -92,7 +90,7 @@ See [docs/api.md](docs/api.md) for contracts and live acceptance steps. JSON exp
 
 The bundled [Quaternius Universal Animation Library humanoid](https://quaternius.com/packs/universalanimationlibrary.html) is CC0; source/license details are in `public/models/`. Its 17 controls and rest-pose adapter retain legacy compatibility. New rig generation and automatic collision avoidance are excluded. The Swift companion is limited to camera tracking and a virtual-shot monitor.
 
-Select a humanoid and open **Appearance** in its pose controls to choose Mannequin, Graphite, Clay or Spider, adjust body/accent colors, or upload a body texture. Each character keeps its own appearance through undo/redo, project saves, and **Save object**. PNG, JPEG and WebP textures are limited to 10 MB and 4096 pixels per side. Use **Download texture layout** to paint a texture fitted to the mannequin; an ordinary photograph is not automatically fitted. Uploading starts with a white body tint; color controls can tint it afterward. Joint accents remain separately colored. **Remove texture** keeps colors; **Reset appearance** restores the original mannequin. Textures load before thumbnails, Director captures and video guides; a missing texture blocks capture until removed or replaced. Appearance changes preserve the rig and existing Hunyuan animation and do not call an AI provider.
+Select a humanoid and open **Appearance** in its pose controls to choose Mannequin, Graphite or Clay, adjust body/accent colors, or upload a body texture. Each character keeps its own appearance through undo/redo, project saves, and **Save object**. PNG, JPEG and WebP textures are limited to 10 MB and 4096 pixels per side. Use **Download texture layout** to paint a texture fitted to the mannequin; an ordinary photograph is not automatically fitted. Uploading starts with a white body tint; color controls can tint it afterward. Joint accents remain separately colored. **Remove texture** keeps colors; **Reset appearance** restores the original mannequin. Textures load before thumbnails, Director captures and video guides; a missing texture blocks capture until removed or replaced. Appearance changes preserve the rig and existing Hunyuan animation and do not call an AI provider.
 
 ## Verification
 

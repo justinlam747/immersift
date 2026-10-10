@@ -7,7 +7,7 @@ async function ready(page: Page) {
   await page.getByRole('button', { name: 'Animate', exact: true }).click();
 }
 async function state(page: Page) { return page.evaluate(async () => { const path = '/src/core/store.ts'; return (await import(path)).studio.get(); }); }
-async function loadDemo(page: Page) {
+async function loadSequence(page: Page) {
   await ready(page); await loadSampleScene(page);
   await expect(page.getByRole('region', { name: 'Animation blocks timeline' })).toBeVisible();
   await expect(page.getByLabel('Camera frame', { exact: true })).toBeVisible();
@@ -50,17 +50,17 @@ test('a generated animation payload drops into a fresh timeline without a librar
   await dataTransfer.dispose();
 });
 
-test('saved AI demo supports playback, block stretch, move and split with undo and persistence', async ({ page }) => {
+test('saved animation sequence supports playback, block stretch, move and split with undo and persistence', async ({ page }) => {
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
-  await loadDemo(page);
+  await loadSequence(page);
   expect((await state(page)).project.clips).toHaveLength(3);
   expect((await state(page)).project.clips.every((clip: { source: string }) => clip.source === 'ai')).toBe(true);
   await page.getByRole('button', { name: 'Play timeline', exact: true }).click();
   await expect.poll(async () => (await state(page)).time).toBeGreaterThan(.2);
   await page.getByRole('button', { name: 'Pause timeline', exact: true }).click();
   const before = (await state(page)).project;
-  const rail = (await page.getByLabel('Spider-Man demo animation track', { exact: true }).boundingBox())!;
-  const edge = (await page.getByRole('button', { name: 'Resize end of Swing and land' }).boundingBox())!;
+  const rail = (await page.getByLabel('Mannequin animation track', { exact: true }).boundingBox())!;
+  const edge = (await page.getByRole('button', { name: 'Resize end of Jump and land' }).boundingBox())!;
   await page.mouse.move(edge.x + edge.width / 2, edge.y + edge.height / 2); await page.mouse.down();
   await page.mouse.move(edge.x + edge.width / 2 - rail.width / 10, edge.y + edge.height / 2, { steps: 6 }); await page.mouse.up();
   let project = (await state(page)).project;
@@ -69,7 +69,7 @@ test('saved AI demo supports playback, block stretch, move and split with undo a
   await page.getByRole('button', { name: 'Undo', exact: true }).click(); expect((await state(page)).project.clips[2].duration).toBe(5.5);
   await page.getByRole('button', { name: 'Scene menu' }).click();
   await page.getByRole('button', { name: 'Redo', exact: true }).click();
-  const block = page.getByRole('button', { name: 'Swing and land animation block', exact: true });
+  const block = page.getByRole('button', { name: 'Jump and land animation block', exact: true });
   const bounds = (await block.boundingBox())!;
   await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2); await page.mouse.down();
   await page.mouse.move(bounds.x + bounds.width / 2 + rail.width / 20, bounds.y + bounds.height / 2, { steps: 6 }); await page.mouse.up();
@@ -83,12 +83,12 @@ test('saved AI demo supports playback, block stretch, move and split with undo a
   await page.getByRole('button', { name: 'Animate', exact: true }).click();
   await page.getByRole('slider', { name: 'Timeline playhead' }).fill('5');
   await page.locator('.camera-switch').getByRole('button', { name: 'Camera view', exact: true }).click();
-  await page.screenshot({ path: 'test-results-blocks/demo-desktop.png', fullPage: true });
+  await page.screenshot({ path: 'test-results-blocks/sequence-desktop.png', fullPage: true });
   expect(errors).toEqual([]);
 });
 
 test('double-click opens independent keys and velocity edits persist in the scene', async ({ page }) => {
-  await loadDemo(page);
+  await loadSequence(page);
   await page.getByRole('button', { name: 'Drop to floor animation block', exact: true }).dblclick();
   await expect(page.getByRole('region', { name: 'Drop to floor keyframes', exact: true })).toBeVisible();
   const key = page.getByRole('button', { name: 'Position key at 0.70 seconds', exact: true });
@@ -108,20 +108,20 @@ test('double-click opens independent keys and velocity edits persist in the scen
 });
 
 test('mobile block timeline fits and exposes internal keys by button', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 }); await loadDemo(page);
-  await page.getByRole('button', { name: 'Shoot web animation block', exact: true }).click();
+  await page.setViewportSize({ width: 390, height: 844 }); await loadSequence(page);
+  await page.getByRole('button', { name: 'Turn animation block', exact: true }).click();
   await page.getByRole('button', { name: 'Edit keyframes', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Shoot web keyframes', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Turn keyframes', exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-  await page.screenshot({ path: 'test-results-blocks/demo-mobile.png', fullPage: true });
+  await page.screenshot({ path: 'test-results-blocks/sequence-mobile.png', fullPage: true });
 });
 
 test('the saved AI sequence exports a real guide video and renders its three actions', async ({ page }) => {
-  test.setTimeout(120000); await loadDemo(page);
-  for (const [name, time] of [['drop', '0.7'], ['web', '3'], ['swing', '5'], ['land', '9']] as const) {
+  test.setTimeout(120000); await loadSequence(page);
+  for (const [name, time] of [['drop', '0.7'], ['turn', '3'], ['jump', '5'], ['land', '9']] as const) {
     await page.getByRole('slider', { name: 'Timeline playhead' }).fill(time);
     await page.waitForTimeout(100);
-    await page.getByRole('region', { name: 'Scene editor', exact: true }).screenshot({ path: `test-results-blocks/demo-${name}.png` });
+    await page.getByRole('region', { name: 'Scene editor', exact: true }).screenshot({ path: `test-results-blocks/sequence-${name}.png` });
   }
   await openOutput(page);
 

@@ -6,7 +6,6 @@ import { AppError, type FileStore } from './storage';
 import type { Providers } from './providers';
 import type { MotionJobs } from './motionJobs';
 import type { MotionJob } from '../src/core/api';
-import { demoDirectorResponse } from '../src/core/demoDirector';
 import type { DirectorAssets, DirectorAssetJobIds } from './directorAssets';
 import { directorTargetContext, resolveDirectorMotionTargets } from '../src/core/directorTargets';
 import { routeDirectorReferences, validateDirectorReferences } from './directorReferences';
@@ -31,10 +30,9 @@ export class Director {
       await validateDirectorReferences(this.store, input);
       const active = input.executionId ? await this.get(input.executionId) : undefined;
       if (active && (active.proposal.projectId !== input.project.id || active.proposal.sessionId !== input.sessionId)) throw new AppError(409, 'DIRECTOR_SESSION_CHANGED', 'This execution belongs to another conversation.');
-      const cached = demoDirectorResponse(input);
-      const source = cached ? 'demo-cache' as const : 'live' as const;
-      if (!cached && !this.providers.configured.gemini) throw new AppError(503, 'GEMINI_NOT_CONFIGURED', 'Configure GEMINI_API_KEY on the server to use Director for this request. Cached demo commands remain available.');
-      const result = directorResponseSchema.parse(cached ?? await this.providers.director(input));
+      const source = 'live' as const;
+      if (!this.providers.configured.gemini) throw new AppError(503, 'GEMINI_NOT_CONFIGURED', 'Configure GEMINI_API_KEY on the server to use Director for this request.');
+      const result = directorResponseSchema.parse(await this.providers.director(input));
       if (result.kind === 'message') return { message: result.message, source };
       if (active?.status === 'running') return { message: 'I am still preparing your approved request. You can keep editing and talking with me. Cancel that request before starting another scene change.' };
       try { result.actions = routeDirectorReferences(input, resolveDirectorMotionTargets(input, result.actions)); applyDirectorActions(input.project, result.actions, {}, true); }

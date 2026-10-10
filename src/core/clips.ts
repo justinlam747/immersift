@@ -36,7 +36,7 @@ export function animationFromTracks(project: Project, objectId: string, name: st
 export function animationFromClip(project: Project, clip: AnimationClip): AnimationAsset {
   // Preserve the source window, so saving a split never reconstructs its interpolation.
   return validateAnimation({ ...animationFromTracks({ ...project, duration: clip.sourceDuration, velocities: undefined }, clip.objectId, clip.name, clip.source, clip.tracks),
-    range: { start: clip.sourceStart, end: clip.sourceEnd, duration: clip.duration }, velocityKeys: clip.velocityKeys, velocityWindow: clip.velocityWindow, ...(clip.web ? { web: clip.web } : {}) });
+    range: { start: clip.sourceStart, end: clip.sourceEnd, duration: clip.duration }, velocityKeys: clip.velocityKeys, velocityWindow: clip.velocityWindow });
 }
 // Wrap an object's raw (unblocked) keyframes into blocks around [gapStart, gapEnd), so a new clip can take that time without losing them.
 export function saveUnblockedKeyframes(project: Project, objectId: string, gapStart: number, gapEnd: number): Project {
@@ -60,7 +60,7 @@ export function insertClip(project: Project, input: AnimationAsset, objectId: st
   const at = snapTime(start, 10);
   const clip: AnimationClip = { id: uid(), name: asset.name, source: asset.source, objectId, start: at, duration: asset.range?.duration ?? asset.duration,
     sourceDuration: asset.duration, sourceStart: asset.range?.start ?? 0, sourceEnd: asset.range?.end ?? asset.duration, tracks: copyTracks(asset.tracks, objectId),
-    ...(asset.velocityKeys ? { velocityKeys: asset.velocityKeys.map(key => ({ ...key, id: uid() })) } : {}), ...(asset.velocityWindow ? { velocityWindow: asset.velocityWindow } : {}), ...(asset.web ? { web: asset.web } : {}) };
+    ...(asset.velocityKeys ? { velocityKeys: asset.velocityKeys.map(key => ({ ...key, id: uid() })) } : {}), ...(asset.velocityWindow ? { velocityWindow: asset.velocityWindow } : {}) };
   const duration = Math.max(project.duration, Math.ceil(at + clip.duration));
   if (duration > 10) throw new Error('This scene supports 10 seconds. Shorten or remove a block to make room.');
   return validateProject({ ...project, duration, velocities: project.velocities?.map(track => ({ ...track, duration: track.duration ?? project.duration })), clips: [...project.clips ?? [], clip] });

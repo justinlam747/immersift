@@ -175,9 +175,7 @@ describe('director voice relay', () => {
     expect(setup.setup.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName).toBe('Kore');
     expect(setup.setup.tools[0].functionDeclarations.map(tool => tool.name)).toEqual(['director_request', 'director_decision', 'director_status']);
     expect(JSON.stringify(setup)).not.toContain('apiKey');
-    const demoInstruction = JSON.stringify(directorLiveSetup('{}', undefined, true));
-    expect(demoInstruction).toContain('director_request for every scene-edit request');
-    expect(demoInstruction).toContain('director_decision for approvals or cancellations');
+    expect(JSON.stringify(setup)).not.toContain('Demo mode');
     expect(JSON.stringify(directorLiveSetup('{}'))).toContain('ask exactly one concise question');
   });
 });

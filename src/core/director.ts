@@ -38,7 +38,7 @@ export const directorResponseSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('proposal'), message: z.string().trim().min(1).max(3000), actions: z.array(directorActionSchema).min(1).max(24) }).strict(),
 ]);
 export type DirectorResponse = z.infer<typeof directorResponseSchema>;
-export type DirectorResponseSource = 'demo-cache' | 'live';
+export type DirectorResponseSource = 'live';
 export const directorReferenceSchema = z.object({ assetId: id, label: z.string().trim().min(1).max(120) }).strict();
 export type DirectorReference = z.infer<typeof directorReferenceSchema>;
 export const directorMessageSchema = z.object({ role: z.enum(['user', 'assistant']), text: z.string().max(4000), references: z.array(directorReferenceSchema).max(4).optional() }).strict();

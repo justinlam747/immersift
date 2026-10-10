@@ -1,3 +1,4 @@
+import { sampleProposal } from './fixtures/proposal';
 import { describe, expect, it } from 'vitest';
 import { animationFromTracks, clipPreview, insertClip, splitClip } from '../src/core/clips';
 import { makeObject, makeProject, objectPosition, parseProject, putKey, sample, translateObject, validateProject, type Vec3 } from '../src/core/project';
@@ -5,7 +6,7 @@ import { studio } from '../src/core/store';
 import { staticSet } from '../src/core/sets';
 import { projectPreview } from '../src/core/projectPreview';
 import { applyDirectorActions, rebaseMotion } from '../src/core/director';
-import { applyProposal, demoProposal } from '../src/core/proposals';
+import { applyProposal } from '../src/core/proposals';
 
 function motion() {
   return putKey(putKey(makeProject(), 'model', 'position', 0, [1, 0, 0], 'linear'), 'model', 'position', 5, [6, 0, 2], 'linear');
@@ -81,7 +82,7 @@ describe('global object position', () => {
     const directed = applyDirectorActions(moved, [{ kind: 'animate', objectId: 'humanoid', name: 'Walk', start: 0, duration: 5,
       tracks: [{ target: 'model', channel: 'position', keys: [{ time: 0, value: [4, 0, 2], ease: 'linear' }, { time: 5, value: [8, 0, 2], ease: 'linear' }] }] }]);
     expect(sample(directed, 'model', 'position', 5)).toEqual([8, 0, 2]);
-    const proposed = applyProposal(moved, demoProposal(moved, 'movement', 'move', 'humanoid'));
+    const proposed = applyProposal(moved, sampleProposal(moved, 'movement', 'move', 'humanoid'));
     expect(sample(proposed, 'model', 'position', 2.5)).toEqual([5, 0, 2]);
   });
   it('rejects invalid global positions and preserves legacy coordinates', () => {

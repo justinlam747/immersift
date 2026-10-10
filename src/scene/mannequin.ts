@@ -106,7 +106,7 @@ export function buildMannequin(asset: THREE.Group, custom?: { assetId: string; r
   }
   const partVertices = new Map<string, number[][]>();
   const point = new THREE.Vector3();
-  const appearance = createHumanoidAppearance(meshes, majorJoint);
+  const appearance = createHumanoidAppearance(meshes);
   const ownedTextures = new Set<THREE.Texture>();
   if (custom) for (const mesh of renderMeshes) for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) for (const value of Object.values(material)) if (value instanceof THREE.Texture) ownedTextures.add(value);
   return {

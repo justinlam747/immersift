@@ -1,5 +1,5 @@
+import { skinSettings } from './humanoidAppearance';
 import { BONES, CAMERA_ID, sample, type Project, type SceneObject, type SceneCamera, type ShotCamera, type Vec3 } from './project';
-import { sampleWebEffect, type WebEffect } from './webEffect';
 
 export interface ProjectPreview {
   environment?: Project['environment'];
@@ -8,17 +8,15 @@ export interface ProjectPreview {
   poses: Record<string, Record<string, Vec3>>;
   camera?: ShotCamera;
   cameras?: SceneCamera[];
-  web?: WebEffect;
 }
 
 // A small first-frame snapshot keeps full animation tracks out of the project list.
 export function projectPreview(project: Project): ProjectPreview {
-  const web = sampleWebEffect(project, 0);
   return {
     ...(project.environment ? { environment: project.environment } : {}),
     ...(project.skybox ? { skybox: project.skybox } : {}),
     objects: project.objects.filter(object => !object.hidden).map(object => ({
-      id: object.id, kind: object.kind, dimensions: object.dimensions, appearance: object.appearance, geometry: object.geometry,
+      id: object.id, kind: object.kind, dimensions: object.dimensions, appearance: object.appearance ? skinSettings(object.appearance) : undefined, geometry: object.geometry,
       ...(object.modelAssetId ? { modelAssetId: object.modelAssetId } : {}),
       position: sample(project, 'model', 'position', 0, object.id),
       rotation: sample(project, 'model', 'rotation', 0, object.id),
@@ -26,7 +24,6 @@ export function projectPreview(project: Project): ProjectPreview {
     })),
     poses: Object.fromEntries(project.objects.filter(object => object.kind === 'humanoid' && !object.hidden)
       .map(object => [object.id, Object.fromEntries(BONES.map(bone => [bone.id, sample(project, bone.id, 'rotation', 0, object.id)]))])),
-    ...(web ? { web } : {}),
     ...(project.camera ? { camera: {
       position: sample(project, 'model', 'position', 0, CAMERA_ID),
       rotation: sample(project, 'model', 'rotation', 0, CAMERA_ID),

@@ -12,7 +12,6 @@ Clients exchange JSON with the local single-user API at `http://127.0.0.1:3001/a
   "name": "Untitled take",
   "duration": 5,
   "fps": 30,
-  "demo": false,
   "objects": [{
     "id": "box-id", "kind": "box", "name": "Plinth",
     "dimensions": [1, 0.5, 1], "position": [0, 0, 0],
@@ -29,14 +28,13 @@ Clients exchange JSON with the local single-user API at `http://127.0.0.1:3001/a
 }
 ```
 
-- Maximum 32 objects. Object IDs are unique, using 1–80 ASCII letters, numbers, underscores, or hyphens. `humanoid` remains the default character ID for legacy motion requests and prepared web effects; generated motion can target any visible humanoid by `objectId`, including imported Tripo/Meshy rigs.
+- Maximum 32 objects. Object IDs are unique, using 1–80 ASCII letters, numbers, underscores, or hyphens. `humanoid` remains the default character ID for legacy motion requests; generated motion can target any visible humanoid by `objectId`, including imported Tripo/Meshy rigs.
 - Coordinates: right-handed, Y up, meters, bottom-center pivots. Dimensions `[width,height,depth]` range from 0.05–20; scale components from 0.05–10 multiply dimensions.
 - Rotations: XYZ Euler degrees. Numeric rotation keys preserve signed turns. An incoming `rotationPath` on a rotation key describes the route from the preceding key, with 2–4096 points and matching endpoints. Interpolate consecutive quaternions by angular distance, then unwrap Euler angles. Ease belongs to the preceding key: `smooth` uses `t*t*(3-2*t)`, `ease-in` uses `t*t`, `ease-out` uses `1-(1-t)^2`, and `linear` uses `t`.
 - Optional key `valueHandles: {in?: [x,y,z], out?: [x,y,z]}` stores per-axis horizontal Bézier influence fractions, each `null` (unchanged) or finite in `[0.01,1]`. For a segment from A to B, A's outgoing handle and B's incoming handle control its value interpolation. Handle time is the fraction of that source-time interval, and handle value equals its key's value (zero endpoint slope). Solve the cubic time coordinate before evaluating its value coordinate. An untouched opposite handle uses one-third interval with the legacy ease's endpoint tangent, bounded to the endpoint values. Axes with neither handle use the original ease/rotation path unchanged; edited rotation axes use signed numeric Euler values. Handles remain attached when keys move, persist in library assets, and participate in guide staleness. Value Graph labels use scene time after clip stretch and optional velocity retiming; values use scene units, degrees, or scale factors, not speed.
 - Track identity: `(objectId,target,channel)`. Every object supports model position/rotation/scale. Humanoids additionally support rotation-only targets from `BONES` in `project.ts`. The rig adapter maps these canonical joint rotations to the imported skeleton.
 - Optional `camera`: `{position:[x,y,z],rotation:[x,y,z]}` is the fixed 38-degree vertical-FOV, 16:9 scene camera. Its tracks use reserved object ID `__shot_camera__`, target `model`, and only `position` or `rotation`. The ID cannot belong to a prop. Camera data and tracks participate in guide staleness. Scenes without `camera` retain their existing signatures and export behavior. Editor navigation is transient and does not change camera data.
 - Optional `clips`: up to 64 self-contained animation blocks. Each has `id`, `name`, `objectId`, `source` (`prepared`, `ai`, or `edited`), scene `start` and `duration`, `sourceDuration`, `sourceStart`, `sourceEnd`, and local-source `tracks`. Source time is `sourceStart + clamp((time-start)/duration,0,1)*(sourceEnd-sourceStart)`. Blocks on the same object cannot overlap; gaps and times after the last block hold its last pose. A block's tracks override that object's base tracks; absent channels use the object's static transform or the joint rest pose. Splitting copies the source tracks and divides the source window, preserving interpolation exactly. Clip data participates in guide staleness and scene persistence.
-- Optional humanoid `appearance: "spider"` selects the prepared demo's simple vertex-color appearance. A clip may carry `web: {anchor:[x,y,z],start,end}` with timing in source seconds; the line connects the right hand to the scene-local anchor while active. It is rendered into the guide.
 - Optional scene `velocities`: an array of `{objectId,duration,keys:[{id,time,speed}]}`, one per object/camera. The velocity duration remains fixed when the scene extends; it defaults to scene duration in files that omit it. Clips and library assets instead carry optional `velocityKeys` in their full source timeline. These keys are independent of transform keys; speed is finite in `[0,4]` and key times must be strictly increasing within the relevant duration. Values blend linearly and hold outside their keys. The normalized integral maps timeline time to motion time: `motionTime = duration * integral(0,time) / integral(0,duration)`. An all-zero envelope holds the starting pose. For clips, apply this mapping after the linear source-window conversion above. Optional `velocityWindow: {start,end,from,to}` bounds the input integral and its output poses: this pins a split's original boundary poses when its velocity is edited. Unedited splits retain their parent's mapping; cached manual motion can hold past its velocity duration. UI edits snap in scene time (source times may be fractional after stretching). Velocity data participates in guide staleness.
 - Animation blocks own their source data in the scene. The separate Animation library is retired; generated assets apply directly to the timeline.
 - Without tracks, sample base transforms or joint rest pose. Outside a track's keys, hold its nearest endpoint. Times align to 30 fps within the 2–10 second timeline. Retiming onto another key in the same track replaces it.
@@ -56,10 +54,10 @@ V1 imports add track ownership without rewriting motion. `validateProject` valid
 | `GET /assets/:id/file` | Optional Range header | File bytes with range playback |
 | `GET /assets/:id/file?download=1` | None | Attachment download |
 | `PUT /projects/:id` | Project | Saved project; missing references rejected |
-| `GET /projects` | None | `[{id,name,updatedAt,duration,objectCount,hasMotion,preview}]`, newest first; preview is a compact first-frame scene snapshot (objects, joints, optional camera/web effect) without animation tracks |
+| `GET /projects` | None | `[{id,name,updatedAt,duration,objectCount,hasMotion,preview}]`, newest first; preview is a compact first-frame scene snapshot (objects, joints, optional camera) without animation tracks |
 | `GET /projects/:id` | None | Project |
 | `DELETE /projects/:id` | None | 204, idempotent removal of the project record; shared media and jobs are retained |
-| `POST /director/turns` | Director input containing project, context, history, and request text | Cached-first demo or live Director turn; known Demo commands do not require Gemini |
+| `POST /director/turns` | Director input containing project, context, history, and request text | Live Director turn; requires Gemini |
 | `POST /director/proposals/:id/decision` | Session, revision, decision, and current project | Persistent approval/cancel/refresh result |
 | `GET /director/executions/:id` | None | Execution status, generated objects/animations, preparation stage, and optional error/code |
 | `POST /motion-jobs` | `{id,prompt,duration,project,objectId?}` | Persistent motion job, 202; defaults to `humanoid`, validates the visible target, and retargets to its actual rig |
@@ -76,7 +74,6 @@ JSON writes use `application/json`; uploads use raw bytes and image/video Conten
 
 Errors: `{"error":{"code":"INVALID_INPUT","message":"...","details":[]}}`; details are optional. Missing credentials return 503 with `GEMINI_NOT_CONFIGURED` / `FAL_NOT_CONFIGURED`. No prepared result substitutes for a failure.
 
-When `project.demo` is true, Director checks the deterministic classroom intent catalog before calling Gemini. Cached turns and proposals carry `source:"demo-cache"`; fallbacks carry `source:"live"`. Cached scene changes still require approval and use the same atomic Director actions as live requests. Demo mode never changes camera state.
 
 ## Director generation
 
@@ -90,7 +87,7 @@ Execution responses keep model results in `generatedObjects[actionIndex] = {mode
 
 ## Proposals
 
-Envelope: `{id,mode:"live"|"demo",baseSignature,prompt,content}`. Live proposals are stored server-side; Demo suggestions are local and explicitly labeled. Server AI/job routes accept only Live mode.
+Envelope: `{id,mode:"live",baseSignature,prompt,content}`. Proposals are stored server-side. Server AI/job routes accept only Live mode.
 
 ```json
 {"kind":"object","object":{"name":"Plinth","kind":"box","dimensions":[1,0.5,1],"referenceAssetIds":["image-id"]}}
@@ -136,7 +133,7 @@ Image jobs contain `{id,projectId,prompt,status,createdAt,assetId?,error?}`. Sta
 ## Live acceptance — pending by user request
 
 1. Configure both keys, restart, and check capabilities.
-2. In a five-second non-Demo scene, request a live object, inspect the image/dimensions, preview, and Spawn.
+2. In a five-second scene, request a live object, inspect the image/dimensions, preview, and Spawn.
 3. Request Movement, preview/play/apply, and verify editable/undoable keys.
 4. Save/open the project and confirm objects/images return.
 5. Open Output, wait for automatic guide preparation, enter instructions, choose a Seedance tier and resolution, and generate live.

@@ -125,7 +125,7 @@ test('home handles loading failures, empty projects and mobile creation without 
 test('sidebar filters real scene previews and interactions respect reduced motion', async ({ page, request }) => {
   const props = { ...makeProject(), name: 'Preview · Spatial study', objects: [makeObject('box'), { ...makeObject('box', 1), dimensions: [1, 2, 1] as [number, number, number] }] };
   let animated = { ...makeProject(), name: 'Preview · Movement study' };
-  animated.objects[0].appearance = 'spider';
+  animated.objects[0].appearance = { preset: 'graphite' };
   animated = putKey(animated, 'arm.L', 'rotation', 0, [0, 0, -70]);
   await request.put(`/api/projects/${props.id}`, { data: props });
   await request.put(`/api/projects/${animated.id}`, { data: animated });
@@ -157,7 +157,7 @@ test('sidebar filters real scene previews and interactions respect reduced motio
   await page.screenshot({ path: 'test-results-projects/projects-sidebar-mobile.png', animations: 'disabled', fullPage: true });
 });
 
-test('preview images retain distant geometry and active web effects', async ({ page }) => {
+test('preview images retain distant geometry', async ({ page }) => {
   await page.goto('/');
   const result = await page.evaluate(async () => {
     const previewPath = '/src/scene/projectPreview.ts', snapshotPath = '/src/core/projectPreview.ts', projectPath = '/src/core/project.ts';
@@ -174,14 +174,9 @@ test('preview images retain distant geometry and active web effects', async ({ p
     const pixels = context.getImageData(0, 0, 640, 360).data;
     let min = 255, max = 0;
     for (let index = 0; index < pixels.length; index += 4) { min = Math.min(min, pixels[index]); max = Math.max(max, pixels[index]); }
-    const character = makeProject();
-    const withoutWeb = await renderProjectPreview('without-web-regression', projectPreview(character), signal);
-    character.clips = [{ id: 'web', name: 'Swing', objectId: HUMANOID_ID, source: 'edited', start: 0, duration: 2, sourceDuration: 2, sourceStart: 0, sourceEnd: 2, tracks: [], web: { anchor: [3, 4, 0], start: 0, end: 2 } }];
-    const withWeb = await renderProjectPreview('with-web-regression', projectPreview(character), signal);
-    return { range: max - min, hasWeb: withWeb !== withoutWeb };
+    return { range: max - min };
   });
   expect(result.range).toBeGreaterThan(25);
-  expect(result.hasWeb).toBe(true);
 });
 
 test('project title links, neutral sorting menu and direct project output work', async ({ page, request }) => {

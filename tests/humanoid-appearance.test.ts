@@ -21,13 +21,22 @@ async function mannequin() {
   return buildMannequin((await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '')).scene);
 }
 describe('humanoid appearance', () => {
+  it('converts retired character presets into ordinary editable colors', () => {
+    for (const appearance of ['spider', { preset: 'spider' }, { preset: 'spider', bodyColor: '#abcdef' }]) {
+      const project = makeProject();
+      const imported = parseProject(JSON.stringify({ ...project, objects: [{ ...project.objects[0], appearance }] }));
+      expect(imported.objects[0].appearance).toEqual({ preset: 'mannequin', bodyColor: typeof appearance === 'object' && appearance.bodyColor ? '#abcdef' : '#b92134', accentColor: '#16498e' });
+      expect(() => projectPreview(imported)).not.toThrow();
+      expect(projectPreview(JSON.parse(JSON.stringify({ ...project, objects: [{ ...project.objects[0], appearance }] }))).objects[0].appearance).toEqual(imported.objects[0].appearance);
+    }
+  });
   it('preserves independent appearances through history, previews, JSON and object reuse', () => {
     const project = makeProject(); project.objects.push({ ...makeObject('humanoid'), id: 'second' });
-    project.objects[0].appearance = 'spider';
+    project.objects[0].appearance = { preset: 'graphite' };
     studio.openProject(project); studio.selectObject('second');
     studio.object({ appearance: { preset: 'clay', bodyColor: '#abcdef' } });
     const changed = studio.get().project;
-    expect(changed.objects[0].appearance).toBe('spider');
+    expect(changed.objects[0].appearance).toEqual({ preset: 'graphite' });
     expect(parseProject(JSON.stringify(changed))).toEqual(changed);
     expect(projectPreview(changed).objects[1].appearance).toEqual(changed.objects[1].appearance);
     expect(sceneSignature(changed)).not.toBe(sceneSignature(project));
@@ -53,12 +62,12 @@ describe('humanoid appearance', () => {
       model.appearance.update({ preset: 'clay', bodyColor: '#ff0000' });
       expect((body.material as MeshStandardMaterial).color.getHexString()).toBe('ff0000');
       expect((other.meshes.find(mesh => (mesh.material as MeshStandardMaterial).name === 'M_Main')!.material as MeshStandardMaterial).color.getHexString()).toBe(original);
-      model.appearance.update('spider'); expect(body.geometry.getAttribute('color')).toBeDefined();
+      model.appearance.update({ preset: 'graphite' }); expect((body.material as MeshStandardMaterial).color.getHexString()).toBe('444c56');
       model.appearance.update();
       expect((body.material as MeshStandardMaterial).color.getHexString()).toBe(original);
       expect((body.material as MeshStandardMaterial).vertexColors).toBe(false);
       const colors = body.geometry.getAttribute('color');
-      model.appearance.update({ preset: 'spider', bodyColor: '#ff0000' });
+      model.appearance.update({ preset: 'graphite', bodyColor: '#ff0000' });
       expect(body.geometry.getAttribute('color')).toBe(colors);
       expect(Array.from(body.geometry.getAttribute('position').array)).toEqual(positions);
       expect(Array.from(body.geometry.getAttribute('skinWeight').array)).toEqual(weights);
@@ -67,7 +76,7 @@ describe('humanoid appearance', () => {
   it('discards stale textures, blocks incomplete captures and disposes texture resources', async () => {
     const model = await mannequin();
     const requests = new Map<string, { resolve: (texture: Texture) => void; reject: () => void }>();
-    const appearance = createHumanoidAppearance(model.meshes, () => undefined, id => new Promise((resolve, reject) => requests.set(id, { resolve, reject: () => reject(new Error('missing')) })));
+    const appearance = createHumanoidAppearance(model.meshes, id => new Promise((resolve, reject) => requests.set(id, { resolve, reject: () => reject(new Error('missing')) })));
     const first = new Texture(), latest = new Texture();
     const disposeFirst = vi.spyOn(first, 'dispose'), disposeLatest = vi.spyOn(latest, 'dispose');
     try {

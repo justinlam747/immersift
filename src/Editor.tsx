@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bone, Check, Diamond, Download, Eye, Film, FolderOpen, HelpCircle, Mic, MoreHorizontal, Pencil, Redo2, RotateCcw, Save, Shapes, Smartphone, Sparkles, Trash2, Undo2, X } from 'lucide-react';
+import { Bone, Check, Diamond, Download, Eye, Film, FolderOpen, HelpCircle, Mic, MoreHorizontal, Pencil, Redo2, RotateCcw, Save, Shapes, Smartphone, Trash2, Undo2, X } from 'lucide-react';
 import { importProject, openSavedProject, saveCurrentProject } from './core/projectSession';
 import ProjectNameDialog from './components/ProjectNameDialog';
 import { CAMERA_ID, hasPrimaryCharacter, hasTarget, sceneCameras } from './core/project';
@@ -48,10 +48,7 @@ export default function Editor({ onHome, onOutput, active = true }: { onHome: ()
   const menuButton = useRef<HTMLButtonElement>(null);
   const modalClose = useRef<HTMLButtonElement>(null);
   const dialogOpen = help || confirmClear;
-  function toggleDemo() {
-    if (s.project.demo) studio.disableDemo();
-    else { studio.demo(); setPanel('animate'); }
-  }
+
   function choosePanel(next: Panel) { setPanel(next); setMenu(false); }
 
   useEffect(() => {
@@ -132,8 +129,6 @@ export default function Editor({ onHome, onOutput, active = true }: { onHome: ()
             <button disabled={!s.undoCount} onClick={() => { studio.undo(); setMenu(false); }}><Undo2 size={16} /> Undo</button>
             <button disabled={!s.redoCount} onClick={() => { studio.redo(); setMenu(false); }}><Redo2 size={16} /> Redo</button>
             <div className="menu-separator" />
-            <button role="switch" aria-label="Demo mode" aria-checked={s.project.demo} onClick={toggleDemo}><Sparkles size={16} /> Demo mode <span className={`menu-toggle ${s.project.demo ? 'is-checked' : ''}`} aria-hidden="true"><span /></span></button>
-            <div className="menu-separator" />
             <button disabled={saving} onClick={() => void save()}><Save size={16} />{saving ? 'Saving project...' : 'Save project'}</button>
             <button onClick={() => void save(true)}><FolderOpen size={16} />All projects</button>
             <button onClick={() => toggleSide('projects')}><FolderOpen size={16} />Open saved project</button>
@@ -184,7 +179,7 @@ export default function Editor({ onHome, onOutput, active = true }: { onHome: ()
         <button ref={modalClose} className="modal-close icon-button" aria-label="Close dialog" onClick={() => { setHelp(false); setConfirmClear(false); }}><X size={20} /></button>
         {confirmClear ? <><span className="modal-symbol"><RotateCcw size={23} /></span><h2 id="modal-heading">Clear the motion?</h2><p>All keyframes will be removed and the character will return to its starting pose. You can undo this.</p><div className="dialog-actions"><button className="button secondary" onClick={() => setConfirmClear(false)}>Keep editing</button><button className="button primary" onClick={() => { studio.clear(); setConfirmClear(false); }}>Clear all motion</button></div></> : <>
           <span className="modal-symbol"><Diamond size={23} /></span><h2 id="modal-heading">A few simple moves.</h2>
-          <ol><li>In <strong>Scene</strong>, click a body part to highlight it and open its controls. Click empty space to close them.</li><li>Drag the handles or enter values to pose the character. Edits save a key at the current time.</li><li><strong>Animate</strong> lets you play, scrub and retime those keys.</li><li>Turn on <strong>Demo mode</strong> in the three-dot menu for cached Director classroom commands. The toggle does not alter your scene or camera.</li></ol>
+          <ol><li>In <strong>Scene</strong>, click a body part to highlight it and open its controls. Click empty space to close them.</li><li>Drag the handles or enter values to pose the character. Edits save a key at the current time.</li><li><strong>Animate</strong> lets you play, scrub and retime those keys.</li></ol>
           <div className="shortcut-grid"><span><kbd>G</kbd> Move</span><span><kbd>R</kbd> Rotate</span><span><kbd>S</kbd> Scale</span><span><kbd>K</kbd> Add key</span><span><kbd>Space</kbd> Play / pause</span><span><kbd>Ctrl Z</kbd> Undo</span></div>
           <p className="help-disclosure">Use Phone mapping to pair iPhones by QR code, choose POV or camera roles, and record movement. Choose Output to preview your composition, add video direction, and generate with Seedance. Live AI is optional.</p>
         </>}

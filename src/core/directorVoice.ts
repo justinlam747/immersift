@@ -16,7 +16,7 @@ export class DirectorVoice {
   private playbackEnd = 0;
   private turnComplete = true;
   constructor(private onEvent: (event: VoiceEvent) => void, private status: (status: VoiceStatus) => void, private error: (message: string) => void) {}
-  async start(initial: { sessionId: string; messages: DirectorMessage[]; context: string; image?: string; demo?: boolean }) {
+  async start(initial: { sessionId: string; messages: DirectorMessage[]; context: string; image?: string }) {
     this.status('connecting');
     try {
       if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia || !window.AudioWorkletNode) throw new Error('Voice needs Chrome or Edge on localhost or HTTPS. You can still type.');

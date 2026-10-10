@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { humanoidAppearanceSchema } from './humanoidAppearance';
 import { propGeometrySchema } from './propGeometry';
-import { BONES, HUMANOID_ID, makeObject, relativePosition, sample, uid, validateProject, type Project, type SceneObject, type Track, type Vec3 } from './project';
+import { BONES, makeObject, relativePosition, sample, uid, validateProject, type Project, type SceneObject, type Track, type Vec3 } from './project';
 
 const vector = z.tuple([z.number().finite().min(-10000).max(10000), z.number().finite().min(-10000).max(10000), z.number().finite().min(-10000).max(10000)]);
 const dimensions = z.tuple([z.number().min(.05).max(20), z.number().min(.05).max(20), z.number().min(.05).max(20)]);
@@ -18,7 +18,7 @@ export const proposalContentSchema = z.discriminatedUnion('kind', [
 ]);
 export type ProposalContent = z.infer<typeof proposalContentSchema>;
 export type ProposalKind = ProposalContent['kind'];
-export interface Proposal { id: string; mode: 'live' | 'demo'; baseSignature: string; prompt: string; content: ProposalContent }
+export interface Proposal { id: string; mode: 'live'; baseSignature: string; prompt: string; content: ProposalContent }
 
 // A change detector, not a security digest. Excludes output metadata so saving a guide never stales a proposal.
 export function sceneSignature(project: Project): string {
@@ -62,7 +62,6 @@ export function applyProposal(project: Project, proposal: Proposal): Project {
           clip.tracks.filter(track => track.target === 'model' && track.channel === channel).forEach(track => {
             track.keys = track.keys.map(key => ({ ...key, value: offset(key.value), ...(key.rotationPath ? { rotationPath: key.rotationPath.map(offset) } : {}) }));
           });
-          if (channel === 'position' && clip.web) clip.web.anchor = offset(clip.web.anchor);
         });
       }
     }
@@ -77,18 +76,4 @@ export function applyProposal(project: Project, proposal: Proposal): Project {
   return validateProject(next);
 }
 
-export function demoProposal(project: Project, kind: ProposalKind, prompt: string, objectId: string): Proposal {
-  let content: ProposalContent;
-  if (kind === 'object') content = { kind, object: { name: 'Demo plinth', kind: 'box', dimensions: [.8, 1, .8], referenceAssetIds: [] } };
-  else if (kind === 'composition') content = { kind, placements: project.objects.filter(o => !o.hidden).map((o, i) => ({ objectId: o.id, position: [(i - (project.objects.length - 1) / 2) * 1.6, 0, 0], rotation: [0, 0, 0] })) };
-  else {
-    const object = project.objects.find(o => o.id === objectId && !o.hidden);
-    if (!object) throw new Error('Add or select an object first.');
-    const start = sample(project, 'model', 'position', 0, object.id);
-    const times = [0, Math.round(project.duration * 15) / 30, project.duration];
-    content = { kind, tracks: [{ objectId, target: 'model', channel: 'position', keys: times.map((time, i) => ({ time, ease: 'smooth', value: [start[0] + (i === 1 ? 1 : 0), start[1], start[2]] })) }] };
-    if (object.id === HUMANOID_ID) content.tracks.push({ objectId, target: 'head', channel: 'rotation', keys: times.map((time, i) => ({ time, ease: 'smooth', value: [i === 1 ? 15 : 0, 0, 0] })) });
-  }
-  return { id: uid(), mode: 'demo', baseSignature: sceneSignature(project), prompt, content };
-}
 export const movementJointIds = BONES.map(b => b.id);

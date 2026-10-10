@@ -80,10 +80,6 @@ kbd { font: inherit; font-size: 11px; padding: 3px 6px; border: 1px solid var(--
 .scene-menu > button:not(:disabled):hover { background: var(--raised); }
 .scene-menu svg { color: var(--muted); }
 .scene-menu .menu-check { margin-left: auto; color: var(--mint); }
-.menu-toggle { display: flex; align-items: center; width: 32px; height: 20px; margin-left: auto; padding: 3px; border-radius: 999px; background: var(--line); }
-.menu-toggle > span { width: 14px; height: 14px; border-radius: 50%; background: var(--panel); }
-.menu-toggle.is-checked { background: var(--accent); }
-.menu-toggle.is-checked > span { transform: translateX(12px); }
 .menu-separator { height: 1px; background: var(--line); margin: 5px 8px; }
 .editor-main { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
 .stage-area { display: flex; position: relative; flex: 1; min-height: 0; padding: 0; }
@@ -341,9 +337,6 @@ textarea:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .dimension-fields small { font-size: 10px; }
 summary { font-size: 11px; color: var(--muted); cursor: pointer; padding: 6px 0; }
 .inline-error { padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--red); font-size: 11px; line-height: 1.7; overflow-wrap: anywhere; }
-.demo-label { color: var(--accent); background: var(--accent-soft); padding: 12px; border-radius: 12px; font-size: 11px; line-height: 1.7; }
-.demo-object-art { display: grid; place-items: center; height: 150px; background: var(--bg); border-radius: 14px; }
-.demo-object-art span { display: block; width: 75px; height: 92px; background: var(--line); border: 1px solid var(--faint); transform: skewY(-8deg); box-shadow: 13px 7px 0 var(--raised); }
 .preview-banner { position: absolute; top: 24px; left: 50%; transform: translateX(-50%); font-size: 11px; color: var(--accent); background: var(--accent-soft); border-radius: 10px; padding: 10px 14px; pointer-events: none; white-space: nowrap; }
 .object-details { margin-top: 10px; border-top: 1px solid var(--line); }
 .humanoid-appearance { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }

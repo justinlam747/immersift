@@ -121,16 +121,10 @@ test('idle keys can be edited, retimed, undone, cleared, and restored', async ({
   expect(viewport!.y).toBeLessThan(header!.y);
   expect(header!.y + header!.height).toBeLessThan(viewport!.y + viewport!.height);
   await page.getByRole('button', { name: 'Scene menu', exact: true }).click();
-  await expect(page.getByRole('switch', { name: 'Demo mode' })).not.toBeChecked();
-  await page.getByRole('switch', { name: 'Demo mode' }).click();
-  await expect(page.getByRole('switch', { name: 'Demo mode' })).toBeChecked();
-  await page.getByRole('switch', { name: 'Demo mode' }).click();
-  await expect(page.getByRole('switch', { name: 'Demo mode' })).not.toBeChecked();
-  await expect(page.getByRole('button', { name: /Chest key at/ })).toHaveCount(0);
-  await page.getByRole('switch', { name: 'Demo mode' }).click();
+  await expect(page.getByRole('switch', { name: 'Demo mode' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Scene menu', exact: true }).click();
-  await expect(page.locator('.status-message')).toContainText('Director will use cached classroom responses');
-  await page.evaluate(async () => { const storePath = '/src/core/store.ts', projectPath = '/src/core/project.ts'; const studio = (await import(storePath)).studio; studio.openProject((await import(projectPath)).seedIdle(studio.get().project)); });
+  await page.evaluate(async () => { const fixturePath = '/tests/fixtures/project.ts', storePath = '/src/core/store.ts', projectPath = '/src/core/project.ts'; const studio = (await import(storePath)).studio; studio.openProject((await import(fixturePath)).seedIdle(studio.get().project)); });
+  await page.getByRole('button', { name: 'Animate', exact: true }).click();
   await expect(page.getByRole('button', { name: /Chest key at/ })).toHaveCount(5);
   await page.getByRole('button', { name: 'Chest', exact: true }).click();
   await page.getByLabel('Selected joint', { exact: true }).selectOption('chest');
@@ -193,11 +187,9 @@ test('mobile layout fits and the timeline stays usable', async ({ page }) => {
   expect(selectedViewport!.width).toBe(mobileViewport!.width);
   expect(selectedViewport!.height).toBe(mobileViewport!.height);
   await page.screenshot({ path: 'test-results/composition-pose-mobile.png', fullPage: true });
-  await page.getByRole('button', { name: 'Scene menu', exact: true }).click();
-  await page.getByRole('switch', { name: 'Demo mode' }).click();
-  await page.getByRole('button', { name: 'Scene menu', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Model animation timeline' })).toHaveCount(0);
-  await page.evaluate(async () => { const storePath = '/src/core/store.ts', projectPath = '/src/core/project.ts'; const studio = (await import(storePath)).studio; studio.openProject((await import(projectPath)).seedIdle(studio.get().project)); });
+  await page.evaluate(async () => { const fixturePath = '/tests/fixtures/project.ts', storePath = '/src/core/store.ts', projectPath = '/src/core/project.ts'; const studio = (await import(storePath)).studio; studio.openProject((await import(fixturePath)).seedIdle(studio.get().project)); });
+  await page.getByRole('button', { name: 'Animate', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Model animation timeline' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight)).toBe(true);
@@ -278,11 +270,11 @@ test('prop-only scenes remain capturable and exportable', async ({ page }) => {
 test('humanoid animation is added to the selected humanoid', async ({ page }) => {
   await page.goto('/#editor');
   const objectId = await page.evaluate(async () => {
-    const storePath = '/src/core/store.ts', projectPath = '/src/core/project.ts', fixturePath = '/src/core/spiderDemo.ts';
+    const storePath = '/src/core/store.ts', projectPath = '/src/core/project.ts', fixturePath = '/tests/fixtures/animation.ts';
     const { studio } = await import(storePath); const { makeObject, makeProject } = await import(projectPath);
     const project = makeProject(), audience = { ...makeObject('humanoid'), id: 'selected-audience', name: 'Selected audience' };
     project.objects.push(audience); studio.openProject(project); studio.selectObject(audience.id);
-    studio.addAnimation((await import(fixturePath)).spiderAnimations[0]!);
+    studio.addAnimation((await import(fixturePath)).sampleAnimations[0]!);
     return studio.get().project.clips?.at(-1)?.objectId;
   });
   expect(objectId).toBe('selected-audience');

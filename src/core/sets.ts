@@ -3,7 +3,7 @@ export interface SavedSet { id: string; name: string; createdAt: string; project
 
 export function staticSet(project: Project, name: string): Project {
   return validateProject({ version: 2, id: uid(), rig: project.rig, name, duration: project.duration, fps: project.fps,
-    demo: false, environment: project.environment ? structuredClone(project.environment) : undefined,
+    environment: project.environment ? structuredClone(project.environment) : undefined,
     skybox: project.skybox ? structuredClone(project.skybox) : undefined,
     objects: project.objects.map(object => ({ ...structuredClone(object), id: uid(),
       ...(object.kind === 'humanoid' ? { pose: Object.fromEntries(BONES.map(bone => [bone.id, sample(project, bone.id, 'rotation', 0, object.id)])) } : {}),

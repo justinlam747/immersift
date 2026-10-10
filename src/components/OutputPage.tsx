@@ -130,7 +130,7 @@ export default function OutputPage({ onBack }: { onBack: () => void }) {
   const resolution = (pending ? job?.resolution ?? generation?.videoResolution : generation?.videoResolution ?? job?.resolution) ?? '720p';
   const videoConfigured = capabilities?.fal;
   const validDuration = videoDurationValid(selectedModel.id, s.project.duration);
-  const canGenerate = currentGuide && !!prompt.trim() && !imageBusy && !promptBusy && !staleBaseline && !s.project.demo && validDuration && references.length <= selectedModel.maxReferences && videoConfigured;
+  const canGenerate = currentGuide && !!prompt.trim() && !imageBusy && !promptBusy && !staleBaseline && validDuration && references.length <= selectedModel.maxReferences && videoConfigured;
   const hasRequest = !!(jobId || output);
   const nextEstimate = estimateVideoCost(selectedModel.id, resolution, s.project.duration, guideDuration ?? s.project.duration);
   const estimate = pending ? job?.costEstimate ?? null : nextEstimate;
@@ -191,7 +191,6 @@ export default function OutputPage({ onBack }: { onBack: () => void }) {
             {!busy && error && !pending && (!stale || !hasRequest) && <button className="text-link" onClick={() => void capture()}>Retry preparation</button>}
             {!pending && !canGenerate && !(stale && hasRequest) && <p className="output-note">{stale ? 'Update the motion guide before generating.' : !ready ? 'Waiting for the motion guide to load.' : imageBusy ? 'Reference images are still being prepared.' : promptBusy ? 'Waiting for direction optimization.' : !prompt.trim() ? 'Enter a direction to generate.' : null}</p>}
             {!validDuration && <p className="inline-error">{selectedModel.name} needs a whole duration of {selectedModel.minDuration}–{selectedModel.maxDuration} seconds. Adjust the timeline or choose another model.</p>}
-            {s.project.demo && <div className="output-attention"><p>Turn off Demo mode to generate. Your animation stays intact.</p><button className="button secondary" onClick={studio.disableDemo}>Turn off Demo mode</button></div>}
             {s.phoneControl && <div className="output-attention"><p>Finish phone control to use your saved camera motion.</p><button className="button secondary" onClick={phoneMappings.stopAll}>Stop phone control</button></div>}
             {!s.project.objects.some(o => !o.hidden) && <p className="inline-error">Add a visible object in the editor to prepare your motion guide.</p>}
             {capabilities && !capabilities.videoExport && <p className="inline-error">Video export is unavailable on the server. Install the video encoder and restart the server.</p>}

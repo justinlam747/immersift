@@ -1,9 +1,9 @@
+import { sampleProposal } from './proposal';
 import { modelFixture } from './model';
 import { characterFixture } from './character';
 import { panoramaPng } from './skybox';
 // Test-only adapter. Never imported by the application or enabled by a production environment variable.
 import { readFile } from 'node:fs/promises';
-import { demoProposal } from '../../src/core/proposals';
 import type { Providers } from '../../server/providers';
 import { AppError, FileStore } from '../../server/storage';
 import { deskGeometry } from '../../src/core/propGeometry';
@@ -58,7 +58,7 @@ export function mockProviders(store: FileStore): Providers {
     async refinePrompt(_project, _target, prompt) { return { prompt: `${prompt}. Preserve the composition framing, with soft light and consistent material detail.`, intent: 'Suggested warm, tactile treatment.', qualities: { camera: 'Guide framing', distortion: 'Natural perspective', quality: 'Consistent detail', mood: 'Warm', lighting: 'Soft light', texture: 'Tactile surfaces' } }; },
     async image(prompt) { if (prompt.includes('FAIL_IMAGE_TEST')) throw new AppError(502, 'MOCK_FAILURE', 'Test image generation failed.'); return store.asset(Buffer.concat([prompt.includes('This image will become a static 3D prop') ? panoramaPng(64, 64) : referencePng, Buffer.from(prompt)]), 'image/png', 'reference'); },
     async propose(project, kind, prompt, objectId) {
-      const proposal = demoProposal(project, kind, prompt, objectId); proposal.mode = 'live';
+      const proposal = sampleProposal(project, kind, prompt, objectId);
       if (proposal.content.kind === 'object') { proposal.content.object.name = 'Test oak plinth'; proposal.content.object.referenceAssetIds = [(await store.asset(referencePng, 'image/png', 'reference')).id]; }
       if (prompt === 'INVALID_TEST' && proposal.content.kind === 'movement') proposal.content.tracks[0].keys[0].value = [0, NaN, 0];
       return proposal;

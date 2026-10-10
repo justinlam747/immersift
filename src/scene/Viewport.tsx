@@ -16,7 +16,6 @@ import { gizmoSizeForPart } from './gizmoSize';
 import { cameraFrame, cameraPreviewFrame, createShotCamera, MIN_PREVIEW_SCALE, SHOT_ASPECT } from './shotCamera';
 import { changeCameraView, registerCameraNavigation } from './cameraNavigation';
 import { phoneMappings, registerPhonePovAnchor, usePhoneMappings, type PhoneMapping } from './phoneCamera';
-import { createWebLine } from './webLine';
 import { createEnvironmentController } from './environment';
 import { createSkyboxController } from './skybox';
 
@@ -107,7 +106,6 @@ export default function Viewport({ active = true }: { active?: boolean }) {
     const modelLoads = new Map<string, { assetId?: string; promise: Promise<Mannequin> }>();
     const failedModels = new Map<string, string | undefined>();
     const wantedModels = new Map(studio.get().project.objects.filter(object => object.kind === 'humanoid').map(object => [object.id, object.modelAssetId]));
-    const webLine = createWebLine(content);
     const props = new Map<string, ReturnType<typeof createProp>>();
     function ensureModel(id: string, assetId = wantedModels.get(id)) {
       const ready = models.get(id); if (ready && ready.assetId === assetId) return Promise.resolve(ready);
@@ -170,7 +168,6 @@ export default function Viewport({ active = true }: { active?: boolean }) {
       }
       const visibleProps = project.objects.filter(object => object.kind === 'box' && !object.hidden).map(object => props.get(object.id)!);
       setPropStatus(visibleProps.find(prop => prop.error)?.error ?? (visibleProps.some(prop => !prop.loaded) ? 'Loading object models...' : ''));
-      webLine.update(project, time, models.get(HUMANOID_ID) ?? null);
     }
     function selectedModel() { return models.get(studio.get().objectId); }
     const unregisterPov = registerPhonePovAnchor(async objectId => {
@@ -585,7 +582,7 @@ export default function Viewport({ active = true }: { active?: boolean }) {
     // Opening a saved Output directly has no new Orbit framing to compare yet.
     }, () => viewed ? exportView() : undefined);
     return () => {
-      disposed = true; void environment.dispose().then(() => { directorRenderer?.dispose(); renderer.dispose(); }); skybox.dispose(); blur(); unregisterNavigation(); unregisterPov(); unregisterExport(); unregisterDirector(); placement.geometry.dispose(); placement.material.dispose(); renderer.setAnimationLoop(null); resize.disconnect(); shots.forEach(view => view.dispose()); povCameras.clear(); webLine.dispose();
+      disposed = true; void environment.dispose().then(() => { directorRenderer?.dispose(); renderer.dispose(); }); skybox.dispose(); blur(); unregisterNavigation(); unregisterPov(); unregisterExport(); unregisterDirector(); placement.geometry.dispose(); placement.material.dispose(); renderer.setAnimationLoop(null); resize.disconnect(); shots.forEach(view => view.dispose()); povCameras.clear();
       renderer.domElement.removeEventListener('pointerdown', pointerDown); renderer.domElement.removeEventListener('pointermove', pointerMove); renderer.domElement.removeEventListener('pointerup', pointerUp); renderer.domElement.removeEventListener('pointercancel', blur);
       renderer.domElement.removeEventListener('wheel', wheel);
       window.removeEventListener('keydown', keyDown); window.removeEventListener('keyup', keyUp); window.removeEventListener('blur', blur); document.removeEventListener('visibilitychange', visibility);

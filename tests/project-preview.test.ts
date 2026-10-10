@@ -38,14 +38,5 @@ describe('saved project preview snapshots', () => {
     expect(preview.poses[HUMANOID_ID]['arm.L']).not.toEqual([10, 20, 30]);
   });
 
-  it('retains a visible web effect from a trimmed animation block', () => {
-    const project = makeProject();
-    project.clips = [{ id: 'web-clip', name: 'Shoot web', objectId: HUMANOID_ID, source: 'edited', start: 0, duration: 2,
-      sourceDuration: 3, sourceStart: 1.1, sourceEnd: 3, tracks: [], web: { anchor: [3, 4, 0], start: 1, end: 3 } }];
-    const preview = projectPreview(project);
-    expect(preview.web?.anchor).toEqual([3, 4, 0]);
-    expect(preview.web?.progress).toBeCloseTo(2 / 3);
-    project.clips[0].sourceStart = 0;
-    expect(projectPreview(project).web).toBeUndefined();
-  });
+
 });

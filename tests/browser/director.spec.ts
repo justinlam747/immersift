@@ -47,35 +47,6 @@ test('director clarifies, previews, applies and saves a desk with undo/redo', as
   expect(guide.size).toBeGreaterThan(1000); expect(guide.type).toContain('video/');
 });
 
-test('demo Director deterministically builds, moves and clears a classroom audience', async ({ page }) => {
-  await openDirector(page);
-  await page.evaluate(async () => {
-    const storePath = '/src/core/store.ts', projectPath = '/src/core/project.ts';
-    const studio = (await import(storePath)).studio; studio.openProject((await import(projectPath)).makeProject()); studio.demo();
-  });
-  await expect(page.getByText('Demo cache', { exact: true })).toBeVisible();
-  await ask(page, 'Create a classroom with a long desk, projector screen, four chairs and humanoids');
-  const proposal = page.getByRole('region', { name: 'Director proposal' });
-  await expect(proposal).toContainText('four evenly spaced chairs');
-  await proposal.getByRole('button', { name: 'Preview', exact: true }).click();
-  await expect(page.getByText('Suggestion preview · not applied')).toBeVisible();
-  await page.waitForTimeout(500);
-  await page.screenshot({ path: 'test-results-director/demo-classroom-preview.png' });
-  await proposal.getByRole('button', { name: 'End preview' }).click();
-  await proposal.getByRole('button', { name: 'Apply', exact: true }).click();
-  await expect.poll(async () => (await scene(page)).objects.length).toBe(11);
-  expect((await scene(page)).camera).toBeUndefined();
-
-  await ask(page, 'Move the desk 2m farther from the chairs');
-  await page.getByRole('region', { name: 'Director proposal' }).getByRole('button', { name: 'Apply', exact: true }).click();
-  await expect.poll(async () => (await scene(page)).objects.find(object => object.id === 'demo-classroom-table')?.position).toEqual([0, 0, -2]);
-
-  await ask(page, 'Remove the humanoids');
-  await page.getByRole('region', { name: 'Director proposal' }).getByRole('button', { name: 'Apply', exact: true }).click();
-  await expect.poll(async () => (await scene(page)).objects.filter(object => object.kind === 'humanoid').map(object => object.id)).toEqual(['humanoid']);
-  expect((await scene(page)).objects).toHaveLength(7);
-});
-
 test('cancel leaves the scene unchanged and a scene edit requires renewed approval', async ({ page }) => {
   await openDirector(page); await markFloor(page); await ask(page, 'Add a desk here');
   const proposal = page.getByRole('region', { name: 'Director proposal' });
@@ -223,40 +194,6 @@ test('delayed recovery cannot replace or apply over a newer approved request', a
 });
 
 test.describe('director voice', () => {
-  test('cached demo tools return their reply to Google Live for native speech', async ({ page }) => {
-    await page.route('**/api/capabilities', async route => { const response = await route.fetch(); await route.fulfill({ json: { ...await response.json(), directorVoice: true } }); });
-    let socket!: WebSocketRoute; const replies: { type: string; id?: string; result?: string }[] = [];
-    await page.routeWebSocket('**/api/director/live', ws => { socket = ws; ws.onMessage(raw => {
-      if (typeof raw !== 'string') return; const data = JSON.parse(raw); replies.push(data);
-      if (data.type === 'start') ws.send(JSON.stringify({ type: 'ready' }));
-    }); });
-    await openDirector(page);
-    await page.evaluate(async () => { const path = '/src/core/store.ts'; (await import(path)).studio.demo(); });
-    await page.getByRole('button', { name: 'Start director voice' }).click();
-    await expect(page.getByRole('button', { name: 'Mute director microphone' })).toContainText('listening');
-    socket.send(JSON.stringify({ type: 'input-start', turn: 1 }));
-    socket.send(JSON.stringify({ type: 'transcript', role: 'user', text: 'Create a classroom with a long table, projector screen, four chairs and humanoids', turn: 1 }));
-    socket.send(JSON.stringify({ type: 'tool', id: 'demo-plan', name: 'director_request', args: { request: 'Create a classroom with a long table, projector screen, four chairs and humanoids' }, utterance: 'Create a classroom with a long table, projector screen, four chairs and humanoids', turn: 1 }));
-    await expect.poll(() => replies.find(reply => reply.id === 'demo-plan')).toBeTruthy();
-    const pending = JSON.parse(replies.find(reply => reply.id === 'demo-plan')!.result!).proposal;
-    const message = JSON.parse(replies.find(reply => reply.id === 'demo-plan')!.result!).message;
-    expect(message).toContain('classroom');
-    expect(replies.find(reply => reply.id === 'demo-plan')).not.toHaveProperty('silent', true);
-    socket.send(JSON.stringify({ type: 'transcript', role: 'assistant', text: message, turn: 1 }));
-    socket.send(JSON.stringify({ type: 'audio', mimeType: 'audio/pcm;rate=24000', data: Buffer.alloc(48000).toString('base64'), turn: 1 }));
-    socket.send(JSON.stringify({ type: 'turn-complete', text: message, turn: 1 }));
-    await expect(page.getByRole('log')).toContainText(message);
-    await expect(page.getByText('Director is speaking...')).toBeVisible();
-    await expect(page.getByRole('textbox', { name: 'Message director' })).toBeDisabled();
-    await expect(page.getByText('Director is speaking...')).toHaveCount(0);
-    socket.send(JSON.stringify({ type: 'input-start', turn: 2 }));
-    socket.send(JSON.stringify({ type: 'tool', id: 'demo-approval', name: 'director_decision', args: { decision: 'approve', proposalId: pending.id, revision: pending.revision }, utterance: 'Yes', turn: 2 }));
-    await expect.poll(() => replies.find(reply => reply.id === 'demo-approval')).toBeTruthy();
-    await expect.poll(async () => (await scene(page)).objects.length).toBe(11);
-    expect(replies.find(reply => reply.id === 'demo-approval')).not.toHaveProperty('silent', true);
-    await page.getByRole('button', { name: 'Close director', exact: true }).click();
-  });
-
   test('spoken approval uses the current proposal and stopping releases the microphone', async ({ page }) => {
     await page.addInitScript(() => {
       const original = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);

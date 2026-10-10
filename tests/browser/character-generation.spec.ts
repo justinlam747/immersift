@@ -12,7 +12,7 @@ async function open(page: Page) {
 test('generates a rigged character, preserves animation when replacing, and survives capture, undo and reload', async ({ page }, testInfo) => {
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   const panel = await open(page);
-  await page.evaluate(async () => { const s = '/src/core/store.ts', p = '/src/core/project.ts'; const { studio } = await import(s); studio.import(JSON.stringify((await import(p)).seedIdle(studio.get().project))); });
+  await page.evaluate(async () => { const fixturePath = '/tests/fixtures/project.ts', s = '/src/core/store.ts', p = '/src/core/project.ts'; const { studio } = await import(s); studio.import(JSON.stringify((await import(fixturePath)).seedIdle(studio.get().project))); });
   const original = await project(page);
   await panel.getByLabel('Character name', { exact: true }).fill('Tripo test character');
   await panel.getByRole('button', { name: 'Generate rigged character', exact: true }).click();

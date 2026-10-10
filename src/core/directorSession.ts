@@ -270,7 +270,7 @@ export class DirectorSession {
       this.voice = voice;
       voice.setInputLocked(this.state.busy);
       this.update({ microphoneMuted: false });
-      await voice.start({ sessionId: this.id, context: this.voiceContext(), image: frame.image, demo: studio.get().project.demo, messages: this.history() });
+      await voice.start({ sessionId: this.id, context: this.voiceContext(), image: frame.image, messages: this.history() });
     } catch (error) { this.update({ error: (error as Error).message, voice: 'off' }); }
   }
   toggleMicrophone = () => {

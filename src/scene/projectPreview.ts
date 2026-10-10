@@ -4,7 +4,6 @@ import type { ProjectPreview } from '../core/projectPreview';
 import { HUMANOID_DIMENSIONS, toQuaternion } from '../core/project';
 import { createMannequin, type Mannequin } from './mannequin';
 import { SHOT_ASPECT, SHOT_FOV } from './shotCamera';
-import { createWebLine } from './webLine';
 import { createEnvironmentController } from './environment';
 import { createSkyboxController } from './skybox';
 
@@ -15,8 +14,6 @@ function createPreviewRenderer() {
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const scene = new THREE.Scene(); scene.background = new THREE.Color('#ffffff');
   const content = new THREE.Group(); scene.add(content);
-  const webContent = new THREE.Group(); scene.add(webContent);
-  const webLine = createWebLine(webContent);
   const camera = new THREE.PerspectiveCamera(SHOT_FOV, SHOT_ASPECT, .05, 500);
   scene.add(new THREE.HemisphereLight('#ffffff', '#b5b2a9', 2.1));
   const light = new THREE.DirectionalLight('#fff2db', 3.4); light.position.set(3, 6, 4); light.castShadow = true;
@@ -59,14 +56,12 @@ function createPreviewRenderer() {
         content.add(root);
       }
       content.updateMatrixWorld(true);
-      webLine.show(preview.web ?? null, mannequins.get('humanoid') ?? null);
       camera.far = 500;
       if (preview.camera) {
         camera.position.fromArray(preview.camera.position); camera.quaternion.copy(toQuaternion(preview.camera.rotation));
       } else {
         mannequins.forEach(mannequin => mannequin.meshes.forEach(mesh => mesh.computeBoundingBox()));
         const bounds = new THREE.Box3().setFromObject(content);
-        if (preview.web) bounds.union(new THREE.Box3().setFromObject(webContent));
         const center = bounds.isEmpty() ? new THREE.Vector3(0, .95, 0) : bounds.getCenter(new THREE.Vector3());
         const radius = bounds.isEmpty() ? 1.2 : Math.max(1.2, bounds.getBoundingSphere(new THREE.Sphere()).radius);
         const distance = radius / Math.sin(THREE.MathUtils.degToRad(SHOT_FOV / 2)) * 1.12;
@@ -81,7 +76,7 @@ function createPreviewRenderer() {
     },
     dispose() {
       void environment.dispose().then(() => { renderer.dispose(); renderer.forceContextLoss(); }); skybox.dispose();
-      mannequins.forEach(mannequin => mannequin.dispose()); webLine.dispose(); props.forEach(prop => prop.dispose()); ground.geometry.dispose(); ground.material.dispose();
+      mannequins.forEach(mannequin => mannequin.dispose()); props.forEach(prop => prop.dispose()); ground.geometry.dispose(); ground.material.dispose();
       light.shadow.map?.dispose();
     },
   };

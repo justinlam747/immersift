@@ -28,7 +28,7 @@ const restoredProject = draft ?? makeProject();
 let state: EditorState = {
   project: restoredProject, preview: null, exporting: false, objectId: primaryTarget(restoredProject), time: 0, playing: false, loop: true, selected: 'model', channel: 'position', selectedKey: null,
   mode: 'translate', space: 'world', showRig: false, showGrid: true, selectionActive: false, camera: 'orbit', frameRequest: 0,
-  status: 'Ready. Start with a pose, or enable Demo mode for cached Director commands.', undoCount: 0, redoCount: 0,
+  status: 'Ready. Start with a pose.', undoCount: 0, redoCount: 0,
   selectedClip: null, editingClip: null, phoneControl: false,
   directorPlacement: null, directorPreviewPlacement: null, directorPicking: false,
   timelineMode: 'keys', selectedVelocityKey: null,
@@ -343,11 +343,7 @@ export const studio = {
       const updated = { ...k }; delete updated.rotationPath; return updated;
     }) })).filter(t => t.keys.length) }), 'Keyframe deleted.');
   },
-  demo: () => {
-    commit({ ...state.project, demo: true }, 'Demo mode on. Director will use cached classroom responses when they match.');
-  },
-  disableDemo: () => commit({ ...state.project, demo: false }, 'Demo mode off. Your scene and keyframes are kept.'),
-  clear: () => { commit({ ...state.project, tracks: [], clips: [], velocities: undefined, demo: false }, 'All motion cleared. The character is now in its static rest pose.'); emit({ time: 0 }); },
+  clear: () => { commit({ ...state.project, tracks: [], clips: [], velocities: undefined }, 'All motion cleared. The character is now in its static rest pose.'); emit({ time: 0 }); },
   selectClip: (id: string, edit = false) => {
     const clip = state.project.clips?.find(value => value.id === id); if (!clip) return;
     emit({ selectedClip: id, editingClip: edit ? id : null, positionMode: edit ? 'keyframe' : 'global', selectedKey: null, selectedVelocityKey: null, objectId: clip.objectId, selected: 'model', channel: 'position', mode: 'translate',
@@ -445,8 +441,7 @@ export const studio = {
   },
   applyProposal: (proposal: Proposal) => {
     const project = applyProposal(state.project, proposal);
-    if (proposal.mode === 'demo') project.demo = true;
-    commit(project, `${proposal.mode === 'demo' ? 'Demo' : 'AI'} suggestion applied. Undo is available.`);
+    commit(project, 'AI suggestion applied. Undo is available.');
     if (proposal.content.kind === 'object') studio.selectObject(project.objects.at(-1)!.id);
   },
   generation: (generation: Generation) => { hasDraft = true; emit({ project: { ...state.project, generation } }); flushPersistence(); },
