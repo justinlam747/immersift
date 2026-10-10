@@ -25,7 +25,7 @@ export interface Providers {
   propose(project: Project, kind: ProposalKind, prompt: string, objectId: string): Promise<Proposal>;
   motion(prompt: string, duration: number, seed?: number): Promise<Buffer>;
   submit(job: StoredJob): Promise<string>;
-  poll(job: StoredJob): Promise<{ status: 'queued' | 'running' | 'completed'; output?: Buffer }>;
+  poll(job: StoredJob, onProviderCompleted?: (at: string) => Promise<void>): Promise<{ status: 'queued' | 'running' | 'completed'; output?: Buffer; queuePosition?: number; providerCompletedAt?: string }>;
 }
 export function liveProviders(store: FileStore): Providers {
   const geminiKey = process.env.GEMINI_API_KEY, falKey = process.env.FAL_KEY;
@@ -142,14 +142,16 @@ Use generate_motion for body performances on ANY visible humanoid, including gen
       const result = await fal.queue.submit(job.model, { input: videoInput(job, guide, images) });
       return result.request_id;
     },
-    async poll(job) {
+    async poll(job, onProviderCompleted) {
       const status = await fal.queue.status(job.model, { requestId: job.requestId!, logs: false });
-      if (status.status === 'IN_QUEUE') return { status: 'queued' };
+      if (status.status === 'IN_QUEUE') return { status: 'queued', queuePosition: status.queue_position };
       if (status.status === 'IN_PROGRESS') return { status: 'running' };
+      const providerCompletedAt = job.providerCompletedAt ?? new Date().toISOString();
+      await onProviderCompleted?.(providerCompletedAt);
       const result = await fal.queue.result(job.model, { requestId: job.requestId! });
       const data = result.data as { video?: { url?: string } };
       if (!data.video?.url) throw new AppError(502, 'NO_VIDEO', 'The provider completed without a video. No demo output was substituted.');
-      return { status: 'completed', output: await downloadOutput(data.video.url) };
+      return { status: 'completed', providerCompletedAt, output: await downloadOutput(data.video.url) };
     },
   };
 }

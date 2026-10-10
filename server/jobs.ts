@@ -7,12 +7,14 @@ import type { Providers } from './providers';
 
 export class Jobs {
   private active = new Set<string>();
+  private backgroundChecks = new Set<string>();
+  private backgroundCursor = 0;
   private submissions = new Set<string>();
   constructor(private store: FileStore, private providers: Providers) {}
   async recover() {
     for (const job of await this.store.list<StoredJob>('jobs')) {
       if (job.status === 'preparing' && !job.requestId) {
-        await this.store.put('jobs', job.id, { ...job, status: 'failed', error: 'The server stopped during submission. Check your provider account before starting another request; it may already have been accepted.' });
+        await this.store.put('jobs', job.id, { ...job, status: 'failed', finishedAt: new Date().toISOString(), error: 'The server stopped during submission. Check your provider account before starting another request; it may already have been accepted.' });
       }
     }
   }
@@ -45,31 +47,56 @@ export class Jobs {
   }
   private async submit(job: StoredJob) {
     this.active.add(job.id);
-    try { job.requestId = await this.providers.submit(job); job.status = 'queued'; }
-    catch (error) { job.status = 'failed'; job.error = this.message(error, 'Video submission failed. Check provider credentials, model access and quota. If the connection failed during submission, check your provider account before retrying.'); }
+    try { job.requestId = await this.providers.submit(job); job.status = 'queued'; job.submittedAt = new Date().toISOString(); }
+    catch (error) { job.status = 'failed'; job.finishedAt = new Date().toISOString(); job.error = this.message(error, 'Video submission failed. Check provider credentials, model access and quota. If the connection failed during submission, check your provider account before retrying.'); }
     finally { try { await this.store.put('jobs', job.id, job); } finally { this.active.delete(job.id); } }
   }
   async refresh(id: string) {
     const job = await this.store.get<StoredJob>('jobs', id);
     if (!job.requestId || ['completed', 'failed'].includes(job.status) || this.active.has(id)) return job;
     if (job.model.startsWith('veo-')) {
-      job.status = 'failed'; job.error = 'This request used a retired video integration. Check the original request in your Google account before starting a new Seedance request.';
+      job.status = 'failed'; job.finishedAt = new Date().toISOString(); job.error = 'This request used a retired video integration. Check the original request in your Google account before starting a new Seedance request.';
       await this.store.put('jobs', id, job); return job;
     }
     this.active.add(id);
     try {
-      const update = await this.providers.poll(job);
+      const update = await this.providers.poll(job, async at => {
+        job.providerCompletedAt ??= at;
+        job.lastCheckedAt = new Date().toISOString();
+        delete job.queuePosition;
+        await this.store.put('jobs', job.id, job);
+      });
       if (update.output) { const asset = await this.store.asset(update.output, 'video/mp4', 'output'); job.outputAssetId = asset.id; }
       if (update.status === 'completed' && !job.outputAssetId) throw new AppError(502, 'NO_VIDEO', 'Video generation completed without a video.');
-      job.status = update.status; delete job.error;
+      job.status = update.status;
+      job.lastCheckedAt = new Date().toISOString();
+      if (update.status === 'running') job.runningAt ??= job.lastCheckedAt;
+      if (update.status === 'queued' && typeof update.queuePosition === 'number' && Number.isInteger(update.queuePosition) && update.queuePosition >= 0) job.queuePosition = update.queuePosition;
+      else delete job.queuePosition;
+      if (update.providerCompletedAt) job.providerCompletedAt ??= update.providerCompletedAt;
+      if (update.status === 'completed') job.finishedAt = job.lastCheckedAt;
+      delete job.error;
     } catch (error) {
       const status = (error as { status?: number }).status;
       // Network failures are retryable status checks, never a reason to resubmit a paid job.
       if (status === 400 || status === 401 || status === 403 || status === 404 || status === 422 || error instanceof AppError && ['NO_VIDEO', 'INVALID_OUTPUT', 'INVALID_OUTPUT_URL'].includes(error.code)) job.status = 'failed';
+      if (job.status === 'failed') job.finishedAt = new Date().toISOString();
       job.error = this.message(error, 'Could not retrieve video output. Check model access and the provider job; status checks will retry without submitting again.');
     } finally { try { await this.store.put('jobs', job.id, job); } finally { this.active.delete(id); } }
     return job;
   }
-  async tick() { for (const job of await this.store.list<StoredJob>('jobs')) if (job.requestId && !['completed', 'failed'].includes(job.status)) await this.refresh(job.id); }
+  async tick() {
+    const pending = (await this.store.list<StoredJob>('jobs')).filter(job => job.requestId && !['completed', 'failed'].includes(job.status));
+    // Schedule independent slots; a slow download cannot block later polling cycles.
+    const start = this.backgroundCursor;
+    for (let offset = 0; offset < pending.length && this.backgroundChecks.size < 4; offset++) {
+      const index = (start + offset) % pending.length, job = pending[index];
+      if (this.active.has(job.id) || this.backgroundChecks.has(job.id)) continue;
+      this.backgroundCursor = (index + 1) % pending.length;
+      this.backgroundChecks.add(job.id);
+      void this.refresh(job.id).catch(() => console.error(`Could not update saved generation ${job.id}.`))
+        .finally(() => this.backgroundChecks.delete(job.id));
+    }
+  }
   private message(error: unknown, fallback: string) { return error instanceof AppError ? error.message : fallback; }
 }

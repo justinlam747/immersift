@@ -60,9 +60,11 @@ describe('live provider request contracts (transport mocked, no paid calls)', ()
     expect(input.prompt).toContain('Warm daylight');
     expect(mocks.upload.mock.calls.map(([blob]) => blob.type).sort()).toEqual(['image/png', 'video/mp4']);
     expect(mocks.config.mock.calls[0][0]).toMatchObject({ credentials: 'test-only-fal-key', retry: { maxRetries: 0 } });
+    mocks.status.mockResolvedValueOnce({ status: 'IN_QUEUE', queue_position: 0 });
+    expect(await provider.poll({ ...job, requestId: 'fal-request' })).toEqual({ status: 'queued', queuePosition: 0 });
     mocks.status.mockResolvedValue({ status: 'COMPLETED' }); mocks.result.mockResolvedValue({ data: { video: { url: 'https://fal.media/output.mp4' } } });
     const video = Buffer.from([0, 0, 0, 24, 102, 116, 121, 112, 0, 0, 0, 0]); vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(video)));
-    expect(await provider.poll({ ...job, requestId: 'fal-request' })).toEqual({ status: 'completed', output: video });
+    expect(await provider.poll({ ...job, requestId: 'fal-request' })).toEqual({ status: 'completed', output: video, providerCompletedAt: expect.any(String) });
   });
   it('sends actual frame bytes to Gemini and ignores intermediate thought images', async () => {
     const source = await store.asset(referencePng, 'image/png', 'reference');

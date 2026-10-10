@@ -8,8 +8,7 @@ const { app, jobs } = await createApp({ phone });
 const port = Number(process.env.PORT || 3001);
 const server = app.listen(port, '127.0.0.1', () => console.log(`immersift server: http://127.0.0.1:${port}`));
 const closeDirectorLive = attachDirectorLive(server);
-let checking = false;
-const timer = setInterval(async () => { if (checking) return; checking = true; try { await jobs.tick(); } catch { console.error('Could not update saved generation jobs.'); } finally { checking = false; } }, 5000);
+const timer = setInterval(async () => { try { await jobs.tick(); } catch { console.error('Could not update saved generation jobs.'); } }, 5000);
 timer.unref();
 function stop() { clearInterval(timer); closeDirectorLive(); server.close(); void phone?.close(); }
 process.on('SIGINT', stop); process.on('SIGTERM', stop);

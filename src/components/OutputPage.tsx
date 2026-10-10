@@ -11,6 +11,7 @@ import OutputImages from './OutputImages';
 import ServiceIcon from './ServiceIcon';
 import OutputPromptField from './OutputPromptField';
 import ProgressStatus from './ProgressStatus';
+import VideoTiming from './VideoTiming';
 import { excludeVideoReference } from '../core/outputImages';
 import './output.css';
 
@@ -196,7 +197,8 @@ export default function OutputPage({ onBack }: { onBack: () => void }) {
             {capabilities && !capabilities.videoExport && <p className="inline-error">Video export is unavailable on the server. Install the video encoder and restart the server.</p>}
             {capabilities && !videoConfigured && <p className="inline-error">Set FAL_KEY on the server, then restart it.</p>}
             {pending && !job && <section className="job-status"><ProgressStatus key={jobId} label={missingJob ? 'Submission not confirmed' : 'Checking saved request…'} />{missingJob && <><p>The server has no record of this request yet. Retry with the saved ID to avoid creating a duplicate.</p><button className="button secondary" disabled={busy || !!stale || !generation?.instructions} onClick={() => submit(s.project, jobId!, generation!.instructions!)}>Retry same request</button>{stale && <p>Undo scene changes to retry this guide. Status checks will continue.</p>}</>}</section>}
-            {job && <section className="job-status" aria-label="Generation status">{pending ? <ProgressStatus key={job.id} label={labels[job.status]} startedAt={job.createdAt} /> : <strong role="status">{labels[job.status]}</strong>}<small>Request {job.id.slice(0, 8)}</small>{job.error && <p className="inline-error">{job.error}</p>}</section>}
+            {job && <section className="job-status" aria-label="Generation status">{pending ? <ProgressStatus key={job.id} label={job.providerCompletedAt ? 'Downloading and saving your video�' : labels[job.status]} startedAt={job.createdAt} /> : <strong role="status">{labels[job.status]}</strong>}<small>Request {job.id.slice(0, 8)}</small><VideoTiming job={job} />{job.error && <p className="inline-error">{job.error}</p>}</section>}
+            <p className="output-note">For quicker drafts, choose Fast at 480p and a shorter clip. Reuse the motion guide and keep only the references you need. Provider queue times vary.</p>
             {pending && <p className="output-note">You can return to the editor. Your saved request will still be here when you come back.</p>}
             {error && <p role="alert" className="inline-error">{error}</p>}
             {connectionError ? <div className="output-attention" role="alert"><p>{connectionError}</p><button className="button secondary" onClick={() => setConnectionVersion(value => value + 1)}>Retry connection</button></div> : !capabilities && <ProgressStatus label="Checking output connection…" />}

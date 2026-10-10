@@ -79,6 +79,8 @@ describe('server contracts and file persistence', () => {
     await expect.poll(async () => (await context.store.get<StoredJob>('jobs', id)).requestId).toBeTruthy();
     const completed = await request(context.app).get(`/api/jobs/${id}`).expect(200);
     expect(completed.body.status).toBe('completed'); expect(completed.body.mode).toBe('live');
+    expect(completed.body).toMatchObject({ submittedAt: expect.any(String), finishedAt: expect.any(String), lastCheckedAt: expect.any(String) });
+    expect((await request(context.app).get(`/api/jobs/${id}`)).body.finishedAt).toBe(completed.body.finishedAt);
     const output = await request(context.app).get(`/api/assets/${completed.body.outputAssetId}/file?download=1`).expect(200);
     expect(output.headers['content-type']).toContain('video/mp4');
     await request(context.app).post('/api/jobs').send(body).expect(202); expect(submits.mock.calls.filter(([job]) => job.id === id)).toHaveLength(1);

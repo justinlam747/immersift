@@ -230,3 +230,8 @@ No `CLAUDE.md` was found in the workspace or its ancestors during this review, s
 ## Retired preset compatibility - 2026-10-10
 
 When retiring a persisted preset, assign the schema's parsed result back into project data; validation alone discards preprocessing migrations. Normalize raw project previews that bypass full import parsing, and test both import and thumbnail paths. Keep runtime appearance normalization lightweight because it runs during viewport updates.
+
+## Video generation timing and polling - 2026-10-10
+
+- Persist the first observed provider completion before downloading its result, and preserve that timestamp across retrieval retries. Otherwise download failures inflate measured generation time and hide whether the delay belongs to the provider or output retrieval. See `server/jobs.ts`, `server/providers.ts`, and `tests/video-jobs.test.ts`.
+- Schedule background status checks through bounded independent slots with per-job exclusion and fair rotation. Awaiting a slow job inside a globally guarded polling cycle stalls every other job; freeing one slot should let later cycles progress while that job remains pending. Verify stalled retrieval and subsequent scheduling. See `server/jobs.ts`, `server/index.ts`, and `tests/video-jobs.test.ts`.

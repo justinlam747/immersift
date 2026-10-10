@@ -8,6 +8,14 @@ After generation, edit **Direction**, visual baseline, references, model or reso
 
 The compact cost panel shows the next request estimate. Expand **Cost details** for pricing sources and the saved previous-request estimate. Preview tabs compare generated video, motion guide and the selected visual baseline.
 
+Video status keeps a total elapsed timer while a request is active and saves its total time when it completes or fails. **Timing details** separates upload/submission, provider queue, generation, and output download/save. It also shows the last successful provider check and provider request ID. Queue position is shown when fal reports it (the UI starts at 1). Timing survives reopening the project and restarting the server. Older requests without recorded timestamps show **Not recorded**.
+
+Stage boundaries are observed during polling, so these are approximate timings, not provider measurements. If a request goes from queued directly to completed between checks, generation time is unknown and the queue interval includes generation. Delayed status checks are called out; retrying a status check does not submit another paid request. Background checks run up to four jobs concurrently, so one slow check or download does not block all other videos.
+
+For quicker iterations, use **Seedance Fast at 480p** (the default for new compositions), shorten the output to the minimum useful duration, and reuse the current motion guide. Keep only useful reference images to reduce upload work. Compare recorded times for the same model, duration and resolution before drawing conclusions: provider queue load can outweigh input changes. Switching settings affects the next request; it cannot speed up a request already accepted by fal. Existing saved projects may still select Standard at 720p.
+
+The previous implementation recorded only job creation, so historical jobs cannot establish which stage caused a long wait. It already uploaded guide and reference images in parallel. Guide capture also plays the scene in real time before encoding/uploading; its preparation timer is separate from the submitted video job. Current status polling checks every three seconds in Output and every five seconds in the server background. More frequent polling would improve completion detection by seconds, rather than accelerate provider inference. See [fal queue status types](https://fal-ai.github.io/fal-js/reference/types/QueueStatus.html).
+
 LTX is no longer offered. Saved projects using it switch to Seedance Fast for new requests while retaining their existing job and output references. Previously submitted LTX jobs can finish polling, and their stored estimates remain historical values.
 
 ## Estimates
