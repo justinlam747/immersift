@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>immersift · iOS layout preview</title>
+  <style>
+    /* Match CameraPalette and CameraScreen in CompositionCameraApp.swift. */
+    :root { --background:#fff; --panel:#fff; --raised:#fff; --line:#e0e0db; --text:#332d23; --muted:#756854; --accent:#b45122; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:#f2f1ee; color:var(--text); font:14px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
+    button,input,select { font:inherit; color:inherit; }
+    button,select,summary { cursor:pointer; }
+    button:disabled { opacity:.4; cursor:default; }
+    button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
+    .toolbar { max-width:1100px; margin:28px auto 18px; padding:0 20px; display:flex; flex-wrap:wrap; gap:14px; align-items:center; }
+    .toolbar h1 { font-size:18px; margin:0 auto 0 0; }
+    .toolbar label { display:flex; gap:8px; align-items:center; }
+    select { padding:7px; border:1px solid var(--line); border-radius:8px; background:white; }
+    .stage { padding:20px; overflow:auto; }
+    .phone { width:852px; height:393px; margin:auto; padding:16px; background:var(--background); border-radius:28px; box-shadow:0 12px 50px #332d2312; display:flex; flex-direction:column; gap:12px; }
+    .phone.large { width:932px; height:430px; }
+    header { display:flex; align-items:center; gap:9px; }
+    .brand { font-size:20px; font-weight:600; margin-right:auto; }
+    .status { display:flex; align-items:center; gap:6px; border-radius:30px; padding:8px 12px; font-size:12px; background:var(--panel); }
+    .dot { width:6px; height:6px; border-radius:50%; background:var(--muted); }
+    .dot.active { background:var(--accent); }
+    .options { position:relative; }
+    .options summary { list-style:none; width:44px; height:36px; border-radius:12px; display:grid; place-items:center; background:var(--panel); font-size:22px; }
+    .options summary::-webkit-details-marker { display:none; }
+    .menu { position:absolute; top:40px; right:0; width:190px; z-index:2; background:white; border:1px solid var(--line); border-radius:12px; padding:10px; box-shadow:0 6px 20px #0002; }
+    .menu button { width:100%; text-align:left; background:white; border:0; padding:9px 0; }
+    .content { display:flex; align-items:center; gap:16px; flex:1; min-height:0; }
+    .monitor { position:relative; flex:1; aspect-ratio:16/9; border:1px solid var(--line); border-radius:22px; background:var(--raised); display:grid; place-items:center; overflow:hidden; }
+    .empty { text-align:center; }
+    .empty svg { width:36px; height:36px; stroke:var(--muted); fill:none; stroke-width:1.4; }
+    .empty p { font-size:17px; font-weight:600; margin:12px 16px; }
+    .virtual { width:100%; height:100%; background:linear-gradient(#eeebe4 60%,#d8d4c9 60%); display:grid; place-items:center; }
+    .virtual span { color:var(--muted); font-size:12px; background:#fffc; border-radius:20px; padding:8px 12px; }
+    .paused { position:absolute; background:#fffffff0; border-radius:30px; padding:12px; font-size:12px; font-weight:600; }
+    aside { width:248px; flex-shrink:0; max-height:100%; overflow:auto; padding:16px; border:1px solid var(--line); border-radius:22px; background:var(--panel); }
+    .stack { display:flex; flex-direction:column; gap:14px; }
+    h2 { font-size:17px; margin:0; font-weight:600; }
+    .action { width:100%; min-height:42px; border:0; border-radius:14px; background:var(--raised); font-weight:600; }
+    .record { min-height:50px; background:var(--accent); color:var(--panel); }
+    p { margin:0; }
+    .caption { font-size:12px; color:var(--muted); line-height:1.4; }
+    .small { font-size:11px; }
+    .manual { display:flex; flex-direction:column; gap:12px; padding-top:12px; }
+    input[type=text] { min-width:0; width:100%; padding:8px; border:1px solid var(--line); border-radius:6px; }
+    .movement { display:flex; justify-content:space-between; }
+    input[type=range] { width:100%; accent-color:var(--text); }
+    .debug { border-top:1px solid var(--line); padding-top:12px; }
+    .debug strong { font-size:11px; letter-spacing:2px; }
+    .debug pre { font-size:11px; white-space:pre-wrap; }
+    [hidden] { display:none !important; }
+    .note { max-width:852px; margin:16px auto; padding:0 20px; color:var(--muted); line-height:1.6; }
+    dialog { border:1px solid var(--line); border-radius:22px; max-width:400px; padding:24px; }
+    dialog::backdrop { background:#0005; }
+    dialog p { margin:14px 0; }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <h1>iOS layout preview</h1>
+    <label>Screen <select id="size"><option value="">852 × 393</option><option value="large">932 × 430</option></select></label>
+    <label>State <select id="state"><option value="disconnected">Disconnected</option><option value="ready">Ready to align</option><option value="live">Live camera</option><option value="recording">Recording</option><option value="paused">Paused</option><option value="take-paused">Take paused</option></select></label>
+    <label><input id="pov" type="checkbox"> Character POV</label>
+  </div>
+  <div class="stage">
+    <main class="phone" aria-label="iPhone landscape preview">
+      <header>
+        <span class="brand">immersift</span>
+        <span class="status" role="status"><i class="dot"></i><span id="status"></span></span>
+        <details class="options"><summary aria-label="Camera options">···</summary><div class="menu">
+          <label><input id="debug" type="checkbox"> Debug information</label>
+          <button id="editing">Return to editing</button><button id="disconnect">Disconnect</button>
+        </div></details>
+      </header>
+      <div class="content">
+        <section class="monitor" aria-label="Camera monitor">
+          <div class="empty"><svg viewBox="0 0 36 36" aria-hidden="true"><path d="M5 11h18v15H5z M23 16l8-5v15l-8-5 M3 3l30 30"/></svg><p>Camera is disconnected</p></div>
+          <div class="virtual" hidden><span>Virtual shot preview · simulated</span></div>
+          <span class="paused" hidden>Ⅱ Paused</span>
+        </section>
+        <aside><div class="stack">
+          <h2 id="heading"></h2>
+          <div id="pairing" class="stack">
+            <button class="action" id="scan">▣ Scan pairing code</button>
+            <p class="caption">Open Phone mapping → Pair iPhone on your computer, then scan its QR code.</p>
+            <details><summary>Enter manually</summary><div class="manual">
+              <input type="text" aria-label="Computer address:port" placeholder="Computer address:port">
+              <input type="text" aria-label="8-digit pairing code" placeholder="8-digit pairing code" inputmode="numeric" maxlength="8">
+              <button class="action" id="connect">Connect</button>
+            </div></details>
+          </div>
+          <div id="controls" class="stack" hidden>
+            <button class="action" id="align">Set starting pose</button>
+            <div><div class="movement"><span>Movement</span><b id="scale">1×</b></div>
+              <input id="sensitivity" aria-label="Movement sensitivity" type="range" min="1" max="10" step="0.5" value="1">
+              <p id="sensitivity-note" class="caption small"></p>
+            </div>
+            <button class="action record" id="record">⊙ Record</button>
+            <button class="action" id="pause">Ⅱ Pause</button>
+          </div>
+          <p id="message" class="caption"></p>
+          <div class="debug" hidden><strong>DEBUG</strong><p class="caption">Tracking normal · simulated</p><pre>x 0.00  y 0.00  z 0.00</pre></div>
+        </div></aside>
+      </div>
+    </main>
+  </div>
+  <p class="note">Editable HTML counterpart of <code>ios/CompositionCamera/CompositionCameraApp.swift</code>. Change this file to experiment with layout, colors, and copy. States and controls are simulated; HTML edits must be ported to SwiftUI to update the native app.</p>
+  <dialog><h2>Scan pairing code</h2><p class="caption">Scanner preview only. Choose Connect to simulate pairing without a camera or server.</p><button class="action" id="scan-connect">Connect</button><button class="action" id="cancel">Cancel</button></dialog>
+  <script>
+    const $ = selector => document.querySelector(selector);
+    const state = $('#state');
+    const setState = value => { state.value = value; render(); };
+    function render() {
+      const active = state.value !== 'disconnected';
+      const recording = ['recording', 'take-paused'].includes(state.value);
+      const paused = ['paused', 'take-paused'].includes(state.value);
+      const aligned = active && state.value !== 'ready';
+      const pov = $('#pov').checked;
+      $('.phone').className = 'phone ' + $('#size').value;
+      $('#status').textContent = !active ? 'Not connected' : paused ? recording ? 'Take paused' : pov ? 'Character paused' : 'Camera paused' : recording ? 'Recording' : aligned ? pov ? 'Character POV' : 'Live camera' : 'Ready';
+      $('.dot').classList.toggle('active', (recording || aligned) && !paused);
+      $('#heading').textContent = !active ? 'Connect your camera' : pov ? 'Perform your character' : 'Frame your shot';
+      $('#pairing').hidden = active;
+      $('#controls').hidden = !active;
+      $('.empty').hidden = active;
+      $('.virtual').hidden = !active;
+      $('.paused').hidden = !paused;
+      $('#editing').hidden = $('#disconnect').hidden = !active;
+      $('#align').disabled = recording;
+      $('#sensitivity').disabled = recording;
+      const scale = Number($('#sensitivity').value);
+      $('#scale').textContent = scale + '×';
+      $('#sensitivity-note').textContent = recording ? 'Finish the take to change sensitivity.' : `10 cm on your phone = ${10 * scale} cm in the scene.`;
+      $('#record').textContent = recording ? '■ Stop & save' : '⊙ Record';
+      $('#record').disabled = !aligned || paused && !recording;
+      $('#pause').textContent = paused ? '▶ Resume' : 'Ⅱ Pause';
+      $('#pause').disabled = !aligned;
+      $('#message').textContent = !active ? 'Open Phone camera in the desktop editor and choose Pair iPhone.' : paused ? 'Reposition your phone, then resume. Your pose stays here.' : recording ? 'Recording movement. Stop to save it.' : !aligned ? 'Set your starting pose to begin.' : pov ? 'The phone is your eyes. Look and walk to perform.' : 'Move to frame your shot. Record when ready.';
+      $('.debug').hidden = !$('#debug').checked;
+    }
+    ['#state','#size','#pov','#debug'].forEach(id => $(id).addEventListener('change', render));
+    $('#sensitivity').addEventListener('input', render);
+    $('#connect').onclick = () => setState('ready');
+    $('#align').onclick = () => setState('live');
+    $('#record').onclick = () => setState(['recording','take-paused'].includes(state.value) ? 'live' : 'recording');
+    $('#pause').onclick = () => setState(({live:'paused',recording:'take-paused',paused:'live','take-paused':'recording'})[state.value] || state.value);
+    $('#disconnect').onclick = () => setState('disconnected');
+    $('#editing').onclick = () => setState('live');
+    $('#scan').onclick = () => $('dialog').showModal();
+    $('#cancel').onclick = () => $('dialog').close();
+    $('#scan-connect').onclick = () => { $('dialog').close(); setState('ready'); };
+    render();
+  </script>
+</body>
+</html>
