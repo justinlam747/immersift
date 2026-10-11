@@ -82,3 +82,24 @@ for (const width of [1440, 390]) test(`timeline is collapsed by default and its 
   await expect(timeline).toBeVisible();
   await expect(timeline).toHaveClass(/is-collapsed/);
 });
+
+for (const width of [1440, 390]) test(`camera view controls remain above the collapsed and expanded timeline at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 900 });
+  await page.goto('/#editor');
+  const timeline = page.locator('.timeline-panel');
+  const controls = page.locator('.camera-switch');
+  await expect(timeline).toBeVisible();
+  await expect(controls).toBeVisible();
+  async function expectAbove() {
+    const timelineBounds = await timeline.boundingBox();
+    const controlsBounds = await controls.boundingBox();
+    expect(controlsBounds!.y + controlsBounds!.height).toBeLessThan(timelineBounds!.y);
+  }
+  await expectAbove();
+  await page.getByRole('button', { name: 'Expand timeline', exact: true }).click();
+  await expectAbove();
+  await page.getByRole('separator', { name: 'Resize timeline' }).press('ArrowUp');
+  await expectAbove();
+  await page.getByRole('button', { name: 'Minimize timeline', exact: true }).click();
+  await expectAbove();
+});

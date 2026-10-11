@@ -20,14 +20,14 @@ export default function TimelinePanel() {
   }, [s.timelineMode]);
 
   useLayoutEffect(() => {
-    const editor = panel.current?.parentElement;
+    const editor = panel.current?.closest<HTMLElement>('.editor-main');
     if (!editor) return;
     editor.style.setProperty('--timeline-overlay-height', `calc(${collapsed ? 36 : expandedHeight}px + env(safe-area-inset-bottom))`);
     return () => { editor.style.removeProperty('--timeline-overlay-height'); };
   }, [collapsed, expandedHeight]);
 
   useEffect(() => {
-    const parent = panel.current?.parentElement;
+    const parent = panel.current?.closest<HTMLElement>('.editor-main');
     if (!parent) return;
     const observer = new ResizeObserver(([entry]) => {
       const safeArea = panel.current ? parseFloat(getComputedStyle(panel.current).paddingBottom) || 0 : 0;
