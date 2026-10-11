@@ -8,8 +8,24 @@
       <path d="M-14 0 0 8 0 24 -14 16Z" fill="url(#left)"/>
       <path d="M0 8 14 0 14 16 0 24Z" fill="url(#right)"/>
     </g>
+    <linearGradient id="green-top" x2="1" y2="1"><stop stop-color="oklch(58% .075 110)"/><stop offset="1" stop-color="oklch(51% .072 110)"/></linearGradient>
+    <linearGradient id="green-left" x2="0" y2="1"><stop stop-color="oklch(46% .065 110)"/><stop offset="1" stop-color="oklch(41% .061 110)"/></linearGradient>
+    <linearGradient id="green-right" x2="1" y2="1"><stop stop-color="oklch(41% .061 110)"/><stop offset="1" stop-color="oklch(35% .055 110)"/></linearGradient>
+    <g id="green-block">
+      <path d="M0 -8 14 0 0 8 -14 0Z" fill="url(#green-top)"/>
+      <path d="M-14 0 0 8 0 24 -14 16Z" fill="url(#green-left)"/>
+      <path d="M0 8 14 0 14 16 0 24Z" fill="url(#green-right)"/>
+    </g>
+    <linearGradient id="dark-top" x2="1" y2="1"><stop stop-color="oklch(61% .14 44)"/><stop offset="1" stop-color="oklch(54% .145 44)"/></linearGradient>
+    <linearGradient id="dark-left" x2="0" y2="1"><stop stop-color="oklch(50% .145 44)"/><stop offset="1" stop-color="oklch(44% .132 44)"/></linearGradient>
+    <linearGradient id="dark-right" x2="1" y2="1"><stop stop-color="oklch(44% .132 44)"/><stop offset="1" stop-color="oklch(38% .118 44)"/></linearGradient>
+    <g id="dark-block">
+      <path d="M0 -8 14 0 0 8 -14 0Z" fill="url(#dark-top)"/>
+      <path d="M-14 0 0 8 0 24 -14 16Z" fill="url(#dark-left)"/>
+      <path d="M0 8 14 0 14 16 0 24Z" fill="url(#dark-right)"/>
+    </g>
   </defs>
   <use href="#block" x="36" y="10"/>
-  <use href="#block" x="20" y="34"/>
-  <use href="#block" x="52" y="34"/>
+  <use href="#green-block" x="20" y="34"/>
+  <use href="#dark-block" x="52" y="34"/>
 </svg>
