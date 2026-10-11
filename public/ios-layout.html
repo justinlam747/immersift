@@ -15,7 +15,7 @@
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
     <symbol id="i-link" viewBox="0 0 24 24"><path d="m10 13 4-4m-6 6-1 1a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0m2 3 1-1a4 4 0 0 1 6 6l-4 4a4 4 0 0 1-6 0"/></symbol>
     <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18m6-18v18M3 9h18M3 15h18"/></symbol>
-    <symbol id="i-aperture" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m14 3 3 9m3-7-6 7m7 3H11m6 5-5-8m-4 8 4-8M3 14h9M4 7l8 5"/></symbol>
+    <symbol id="i-aperture" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m14.31 8 5.74 9.94M9.69 8h11.48m-13.79 4 5.74-9.94M9.69 16 3.95 6.06M14.31 16H2.83m13.79-4-5.74 9.94"/></symbol>
     <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
     <symbol id="i-focus" viewBox="0 0 24 24"><path d="M4 8V4h4m8 0h4v4m0 8v4h-4M8 20H4v-4"/><circle cx="12" cy="12" r="3"/></symbol>
     <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
@@ -26,17 +26,16 @@
     <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
   </svg>
   <header class="page-header">
-    <div><a class="wordmark" href="ios-layout.html">immersift<span> / camera</span></a><p>A phone in your hand. A camera in your scene.</p></div>
-    <span class="prototype-tag">Interactive layout prototype</span>
+    <a class="wordmark" href="ios-layout.html">immersift<span> / Camera preview</span></a>
   </header>
   <nav class="flow" aria-label="Camera flow">
-    <button data-page="1" aria-current="step"><span class="step-number">1</span><span>Pair phone<small>Connect to your desktop</small></span></button>
+    <button data-page="1" aria-current="step"><span class="step-number">1</span><span>Pair</span></button>
     <span class="flow-line"></span>
-    <button data-page="2" disabled><span class="step-number">2</span><span>Camera<small>Frame, tune & record</small></span></button>
+    <button data-page="2" disabled><span class="step-number">2</span><span>Camera</span></button>
     <span class="flow-line"></span>
-    <button data-page="3" disabled><span class="step-number">3</span><span>Review take<small>Keep it or try again</small></span></button>
+    <button data-page="3" disabled><span class="step-number">3</span><span>Review</span></button>
   </nav>
-  <div class="device-toolbar"><span id="page-description">Start with a simple connection.</span><label>Preview size <select id="size"><option value="standard">852 × 393</option><option value="large">932 × 430</option></select></label></div>
+  <div class="device-toolbar"><span id="page-description" class="sr-only">Start with a simple connection.</span><label>Preview size <select id="size"><option value="standard">852 × 393</option><option value="large">932 × 430</option></select></label></div>
   <div class="device-stage">
     <main class="phone" aria-label="Landscape iPhone prototype">
       <section id="page-1" class="screen pairing-screen" tabindex="-1" aria-label="Pair phone">
@@ -57,7 +56,7 @@
               </svg>
             </div>
             <div class="grid-overlay" aria-hidden="true"></div><div class="focus-target" aria-hidden="true"></div>
-            <div class="viewfinder-top"><span>CAM A <span class="subtle">/ Studio scene</span></span><span id="take-status"><i></i> LIVE</span></div>
+            <div class="viewfinder-top"><span>Camera A</span><span id="take-status"><i></i> LIVE</span></div>
             <div class="viewfinder-bottom"><span id="lens-readout">35 mm</span><span>16:9 <span class="subtle">·</span> 30 fps</span><span id="timecode">00:00.0</span></div>
             <span class="pause-overlay" hidden>Take paused</span>
           </div>
@@ -70,11 +69,11 @@
       </section>
       <section id="page-3" class="screen review-screen" tabindex="-1" aria-label="Review take" hidden>
         <header class="screen-header"><span class="wordmark">immersift</span><span class="connection"><svg class="icon"><use href="#i-check"/></svg> Take captured</span></header>
-        <div class="review-content"><div class="review-preview"><div id="review-shot"></div><button id="play" class="review-play" aria-label="Play take preview"><svg class="icon"><use href="#i-play"/></svg></button><div class="review-scrub"><input id="scrub" type="range" min="0" max="100" value="0" aria-label="Preview playhead"><span id="review-time">00:00.0</span></div></div><div class="review-copy"><span class="eyebrow">THAT’S A TAKE</span><h1>Keep this one?</h1><p id="take-title">Take 01 · Scene camera</p><dl><div><dt>Duration</dt><dd id="summary-duration"></dd></div><div><dt>Lens / aperture</dt><dd id="summary-lens"></dd></div><div><dt>Exposure / motion</dt><dd id="summary-motion"></dd></div></dl><button id="keep" class="button primary"><svg class="icon"><use href="#i-check"/></svg> Keep take</button><button id="retake" class="text-button">Try another take <svg class="icon"><use href="#i-arrow"/></svg></button><p id="save-status" role="status"></p></div></div>
+        <div class="review-content"><div class="review-preview"><div id="review-shot"></div><button id="play" class="review-play" aria-label="Play take preview"><svg class="icon"><use href="#i-play"/></svg></button><div class="review-scrub"><input id="scrub" type="range" min="0" max="100" value="0" aria-label="Preview playhead"><span id="review-time">00:00.0</span></div></div><div class="review-copy"><h1>Review take</h1><p id="take-title">Take 01 · Scene camera</p><dl><div><dt>Duration</dt><dd id="summary-duration"></dd></div><div><dt>Lens / aperture</dt><dd id="summary-lens"></dd></div><div><dt>Exposure / motion</dt><dd id="summary-motion"></dd></div></dl><button id="keep" class="button primary"><svg class="icon"><use href="#i-check"/></svg> Keep take</button><button id="retake" class="text-button">Try another take <svg class="icon"><use href="#i-arrow"/></svg></button><p id="save-status" role="status"></p></div></div>
       </section>
     </main>
   </div>
-  <footer class="prototype-note"><span><i></i> Local design sandbox</span><p>Pairing, tracking and takes are simulated. Lens controls affect the sample scene; native camera support will need implementation in SwiftUI and the renderer.</p></footer>
+  <footer class="prototype-note">Local preview · Pairing and takes are simulated.</footer>
   <dialog id="pair-dialog" aria-labelledby="dialog-title"><form id="pair-form"><button type="button" id="close-dialog" class="dialog-close icon-button" aria-label="Close pairing">×</button><h2 id="dialog-title">Scan code</h2><div id="scanner"><div class="scan-corners"><svg class="icon"><use href="#i-qr"/></svg></div><p>Scan the QR on your desktop.</p></div><div id="manual-fields" hidden><label>Computer address<input id="address" placeholder="192.168.1.10:3001" autocomplete="off"></label><label>Pairing code<input id="code" placeholder="8-digit code" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="off"></label></div><button class="button primary" type="submit">Connect</button><button type="button" id="manual" class="text-button">Enter manually</button></form></dialog>
 </body>
 </html>

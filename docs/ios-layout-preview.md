@@ -35,3 +35,8 @@ and playback are simulated. Depth, exposure, focus, and lens controls approximat
 visual effects on an SVG studio. Native support will require implementing the
 controls in SwiftUI and wiring them to the desktop scene renderer. Approved HTML
 changes must be ported back to SwiftUI and checked on a physical iPhone.
+
+The preview uses the Manrope typography, white surfaces, neutral focus and borders,
+orange accent, and rounded control patterns in `.claude/brand-book.md`. Its UI
+color tokens match `src/styles.css`; the standalone stylesheet keeps the prototype
+usable directly from disk without loading the editor.
