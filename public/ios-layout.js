@@ -40,7 +40,8 @@ function openPairing(manual) {
   $('#address').required = $('#code').required = manual;
   $('#address').disabled = $('#code').disabled = !manual;
   $('#dialog-title').textContent = manual ? 'Enter pairing code' : 'Scan desktop code';
-  $('#pair-dialog').showModal();
+  $('#manual').hidden = manual;
+  if (!$('#pair-dialog').open) $('#pair-dialog').showModal();
 }
 function applyCameraSettings() {
   const v = values();

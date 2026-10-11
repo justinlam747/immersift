@@ -6,13 +6,16 @@ open `public/ios-layout.html` directly in a browser without a server.
 
 The interactive prototype has three pages:
 
-1. **Pair phone** — scan a simulated desktop code or enter an address and an
+1. **Pair phone** — the landing screen shows only the wordmark and Scan code.
+   Open the scanner to connect or choose manual entry for an address and an
    eight-digit code. Connecting enters camera mode. Later steps stay disabled
    until their prerequisites are complete.
-2. **Camera** — a landscape viewfinder with grid, 24/35/50 mm lens selection,
+2. **Camera** — the viewfinder fills the phone screen edge to edge, with a white
+   settings sidebar over its right edge. The sidebar holds 24/35/50 mm lens selection,
    depth of field (aperture), exposure compensation, and focus distance. These
    settings visually affect the sample studio. The right rail holds the phone
    role, motion multiplier, starting pose, record, pause/resume, and stop controls.
+   Settings scroll if needed while recording controls remain visible.
    Motion and role changes are locked during recording. Stop opens the review.
 3. **Review take** — inspect the captured settings and active recording duration,
    play/scrub a simulated camera move, keep a JSON summary, or try another take.
