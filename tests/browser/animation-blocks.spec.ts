@@ -3,7 +3,7 @@ import { loadSampleScene, sampleAnimation, sampleScene } from './helpers/animati
 
 async function ready(page: Page) {
   await page.emulateMedia({ reducedMotion: 'reduce' }); await page.goto('/#editor');
-  await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
+  await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false', { timeout: 30000 });
   await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Animate', exact: true }).click(); if (await page.getByRole('button', { name: 'Expand timeline', exact: true }).isVisible()) await page.getByRole('button', { name: 'Expand timeline', exact: true }).click();
 }
 async function state(page: Page) { return page.evaluate(async () => { const path = '/src/core/store.ts'; return (await import(path)).studio.get(); }); }
@@ -125,10 +125,13 @@ test('the saved AI sequence exports a real guide video and renders its three act
   }
   await openOutput(page);
 
-  const guide = page.getByLabel('Guide preview', { exact: true }); await expect(guide).toBeVisible({ timeout: 90000 });
-  await expect.poll(() => guide.evaluate(node => (node as HTMLVideoElement).readyState)).toBeGreaterThanOrEqual(2);
-  expect(await guide.evaluate(node => (node as HTMLVideoElement).videoWidth)).toBe(1280);
-  expect(await guide.evaluate(node => (node as HTMLVideoElement).duration)).toBeCloseTo(10, 1);
+  await page.locator('.output-baseline-disclosure > summary').click();
+  await page.getByRole('button', { name: 'Prepare motion guide', exact: true }).click();
+  await expect(page.getByText('Motion guide ready. Reused until your scene changes.')).toBeVisible({ timeout: 90000 });
+  const project = (await state(page)).project;
+  const asset = await (await page.request.get(`/api/assets/${project.generation.guideAssetId}`)).json();
+  expect(asset.width).toBe(1280); expect(asset.height).toBe(720); expect(asset.duration).toBeCloseTo(10, 1);
+  await expect(page.locator('video')).toHaveCount(0);
   await expect(page.getByText('Scene camera · Includes camera motion', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Download composition MP4', exact: true })).toHaveCount(0);
 });

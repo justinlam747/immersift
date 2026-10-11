@@ -44,6 +44,8 @@ export interface Generation {
   videoModel?: VideoModelId;
   videoResolution?: VideoResolution;
   guideViewSignature?: string;
+  // Preserve the composition guide used by the retained video when a newer guide is prepared.
+  outputGuideAssetId?: string;
   guideAssetId: string; sourceSignature: string; jobId?: string; outputAssetId?: string; instructions?: string;
   imageRequest?: ImageRequest; imageAssetIds?: string[]; referenceAssetIds?: string[];
   imageSources?: Record<string, string>; baselineAssetId?: string;
@@ -333,7 +335,7 @@ export function validateProject(input: unknown): Project {
   const generationImages = new Set(Array.isArray(p.generation?.imageAssetIds) ? p.generation.imageAssetIds : []);
   if (p.generation?.guideViewSignature !== undefined && (typeof p.generation.guideViewSignature !== 'string' || p.generation.guideViewSignature.length > 1000)) throw new Error('Invalid guide view.');
   if (p.generation && ((p.generation.videoModel !== undefined && !VIDEO_MODELS.some(model => model.id === p.generation!.videoModel)) || (p.generation.videoResolution !== undefined && !['480p', '720p'].includes(p.generation.videoResolution)) || !validId(p.generation.guideAssetId) || typeof p.generation.sourceSignature !== 'string' || p.generation.sourceSignature.length > 100 ||
-    (p.generation.jobId !== undefined && !validId(p.generation.jobId)) || (p.generation.outputAssetId !== undefined && !validId(p.generation.outputAssetId)) ||
+    (p.generation.jobId !== undefined && !validId(p.generation.jobId)) || (p.generation.outputAssetId !== undefined && !validId(p.generation.outputAssetId)) || (p.generation.outputGuideAssetId !== undefined && !validId(p.generation.outputGuideAssetId)) ||
     (p.generation.imageRequest !== undefined && (!p.generation.imageRequest || !validId(p.generation.imageRequest.id) || typeof p.generation.imageRequest.prompt !== 'string' || !p.generation.imageRequest.prompt.trim() || p.generation.imageRequest.prompt.length > 4000 ||
       (p.generation.imageRequest.guideAssetId !== undefined && !validId(p.generation.imageRequest.guideAssetId)) || (p.generation.imageRequest.count !== undefined && (!Number.isSafeInteger(p.generation.imageRequest.count) || p.generation.imageRequest.count < 1)) || (p.generation.imageRequest.referenceAssetIds !== undefined && (!Array.isArray(p.generation.imageRequest.referenceAssetIds) || !p.generation.imageRequest.referenceAssetIds.every(validId))) || (p.generation.imageRequest.paired !== undefined && (typeof p.generation.imageRequest.paired !== 'boolean' || p.generation.imageRequest.paired && !p.generation.imageRequest.guideAssetId)))) ||
     (p.generation.imageAssetIds !== undefined && (!Array.isArray(p.generation.imageAssetIds) || !p.generation.imageAssetIds.every(validId))) ||

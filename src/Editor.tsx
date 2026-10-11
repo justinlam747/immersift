@@ -11,6 +11,7 @@ import TimelinePanel from './components/TimelinePanel';
 import Inspector from './components/Inspector';
 import DirectorPanel from './components/DirectorPanel';
 import PhoneCameraPanel from './components/PhoneCameraPanel';
+import OutputPage from './components/OutputPage';
 
 type Panel = 'scene' | 'animate';
 function saveFile(name: string, content: string) {
@@ -19,9 +20,10 @@ function saveFile(name: string, content: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export default function Editor({ onHome, onOutput, active = true }: { onHome: () => void; onOutput: () => void; active?: boolean }) {
+export default function Editor({ onHome, onOutput, onOutputClose, outputOpen = false, active = true }: { onHome: () => void; onOutput: () => void; onOutputClose: () => void; outputOpen?: boolean; active?: boolean }) {
   const s = useStudio();
   const [toolsHost, setToolsHost] = useState<HTMLDivElement | null>(null);
+  const [floatingHost, setFloatingHost] = useState<HTMLDivElement | null>(null);
   const [panel, setPanel] = useState<Panel>(() => {
     try { return localStorage.getItem('immersift-show-timeline') === 'false' ? 'scene' : 'animate'; }
     catch { return 'animate'; }
@@ -30,6 +32,7 @@ export default function Editor({ onHome, onOutput, active = true }: { onHome: ()
     try { localStorage.setItem('immersift-show-timeline', String(panel === 'animate')); } catch { /* Keep the setting for this session when storage is unavailable. */ }
   }, [panel]);
   const [sidePanel, setSidePanel] = useState<'objects' | 'projects' | 'director' | 'phone' | null>(null);
+  useEffect(() => { if (outputOpen) setSidePanel(null); }, [outputOpen]);
   const [saving, setSaving] = useState(false);
   const [naming, setNaming] = useState(false);
   async function save(goHome = false) {
@@ -40,6 +43,7 @@ export default function Editor({ onHome, onOutput, active = true }: { onHome: ()
     finally { setSaving(false); setMenu(false); }
   }
   function toggleSide(panel: typeof sidePanel) {
+    if (outputOpen) onOutputClose();
     const keepEnvironmentPreview = s.preview?.environment && (sidePanel === 'director' && panel === 'objects' || sidePanel === 'objects' && panel === 'director');
     setSidePanel(current => current === panel ? null : panel);
     studio.patch({ ...(keepEnvironmentPreview ? {} : { preview: null }), playing: false }); setMenu(false);
@@ -118,7 +122,7 @@ export default function Editor({ onHome, onOutput, active = true }: { onHome: ()
     <header className="app-header" inert={saving || s.phoneControl || s.exporting}>
       <div ref={setToolsHost} className="header-transform-tools" />
       <div className="header-actions">
-        <button className="icon-button editor-output" aria-label="Output" title="Output" onClick={onOutput}><Download size={16} /></button>
+        <button className={`icon-button editor-output ${outputOpen ? 'is-on' : ''}`} aria-label="Output" title="Output" aria-expanded={outputOpen} onClick={onOutput}><Download size={16} /></button>
         <button className={`icon-button ${sidePanel === 'phone' ? 'is-on' : ''}`} aria-label="Phone mapping" title="Map phones to characters and cameras" aria-expanded={sidePanel === 'phone'} onClick={() => toggleSide('phone')}><Smartphone size={19} /></button>
         <button className={`icon-button ${sidePanel === 'director' ? 'is-on' : ''}`} aria-label="Director" title="Talk to Director" aria-expanded={sidePanel === 'director'} onClick={() => toggleSide('director')}><Mic size={18} /></button>
         <div className="menu-wrap" ref={menuRef}>
@@ -157,9 +161,9 @@ export default function Editor({ onHome, onOutput, active = true }: { onHome: ()
         finally { setSaving(false); e.target.value = ''; }
       }} />
     </header>
-    <div className={`workspace ${sidePanel ? 'with-panel' : ''}`} inert={saving || s.exporting}>
+    <div className={`workspace ${sidePanel || outputOpen ? 'with-panel' : ''}`} inert={saving}>
     <main inert={s.phoneControl} className={`editor-main panel-${panel}${s.selectionActive && selectedObject && !s.playing && !s.preview ? ' has-selection' : ''}`}>
-      <div className="stage-area"><Viewport active={active} toolsHost={toolsHost} />
+      <div className="stage-area" ref={setFloatingHost}><Viewport active={active} toolsHost={toolsHost} />
         {s.preview && <div className="preview-banner">Suggestion preview · not applied</div>}
         {s.selectionActive && selectedObject && s.objectId !== CAMERA_ID && !s.playing && !s.preview && <Inspector onClose={() => studio.patch({ selectionActive: false })} />}
         {notice && <div className="notice"><Check size={15} /><span>{notice}</span><button aria-label="Dismiss notification" onClick={() => setNotice('')}><X size={14} /></button></div>}
@@ -174,10 +178,10 @@ export default function Editor({ onHome, onOutput, active = true }: { onHome: ()
       try { await openSavedProject(id); setSidePanel(null); }
       finally { setSaving(false); }
     }} />}
+    <OutputPage open={outputOpen && active} onClose={onOutputClose} onOpen={onOutput} floatingHost={floatingHost} />
     </div>
     {saving && <div className="project-saving" role="status">Saving project…</div>}
     {naming && <ProjectNameDialog name={s.project.name} title="Rename project" action="Save name" onClose={() => setNaming(false)} onSubmit={async name => { studio.rename(name); await saveCurrentProject(); }} />}
-    {s.exporting && <div className="capture-overlay" role="status"><Film size={24} /><strong>Recording clean guide…</strong><span>{s.time.toFixed(1)} / {s.project.duration} s · Export pauses if this tab is hidden</span></div>}
     <span className="status-message sr-only" role="status" aria-live="polite">{s.status}</span>
     {dialogOpen && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) { setHelp(false); setConfirmClear(false); } }}>
       <section className="modal" role="dialog" aria-modal="true" aria-labelledby="modal-heading">
@@ -186,7 +190,7 @@ export default function Editor({ onHome, onOutput, active = true }: { onHome: ()
           <span className="modal-symbol"><Diamond size={23} /></span><h2 id="modal-heading">A few simple moves.</h2>
           <ol><li>In <strong>Scene</strong>, click a body part to highlight it and open its controls. Click empty space to close them.</li><li>Drag the handles or enter values to pose the character. Edits save a key at the current time.</li><li><strong>Animate</strong> lets you play, scrub and retime those keys.</li></ol>
           <div className="shortcut-grid"><span><kbd>G</kbd> Move</span><span><kbd>R</kbd> Rotate</span><span><kbd>S</kbd> Scale</span><span><kbd>K</kbd> Add key</span><span><kbd>Space</kbd> Play / pause</span><span><kbd>Ctrl Z</kbd> Undo</span></div>
-          <p className="help-disclosure">Use Phone mapping to pair iPhones by QR code, choose POV or camera roles, and record movement. Choose Output to preview your composition, add video direction, and generate with Seedance. Live AI is optional.</p>
+          <p className="help-disclosure">Use Phone mapping to pair iPhones by QR code, choose POV or camera roles, and record movement. Open Output to add video direction and generate from a saved composition while you keep editing. Live AI is optional.</p>
         </>}
       </section>
     </div>}

@@ -64,27 +64,27 @@ test('mocked prompt → spawn → movement → actual guide capture → mocked S
   await page.getByRole('button', { name: 'Redo', exact: true }).click(); expect((await scene(page)).clips).toHaveLength(1);
   await page.screenshot({ path: 'test-results/ai-panel-desktop.png', fullPage: true });
   await openOutput(page);
-  const guide = page.getByLabel('Guide preview', { exact: true }); await expect(guide).toBeVisible({ timeout: 90000 });
-  await expect.poll(() => guide.evaluate((video: HTMLVideoElement) => video.readyState)).toBeGreaterThanOrEqual(2);
-  expect(await guide.evaluate((video: HTMLVideoElement) => video.videoWidth)).toBe(1280);
-  expect(await guide.evaluate((video: HTMLVideoElement) => video.videoHeight)).toBe(720);
-  expect(await guide.evaluate((video: HTMLVideoElement) => video.duration)).toBeCloseTo(5, 2);
+  await expect(page.locator('video')).toHaveCount(0);
   await page.getByRole('textbox', { name: 'Video instructions' }).fill('Natural oak, afternoon light');
-  await page.getByRole('button', { name: 'Generate with Seedance' }).click(); await expect(page.getByRole('link', { name: 'Download video', exact: true })).toBeVisible({ timeout: 20000 });
+  await page.getByRole('button', { name: /^Generate video/ }).click(); await expect(page.getByRole('link', { name: 'Download video', exact: true })).toBeVisible({ timeout: 20000 });
   const downloadPromise = page.waitForEvent('download'); await page.getByRole('link', { name: 'Download video', exact: true }).click(); const download = await downloadPromise;
   expect(download.suggestedFilename()).toMatch(/output-.*\.mp4/); await download.saveAs('test-results/mock-generated-video.mp4');
   const finished = await scene(page); expect(finished.generation.outputAssetId).toBeTruthy();
-  await page.getByRole('button', { name: 'Back to editor' }).click();
+  const guideAsset = await (await page.request.get(`/api/assets/${finished.generation.guideAssetId}`)).json();
+  expect(guideAsset.width).toBe(1280); expect(guideAsset.height).toBe(720); expect(guideAsset.duration).toBeCloseTo(5, 2);
+  await page.getByRole('button', { name: 'Close Output' }).click();
   await page.getByRole('button', { name: 'Undo', exact: true }).click(); expect((await scene(page)).generation).toEqual(finished.generation);
   await page.getByRole('button', { name: 'Redo', exact: true }).click(); expect((await scene(page)).generation).toEqual(finished.generation);
   await page.reload(); await openOutput(page); await expect(page.getByRole('link', { name: 'Download video', exact: true })).toBeVisible();
   expect((await scene(page)).objects[1].referenceAssetIds).toEqual(animated.objects[1].referenceAssetIds);
-  await page.getByRole('button', { name: 'Back to editor' }).click();
+  await page.getByRole('button', { name: 'Close Output' }).click();
   await page.evaluate(async () => { const path = '/src/core/store.ts'; (await import(path)).studio.duration(10); });
   await openOutput(page);
-  await expect(page.getByText('This request uses an earlier version', { exact: false })).toBeVisible();
-  await expect(page.locator('.output-summary')).toContainText('10s · 480p · 16:9');
-  await expect(page.locator('.output-preview-heading')).toContainText('5s · 480p · 16:9');
+  await expect(page.getByText('Generated from an earlier composition.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Video resolution' })).toHaveValue('480p');
+  const previousJob = await (await page.request.get(`/api/jobs/${finished.generation.jobId}`)).json();
+  expect(previousJob.duration).toBe(5);
+  await expect(page.locator('video')).toHaveCount(0);
   await page.screenshot({ path: 'test-results/video-panel-desktop.png', fullPage: true }); expect(errors).toEqual([]);
 });
 
@@ -102,13 +102,12 @@ test('invalid edited suggestions cannot mutate the scene and mobile AI is a bott
 
 test('a lost generation response survives reload without a second paid submission', async ({ page }) => {
   await ready(page); await openOutput(page);
-  await expect(page.getByText('Motion guide ready. Reused until your scene changes.')).toBeVisible({ timeout: 30000 });
   await page.getByRole('textbox', { name: 'Video instructions' }).fill('Lost-response recovery test');
 
   const submitted: string[] = [];
   await page.route('**/api/jobs', async route => { submitted.push(route.request().postDataJSON().id); await route.fetch(); await route.abort('failed'); });
-  await page.getByRole('button', { name: 'Generate with Seedance' }).click();
-  await expect.poll(() => submitted.length).toBe(1);
+  await page.getByRole('button', { name: /^Generate video/ }).click();
+  await expect.poll(() => submitted.length, { timeout: 30000 }).toBe(1);
   const id = (await scene(page)).generation.jobId; expect(id).toBe(submitted[0]);
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('take-one-scene-v1')!).generation.jobId)).toBe(id);
   await page.reload();
@@ -120,7 +119,6 @@ test('switching projects during submission keeps the request in the original sav
   await ready(page);
   await page.evaluate(async () => { const module = '/src/core/store.ts'; const { studio } = await import(module); studio.rename('Submission recovery'); });
   await openOutput(page);
-  await expect(page.getByText('Motion guide ready. Reused until your scene changes.')).toBeVisible({ timeout: 30000 });
   await page.getByRole('textbox', { name: 'Video instructions' }).fill('Project-switch recovery test');
   let release!: () => void; const held = new Promise<void>(resolve => { release = resolve; });
   const submitted: string[] = [];
@@ -128,8 +126,8 @@ test('switching projects during submission keeps the request in the original sav
     const response = await route.fetch(); submitted.push(route.request().postDataJSON().id);
     await held; await route.fulfill({ response });
   });
-  await page.getByRole('button', { name: 'Generate with Seedance' }).click();
-  await expect.poll(() => submitted.length).toBe(1);
+  await page.getByRole('button', { name: /^Generate video/ }).click();
+  await expect.poll(() => submitted.length, { timeout: 30000 }).toBe(1);
   const original = await scene(page);
   await page.evaluate(async () => { const storePath = '/src/core/store.ts', projectPath = '/src/core/project.ts'; const { studio } = await import(storePath), { makeProject } = await import(projectPath); studio.import(JSON.stringify(makeProject())); studio.persistNow(); });
   expect((await scene(page)).id).not.toBe(original.id);

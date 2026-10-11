@@ -23,6 +23,18 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return body as T;
 }
 const json = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+const projectSaves = new Map<string, Promise<Project>>();
+function saveProject(project: Project) {
+  // Serialize writes from generation, reference tools and normal saves so an
+  // older in-flight PUT cannot overwrite the scene saved before navigation.
+  const id = project.id, init = { ...json(project), method: 'PUT' };
+  const previous = projectSaves.get(id) ?? Promise.resolve();
+  const saving = previous.catch(() => {}).then(() => request<Project>(`/projects/${id}`, init));
+  projectSaves.set(id, saving);
+  const cleanup = () => { if (projectSaves.get(id) === saving) projectSaves.delete(id); };
+  void saving.then(cleanup, cleanup);
+  return saving;
+}
 export const api = {
   sets: () => request<SavedSet[]>('/sets'),
   saveSet: (name: string, project: Project) => request<SavedSet>('/sets', json({ name, project })),
@@ -38,7 +50,7 @@ export const api = {
   directorDecision: (proposal: DirectorProposal, decision: DirectorDecision, project: Project) => request<DirectorExecution>(`/director/proposals/${proposal.id}/decision`, json({ sessionId: proposal.sessionId, revision: proposal.revision, decision, project })),
   directorExecution: (id: string) => request<DirectorExecution>(`/director/executions/${id}`),
   upload: (blob: Blob, role: 'reference' | 'guide' | 'skybox' | 'texture', duration?: number) => request<Asset>(`/assets?role=${role}${duration ? `&duration=${duration}` : ''}`, { method: 'POST', headers: { 'Content-Type': role === 'skybox' ? 'application/octet-stream' : blob.type }, body: blob }),
-  saveProject: (project: Project) => request<Project>(`/projects/${project.id}`, { ...json(project), method: 'PUT' }),
+  saveProject,
   projects: () => request<ProjectSummary[]>('/projects'),
   project: (id: string) => request<Project>(`/projects/${id}`),
   deleteProject: (id: string) => request<void>(`/projects/${encodeURIComponent(id)}`, { method: 'DELETE' }),

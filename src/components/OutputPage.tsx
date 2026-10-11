@@ -1,218 +1,143 @@
-import { DEFAULT_VIDEO_MODEL, DEFAULT_VIDEO_RESOLUTION, VIDEO_MODELS, estimateVideoCost, formatVideoCost, videoDurationValid, videoModel, type VideoModelId, type VideoResolution } from '../core/videoModels';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Download, Play, RotateCw, X } from 'lucide-react';
-import { api, ApiError, assetUrl, type Capabilities, type Job } from '../core/api';
+import { createPortal } from 'react-dom';
+import { Download, ExternalLink, RotateCw, Trash2, Upload, X } from 'lucide-react';
+import { DEFAULT_VIDEO_MODEL, DEFAULT_VIDEO_RESOLUTION, VIDEO_MODELS, estimateVideoCost, formatVideoCost, videoDurationValid, videoModel, type VideoModelId, type VideoResolution } from '../core/videoModels';
+import { api, assetUrl, type Capabilities } from '../core/api';
 import { studio, useStudio } from '../core/store';
-import { uid, type Project } from '../core/project';
+import type { Generation, Project } from '../core/project';
 import { sceneSignature, videoReferences } from '../core/proposals';
-import { exportGuide, guideViewSignature } from '../scene/guideExport';
+import { guideViewSignature } from '../scene/guideExport';
 import { phoneMappings } from '../scene/phoneCamera';
-import OutputImages from './OutputImages';
-import ServiceIcon from './ServiceIcon';
-import OutputPromptField from './OutputPromptField';
-import ProgressStatus from './ProgressStatus';
-import VideoTiming from './VideoTiming';
+import { canRetryOutput, initializeOutputSession, outputPending, retryOutputSubmission, startOutput, useOutputSession, watchOutputProject } from '../core/outputSession';
 import { excludeVideoReference } from '../core/outputImages';
+import OutputImages from './OutputImages';
+import OutputPromptField from './OutputPromptField';
+import OutputProgress from './OutputProgress';
+import ProgressStatus from './ProgressStatus';
 import './output.css';
 
-const labels: Record<Job['status'], string> = { preparing: 'Uploading guide and references…', queued: 'Queued with provider…', running: 'Generating your video…', completed: 'Video ready', failed: 'Generation failed' };
-export default function OutputPage({ onBack }: { onBack: () => void }) {
-  const s = useStudio(), generation = s.project.generation;
-  const [prompt, setPrompt] = useState(generation?.instructions ?? ''), [error, setError] = useState(''), [busy, setBusy] = useState(false);
-  const [ready, setReady] = useState(false), [job, setJob] = useState<Job | null>(null);
-  const [guideDuration, setGuideDuration] = useState<number | null>(null);
-  const [missingJob, setMissingJob] = useState(false);
-  const [refreshVersion, setRefreshVersion] = useState(0);
-  const [capabilities, setCapabilities] = useState<Capabilities | null>(null), [connectionError, setConnectionError] = useState('');
-  const [connectionVersion, setConnectionVersion] = useState(0);
-  const [imageBusy, setImageBusy] = useState(!!generation?.imageRequest);
-  const [promptBusy, setPromptBusy] = useState(false);
-  const [previewMode, setPreviewMode] = useState<'video' | 'baseline' | 'motion'>('video');
-  const heading = useRef<HTMLHeadingElement>(null);
-  const mounted = useRef(true), capturing = useRef(false), submitting = useRef(false), attemptedGuide = useRef('');
-  const latestPrompt = useRef(prompt); latestPrompt.current = prompt;
-  const jobId = generation?.jobId;
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  useEffect(() => { setReady(false); setGuideDuration(null); }, [generation?.guideAssetId]);
-  useEffect(() => { heading.current?.focus(); }, []);
+interface Draft { prompt: string; model: VideoModelId; resolution: VideoResolution; uploaded: string[]; references: string[]; excluded: string[] }
+const draftKey = (id: string) => `immersift-output-draft-${id}`;
+function readDraft(project: Project): Draft {
+  let saved: Partial<Draft> = {};
+  try { saved = JSON.parse(localStorage.getItem(draftKey(project.id)) ?? '{}'); } catch { /* Use the saved project defaults. */ }
+  const generation = project.generation;
+  return { prompt: generation?.instructions ?? saved.prompt ?? '', model: generation?.videoModel ?? saved.model ?? DEFAULT_VIDEO_MODEL,
+    resolution: generation?.videoResolution ?? saved.resolution ?? DEFAULT_VIDEO_RESOLUTION,
+    uploaded: generation?.uploadedImageAssetIds ?? saved.uploaded ?? [], references: generation?.referenceAssetIds ?? saved.references ?? [], excluded: generation?.excludedReferenceAssetIds ?? saved.excluded ?? [] };
+}
+function saveDraft(id: string, draft: Draft) { try { localStorage.setItem(draftKey(id), JSON.stringify(draft)); } catch { /* Settings remain available in this editor session. */ } }
+
+export default function OutputPage({ open, onClose, onOpen, floatingHost }: { open: boolean; onClose: () => void; onOpen: () => void; floatingHost: HTMLElement | null }) {
+  const s = useStudio(), generation = s.project.generation, session = useOutputSession();
+  const [draft, setDraft] = useState(() => readDraft(s.project));
+  const [capabilities, setCapabilities] = useState<Capabilities | null>(null), [connectionError, setConnectionError] = useState(''), [connectionVersion, setConnectionVersion] = useState(0);
+  const [imageBusy, setImageBusy] = useState(!!generation?.imageRequest), [promptBusy, setPromptBusy] = useState(false), [uploading, setUploading] = useState(false), [error, setError] = useState('');
+  const [baselineOpen, setBaselineOpen] = useState(false);
+  const uploadInput = useRef<HTMLInputElement>(null), heading = useRef<HTMLHeadingElement>(null);
+  const draftProject = useRef(s.project.id); draftProject.current = s.project.id;
+  useEffect(() => { initializeOutputSession(); }, []);
+  useEffect(() => { setDraft(readDraft(s.project)); setError(''); setImageBusy(!!s.project.generation?.imageRequest); setPromptBusy(false); setBaselineOpen(false); watchOutputProject(s.project); }, [s.project.id]);
+  useEffect(() => { watchOutputProject(s.project); }, [s.project.generation?.jobId]);
+  useEffect(() => { if (open) heading.current?.focus(); }, [open]);
   useEffect(() => {
-    let active = true;
-    setCapabilities(null); setConnectionError('');
+    let active = true; setCapabilities(null); setConnectionError('');
     api.capabilities().then(value => { if (active) setCapabilities(value); }).catch(cause => { if (active) setConnectionError((cause as Error).message); });
     return () => { active = false; };
   }, [connectionVersion]);
-  useEffect(() => {
-    setJob(null); setMissingJob(false); if (!jobId) return;
-    let active = true, timer: ReturnType<typeof setTimeout>;
-    async function poll() {
-      try {
-        const result = await api.job(jobId!); if (!active) return; setJob(result); setMissingJob(false);
-        if (result.status === 'completed' && result.outputAssetId) {
-          setError('');
-          const current = studio.get();
-          if (current.project.generation?.jobId === result.id && current.project.generation.outputAssetId !== result.outputAssetId) {
-            studio.generation({ ...current.project.generation, outputAssetId: result.outputAssetId });
-            await api.saveProject(studio.get().project).catch(e => { if (active) setError(`Video is saved, but the project could not be updated: ${e.message}`); });
-          }
-        }
-        if (!['completed', 'failed'].includes(result.status)) timer = setTimeout(poll, 3000);
-      } catch (err) { if (active) { setMissingJob(err instanceof ApiError && err.status === 404); if (!(err instanceof ApiError && err.status === 404)) setError((err as Error).message); timer = setTimeout(poll, 5000); } }
-    }
-    void poll(); return () => { active = false; clearTimeout(timer); };
-  }, [jobId, refreshVersion]);
-  const signature = useMemo(() => sceneSignature(s.project), [s.project]);
-  const viewSignature = guideViewSignature(), captureSignature = `${signature}/${viewSignature ?? ''}`;
-  const stale = generation && (generation.sourceSignature !== signature || viewSignature !== undefined && generation.guideViewSignature !== viewSignature);
-  const pending = !!jobId && (!job || !['completed', 'failed'].includes(job.status));
-  const references = videoReferences(s.project);
-  async function capture() {
-    if (capturing.current) return;
-    capturing.current = true; setBusy(true); setError(''); setReady(false);
-    const projectId = studio.get().project.id, previousJob = studio.get().project.generation?.jobId;
-    try {
-      const { blob, project, viewSignature } = await exportGuide();
-      if (!mounted.current || studio.get().project.id !== projectId || studio.get().project.generation?.jobId !== previousJob) return;
-      if (sceneSignature(studio.get().project) !== sceneSignature(project)) throw new Error('The scene changed during export. Return to Output to prepare a new guide.');
-      const asset = await api.upload(blob, 'guide', project.duration);
-      if (!mounted.current || studio.get().project.id !== projectId || studio.get().project.generation?.jobId !== previousJob) return;
-      if (sceneSignature(studio.get().project) !== sceneSignature(project)) throw new Error('The scene changed during export. Export a new guide.');
-      const previous = studio.get().project.generation;
-      const { baselineAssetId, ...retained } = previous ?? {};
-      studio.generation({ ...retained, ...(baselineAssetId && previous?.imageSources?.[baselineAssetId] === asset.id ? { baselineAssetId } : {}), guideAssetId: asset.id, sourceSignature: sceneSignature(project), guideViewSignature: viewSignature, instructions: latestPrompt.current, videoModel: previous?.videoModel ?? DEFAULT_VIDEO_MODEL, videoResolution: previous?.videoResolution ?? DEFAULT_VIDEO_RESOLUTION });
-      await api.saveProject(studio.get().project);
-    } catch (err) { if (mounted.current) setError((err as Error).message); }
-    finally { capturing.current = false; if (mounted.current) setBusy(false); }
-  }
-  useEffect(() => {
-    if (generation && !stale || jobId || generation?.outputAssetId || s.phoneControl || !capabilities?.videoExport || !s.project.objects.some(object => !object.hidden) || attemptedGuide.current === captureSignature) return;
-    attemptedGuide.current = captureSignature;
-    void capture();
-  }, [captureSignature, generation?.guideAssetId, jobId, generation?.outputAssetId, s.phoneControl, capabilities?.videoExport]);
-  async function submit(project: Project, id: string, instructions: string) {
-    if (submitting.current) return;
-    submitting.current = true;
-    setBusy(true); setError('');
-    try {
-      // Keep the request reachable from Saved projects even if this panel closes or
-      // another project becomes current before the provider responds.
-      await api.saveProject(project);
-      const result = await api.generate(project, instructions, id);
-      if (studio.get().project.id === project.id && studio.get().project.generation?.jobId === result.id) {
-        if (mounted.current) { setMissingJob(false); setRefreshVersion(version => version + 1); }
-      }
-    } catch (err) {
-      // A structured rejection before job creation is definitive. Network loss is ambiguous:
-      // keep the persisted ID so reload/status checks and explicit retries cannot duplicate it.
-      if (err instanceof ApiError && (err.status >= 400 && err.status < 500 && err.status !== 409 || ['FAL_NOT_CONFIGURED', 'GEMINI_NOT_CONFIGURED'].includes(err.code))) {
-        const current = studio.get().project;
-        if (current.generation?.jobId === id) { const { jobId: _jobId, ...retained } = current.generation; studio.generation(retained); }
-      }
-      if (mounted.current) setError((err as Error).message);
-    }
-    finally { submitting.current = false; if (mounted.current) setBusy(false); }
-  }
-  async function generate() {
-    if (submitting.current || pending || !canGenerate) return;
-    const project = studio.get().project;
-    if (!project.generation || !ready || project.generation.sourceSignature !== sceneSignature(project)) { setError('Wait for the current motion guide to finish preparing.'); return; }
-    const id = uid();
-    setJob(null); setPreviewMode('video');
-    studio.generation({ ...project.generation, jobId: id, instructions: prompt, videoModel: selectedModel.id, videoResolution: resolution });
-    await submit(studio.get().project, id, prompt);
-  }
-  const output = job?.outputAssetId ?? generation?.outputAssetId;
-  const baseline = generation?.baselineAssetId;
-  const staleBaseline = !!baseline && generation?.imageSources?.[baseline] !== generation?.guideAssetId;
-  const showOutput = !!output && previewMode === 'video';
-  const showBaseline = !!baseline && (previewMode === 'baseline' || !output && previewMode === 'video');
-  const currentGuide = !!generation && !stale && ready;
-  const selectedModel = videoModel(pending ? job?.videoModel ?? generation?.videoModel : generation?.videoModel ?? job?.videoModel);
-  const retiredModel = !!job?.videoModel && !VIDEO_MODELS.some(model => model.id === job.videoModel);
-  const resolution = (pending ? job?.resolution ?? generation?.videoResolution : generation?.videoResolution ?? job?.resolution) ?? '720p';
-  const videoConfigured = capabilities?.fal;
-  const validDuration = videoDurationValid(selectedModel.id, s.project.duration);
-  const canGenerate = currentGuide && !!prompt.trim() && !imageBusy && !promptBusy && !staleBaseline && validDuration && references.length <= selectedModel.maxReferences && videoConfigured;
-  const hasRequest = !!(jobId || output);
-  const nextEstimate = estimateVideoCost(selectedModel.id, resolution, s.project.duration, guideDuration ?? s.project.duration);
-  const estimate = pending ? job?.costEstimate ?? null : nextEstimate;
-  const costLabel = estimate ? `~${formatVideoCost(estimate)}` : pending ? 'Checking…' : 'Unavailable';
-  function modelOptionLabel(model: typeof VIDEO_MODELS[number]) {
-    const label = `${model.name} — ${model.label}`;
-    const quote = estimateVideoCost(model.id, resolution, s.project.duration, guideDuration ?? s.project.duration);
-    return `${label} · ${quote ? `~${formatVideoCost(quote)}` : `${model.minDuration}–${model.maxDuration}s only`}`;
-  }
-  const previewDuration = generation ? guideDuration : s.project.duration;
-  const previewMetadata = showBaseline ? '16:9' : showOutput ? job?.status === 'completed' && job.outputAssetId === output ? `${job.duration}s · ${job.resolution} · 16:9` : 'Saved video · 16:9' : `${previewDuration === null ? '—' : Math.round(previewDuration * 100) / 100}s · 720p · 16:9`;
-  function updateDirection(value: string) {
-    setPrompt(value);
+  const signature = useMemo(() => sceneSignature(s.project), [s.project]), viewSignature = guideViewSignature();
+  const stale = !!generation && (generation.sourceSignature !== signature || viewSignature !== undefined && generation.guideViewSignature !== viewSignature);
+  const currentGuide = !!generation && !stale;
+  const active = outputPending(session), sameProject = session?.project.id === s.project.id;
+  const locked = active || uploading || imageBusy || promptBusy;
+  const selectedModel = videoModel(active && sameProject ? session?.job?.videoModel ?? session?.project.generation?.videoModel ?? draft.model : draft.model);
+  const resolution = active && sameProject ? session?.job?.resolution ?? session?.project.generation?.videoResolution ?? draft.resolution : draft.resolution;
+  const references = generation ? videoReferences(s.project) : [...new Set([...s.project.objects.filter(object => !object.hidden).flatMap(object => object.referenceAssetIds).filter(id => !draft.excluded.includes(id)), ...draft.references])];
+  const validDuration = videoDurationValid(selectedModel.id, s.project.duration), visibleObjects = s.project.objects.some(object => !object.hidden);
+  const canGenerate = !locked && !!draft.prompt.trim() && validDuration && references.length <= selectedModel.maxReferences && !!capabilities?.fal && !!capabilities.videoExport && visibleObjects && !s.phoneControl;
+  const output = sameProject && session?.job?.outputAssetId || generation?.outputAssetId;
+  const previousOutput = sameProject && session?.project.generation?.outputAssetId || output;
+  const resultGeneration = sameProject && session?.project.generation?.outputAssetId === previousOutput ? session.project.generation : generation;
+  const resultGuide = resultGeneration?.outputGuideAssetId ?? resultGeneration?.guideAssetId;
+  const earlierResult = stale || !!resultGuide && resultGuide !== generation?.guideAssetId || sameProject && session?.project.generation?.sourceSignature !== signature;
+  const nextEstimate = estimateVideoCost(selectedModel.id, resolution, s.project.duration, s.project.duration);
+  const activeEstimate = sameProject && active ? session?.job?.costEstimate ?? estimateVideoCost(selectedModel.id, resolution, session!.project.duration, session!.project.duration) : undefined;
+  const estimate = activeEstimate ?? nextEstimate, hasRequest = !!(generation?.jobId || previousOutput);
+  const historicalJob = [session?.job, session?.previousJob].find(job => !!job && (job.id === generation?.jobId || !!previousOutput && job.outputAssetId === previousOutput));
+  const previousEstimate = historicalJob?.costEstimate;
+  const retiredModel = sameProject && !!historicalJob?.videoModel && !VIDEO_MODELS.some(model => model.id === historicalJob.videoModel);
+
+  function updateDraft(value: Partial<Draft>) {
+    const next = { ...draft, ...value }; setDraft(next); saveDraft(s.project.id, next);
     const current = studio.get().project.generation;
-    if (current) studio.generation({ ...current, instructions: value, imagePrompt: value });
+    if (current) studio.generation({ ...current, instructions: next.prompt, imagePrompt: next.prompt, videoModel: next.model, videoResolution: next.resolution });
   }
-  return <div className="output-shell">
-    <header className="output-header"><div className="brand"><span>immersift</span></div><button className="button secondary" disabled={busy || s.exporting} onClick={onBack}><ArrowLeft size={15} />Back to editor</button></header>
-    <main className="output-main" aria-label="Output workflow">
-      <h1 className="sr-only" tabIndex={-1} ref={heading}>Output</h1>
-      <div className="output-layout">
-        <div className="output-video-column">
-          <section className="output-preview" aria-label="Composition preview">
-            <div className="output-preview-heading"><span>{showOutput ? pending ? 'Your previous video' : 'Your generated video' : showBaseline ? 'Your visual baseline' : 'Your composition'}</span><span>{previewMetadata}</span></div>
-            {(output || baseline) && <div className="output-preview-tabs" aria-label="Preview source">
-              {output && <button aria-pressed={showOutput} onClick={() => setPreviewMode('video')}>Generated video</button>}
-              <button aria-pressed={!showOutput && !showBaseline} onClick={() => setPreviewMode('motion')}>Motion guide</button>
-              {baseline && <button aria-pressed={showBaseline} onClick={() => setPreviewMode('baseline')}>Visual baseline</button>}
-            </div>}
-            {showBaseline && <img className="output-baseline-preview" src={assetUrl(baseline!)} alt="Selected video baseline" />}
-            {generation ? <video hidden={showBaseline || showOutput} key={generation.guideAssetId} aria-label="Guide preview" src={assetUrl(generation.guideAssetId)} controls playsInline preload="auto" onLoadedData={e => { setReady(true); setGuideDuration(e.currentTarget.duration); }} onError={() => { setReady(false); setError('Motion guide unavailable. Check the connection and retry preparation.'); }} /> : <div className="output-preview-empty"><span className="output-preview-icon"><Play size={26} strokeWidth={1.3} /></span><strong>Composition preview</strong><p>Your motion guide is prepared automatically.</p></div>}
-            {showOutput && <video key={output} aria-label="Generated video" src={assetUrl(output)} controls playsInline />}
-          </section>
-          <section className="output-generation" aria-label="Video generation">
-            <div className="output-section-title"><h2>{pending ? 'Generating video' : output ? 'Make another version' : 'Generate video'}</h2><p className="output-summary">{s.project.duration}s · {resolution} · 16:9 · Audio off · {references.length} {references.length === 1 ? 'image' : 'images'}</p></div>
-            <div className="output-model-fields">
-              <label className="field-label">Video model<select aria-label="Video model" value={selectedModel.id} disabled={busy || pending || !generation} onChange={e => { if (generation) studio.generation({ ...generation, videoModel: e.target.value as VideoModelId }); }}>{VIDEO_MODELS.map(model => <option key={model.id} value={model.id}>{modelOptionLabel(model)}</option>)}</select></label>
-              <label className="field-label">Resolution<select aria-label="Video resolution" value={resolution} disabled={busy || pending || !generation} onChange={e => { if (generation) studio.generation({ ...generation, videoResolution: e.target.value as VideoResolution }); }}><option value="480p">480p · Faster drafts</option><option value="720p">720p · More detail</option></select></label>
-            </div>
-            <section className="output-cost" aria-label="Estimated video cost">
-              <div aria-live="polite"><span>{pending ? 'Estimate at submission' : 'Next video estimate'}</span><strong>{costLabel}</strong></div>
-              <details><summary>Cost details{hasRequest ? ' & previous request' : ''}</summary>
-                <p>{selectedModel.description} Queue times vary.</p>
-                {estimate && <p>${estimate.outputUsd.toFixed(2)} output + ${estimate.guideUsd.toFixed(2)} motion guide. {pending && retiredModel ? 'Pricing' : <a href={`https://fal.ai/models/${selectedModel.model}`} target="_blank" rel="noreferrer">Pricing</a>} checked {estimate.pricingCheckedAt}.</p>}
-                <p>Approximate video charge; image generation is separate. Final fal billing may vary.</p>
-                {hasRequest && <p>Previous request estimate: {job?.costEstimate ? `~${formatVideoCost(job.costEstimate)} · checked ${job.costEstimate.pricingCheckedAt}` : jobId && !job && !missingJob ? 'Checking…' : 'Not recorded'}.</p>}
-                {retiredModel && <p>This saved request used a removed model. New requests will use {selectedModel.name}.</p>}
-              </details>
-            </section>
-            <div className="output-video-actions">
-              <button className="button primary" disabled={busy || pending || !canGenerate} onClick={() => void generate()}>{output ? <RotateCw size={15} /> : <ServiceIcon service="fal" />}{output ? 'Regenerate video' : `Generate with ${selectedModel.name}`}{!pending && nextEstimate && ` · ~${formatVideoCost(nextEstimate)}`}</button>
-              {output && <a className="button secondary download-link" href={assetUrl(output, true)} download><Download size={15} />Download video</a>}
-            </div>
-            {output && !stale && <p className="output-note">Uses your latest direction and references. Your previous video stays available until the new one is ready.</p>}
-            {currentGuide && !output && <p className="output-note" role="status">Motion guide ready. Reused until your scene changes.</p>}
-            {busy && !pending && <div className="output-progress"><ProgressStatus label={s.exporting ? `Preparing motion guide: ${s.time.toFixed(1)} / ${s.project.duration} seconds. Keep this tab visible.` : 'Preparing your motion guide…'} /><progress max={s.project.duration} value={s.exporting ? s.time : s.project.duration} /></div>}
-            {stale && hasRequest && <div className="output-attention output-guide-update"><p>This request uses an earlier version of your composition.</p><button className="button secondary" disabled={busy || pending || imageBusy || promptBusy || s.phoneControl} onClick={() => void capture()}><RotateCw size={14} />Update motion guide</button></div>}
-            {!busy && error && !pending && (!stale || !hasRequest) && <button className="text-link" onClick={() => void capture()}>Retry preparation</button>}
-            {!pending && !canGenerate && !(stale && hasRequest) && <p className="output-note">{stale ? 'Update the motion guide before generating.' : !ready ? 'Waiting for the motion guide to load.' : imageBusy ? 'Reference images are still being prepared.' : promptBusy ? 'Waiting for direction optimization.' : !prompt.trim() ? 'Enter a direction to generate.' : null}</p>}
-            {!validDuration && <p className="inline-error">{selectedModel.name} needs a whole duration of {selectedModel.minDuration}–{selectedModel.maxDuration} seconds. Adjust the timeline or choose another model.</p>}
-            {s.phoneControl && <div className="output-attention"><p>Finish phone control to use your saved camera motion.</p><button className="button secondary" onClick={phoneMappings.stopAll}>Stop phone control</button></div>}
-            {!s.project.objects.some(o => !o.hidden) && <p className="inline-error">Add a visible object in the editor to prepare your motion guide.</p>}
-            {capabilities && !capabilities.videoExport && <p className="inline-error">Video export is unavailable on the server. Install the video encoder and restart the server.</p>}
-            {capabilities && !videoConfigured && <p className="inline-error">Set FAL_KEY on the server, then restart it.</p>}
-            {pending && !job && <section className="job-status"><ProgressStatus key={jobId} label={missingJob ? 'Submission not confirmed' : 'Checking saved request…'} />{missingJob && <><p>The server has no record of this request yet. Retry with the saved ID to avoid creating a duplicate.</p><button className="button secondary" disabled={busy || !!stale || !generation?.instructions} onClick={() => submit(s.project, jobId!, generation!.instructions!)}>Retry same request</button>{stale && <p>Undo scene changes to retry this guide. Status checks will continue.</p>}</>}</section>}
-            {job && <section className="job-status" aria-label="Generation status">{pending ? <ProgressStatus key={job.id} label={job.providerCompletedAt ? 'Downloading and saving your video�' : labels[job.status]} startedAt={job.createdAt} /> : <strong role="status">{labels[job.status]}</strong>}<small>Request {job.id.slice(0, 8)}</small><VideoTiming job={job} />{job.error && <p className="inline-error">{job.error}</p>}</section>}
-            <p className="output-note">For quicker drafts, choose Fast at 480p and a shorter clip. Reuse the motion guide and keep only the references you need. Provider queue times vary.</p>
-            {pending && <p className="output-note">You can return to the editor. Your saved request will still be here when you come back.</p>}
-            {error && <p role="alert" className="inline-error">{error}</p>}
-            {connectionError ? <div className="output-attention" role="alert"><p>{connectionError}</p><button className="button secondary" onClick={() => setConnectionVersion(value => value + 1)}>Retry connection</button></div> : !capabilities && <ProgressStatus label="Checking output connection…" />}
-          </section>
-        </div>
-        <section className="output-direction-panel" aria-label="Direction and references">
-          <OutputImages configured={!!capabilities?.gemini} disabled={busy || pending || !!stale || promptBusy} prompt={prompt} onBusyChange={setImageBusy}>
-            <OutputPromptField target="video" title={<h2>Direction</h2>} value={prompt} onChange={updateDirection} configured={!!capabilities?.gemini} disabled={pending} optimizeDisabled={!currentGuide || busy} onBusyChange={setPromptBusy} />
-          </OutputImages>
-          <div className="output-references"><h3>Video references <span>{references.length} / 9</span></h3>{references.length > 0 ? <div className="reference-strip">{references.map((id, i) => <div key={id}><img src={assetUrl(id)} alt={`Video reference ${i + 1}`} /><button aria-label={`Remove video reference ${i + 1}`} disabled={busy || pending || imageBusy} onClick={() => { const next = excludeVideoReference(studio.get().project, id); if (next) { studio.generation(next); void api.saveProject(studio.get().project).catch(cause => setError(cause.message)); } }}><X size={13} /></button></div>)}</div> : <p className="output-note">Optional. Choose a frame pair or upload appearance references.</p>}</div>
-          {references.length > selectedModel.maxReferences && <p className="inline-error">Remove reference images to use {selectedModel.maxReferences} or fewer.</p>}
-          {staleBaseline && <p className="inline-error">Choose a baseline from the current preview before generating.</p>}
-        </section>
-      </div>
-    </main>
-  </div>;
+  function settings(): Partial<Generation> {
+    return { instructions: draft.prompt, imagePrompt: draft.prompt, videoModel: selectedModel.id, videoResolution: resolution,
+      ...(!generation ? { imageAssetIds: draft.uploaded, uploadedImageAssetIds: draft.uploaded, referenceAssetIds: draft.references, excludedReferenceAssetIds: draft.excluded } : {}) };
+  }
+  async function prepare() { setError(''); await startOutput(studio.get().project, 'prepare', settings()); }
+  async function generate() { if (!canGenerate) return; setError(''); await startOutput(studio.get().project, 'generate', settings()); }
+  async function upload(files: FileList | null) {
+    if (!files?.length || locked) return;
+    const projectId = s.project.id; let next = draft; setUploading(true); setError('');
+    try {
+      for (const file of Array.from(files)) {
+        if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 30_000_000) throw new Error('Use PNG, JPEG or WebP images under 30 MB.');
+        const asset = await api.upload(file, 'reference'), slots = references.length + next.references.filter(id => !draft.references.includes(id)).length;
+        next = { ...next, uploaded: [...new Set([...next.uploaded, asset.id])], references: slots < 9 ? [...new Set([...next.references, asset.id])] : next.references };
+        saveDraft(projectId, next); if (draftProject.current === projectId) setDraft(next);
+      }
+    } catch (cause) { if (draftProject.current === projectId) setError((cause as Error).message); } finally { setUploading(false); }
+  }
+  function removeReference(id: string) {
+    if (generation) {
+      const next = excludeVideoReference(studio.get().project, id);
+      if (next) { studio.generation(next); void api.saveProject(studio.get().project).catch(cause => setError(cause.message)); }
+    } else updateDraft({ references: draft.references.filter(value => value !== id), excluded: [...new Set([...draft.excluded, id])] });
+  }
+  function toggleDraftReference(id: string) {
+    if (references.includes(id)) removeReference(id);
+    else if (references.length < 9) updateDraft({ references: [...new Set([...draft.references, id])], excluded: draft.excluded.filter(value => value !== id) });
+  }
+  function removeDraftUpload(id: string) {
+    updateDraft({ uploaded: draft.uploaded.filter(value => value !== id), references: draft.references.filter(value => value !== id), excluded: [...new Set([...draft.excluded, id])] });
+  }
+  const baselineDisabled = active || uploading || promptBusy;
+  const baselineControls = <><p className="output-note">Prepare the saved composition to optimize direction or create reference images.</p><button className="button secondary" disabled={locked || !visibleObjects || !capabilities?.videoExport || s.phoneControl} onClick={() => void prepare()}><RotateCw size={14} />{stale ? 'Update motion guide' : 'Prepare motion guide'}</button>{currentGuide && <p className="output-note" role="status">Motion guide ready. Reused until your scene changes.</p>}{sameProject && session?.stage === 'failed' && session.mode === 'prepare' && <button className="text-link" disabled={locked} onClick={() => void prepare()}>Retry preparation</button>}</>;
+  const promptField = <OutputPromptField target="video" title={<h3>Direction</h3>} value={draft.prompt} onChange={value => updateDraft({ prompt: value })} configured={!!capabilities?.gemini} disabled={active || uploading} optimizeDisabled={!currentGuide} onBusyChange={setPromptBusy} />;
+  const panel = open && <aside className="output-sidebar" aria-label="Output workflow">
+    <header className="output-sidebar-heading"><h2 ref={heading} tabIndex={-1}>Output</h2><button className="icon-button" aria-label="Close Output" title="Close Output" onClick={onClose}><X size={18} /></button></header>
+    <div className="output-sidebar-scroll">
+      <section className="output-direction-panel" aria-label="Direction and references">
+        {generation ? <OutputImages configured={!!capabilities?.gemini} disabled={baselineDisabled} guideStale={stale} prompt={draft.prompt} onBusyChange={setImageBusy} baselineControls={baselineControls} baselineOpen={baselineOpen} onBaselineToggle={setBaselineOpen}>{promptField}</OutputImages> : <>
+          <section className="output-uploads" aria-label="Uploaded references"><div className="output-section-title"><h3>Reference images</h3></div><div className="output-upload-actions"><input ref={uploadInput} className="sr-only" type="file" accept="image/png,image/jpeg,image/webp" multiple aria-label="Upload reference images" disabled={locked} onChange={event => { void upload(event.target.files); event.target.value = ''; }} /><button className="button secondary" disabled={locked} onClick={() => uploadInput.current?.click()}><Upload size={14} />Upload images</button></div>{draft.uploaded.length > 0 && <div className="output-draft-uploads">{draft.uploaded.map((id, index) => <figure key={id}><a href={assetUrl(id)} target="_blank" rel="noreferrer"><img src={assetUrl(id)} alt={`Uploaded reference ${index + 1}`} /></a><figcaption><label><input type="checkbox" aria-label={`Use uploaded reference ${index + 1} for video`} checked={references.includes(id)} disabled={locked || !references.includes(id) && references.length >= 9} onChange={() => toggleDraftReference(id)} />Use for video</label><button aria-label={`Remove uploaded reference ${index + 1}`} title="Remove reference" disabled={locked} onClick={() => removeDraftUpload(id)}><Trash2 size={14} /></button></figcaption></figure>)}</div>}{uploading && <ProgressStatus label="Uploading reference images…" />}</section>
+          {promptField}
+        </>}
+        <div className="output-references"><h3>Video references <span>{references.length} / 9</span></h3>{references.length > 0 ? <div className="reference-strip">{references.map((id, index) => <div key={id}><img src={assetUrl(id)} alt={`Video reference ${index + 1}`} /><button aria-label={`Remove video reference ${index + 1}`} disabled={locked} onClick={() => removeReference(id)}><X size={13} /></button></div>)}</div> : <p className="output-note">Optional appearance references or a matched frame pair.</p>}</div>
+        {!generation && <details className="output-baseline-disclosure" open={baselineOpen} onToggle={event => setBaselineOpen(event.currentTarget.open)}><summary>Visual baseline <span>Optional</span></summary>{baselineControls}</details>}
+      </section>
+      <section className="output-generation" aria-label="Video generation">
+        <div className="output-section-title"><h3>Generate video</h3><p className="output-summary">{s.project.duration}s · 16:9 · Audio off</p></div>
+        <div className="output-model-fields"><label className="field-label">Video model<select aria-label="Video model" value={selectedModel.id} disabled={locked} onChange={event => updateDraft({ model: event.target.value as VideoModelId })}>{VIDEO_MODELS.map(model => { const quote = estimateVideoCost(model.id, resolution, s.project.duration, s.project.duration); return <option key={model.id} value={model.id}>{model.name} · {model.label} · {quote ? `~${formatVideoCost(quote)}` : `${model.minDuration}–${model.maxDuration}s`}</option>; })}</select></label><label className="field-label">Resolution<select aria-label="Video resolution" value={resolution} disabled={locked} onChange={event => updateDraft({ resolution: event.target.value as VideoResolution })}><option value="480p">480p · Faster drafts</option><option value="720p">720p · More detail</option></select></label></div>
+        <section className="output-cost" aria-label="Estimated video cost"><div><span>{sameProject && active ? 'Estimate at submission' : 'Next video estimate'}</span><strong>{estimate ? `~${formatVideoCost(estimate)}` : 'Unavailable'}</strong></div><details><summary>Cost details{hasRequest ? ' & previous request' : ''}</summary><p>{selectedModel.description} Queue times vary.</p>{estimate && <p>${estimate.outputUsd.toFixed(2)} output + ${estimate.guideUsd.toFixed(2)} motion guide. {active && retiredModel ? 'Pricing' : <a href={`https://fal.ai/models/${selectedModel.model}`} target="_blank" rel="noreferrer">Pricing</a>} checked {estimate.pricingCheckedAt}.</p>}<p>Approximate USD video charge; image generation is separate.</p>{hasRequest && <p>Previous request estimate: {previousEstimate ? `~${formatVideoCost(previousEstimate)} · checked ${previousEstimate.pricingCheckedAt}` : 'Not recorded'}.</p>}{retiredModel && <p>This saved request used a removed model. New requests will use {videoModel(draft.model).name}.</p>}</details></section>
+        <div className="output-video-actions"><button className="button primary" disabled={!canGenerate} onClick={() => void generate()}>{previousOutput && <RotateCw size={14} />}{previousOutput ? 'Regenerate video' : 'Generate video'}{nextEstimate && ` · ~${formatVideoCost(nextEstimate)}`}</button></div>
+        <p className="output-note">Uses the composition saved when you click Generate. Keep editing while it renders.</p>
+        {session && <>{!sameProject && <p className="output-note">{session.project.name}</p>}<OutputProgress session={session} /></>}
+        {sameProject && canRetryOutput(session) && <button className="button secondary" onClick={() => void retryOutputSubmission()}>Retry same request</button>}
+        {sameProject && session?.missing && !canRetryOutput(session) && <p className="output-note">The saved request is being checked. Its original composition is unavailable, so a changed scene cannot be submitted under this ID.</p>}
+        {active && !sameProject && <p className="output-note">A saved composition is still generating. Its progress remains available in the editor.</p>}
+        {!validDuration && <p className="inline-error">{selectedModel.name} needs a whole duration of {selectedModel.minDuration}–{selectedModel.maxDuration} seconds. Adjust the timeline or choose another model.</p>}
+        {references.length > selectedModel.maxReferences && <p className="inline-error">Choose {selectedModel.maxReferences} or fewer video references.</p>}
+        {!visibleObjects && <p className="output-note">Add a visible object to your scene before generating.</p>}
+        {s.phoneControl && <div className="output-attention"><p>Finish phone control to use your saved camera motion.</p><button className="button secondary" onClick={phoneMappings.stopAll}>Stop phone control</button></div>}
+        {capabilities && !capabilities.videoExport && <p className="inline-error">Video export is unavailable on the server.</p>}
+        {capabilities && !capabilities.fal && <p className="inline-error">Connect fal on the server to generate video.</p>}
+        {error && <p className="inline-error" role="alert">{error}</p>}
+        {connectionError ? <div className="output-attention" role="alert"><p>{connectionError}</p><button className="button secondary" onClick={() => setConnectionVersion(value => value + 1)}>Retry connection</button></div> : !capabilities && <ProgressStatus label="Checking output connection…" />}
+      </section>
+      {previousOutput && <section className="output-results" aria-label="Recent results"><div className="output-section-title"><h3>{active && sameProject ? 'Previous video' : 'Recent result'}</h3><span className="output-note">Ready</span></div><p className="output-note">{earlierResult ? 'Generated from an earlier composition.' : 'Generated from your saved composition.'}</p><div><a className="button secondary" href={assetUrl(previousOutput)} target="_blank" rel="noreferrer"><ExternalLink size={14} />Open</a><a className="button secondary" href={assetUrl(previousOutput, true)} download><Download size={14} />Download video</a></div></section>}
+    </div>
+  </aside>;
+  return <>{panel}{!open && session && floatingHost && createPortal(<OutputProgress session={session} floating onOpen={onOpen} />, floatingHost)}</>;
 }

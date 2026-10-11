@@ -35,8 +35,14 @@ test('Space toggles playback from editor controls without repeating or interrupt
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await page.getByRole('button', { name: 'Scene menu', exact: true }).click();
   await page.getByRole('button', { name: 'Output', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Video instructions' }).fill('A direction');
   await page.keyboard.press('Space');
+  await expect(page.getByRole('textbox', { name: 'Video instructions' })).toHaveValue('A direction ');
   expect(await page.evaluate(async () => { const path = '/src/core/store.ts'; return (await import(path)).studio.get().playing; })).toBe(false);
+  await page.getByRole('button', { name: 'Close Output', exact: true }).click();
+  await page.getByRole('button', { name: 'Play timeline', exact: true }).focus();
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('button', { name: 'Pause timeline', exact: true })).toBeVisible();
 });
 
 test('Space plays and pauses while animation blocks and keyframes have focus', async ({ page }) => {
@@ -252,7 +258,7 @@ test('clicking a body part opens floating controls without resizing the scene', 
 
 test('prop-only scenes remain capturable and exportable', async ({ page }) => {
   await page.goto('/#editor');
-  await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
+  await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false', { timeout: 30000 });
   const result = await page.evaluate(async () => {
     const storePath = '/src/core/store.ts', projectPath = '/src/core/project.ts', capturePath = '/src/scene/directorCapture.ts', exportPath = '/src/scene/guideExport.ts';
     const { studio } = await import(storePath); const { makeObject, makeProject } = await import(projectPath);

@@ -1,30 +1,29 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState } from 'react';
 import Editor from './Editor';
 import HomePage from './components/HomePage';
-import OutputPage from './components/OutputPage';
 import { studio } from './core/store';
 
 const currentPage = () => location.hash === '#output' ? 'output' : location.hash === '#editor' ? 'editor' : 'home';
 
 export default function App() {
   const [page, setPage] = useState(currentPage);
-  const projectId = useSyncExternalStore(studio.subscribe, () => studio.get().project.id);
+  const [hasEditor, setHasEditor] = useState(() => currentPage() !== 'home');
   useEffect(() => {
     function navigate() {
-      if (studio.get().exporting) { location.hash = 'output'; return; }
       studio.patch({ playing: false, preview: null });
       studio.persistNow();
-      setPage(currentPage());
+      const next = currentPage();
+      if (next !== 'home') setHasEditor(true);
+      setPage(next);
     }
     window.addEventListener('hashchange', navigate);
     return () => window.removeEventListener('hashchange', navigate);
   }, []);
   const openEditor = () => { location.hash = 'editor'; };
-  if (page === 'home') return <HomePage onOpen={openEditor} onOutput={() => { location.hash = 'output'; }} />;
   return <>
-    <div className={page === 'output' ? 'editor-suspended' : undefined} inert={page === 'output'} aria-hidden={page === 'output' || undefined}>
-      <Editor active={page === 'editor'} onHome={() => { location.hash = ''; }} onOutput={() => { location.hash = 'output'; }} />
-    </div>
-    {page === 'output' && <OutputPage key={projectId} onBack={openEditor} />}
+    {page === 'home' && <HomePage onOpen={openEditor} onOutput={() => { location.hash = 'output'; }} />}
+    {hasEditor && <div hidden={page === 'home'} inert={page === 'home'} aria-hidden={page === 'home' || undefined}>
+      <Editor active={page !== 'home'} outputOpen={page === 'output'} onOutputClose={openEditor} onHome={() => { location.hash = ''; }} onOutput={() => { location.hash = page === 'output' ? 'editor' : 'output'; }} />
+    </div>}
   </>;
 }

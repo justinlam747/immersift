@@ -10,9 +10,9 @@ import { BONES, CAMERA_ID, MAX_SCENE_CAMERAS, HUMANOID_DIMENSIONS, HUMANOID_ID, 
 import { clipPreview } from '../core/clips';
 import { studio, useStudio } from '../core/store';
 import { refineRotationPath } from '../core/rotationPath';
-import { sceneSignature } from '../core/proposals';
 import { createMannequin, type Mannequin } from './mannequin';
-import { registerGuideExporter, recordCanvas } from './guideExport';
+import { registerGuideExporter } from './guideExport';
+import { renderGuideSnapshot } from './guideScene';
 import { gizmoSizeForPart } from './gizmoSize';
 import { cameraFrame, cameraPreviewFrame, createShotCamera, MIN_PREVIEW_SCALE, SHOT_ASPECT } from './shotCamera';
 import { changeCameraView, registerCameraNavigation } from './cameraNavigation';
@@ -539,47 +539,15 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       await environment.prepare(directorRenderer, view);
     });
     const exportView = () => studio.get().project.camera ? undefined : JSON.stringify([...camera.position.toArray(), ...camera.quaternion.toArray(), camera.fov, camera.aspect].map(value => Number(value.toFixed(5))));
-    const unregisterExport = registerGuideExporter(async () => {
-      await modelReady;
+    const unregisterExport = registerGuideExporter(async options => {
       if (disposed) throw new Error('The scene was closed. Return to the editor and try again.');
       if (studio.get().phoneControl) throw new Error('Stop phone control before exporting a guide.');
-      if (dragging || studio.get().preview || studio.get().exporting) throw new Error('Finish loading or close the suggestion preview before exporting.');
-      const snapshot = structuredClone(studio.get().project), previousTime = studio.get().time;
-      const sourceSignature = sceneSignature(snapshot);
-      syncObjects(snapshot, previousTime);
-      await Promise.all(snapshot.objects.filter(object => object.kind === 'box' && !object.hidden).map(object => props.get(object.id)!.ready));
-      await skybox.ready(snapshot.environment ? undefined : snapshot.skybox);
-      await environment.ready(snapshot.environment);
-      await Promise.all(snapshot.objects.filter(object => object.kind === 'humanoid' && !object.hidden).map(async object => { const model = await ensureModel(object.id, object.modelAssetId); await model.appearance.ready(object.appearance); }));
-      if (disposed || sceneSignature(studio.get().project) !== sourceSignature || studio.get().preview || studio.get().exporting || studio.get().phoneControl || dragging) throw new Error('The scene changed while preparing capture. Try again.');
-      skybox.assertReady(snapshot.environment ? undefined : snapshot.skybox);
-      environment.assertReady(snapshot.environment);
-      const captureCamera = snapshot.camera ? shot.camera.clone() : camera.clone();
-      const viewSignature = exportView();
-      const capture = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
-      capture.setPixelRatio(1); capture.setSize(1280, 720); capture.shadowMap.enabled = true; capture.shadowMap.type = renderer.shadowMap.type;
-      capture.toneMapping = renderer.toneMapping; capture.toneMappingExposure = renderer.toneMappingExposure;
-      const ratio = captureCamera.aspect, width = Math.min(1280, Math.round(720 * ratio)), height = Math.min(720, Math.round(1280 / ratio));
-      capture.setViewport((1280 - width) / 2, (720 - height) / 2, width, height);
-      studio.patch({ exporting: true, playing: false }); orbit.enabled = false; transform.detach(); lastSelection = '';
-      try {
-        hideCameras();
-        grid.visible = false; placement.visible = false; models.forEach(model => { model.helper.visible = false; model.highlightJoint(null); model.markers.forEach(marker => marker.visible = false); });
-        props.forEach(prop => prop.highlight(false));
-        await environment.prepare(capture, captureCamera);
-        const blob = await recordCanvas(capture.domElement, snapshot.duration, time => {
-          syncObjects(snapshot, time);
-          if (snapshot.camera) {
-            captureCamera.position.fromArray(sample(snapshot, 'model', 'position', time, CAMERA_ID));
-            captureCamera.quaternion.copy(toQuaternion(sample(snapshot, 'model', 'rotation', time, CAMERA_ID)));
-          }
-          environment.render(capture, captureCamera); studio.patch({ time });
-        });
-        return { blob, project: snapshot, viewSignature };
-      } finally {
-        await environment.release(capture); capture.dispose(); syncObjects(studio.get().project, previousTime); lastProject = null; lastTime = -1;
-        studio.patch({ exporting: false, time: previousTime });
-      }
+      if (dragging || studio.get().preview) throw new Error('Finish dragging or close the suggestion preview before exporting.');
+      const snapshot = options?.project ?? studio.get().project;
+      const captureCamera = camera.clone();
+      const viewSignature = snapshot.camera ? undefined : JSON.stringify([...captureCamera.position.toArray(), ...captureCamera.quaternion.toArray(), captureCamera.fov, captureCamera.aspect].map(value => Number(value.toFixed(5))));
+      const result = await renderGuideSnapshot(snapshot, captureCamera, options);
+      return { ...result, viewSignature };
     // Opening a saved Output directly has no new Orbit framing to compare yet.
     }, () => viewed ? exportView() : undefined);
     return () => {

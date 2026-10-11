@@ -208,7 +208,9 @@ test('project title links, neutral sorting menu and direct project output work',
   await page.getByRole('menuitem', { name: 'Output', exact: true }).click();
   await expect(page).toHaveURL(/#output$/);
   await expect(page.getByRole('heading', { name: 'Output', exact: true })).toBeVisible();
-  await expect(page.locator('.output-title')).toContainText(second.name);
+  await expect(page.getByRole('complementary', { name: 'Output workflow' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toBeVisible();
+  await expect(page.locator('video')).toHaveCount(0);
   expect((await scene(page)).id).toBe(second.id);
 });
 
