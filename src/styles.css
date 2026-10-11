@@ -620,6 +620,7 @@ summary { font-size: 11px; color: var(--muted); cursor: pointer; padding: 6px 0;
 .phone-mapping-picker .field-label select { min-height: 38px; }
 .phone-mapping-role { margin: 0; gap: 8px; grid-template-columns: 60px minmax(0, 1fr) 32px; align-items: center; }
 .phone-mapping-role .field-label { display: contents; }
+.phone-preview-settings .field-label { display: grid; grid-template-columns: 60px minmax(0, 1fr); align-items: center; gap: 8px; }
 .phone-mapping-role .inline-error { grid-column: 1 / -1; }
 .phone-add-camera, .phone-role-swap { width: 32px; min-height: 38px; padding: 0; justify-content: center; }
 .phone-control-row, .phone-session-actions { display: flex; align-items: center; gap: 8px; }

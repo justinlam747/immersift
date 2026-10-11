@@ -43,7 +43,7 @@ export interface PhoneCameraController {
   dispose(): void;
   previewDue(): boolean;
   preview(canvas: HTMLCanvasElement, frame: { x: number; y: number; width: number; height: number }, cssWidth: number): void;
-  configurePreview(mode: PreviewState['mode'], fps?: 30 | 60): Promise<void> | undefined;
+  configurePreview(mode: PreviewState['mode'], fps?: 30 | 60, quality?: PreviewState['quality']): Promise<void> | undefined;
 }
 const controllers = new Set<PhoneCameraController>();
 const editorHidden = () => typeof document !== 'undefined' && document.hidden;
@@ -414,7 +414,7 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
     },
     previewDue: () => state.connected && !!preview?.captureDue(),
     dispose() { controller.disconnect(); unsubscribeStudio(); controllers.delete(controller); listeners.clear(); },
-    configurePreview: (mode: PreviewState['mode'], fps: 30 | 60 = 60) => preview?.configure(mode, fps),
+    configurePreview: (mode: PreviewState['mode'], fps?: 30 | 60, quality?: PreviewState['quality']) => preview?.configure(mode, fps, quality),
   };
   function cameraState(mode = state.mode, targetId = state.targetId) {
     const s = studio.get(), camera = mode === 'pov' || !targetId ? undefined : getSceneCamera(s.project, targetId);
