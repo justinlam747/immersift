@@ -1,4 +1,4 @@
-.assistant-panel.director-panel { display: flex; flex-direction: column; overflow: hidden; padding: 60px 18px 12px; gap: 0; width: 360px; }
+.assistant-panel.director-panel { display: flex; flex-direction: column; overflow: hidden; padding: 60px 18px 12px; gap: 0; }
 .director-references { flex: 0 0 auto; display: grid; gap: 8px; margin-bottom: 12px; min-width: 0; }
 .director-attach { display: inline-flex; align-items: center; gap: 6px; justify-self: start; min-height: 32px; font-size: 11px; color: var(--muted); cursor: pointer; }
 .director-attach > svg, .director-mic > svg { width: 16px; height: 16px; flex-shrink: 0; }
@@ -73,8 +73,7 @@
 .director-voice-dot.connecting, .director-voice-dot.reconnecting { background: var(--accent); }
 .director-placement-hint { position: absolute; z-index: 25; top: 60px; left: 50%; transform: translateX(-50%); padding: 10px 14px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 3px 18px oklch(29% .022 83 / .06); font-size: 11px; white-space: nowrap; }
 .director-placement-hint button { border: 0; background: transparent; margin-left: 10px; font-size: 10px; text-decoration: underline; color: var(--accent); }
-@media (max-width: 1050px) { .assistant-panel.director-panel { width: 320px; } }
-@media (max-width: 700px) { .assistant-panel.director-panel { width: 100%; max-height: 65dvh; height: 65dvh; padding: 14px 18px; overflow-y: auto; } .director-welcome { padding-top: 4px; } .director-examples { margin-top: 10px; } .director-dock { top: 70px; right: 10px; } }
+@media (max-width: 700px) { .assistant-panel.director-panel { max-height: 65dvh; height: 65dvh; padding: 14px 18px; overflow-y: auto; } .director-welcome { padding-top: 4px; } .director-examples { margin-top: 10px; } .director-dock { top: 70px; right: 10px; } }
 
 .director-yolo { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; flex-shrink: 0; white-space: nowrap; font-size: 11px; font-weight: 600; color: var(--muted); cursor: pointer; }
 .director-yolo input { appearance: none; display: grid; align-items: center; width: 36px; height: 20px; padding: 2px; margin: 0; border: 1px solid var(--faint); border-radius: 999px; background: var(--panel); cursor: pointer; }

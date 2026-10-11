@@ -13,10 +13,10 @@ const panels = [
   { trigger: 'Output', region: 'Output workflow', control: 'Video instructions', close: 'Close Output' },
 ];
 
-for (const viewport of [{ width: 1440, height: 1000 }, { width: 900, height: 1000 }, { width: 390, height: 844 }]) {
+for (const viewport of [1440, 1075, 1050, 900, 701, 700, 390].map(width => ({ width, height: width === 390 ? 844 : 1000 }))) {
   test(`sidebars render without another module download and preserve the scene framing at ${viewport.width}px`, async ({ page }, info) => {
     await page.setViewportSize(viewport);
-    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.goto('/#editor');
@@ -61,6 +61,7 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 900, height: 100
       }
       return route.continue();
     });
+    let sidebarWidth: number | undefined;
     for (const panel of panels) {
       await test.step(`${panel.region} opens over the existing scene`, async () => {
         if (panel.menu) await page.getByRole('button', { name: 'Scene menu', exact: true }).click();
@@ -70,6 +71,9 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 900, height: 100
         if (panel.control) await expect(sidebar.getByLabel(panel.control, { exact: true })).toBeVisible();
         else await expect(sidebar.getByRole('heading', { name: panel.region, exact: true })).toBeVisible();
         const bounds = (await sidebar.boundingBox())!;
+        sidebarWidth ??= bounds.width;
+        expect(bounds.width).toBe(sidebarWidth);
+        if (panel.trigger === 'Output') expect(await sidebar.evaluate(element => getComputedStyle(element).animationName)).toBe('none');
         expect(bounds.x).toBeGreaterThanOrEqual(before.canvas.x);
         expect(bounds.y).toBeGreaterThanOrEqual(before.canvas.y);
         expect(bounds.x + bounds.width).toBeLessThanOrEqual(before.canvas.x + before.canvas.width);
