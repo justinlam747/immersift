@@ -97,7 +97,7 @@ select option { background:var(--panel); color:var(--ink); }
 .grid-overlay { position:absolute; inset:0; opacity:.22; pointer-events:none; background:linear-gradient(to right,transparent 33.2%,var(--shot-ink) 33.2%,var(--shot-ink) 33.5%,transparent 33.5%,transparent 66.5%,var(--shot-ink) 66.5%,var(--shot-ink) 66.8%,transparent 66.8%),linear-gradient(to bottom,transparent 33.2%,var(--shot-ink) 33.2%,var(--shot-ink) 33.5%,transparent 33.5%,transparent 66.5%,var(--shot-ink) 66.5%,var(--shot-ink) 66.8%,transparent 66.8%); }
 .focus-target { position:absolute; left:46%; top:44%; width:36px; height:36px; border:1px solid var(--shot-ink); border-radius:6px; opacity:.65; pointer-events:none; }
 .viewfinder-top,.viewfinder-bottom { position:absolute; left:16px; right:16px; display:flex; justify-content:space-between; font-size:10px; font-weight:600; text-shadow:0 1px 4px var(--shot-dark); pointer-events:none; }
-.viewfinder-top { top:64px; }.viewfinder-bottom { bottom:16px; }
+.viewfinder-top { top:16px; left:60px; height:32px; align-items:center; }.viewfinder-bottom { bottom:16px; }
 .subtle { opacity:.6; }
 #take-status { display:flex; align-items:center; gap:6px; }
 #take-status i { width:5px; height:5px; border-radius:50%; background:var(--shot-ink); }
