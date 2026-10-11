@@ -297,7 +297,7 @@ kbd { font: inherit; font-size: 11px; padding: 3px 6px; border: 1px solid var(--
 
 .workspace { position: relative; display: flex; flex: 1; min-height: 0; min-width: 0; }
 @media (min-width: 701px) {
-  .app-shell:has(.output-sidebar) > .app-header { right: calc(var(--sidebar-width) + 16px); }
+  .app-shell:has(.output-sidebar) > .app-header { z-index: 13; }
 }
 .assistant-panel { position: absolute; z-index: 9; top: 0; right: 0; bottom: 0; width: var(--sidebar-width); min-height: 0; overflow-y: auto; padding: 60px 16px 18px; background: var(--panel); border-left: 1px solid var(--line); box-shadow: -8px 0 30px oklch(25% .01 90 / .04); display: flex; flex-direction: column; gap: 14px; }
 .panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

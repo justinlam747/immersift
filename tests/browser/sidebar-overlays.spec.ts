@@ -78,6 +78,18 @@ for (const viewport of [1440, 1075, 1050, 900, 701, 700, 390].map(width => ({ wi
         expect(bounds.y).toBeGreaterThanOrEqual(before.canvas.y);
         expect(bounds.x + bounds.width).toBeLessThanOrEqual(before.canvas.x + before.canvas.width);
         expect(bounds.y + bounds.height).toBeLessThanOrEqual(before.canvas.y + before.canvas.height);
+        if (viewport.width > 700) {
+          const toolbar = (await page.locator('.header-actions').boundingBox())!;
+          expect(toolbar.x).toBeGreaterThanOrEqual(bounds.x);
+          expect(toolbar.y).toBeGreaterThanOrEqual(bounds.y);
+          expect(toolbar.x + toolbar.width).toBeLessThanOrEqual(bounds.x + bounds.width);
+          expect(toolbar.y + toolbar.height).toBeLessThanOrEqual(bounds.y + bounds.height);
+          for (const name of ['Output', 'Phone mapping', 'Director', 'Scene menu']) {
+            await page.getByRole('button', { name, exact: true }).click({ trial: true });
+          }
+          const heading = (await sidebar.getByRole('heading', { level: 2 }).boundingBox())!;
+          expect(heading.y).toBeGreaterThanOrEqual(toolbar.y + toolbar.height);
+        }
         expect(await page.evaluate(async () => {
           await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
           return (window as unknown as SidebarWindow).sidebarProbe.read();

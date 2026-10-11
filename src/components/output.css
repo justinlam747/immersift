@@ -62,7 +62,7 @@
 
 /* Sidebars cover the scene without changing its framing. */
 .output-sidebar { position: absolute; top: 0; right: 0; bottom: 0; width: var(--sidebar-width); min-width: 0; display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--line); box-shadow: -8px 0 30px oklch(25% .01 90 / .04); overflow: hidden; z-index: 12; }
-.output-sidebar-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: 0 0 auto; padding: 20px 20px 14px; background: var(--panel); }
+.output-sidebar-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: 0 0 auto; padding: 60px 20px 14px; background: var(--panel); }
 .output-sidebar-heading h2 { font-size: 18px; font-weight: 650; letter-spacing: -.5px; }
 .output-sidebar-heading h2:focus { outline: none; }
 .output-sidebar-heading .icon-button { width: 36px; height: 36px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 50%; background: var(--panel); color: var(--muted); }
