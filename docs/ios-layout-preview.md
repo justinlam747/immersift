@@ -10,13 +10,14 @@ The interactive prototype has three pages:
    Open the scanner to connect or choose manual entry for an address and an
    eight-digit code. Connecting enters camera mode. Later steps stay disabled
    until their prerequisites are complete.
-2. **Camera** — the viewfinder fills the phone screen edge to edge, with a white
-   settings sidebar over its right edge. The sidebar holds 24/35/50 mm lens selection,
-   depth of field (aperture), exposure compensation, and focus distance. These
-   settings visually affect the sample studio. The right rail holds the phone
-   role, motion multiplier, starting pose, record, pause/resume, and stop controls.
-   Settings scroll if needed while recording controls remain visible.
-   Motion and role changes are locked during recording. Stop opens the review.
+2. **Camera** — a full-height viewfinder and a separate padded settings sidebar.
+   The viewfinder and composition grid fit the space beside the sidebar. The
+   sidebar holds the phone role, grid toggle, 24/35/50 mm lens selection, depth of
+   field (aperture), exposure compensation, focus distance, motion multiplier,
+   and starting pose. Settings visually affect the sample studio and scroll
+   independently of the recording footer. Record and Pause stay pinned at the
+   bottom; press Record again (now labeled Stop) to finish and open the review.
+   Pause becomes Resume during a pause. Motion and role changes lock during a take.
 3. **Review take** — inspect the captured settings and active recording duration,
    play/scrub a simulated camera move, keep a JSON summary, or try another take.
    Paused time is excluded from the duration. Keeping a take downloads prototype

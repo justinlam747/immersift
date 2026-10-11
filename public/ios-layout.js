@@ -58,10 +58,10 @@ function applyCameraSettings() {
 }
 function renderTransport() {
   $('#timecode').textContent = timecode(currentDuration());
-  $('#record').disabled = recording;
+  $('#record').setAttribute('aria-label', recording ? 'Stop take' : 'Record take');
   $('#record').classList.toggle('recording', recording);
-  $('#record-label').textContent = recording ? paused ? 'Take paused' : 'Recording' : 'Record take';
-  $('#pause').disabled = $('#stop').disabled = !recording;
+  $('#record-label').textContent = recording ? 'Stop' : 'Record';
+  $('#pause').disabled = !recording;
   $('#pause span').textContent = paused ? 'Resume' : 'Pause';
   $('#pause use').setAttribute('href', paused ? '#i-play' : '#i-pause');
   $('.pause-overlay').hidden = !paused;
@@ -165,9 +165,8 @@ $('#grid').onclick = () => {
   $('.grid-overlay').hidden = !enabled;
 };
 $('#align').onclick = () => { $('#rail-note').textContent = 'Starting pose set. You’re ready to move.'; };
-$('#record').onclick = startRecording;
+$('#record').onclick = () => recording ? stopRecording() : startRecording();
 $('#pause').onclick = pauseRecording;
-$('#stop').onclick = stopRecording;
 $('#retake').onclick = () => { elapsed = 0; $('#timecode').textContent = timecode(0); showPage(2); };
 $('#keep').onclick = () => {
   if (!take) return;
