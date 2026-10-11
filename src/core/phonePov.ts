@@ -3,7 +3,6 @@ import { validateAnimation } from './clips';
 import { cameraTake, defaultCameraRecording, interpolateMotionSample, type CameraRecording, type MotionSample } from './phoneMotion';
 import { translationScaleSchema, type PhonePose } from './phoneProtocol';
 import { BONES, HUMANOID_ID, fromQuaternion, toQuaternion, uid, type AnimationAsset, type Vec3 } from './project';
-import type { PovLegRig } from './phoneFeet';
 
 export interface PovAnchor {
   position: Vec3;
@@ -14,22 +13,23 @@ export interface PovAnchor {
   /** Eye location in model-local coordinates. Use the loaded rig for exact placement. */
   eyeOffset?: Vec3;
   scale?: Vec3;
-  /** Preserve the original gravity-aligned movement mapping when rebasing (radians). */
-  movementYaw?: number;
   /** Preserve the calibrated torso-to-gaze heading offset when rebasing (radians). */
   bodyHeadingOffset?: number;
   /** Continuous world-up gaze heading, preserved through rebases (radians). */
   viewHeading?: number;
-  legRig?: PovLegRig;
+  /** Raw phone yaw/tilt continuity across a pause or sensitivity rebase (radians). */
+  phoneAngles?: GazeAngles;
 }
 
 export interface PovSample extends MotionSample {
   /** Head rotation in the editor's joint coordinates, independent of travel direction. */
   headQuaternion: [number, number, number, number];
   headRotation: Vec3;
-  movementYaw: number;
   bodyHeadingOffset: number;
   viewHeading: number;
+  phoneAngles: GazeAngles;
+  /** Physical travel direction, independent of the torso's delayed turn. */
+  travelDirection: 1 | -1;
   view: MotionSample;
   /** Calibrated body pose with the travel-driven walk blended into its limbs. */
   joints?: Record<string, Vec3>;
@@ -48,18 +48,6 @@ export function interpolatePovSample(a: PovSample, b: PovSample, time: number): 
 
 // The humanoid faces +Z; ARKit and Three.js cameras look along -Z.
 const cameraBasis = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI);
-
-function heading(rotation: Quaternion): number {
-  const forward = new Vector3(0, 0, -1).applyQuaternion(rotation);
-  forward.y = 0;
-  if (forward.lengthSq() < 1e-8) {
-    // Looking straight up/down still has a usable heading from the camera's right axis.
-    const right = new Vector3(1, 0, 0).applyQuaternion(rotation);
-    right.y = 0;
-    forward.crossVectors(new Vector3(0, 1, 0), right);
-  }
-  return Math.atan2(-forward.x, -forward.z);
-}
 
 interface GazeAngles { heading: number; pitch: number; roll: number }
 function angleDifference(value: number, reference: number): number {
@@ -101,42 +89,51 @@ export function alignPhonePov(origin: PhonePose, anchor: PovAnchor, translationS
   const initialView = body.clone().multiply(parent).multiply(toQuaternion(anchor.headRotation ?? [0, 0, 0])).multiply(cameraBasis);
   const phone = new Quaternion(...origin.quaternion).normalize();
   const gazeAlignment = initialView.clone().multiply(phone.clone().invert());
-  // Translation uses gravity-aligned yaw only, so tilting the phone never tilts the floor.
-  const movementYaw = anchor.movementYaw ?? heading(initialView) - heading(phone);
-  if (!Number.isFinite(movementYaw)) throw new Error('Invalid POV movement calibration.');
-  const movementAlignment = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), movementYaw);
-  const start = new Vector3(...origin.position), base = new Vector3(...anchor.position);
+  const position = new Vector3(...anchor.position);
+  const previousPhonePosition = new Vector3(...origin.position);
   const eye = new Vector3(...(anchor.eyeOffset ?? [0, 1.72, .08])).multiply(new Vector3(...(anchor.scale ?? [1, 1, 1])));
   const initialBodyHeading = gazeAngles(body).heading;
+  if (anchor.phoneAngles && !Object.values(anchor.phoneAngles).every(Number.isFinite)) throw new Error('Invalid POV phone heading calibration.');
+  let previousPhoneAngles = gazeAngles(phone, anchor.phoneAngles);
   if (anchor.viewHeading !== undefined && !Number.isFinite(anchor.viewHeading)) throw new Error('Invalid POV gaze heading calibration.');
   let previousViewAngles = gazeAngles(initialView, undefined, anchor.viewHeading);
   const bodyHeadingOffset = anchor.bodyHeadingOffset ?? initialBodyHeading - previousViewAngles.heading;
   if (!Number.isFinite(bodyHeadingOffset)) throw new Error('Invalid POV body heading calibration.');
-  let bodyYaw = 0, previousTime = origin.time, previousPosition = base.clone();
+  let bodyYaw = 0, previousTime = origin.time;
 
   return pose => {
     if (pose.tracking !== 'normal') return null;
-    const displacement = new Vector3(...pose.position).sub(start);
-    displacement.y = 0;
-    const position = displacement.multiplyScalar(translationScale).applyQuaternion(movementAlignment).add(base);
-    const viewQuaternion = gazeAlignment.clone().multiply(new Quaternion(...pose.quaternion).normalize()).normalize();
+    const phoneRotation = new Quaternion(...pose.quaternion).normalize();
+    const phoneAngles = gazeAngles(phoneRotation, previousPhoneAngles);
+    const viewQuaternion = gazeAlignment.clone().multiply(phoneRotation).normalize();
     const viewAngles = gazeAngles(viewQuaternion, previousViewAngles), viewHeading = viewAngles.heading;
     const dt = pose.time - previousTime;
+    let travelDirection: 1 | -1 = 1;
     if (dt > 0 && dt <= .35) {
+      const travel = new Vector3(...pose.position).sub(previousPhonePosition); travel.y = 0;
+      const distance = travel.length(), moving = distance / dt > .08;
+      if (moving) {
+        // Distance drives the walk; gaze steers it. Only clear physical backward
+        // movement reverses travel, so sideways noise cannot flip its direction.
+        const physicalForward = new Vector3(-Math.sin(phoneAngles.heading), 0, -Math.cos(phoneAngles.heading));
+        const backward = travel.dot(physicalForward) < -.25 * distance;
+        travelDirection = backward ? -1 : 1;
+        const forward = new Vector3(-Math.sin(viewHeading), 0, -Math.cos(viewHeading));
+        position.addScaledVector(forward, distance * translationScale * travelDirection);
+      }
       // Gaze stays immediate. The torso catches up along the shortest yaw arc,
-      // faster during travel, without rotating the world-space movement axes.
+      // faster during travel, while movement follows the current gaze heading.
       const targetYaw = viewHeading + bodyHeadingOffset - initialBodyHeading;
       const difference = Math.atan2(Math.sin(targetYaw - bodyYaw), Math.cos(targetYaw - bodyYaw));
-      const moving = position.distanceTo(previousPosition) / dt > .06;
       bodyYaw += difference * -Math.expm1(-dt / (moving ? .18 : .35));
     }
-    if (dt >= 0) { previousTime = pose.time; previousPosition.copy(position); previousViewAngles = viewAngles; }
+    if (dt > 0) { previousTime = pose.time; previousPhonePosition.fromArray(pose.position); previousViewAngles = viewAngles; previousPhoneAngles = phoneAngles; }
     const currentBody = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), bodyYaw).multiply(body);
     const headFrameInverse = currentBody.clone().multiply(parent).invert();
     const head = headFrameInverse.clone().multiply(viewQuaternion).multiply(cameraBasis.clone().invert()).normalize();
     return {
       time: pose.time, position: position.toArray() as Vec3, quaternion: currentBody.toArray(),
-      headQuaternion: head.toArray(), headRotation: fromQuaternion(head), movementYaw, bodyHeadingOffset, viewHeading,
+      headQuaternion: head.toArray(), headRotation: fromQuaternion(head), bodyHeadingOffset, viewHeading, phoneAngles: { ...phoneAngles }, travelDirection,
       view: { time: pose.time, position: position.clone().add(eye.clone().applyQuaternion(currentBody)).toArray() as Vec3, quaternion: viewQuaternion.toArray() },
     };
   };

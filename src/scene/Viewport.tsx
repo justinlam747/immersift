@@ -271,7 +271,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       model.root.worldToLocal(eye);
       return { position: model.root.position.toArray() as Vec3, rotation: sample(before.project, 'model', 'rotation', before.time, objectId),
         headRotation: sample(before.project, 'head', 'rotation', before.time, objectId), parentRotation: fromQuaternion(parent),
-        eyeOffset: eye.toArray() as Vec3, scale: model.root.scale.toArray() as Vec3, legRig: model.createPovLegRig() };
+        eyeOffset: eye.toArray() as Vec3, scale: model.root.scale.toArray() as Vec3 };
     });
     function selectedRoot() { return isSceneCamera(studio.get().project, studio.get().objectId) ? selectedCamera().camera : selectedModel()?.root ?? props.get(studio.get().objectId)?.root; }
 

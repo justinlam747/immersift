@@ -1,39 +1,83 @@
 import { describe, expect, it } from 'vitest';
-import { Vector3 } from 'three';
+import { Quaternion, Vector3 } from 'three';
 import { createPovWalk } from '../src/core/phoneWalk';
+import { alignPhonePov } from '../src/core/phonePov';
 import { BONES, toQuaternion, type Vec3 } from '../src/core/project';
 import type { MotionSample } from '../src/core/phoneMotion';
-import { createDefaultPovLegRig } from '../src/core/phoneFeet';
+import type { PhonePose } from '../src/core/phoneProtocol';
 
 const baseline = Object.fromEntries(BONES.map(bone => [bone.id, [...bone.rest] as Vec3]));
 const sample = (time: number, position: Vec3 = [0, 0, 0], rotation: Vec3 = [0, 0, 0]): MotionSample => ({ time, position, quaternion: toQuaternion(rotation).toArray() });
-function travel(direction: Vec3, duration = .25, fps = 60, scale: Vec3 = [1, 1, 1], rotation: Vec3 = [0, 0, 0]) {
+function travel(direction: Vec3, { duration = .25, fps = 60, scale = [1, 1, 1], rotation = [0, 0, 0], travelDirection = 1 }: {
+  duration?: number; fps?: number; scale?: Vec3; rotation?: Vec3; travelDirection?: 1 | -1;
+} = {}) {
   const walk = createPovWalk(baseline, scale);
   let joints = walk.update(sample(0, [0, 0, 0], rotation));
   for (let i = 1; i <= Math.round(duration * fps); i++) {
     const position = new Vector3(...direction).multiplyScalar(i / fps).applyQuaternion(toQuaternion(rotation)).toArray();
-    joints = walk.update(sample(i / fps, position, rotation));
+    joints = walk.update(sample(i / fps, position, rotation), travelDirection);
   }
   return { walk, joints };
 }
 const angle = (a: Vec3, b: Vec3) => toQuaternion(a).angleTo(toQuaternion(b));
 
 describe('POV walking', () => {
-  it('places steps along forward and backward travel while retaining opposite arm swing', () => {
-    const forward = travel([0, 0, 1.2]).joints, backward = travel([0, 0, -1.2]).joints;
+  it('uses a regular forward cycle with opposite arm and leg swing', () => {
+    const forward = travel([0, 0, 1.2]).joints;
     expect(angle(forward['thigh.L'], baseline['thigh.L'])).toBeGreaterThan(.02);
-    expect(angle(backward['thigh.R'], forward['thigh.R'])).toBeGreaterThan(.1);
+    expect(forward['thigh.L'][0]).toBeLessThan(-5);
+    expect(forward['thigh.R'][0]).toBeGreaterThan(5);
     expect(forward['arm.L'][0]).toBeGreaterThan(3);
     expect(forward['arm.R'][0]).toBeLessThan(-3);
     expect(forward['shin.L'][0]).toBeGreaterThan(5);
-    const ahead = travel([0, 0, 1.2]).walk.feet()!, behind = travel([0, 0, -1.2]).walk.feet()!;
-    expect(ahead.feet.L.position[2]).toBeGreaterThan(behind.feet.L.position[2]);
   });
 
-  it('steps sideways in body-local axes even when the character faces another heading', () => {
-    const sideways = travel([1.2, 0, 0]).joints, turned = travel([1.2, 0, 0], .25, 60, [1, 1, 1], [0, 90, 0]).joints;
-    expect(Math.max(...['L', 'R'].map(side => Math.abs(sideways[`thigh.${side}`][2] - baseline[`thigh.${side}`][2])))).toBeGreaterThan(4);
-    for (const bone of BONES) expect(angle(turned[bone.id], sideways[bone.id])).toBeLessThan(1e-7);
+  it('reverses the leg and arm cycle for physical backward travel', () => {
+    const forward = travel([0, 0, 1.2]).joints, backward = travel([0, 0, -1.2], { travelDirection: -1 }).joints;
+    const turnedBackward = travel([0, 0, -1.2], { rotation: [0, 90, 0], travelDirection: -1 }).joints;
+    expect(backward['thigh.L'][0]).toBeGreaterThan(5);
+    expect(backward['thigh.R'][0]).toBeLessThan(-5);
+    expect(backward['arm.L'][0]).toBeLessThan(-3);
+    expect(backward['arm.R'][0]).toBeGreaterThan(3);
+    expect(backward['shin.R'][0]).toBeGreaterThan(5);
+    expect(backward['shin.L']).toEqual(baseline['shin.L']);
+    const backwardLeg = toQuaternion(baseline['thigh.L']).invert().multiply(toQuaternion(backward['thigh.L']));
+    const forwardLeg = toQuaternion(baseline['thigh.R']).invert().multiply(toQuaternion(forward['thigh.R']));
+    expect(backwardLeg.angleTo(forwardLeg)).toBeLessThan(1e-7);
+    for (const bone of BONES) expect(angle(turnedBackward[bone.id], backward[bone.id])).toBeLessThan(1e-7);
+  });
+
+  it.each([30, 60])('keeps forward and backward strides correct through an abrupt gaze turn at %i Hz', fps => {
+    const gaze = toQuaternion([0, 150, 0]), physicalForward = new Vector3(0, 0, -1).applyQuaternion(gaze);
+    for (const direction of [1, -1] as const) {
+      const origin: PhonePose = { type: 'pose', version: 1, seq: 0, time: 0, tracking: 'normal', position: [0, 0, 0], quaternion: [0, 0, 0, 1] };
+      const map = alignPhonePov(origin, { position: [0, 0, 0], rotation: [0, 0, 0] });
+      const turning = createPovWalk(baseline), reference = createPovWalk(baseline);
+      turning.update(map(origin)!); reference.update(sample(0));
+      for (let frame = 1; frame <= fps; frame++) {
+        const time = frame / fps, distance = time * 1.2;
+        const mapped = map({ ...origin, seq: frame, time, quaternion: gaze.toArray(), position: physicalForward.clone().multiplyScalar(distance * direction).toArray() })!;
+        expect(mapped.travelDirection).toBe(direction);
+        if (frame === 1) {
+          // During this interval the torso still faces over 90 degrees away
+          // from the new gaze, which previously inverted the walk cycle.
+          const bodyForward = new Vector3(0, 0, 1).applyQuaternion(new Quaternion(...mapped.quaternion));
+          expect(new Vector3(...mapped.position).dot(bodyForward) * direction).toBeLessThan(0);
+        }
+        const actual = turning.update(mapped, mapped.travelDirection);
+        const expected = reference.update(sample(time, [0, 0, distance * direction]), direction);
+        for (const bone of BONES) expect(angle(actual[bone.id], expected[bone.id])).toBeLessThan(1e-7);
+      }
+    }
+  });
+
+  it('keeps the same forward gait for a new travel direction or body heading', () => {
+    const sideways = travel([1.2, 0, 0]).joints, turned = travel([1.2, 0, 0], { rotation: [0, 90, 0] }).joints;
+    const forward = travel([0, 0, 1.2]).joints;
+    for (const bone of BONES) {
+      expect(angle(turned[bone.id], forward[bone.id])).toBeLessThan(1e-7);
+      expect(angle(sideways[bone.id], forward[bone.id])).toBeLessThan(1e-7);
+    }
   });
 
   it('preserves calibrated ancestors, head and hands and does not mutate its inputs or returned snapshots', () => {
@@ -88,11 +132,11 @@ describe('POV walking', () => {
   });
 
   it('produces equivalent strides for proportional character sizes and stable results across sampling rates', () => {
-    const small = travel([0, 0, 1.2], 1).joints, tall = travel([0, 0, 2.4], 1, 60, [2, 2, 2]).joints;
-    const slowerRate = travel([0, 0, 1.2], 1, 30).joints;
+    const small = travel([0, 0, 1.2], { duration: 1 }).joints, tall = travel([0, 0, 2.4], { duration: 1, scale: [2, 2, 2] }).joints;
+    const slowerRate = travel([0, 0, 1.2], { duration: 1, fps: 30 }).joints;
     for (const bone of BONES) {
       expect(angle(small[bone.id], tall[bone.id])).toBeLessThan(.003);
-      expect(angle(small[bone.id], slowerRate[bone.id])).toBeLessThan(.12);
+      expect(angle(small[bone.id], slowerRate[bone.id])).toBeLessThan(1e-7);
     }
   });
 
@@ -104,49 +148,21 @@ describe('POV walking', () => {
     expect(walk.update(sample(20, [100, 0, 100]))).toEqual(joints);
   });
 
-  it('holds the stance foot in world space while the other foot lifts and lands', () => {
-    const rig = createDefaultPovLegRig(), walk = createPovWalk(baseline, [1, 1, 1], rig);
-    let previousFeet = walk.feet(), stanceChecks = 0, lifted = false;
-    for (let frame = 0; frame <= 90; frame++) {
-      const pose = sample(frame / 60, [0, 0, frame / 60 * .6]);
-      const joints = walk.update(pose), feet = walk.feet()!;
-      if (feet.swing && previousFeet?.swing === feet.swing) {
-        const stance = feet.swing === 'L' ? 'R' : 'L';
-        expect(feet.feet[stance]).toEqual(previousFeet.feet[stance]);
-        const actual = rig.feet({ ...pose, position: [pose.position[0], walk.rootOffset(), pose.position[2]] }, joints, [1, 1, 1])[stance];
-        expect(new Vector3(...actual.position).distanceTo(new Vector3(...feet.feet[stance].position))).toBeLessThan(.04);
-        stanceChecks++;
-        if (feet.feet[feet.swing].position[1] > feet.feet[stance].position[1] + .025) lifted = true;
-      }
-      previousFeet = feet;
-    }
-    expect(stanceChecks).toBeGreaterThan(20); expect(lifted).toBe(true);
-  });
-
-  it('repositions feet during a body turn without translating the root', () => {
+  it('keeps the calibrated pose when looking around or moving vertically without horizontal travel', () => {
     const walk = createPovWalk(baseline); walk.update(sample(0));
-    const start = walk.feet()!;
-    let steps = 0;
-    let final = baseline;
     for (let frame = 1; frame <= 240; frame++) {
-      const joints = walk.update(sample(frame / 60, [0, 0, 0], [0, Math.min(frame, 60) * 1.5, 0]));
-      final = joints;
-      if (walk.feet()!.swing) steps++;
-      expect(Object.values(joints).flat().every(Number.isFinite)).toBe(true);
+      const joints = walk.update(sample(frame / 60, [0, Math.sin(frame / 60), 0], [frame / 2, frame, frame / 3]));
+      expect(joints).toEqual(baseline);
     }
-    expect(steps).toBeGreaterThan(20);
-    expect(walk.feet()!.feet.L.position).not.toEqual(start.feet.L.position);
-    expect(walk.feet()!.swing).toBeNull();
-    expect(walk.feet()!.active).toBe(false);
-    expect(walk.rootOffset()).toBe(0);
-    expect(final).toEqual(baseline);
   });
 
-  it.each([45, 60, 90, 120, 180])('finishes a gradually settling %i-degree torso turn and restores hip height', yaw => {
-    const walk = createPovWalk(baseline);
-    let joints = baseline;
-    for (let frame = 0; frame <= 600; frame++) joints = walk.update(sample(frame / 60, [0, 0, 0], [0, yaw * (1 - Math.exp(-frame / 60 / .35)), 0]));
-    expect(walk.feet()!.active).toBe(false); expect(walk.feet()!.swing).toBeNull();
-    expect(walk.rootOffset()).toBe(0); expect(joints).toEqual(baseline);
+  it('does not restart a new stride when travel turns a corner', () => {
+    const straight = createPovWalk(baseline), turning = createPovWalk(baseline);
+    for (let frame = 0; frame <= 120; frame++) {
+      const distance = frame / 60 * 1.2, afterTurn = Math.max(0, distance - 1.2);
+      const expected = straight.update(sample(frame / 60, [0, 0, distance]));
+      const actual = turning.update(sample(frame / 60, [afterTurn, 0, Math.min(distance, 1.2)], [0, frame > 60 ? 90 : 0, 0]));
+      for (const bone of BONES) expect(angle(actual[bone.id], expected[bone.id])).toBeLessThan(1e-7);
+    }
   });
 });

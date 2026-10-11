@@ -43,6 +43,13 @@ async function connectPhone(page: Page, id: string) {
   const sender = {
     pose(next: number[], rotation = [0, 0, 0, 1]) { position = next; quaternion = rotation; },
     frames: () => frames, preview: () => preview,
+    async control(action: 'align' | 'record' | 'stop' | 'pause' | 'resume') {
+      socket.send(JSON.stringify({ type: 'control', action }));
+      const expected = action === 'align' ? { aligned: true } : action === 'record' ? { recording: true }
+        : action === 'pause' ? { paused: true } : action === 'resume' ? { aligned: true, paused: false }
+        : { aligned: false, recording: false };
+      await expect.poll(async () => (await phones(page)).find(phone => phone.id === id)!.state).toMatchObject(expected);
+    },
     close() { clearInterval(timer); socket.close(); },
   };
   try {
@@ -59,11 +66,9 @@ async function pairPov(page: Page, cameraBeforeAlignment = false) {
   await page.getByRole('button', { name: 'Phone mapping', exact: true }).click();
   await page.getByRole('combobox', { name: 'Phone role', exact: true }).selectOption('pov');
   if (cameraBeforeAlignment) await page.getByRole('button', { name: 'Add scene camera', exact: true }).click();
-  await page.getByRole('button', { name: 'Pair iPhone', exact: true }).click();
   await expect.poll(async () => !!(await phones(page))[0].state.pairing).toBe(true);
   const id = (await phones(page))[0].id, sender = await connectPhone(page, id);
-  await page.getByRole('button', { name: 'Set starting pose', exact: true }).click();
-  await expect.poll(async () => (await phones(page))[0].state.aligned).toBe(true);
+  await sender.control('align');
   return { id, sender };
 }
 
@@ -214,8 +219,7 @@ test('desktop piloting during POV recording preserves the take project and saves
     const original = (await scene(page)).project, camera = original.cameras![0];
     await expect(viewport.getByRole('combobox', { name: 'Desktop camera', exact: true })).toHaveValue(camera.id);
     const initial = await cameraPose(page, camera.id), undoCount = (await scene(page)).undoCount;
-    await page.getByRole('button', { name: 'Record POV performance', exact: true }).click();
-    await expect.poll(async () => (await phones(page))[0].state.recording).toBe(true);
+    await sender.control('record');
     await page.evaluate(async () => {
       const path = '/src/core/store.ts'; window.desktopRecordingProject = (await import(path)).studio.get().project;
     });
@@ -229,7 +233,7 @@ test('desktop piloting during POV recording preserves the take project and saves
       const path = '/src/core/store.ts'; return (await import(path)).studio.get().project === window.desktopRecordingProject;
     })).toBe(true);
 
-    await page.getByRole('button', { name: /Stop & save/ }).click();
+    await sender.control('stop');
     await expect.poll(async () => (await scene(page)).project.tracks.some(track => track.objectId === camera.id)).toBe(true);
     const saved = (await scene(page)).project, take = saved.clips![0];
     expect(take.name).toBe('Phone POV take'); expect(take.objectId).toBe('humanoid');
@@ -239,12 +243,11 @@ test('desktop piloting during POV recording preserves the take project and saves
     expect(await cameraPose(page, camera.id)).not.toEqual(initial);
     expect(saved.objects).toEqual(original.objects); expect(saved.cameras).toEqual(original.cameras);
     // Re-aligning an extra-only scene still allows its saved camera without creating a main camera.
-    await page.getByRole('button', { name: 'Set starting pose', exact: true }).click();
-    await expect.poll(async () => (await phones(page))[0].state.aligned).toBe(true);
+    await sender.control('align');
     await expect(viewport.getByRole('combobox', { name: 'Desktop camera', exact: true })).toHaveValue(camera.id);
     await expect(viewport.getByLabel('Camera frame', { exact: true })).toBeVisible();
     expect((await scene(page)).project.camera).toBeUndefined();
-    await page.getByRole('button', { name: 'Return to editing', exact: true }).click();
+    await sender.control('stop');
     expect((await scene(page)).project).toEqual(saved);
     await page.getByRole('button', { name: 'Close phone mapping', exact: true }).click();
     await page.getByRole('button', { name: 'Scene menu', exact: true }).click();
@@ -271,10 +274,9 @@ test('aligning with an extra-only camera opens its editable split pane and reali
     await expect(viewport.getByLabel('Camera frame', { exact: true })).toContainText('72%');
     await viewport.getByRole('button', { name: 'Close split view', exact: true }).click();
     await expect(viewport.getByRole('region', { name: 'Camera pane', exact: true })).toBeHidden();
-    await page.getByRole('button', { name: 'Return to editing', exact: true }).click();
+    await sender.control('stop');
     await expect.poll(async () => (await scene(page)).phoneControl).toBe(false);
-    await page.getByRole('button', { name: 'Set starting pose', exact: true }).click();
-    await expect.poll(async () => (await phones(page))[0].state.aligned).toBe(true);
+    await sender.control('align');
     await expect(picker).toHaveValue(camera.id);
     const initial = await cameraPose(page, camera.id);
     await expect(viewport.getByLabel('Camera frame', { exact: true })).toBeVisible();
@@ -410,7 +412,7 @@ test('closing, reopening and switching the phone sidebar keeps POV tracking and 
 
     await page.getByRole('button', { name: 'Phone mapping', exact: true }).click();
     await expect(panel).toBeVisible();
-    await expect(panel.getByRole('button', { name: 'Record POV performance', exact: true })).toBeEnabled();
+    expect((await phones(page))[0].state).toMatchObject({ aligned: true, recording: false, tracking: 'normal' });
     await expectLiveSession();
     await page.getByRole('button', { name: 'Output', exact: true }).click();
     await expect(panel).toBeHidden(); await expect(output).toBeVisible();
@@ -426,7 +428,7 @@ test('closing, reopening and switching the phone sidebar keeps POV tracking and 
     expect((await phones(page))[0].pov).toBeUndefined();
     expect((await scene(page)).phoneControl).toBe(false);
     expect((await scene(page)).project).toEqual(saved);
-    await expect(panel.getByRole('button', { name: 'Pair iPhone', exact: true })).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Retry pairing', exact: true })).toBeVisible();
     expect(errors).toEqual([]);
   } finally { sender.close(); }
 });
@@ -448,8 +450,7 @@ test('Output locks saved generation metadata during POV recording and its Stop c
         referenceAssetIds: ['pov-output-reference'], imageSources: { 'pov-output-baseline': 'pov-output-guide' } });
     });
     const original = (await scene(page)).project, initialPhone = (await phones(page))[0];
-    await page.getByRole('button', { name: 'Record POV performance', exact: true }).click();
-    await expect.poll(async () => (await phones(page))[0].state.recording).toBe(true);
+    await sender.control('record');
     await page.evaluate(async () => {
       const path = '/src/core/store.ts'; window.desktopRecordingProject = (await import(path)).studio.get().project;
     });
@@ -525,7 +526,7 @@ test('leaving the editor during a POV recording disconnects the phone and saves 
   try {
     const original = (await scene(page)).project, start = (await phones(page))[0].pov!.position;
     const camera = original.cameras![0], initialCamera = await cameraPose(page, camera.id);
-    await page.getByRole('button', { name: 'Record POV performance', exact: true }).click();
+    await sender.control('record');
     await expect.poll(async () => (await phones(page))[0].state.elapsed).toBeGreaterThan(.15);
     sender.pose([.4, .7, -.2], [0, Math.sin(.2), 0, Math.cos(.2)]);
     await expect.poll(async () => (await phones(page))[0].pov!.position).not.toEqual(start);
@@ -551,7 +552,7 @@ test('leaving the editor during a POV recording disconnects the phone and saves 
     await page.evaluate(() => { location.hash = 'editor'; });
     await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toBeVisible();
     expect((await scene(page)).project).toEqual(saved);
-    await expect(page.getByRole('button', { name: 'Pair iPhone', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Retry pairing', exact: true })).toBeVisible();
   } finally { sender.close(); }
 });
 
@@ -568,8 +569,7 @@ test('a phone-controlled camera is viewable in the split pane but only independe
     await page.getByRole('combobox', { name: 'Phone role', exact: true }).selectOption('secondary');
     await page.getByRole('combobox', { name: 'Mapped scene camera', exact: true }).selectOption(owned.id);
     secondSender = await connectPhone(page, secondId);
-    await page.getByRole('button', { name: 'Set starting pose', exact: true }).click();
-    await expect.poll(async () => (await phones(page))[1].state.aligned).toBe(true);
+    await secondSender.control('align');
     const viewport = page.getByRole('region', { name: 'Scene editor', exact: true });
     const picker = viewport.getByRole('combobox', { name: 'Desktop camera', exact: true });
     await expect(picker.locator(`option[value="${owned.id}"]`)).toHaveCount(1);

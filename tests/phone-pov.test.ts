@@ -30,23 +30,28 @@ describe('phone humanoid POV', () => {
     expectQuaternion(stationary.view.quaternion, expectedView);
   });
 
-  it('keeps looking independent from backward and sideways motion', () => {
+  it('moves toward the head heading and reverses that direction when stepping backward', () => {
     const map = alignPhonePov(pose(), anchor);
-    const backward = map(pose({ position: [0, 0, 1] }))!;
-    const sideways = map(pose({ position: [1, 0, 0] }))!;
-    expect(backward.position[2]).toBeCloseTo(3);
-    expect(sideways.position[0]).toBeCloseTo(2);
-    for (const mapped of [backward, sideways]) {
-      expectQuaternion(mapped.headQuaternion, new Quaternion());
-      expectQuaternion(mapped.quaternion, new Quaternion());
-      const forward = new Vector3(0, 0, -1).applyQuaternion(new Quaternion(...mapped.view.quaternion));
-      expect(forward.distanceTo(new Vector3(0, 0, 1))).toBeLessThan(1e-8);
-    }
-    const looking = map(pose({ position: [0, 0, 1], quaternion: toQuaternion([15, 35, -10]).toArray() }))!;
-    expect(looking.position).toEqual(backward.position);
-    expectQuaternion(looking.quaternion, new Quaternion());
-    expect(new Quaternion(...looking.headQuaternion).angleTo(new Quaternion())).toBeGreaterThan(.5);
-    expectQuaternion(looking.view.quaternion, toQuaternion([0, 180, 0]).multiply(toQuaternion([15, 35, -10])));
+    const forward = map(pose({ time: 1.1, position: [0, 0, -.2] }))!;
+    expect(forward.position).toEqual([3, .2, 4.2]);
+    const gaze = toQuaternion([0, 90, 0]);
+    const turn = map(pose({ time: 1.2, position: [0, 0, -.2], quaternion: gaze.toArray() }))!;
+    expect(turn.position).toEqual(forward.position);
+    const steered = map(pose({ time: 1.3, position: [-.3, 0, -.2], quaternion: gaze.toArray() }))!;
+    expect(new Vector3(...steered.position).distanceTo(new Vector3(3.3, .2, 4.2))).toBeLessThan(1e-8);
+    const backward = map(pose({ time: 1.4, position: [-.1, 0, -.2], quaternion: gaze.toArray() }))!;
+    expect(new Vector3(...backward.position).distanceTo(new Vector3(3.1, .2, 4.2))).toBeLessThan(1e-8);
+    expectQuaternion(backward.view.quaternion, toQuaternion([0, 180, 0]).multiply(gaze));
+  });
+
+  it('uses horizontal travel distance for head-steered movement, including sideways travel', () => {
+    const straight = alignPhonePov(pose(), anchor, 2), turned = alignPhonePov(pose(), anchor, 2);
+    const travel = pose({ time: 1.1, position: [0, 4, -.3] });
+    const forward = straight(travel)!, sideways = turned({ ...travel, quaternion: toQuaternion([0, 90, 0]).toArray() })!;
+    expect(new Vector3(...forward.position).distanceTo(new Vector3(3, .2, 4.6))).toBeLessThan(1e-8);
+    expect(new Vector3(...sideways.position).distanceTo(new Vector3(3.6, .2, 4))).toBeLessThan(1e-8);
+    expect(sideways.position[1]).toBe(anchor.position[1]);
+    expectQuaternion(sideways.view.quaternion, toQuaternion([0, 270, 0]));
   });
 
   it('smoothly brings the body around to gaze while the head keeps the exact view direction', () => {
@@ -69,20 +74,38 @@ describe('phone humanoid POV', () => {
     expectQuaternion(settled.view.quaternion, expectedView);
   });
 
-  it('keeps calibrated world travel axes fixed as the torso turns', () => {
-    const origin = pose({ position: [5, 1.5, -3], quaternion: toQuaternion([20, 25, -10]).toArray() });
-    const target: PovAnchor = { ...anchor, rotation: [0, 55, 0] };
-    const turning = alignPhonePov(origin, target, 2), straight = alignPhonePov(origin, target, 2);
-    let turned: PovSample | undefined;
+  it('accumulates a new travel direction after turning without rotating the path already walked', () => {
+    const origin = pose({ position: [5, 1.5, -3] }), map = alignPhonePov(origin, anchor, 2);
+    const first = map({ ...origin, time: 1.1, position: [5, 1.5, -3.5] })!;
+    expect(new Vector3(...first.position).distanceTo(new Vector3(3, .2, 5))).toBeLessThan(1e-8);
+    let turned = first;
     for (let frame = 1; frame <= 15; frame++) {
-      const travel = pose({ time: 1 + frame / 10, position: [5 + frame / 20, 1.5, -3 - frame / 10], quaternion: origin.quaternion });
-      turned = turning({ ...travel, quaternion: toQuaternion([20, 115, -10]).toArray() })!;
-      const unturned = straight(travel)!;
-      expect(new Vector3(...turned.position).distanceTo(new Vector3(...unturned.position))).toBeLessThan(1e-8);
-      expect(turned.position[1]).toBe(anchor.position[1]);
-      expect(turned.movementYaw).toBe(unturned.movementYaw);
+      turned = map({ ...origin, time: 1.1 + frame / 10, position: [5, 1.5, -3.5], quaternion: toQuaternion([0, 90, 0]).toArray() })!;
+      expect(turned.position).toEqual(first.position);
     }
-    expect(new Quaternion(...turned!.quaternion).angleTo(toQuaternion(target.rotation))).toBeGreaterThan(1);
+    const next = map({ ...origin, time: 2.7, position: [4.75, 1.5, -3.5], quaternion: toQuaternion([0, 90, 0]).toArray() })!;
+    expect(new Vector3(...next.position).distanceTo(new Vector3(3.5, .2, 5))).toBeLessThan(1e-8);
+    expect(new Quaternion(...turned.quaternion).angleTo(toQuaternion([0, 90, 0]))).toBeLessThan(.03);
+  });
+
+  it('holds the root for stale or out-of-order samples and restarts travel from the fresh phone position', () => {
+    const map = alignPhonePov(pose(), anchor);
+    const first = map(pose({ time: 1.1, position: [0, 0, -.1] }))!;
+    for (const packet of [pose({ time: 1.1, position: [0, 0, -10] }), pose({ time: 1.05, position: [0, 0, -20] }), pose({ time: 2, position: [0, 0, -30] })]) {
+      expect(map(packet)!.position).toEqual(first.position);
+    }
+    const resumed = map(pose({ time: 2.1, position: [0, 0, -30.1] }))!;
+    expect(new Vector3(...resumed.position).distanceTo(new Vector3(3, .2, 4.2))).toBeLessThan(1e-8);
+  });
+
+  it.each([30, 60])('does not accumulate stationary AR jitter at %s Hz even at 10× sensitivity', rate => {
+    const map = alignPhonePov(pose(), anchor, 10);
+    for (let frame = 1; frame <= rate * 3; frame++) {
+      const noise = frame % 2 ? .0005 : -.0005;
+      const mapped = map(pose({ time: 1 + frame / rate, position: [noise, noise, 0] }))!;
+      expect(mapped.position).toEqual(anchor.position);
+      expectQuaternion(mapped.quaternion, toQuaternion(anchor.rotation));
+    }
   });
 
   it('takes the short turn through the 180-degree heading boundary', () => {
@@ -145,7 +168,7 @@ describe('phone humanoid POV', () => {
       expectQuaternion(held.view.quaternion, toQuaternion([0, 180, 0]).multiply(new Quaternion(...phone.quaternion)));
     }
     const rebase = alignPhonePov(phone, { ...anchor, position: held.position, rotation: fromQuaternion(new Quaternion(...held.quaternion)),
-      headRotation: held.headRotation, movementYaw: held.movementYaw, bodyHeadingOffset: held.bodyHeadingOffset, viewHeading: held.viewHeading }, 8);
+      headRotation: held.headRotation, bodyHeadingOffset: held.bodyHeadingOffset, viewHeading: held.viewHeading }, 8);
     for (let frame = 0; frame <= 10; frame++) {
       const mapped = rebase({ ...phone, time: phone.time + frame / 10 })!;
       expectQuaternion(mapped.quaternion, toQuaternion(anchor.rotation));
@@ -181,7 +204,7 @@ describe('phone humanoid POV', () => {
     const held = map(invertedPhone)!;
     expect(held.viewHeading).toBe(turned.viewHeading);
     const rebase = alignPhonePov(invertedPhone, { ...anchor, position: held.position, rotation: fromQuaternion(new Quaternion(...held.quaternion)),
-      headRotation: held.headRotation, movementYaw: held.movementYaw, bodyHeadingOffset: held.bodyHeadingOffset, viewHeading: held.viewHeading }, 8);
+      headRotation: held.headRotation, bodyHeadingOffset: held.bodyHeadingOffset, viewHeading: held.viewHeading }, 8);
     let mapped = rebase(invertedPhone)!;
     expectQuaternion(mapped.quaternion, new Quaternion(...held.quaternion));
     expectQuaternion(mapped.headQuaternion, new Quaternion(...held.headQuaternion));
@@ -199,7 +222,7 @@ describe('phone humanoid POV', () => {
     const verticalPhone = pose({ time: 1.2, quaternion: yaw.clone().multiply(toQuaternion([pitch, 0, 0])).toArray() });
     const held = map(verticalPhone)!;
     const rebase = alignPhonePov(verticalPhone, { ...anchor, position: held.position, rotation: fromQuaternion(new Quaternion(...held.quaternion)),
-      headRotation: held.headRotation, movementYaw: held.movementYaw, bodyHeadingOffset: held.bodyHeadingOffset, viewHeading: held.viewHeading });
+      headRotation: held.headRotation, bodyHeadingOffset: held.bodyHeadingOffset, viewHeading: held.viewHeading });
     const aligned = rebase(verticalPhone)!;
     expectQuaternion(aligned.quaternion, new Quaternion(...held.quaternion));
     expectQuaternion(aligned.headQuaternion, new Quaternion(...held.headQuaternion));
@@ -218,7 +241,7 @@ describe('phone humanoid POV', () => {
     const forward = new Vector3(0, 0, -1).applyQuaternion(new Quaternion(...start.quaternion));
     forward.y = 0; forward.normalize();
     const target: PovAnchor = { ...anchor, rotation: [0, 65, 0] };
-    const next = alignPhonePov(start, target, 5)(pose({ position: new Vector3(...start.position).add(forward).add(new Vector3(0, 2, 0)).toArray(), quaternion: start.quaternion }))!;
+    const next = alignPhonePov(start, target, 5)(pose({ time: 1.1, position: new Vector3(...start.position).add(forward).add(new Vector3(0, 2, 0)).toArray(), quaternion: start.quaternion }))!;
     const expected = new Vector3(0, 0, 5).applyQuaternion(toQuaternion(target.rotation)).add(new Vector3(...target.position));
     expect(new Vector3(...next.position).distanceTo(expected)).toBeLessThan(1e-8);
     expect(next.position[1]).toBe(target.position[1]);
@@ -227,7 +250,7 @@ describe('phone humanoid POV', () => {
 
   it('supports vertical phone calibration and rejects unreliable tracking or sensitivity', () => {
     const start = pose({ quaternion: toQuaternion([90, 0, 0]).toArray() });
-    const mapped = alignPhonePov(start, anchor)(pose({ position: [0, 0, -1], quaternion: start.quaternion }))!;
+    const mapped = alignPhonePov(start, anchor)(pose({ time: 1.1, position: [0, 0, -1], quaternion: start.quaternion }))!;
     expect(mapped.position[2]).toBeCloseTo(5);
     expect(mapped.position.every(Number.isFinite)).toBe(true);
     for (const tracking of ['limited', 'unavailable'] as const) {
@@ -237,12 +260,55 @@ describe('phone humanoid POV', () => {
     for (const gain of [0, 11, NaN, Infinity]) expect(() => alignPhonePov(pose(), anchor, gain)).toThrow(/sensitivity/);
   });
 
+  it.each([1, -1] as const)('keeps physical travel direction %s while phone pitch crosses vertical', direction => {
+    const origin = pose({ quaternion: toQuaternion([90, 0, 0]).toArray() }), map = alignPhonePov(origin, anchor);
+    [89, 90, 91, 100].forEach((pitch, frame) => {
+      const mapped = map(pose({ time: 1.1 + frame / 10, position: [0, 0, -direction * .12 * (frame + 1)], quaternion: toQuaternion([pitch, 0, 0]).toArray() }))!;
+      expect(mapped.travelDirection).toBe(direction);
+      expect(new Vector3(...mapped.position).distanceTo(new Vector3(3, .2, 4 + direction * .12 * (frame + 1)))).toBeLessThan(1e-8);
+      expect(mapped.viewHeading).toBeCloseTo(Math.PI, 12);
+    });
+  });
+
+  it('preserves physical forward and backward motion when rebasing after looking past vertical', () => {
+    const origin = pose({ quaternion: toQuaternion([90, 0, 0]).toArray() }), map = alignPhonePov(origin, anchor);
+    const pastVertical = pose({ time: 1.1, position: [0, 0, -.12], quaternion: toQuaternion([91, 0, 0]).toArray() });
+    const held = map(pastVertical)!;
+    const rebase = alignPhonePov(pastVertical, { ...anchor, position: held.position, rotation: fromQuaternion(new Quaternion(...held.quaternion)),
+      headRotation: held.headRotation, bodyHeadingOffset: held.bodyHeadingOffset, viewHeading: held.viewHeading, phoneAngles: held.phoneAngles });
+    const aligned = rebase(pastVertical)!;
+    expect(aligned.position).toEqual(held.position);
+    expectQuaternion(aligned.view.quaternion, new Quaternion(...held.view.quaternion));
+    const forward = rebase({ ...pastVertical, time: 1.2, position: [0, 0, -.24], quaternion: toQuaternion([100, 0, 0]).toArray() })!;
+    expect(forward.travelDirection).toBe(1);
+    expect(new Vector3(...forward.position).distanceTo(new Vector3(...held.position).add(new Vector3(0, 0, .12)))).toBeLessThan(1e-8);
+    const backward = rebase({ ...pastVertical, time: 1.3, quaternion: toQuaternion([110, 0, 0]).toArray() })!;
+    expect(backward.travelDirection).toBe(-1);
+    expect(new Vector3(...backward.position).distanceTo(new Vector3(...held.position))).toBeLessThan(1e-8);
+  });
+
+  it('updates the physical forward heading after an upright 180-degree phone turn during a pause', () => {
+    const held = alignPhonePov(pose(), anchor)(pose({ time: 1.1, position: [0, 0, -.12] }))!;
+    const repositioned = pose({ time: 3, position: [2, 0, 5], quaternion: toQuaternion([0, 180, 0]).toArray() });
+    const rebase = alignPhonePov(repositioned, { ...anchor, position: held.position, rotation: fromQuaternion(new Quaternion(...held.quaternion)),
+      headRotation: held.headRotation, bodyHeadingOffset: held.bodyHeadingOffset, viewHeading: held.viewHeading, phoneAngles: held.phoneAngles });
+    const aligned = rebase(repositioned)!;
+    expect(aligned.position).toEqual(held.position);
+    expectQuaternion(aligned.view.quaternion, new Quaternion(...held.view.quaternion));
+    const forward = rebase({ ...repositioned, time: 3.1, position: [2, 0, 5.12] })!;
+    expect(forward.travelDirection).toBe(1);
+    expect(new Vector3(...forward.position).distanceTo(new Vector3(...held.position).add(new Vector3(0, 0, .12)))).toBeLessThan(1e-8);
+    const backward = rebase({ ...repositioned, time: 3.2 })!;
+    expect(backward.travelDirection).toBe(-1);
+    expect(new Vector3(...backward.position).distanceTo(new Vector3(...held.position))).toBeLessThan(1e-8);
+  });
+
   it('reanchors movement sensitivity at the held body and gaze without a jump', () => {
     const moved = pose({ time: 1.1, position: [.2, .1, -.3], quaternion: toQuaternion([15, 30, -10]).toArray() });
     const held = alignPhonePov(pose(), anchor, 2)(moved)!;
     expect(new Quaternion(...held.quaternion).angleTo(toQuaternion(anchor.rotation))).toBeGreaterThan(.1);
     const rebase = alignPhonePov(moved, { ...anchor, position: held.position, rotation: fromQuaternion(new Quaternion(...held.quaternion)), headRotation: held.headRotation,
-      movementYaw: held.movementYaw, bodyHeadingOffset: held.bodyHeadingOffset, viewHeading: held.viewHeading }, 8);
+      bodyHeadingOffset: held.bodyHeadingOffset, viewHeading: held.viewHeading }, 8);
     const aligned = rebase(moved)!;
     expect(aligned.position).toEqual(held.position);
     expectQuaternion(aligned.quaternion, new Quaternion(...held.quaternion));
@@ -259,7 +325,7 @@ describe('phone humanoid POV', () => {
     const turnedPhone = pose({ time: 1.1, quaternion: toQuaternion([0, 90, 0]).toArray() });
     const held = alignPhonePov(pose(), anchor)(turnedPhone)!;
     const rebase = alignPhonePov(turnedPhone, { ...anchor, position: held.position, rotation: fromQuaternion(new Quaternion(...held.quaternion)),
-      headRotation: held.headRotation, movementYaw: held.movementYaw, bodyHeadingOffset: held.bodyHeadingOffset, viewHeading: held.viewHeading }, 8);
+      headRotation: held.headRotation, bodyHeadingOffset: held.bodyHeadingOffset, viewHeading: held.viewHeading }, 8);
     const aligned = rebase(turnedPhone)!;
     expectQuaternion(aligned.quaternion, new Quaternion(...held.quaternion));
     expectQuaternion(aligned.headQuaternion, new Quaternion(...held.headQuaternion));
@@ -273,18 +339,16 @@ describe('phone humanoid POV', () => {
     expect(new Quaternion(...settled.headQuaternion).angleTo(new Quaternion())).toBeLessThan(.01);
   });
 
-  it('preserves walking axes after looking around when a tilted calibration is rebased', () => {
+  it('preserves head-steered travel after a tilted calibration is rebased with new sensitivity', () => {
     const origin = pose({ position: [1, 1.5, 2], quaternion: toQuaternion([55, 25, -30]).toArray() });
-    const moved = pose({ position: [1.2, 1.6, 1.7], quaternion: toQuaternion([10, -40, 25]).toArray() });
-    const next = pose({ position: [1.5, 2, 1], quaternion: moved.quaternion });
+    const moved = pose({ time: 1.1, position: [1.2, 1.6, 1.7], quaternion: toQuaternion([10, -40, 25]).toArray() });
+    const next = pose({ time: 1.2, position: [1.5, 2, 1], quaternion: moved.quaternion });
     const map = alignPhonePov(origin, anchor, 2), held = map(moved)!;
-    const rebased = alignPhonePov(moved, { ...anchor, position: held.position, headRotation: held.headRotation,
-      movementYaw: held.movementYaw, bodyHeadingOffset: held.bodyHeadingOffset, viewHeading: held.viewHeading }, 8)(next)!;
+    const rebased = alignPhonePov(moved, { ...anchor, position: held.position, rotation: fromQuaternion(new Quaternion(...held.quaternion)), headRotation: held.headRotation,
+      bodyHeadingOffset: held.bodyHeadingOffset, viewHeading: held.viewHeading }, 8)(next)!;
     const expected = new Vector3(...map(next)!.position).sub(new Vector3(...held.position)).multiplyScalar(4).add(new Vector3(...held.position));
     expect(new Vector3(...rebased.position).distanceTo(expected)).toBeLessThan(1e-8);
     expectQuaternion(rebased.view.quaternion, new Quaternion(...held.view.quaternion));
-    expect(rebased.movementYaw).toBe(held.movementYaw);
-    expect(() => alignPhonePov(origin, { ...anchor, movementYaw: NaN })).toThrow(/calibration/);
     for (const bodyHeadingOffset of [NaN, Infinity]) expect(() => alignPhonePov(origin, { ...anchor, bodyHeadingOffset })).toThrow(/calibration/);
     for (const viewHeading of [NaN, Infinity]) expect(() => alignPhonePov(origin, { ...anchor, viewHeading })).toThrow(/calibration/);
   });
@@ -390,7 +454,8 @@ describe('phone humanoid POV', () => {
     const middle = interpolatePovSample(a, b, 1.05);
     expect(middle.time).toBe(1.05);
     expect(middle.position[1]).toBe(anchor.position[1]);
-    expect(middle.position[2]).toBeCloseTo(anchor.position[2] + .2);
+    const halfway = new Vector3(0, 0, .2).applyQuaternion(toQuaternion([0, 40, 0])).add(new Vector3(...anchor.position));
+    expect(new Vector3(...middle.position).distanceTo(halfway)).toBeLessThan(1e-8);
     expectQuaternion(middle.headQuaternion, new Quaternion(...a.headQuaternion).slerp(new Quaternion(...b.headQuaternion), .5));
     expectQuaternion(toQuaternion(middle.joints!['thigh.L']).toArray(), toQuaternion(a.joints!['thigh.L']).slerp(toQuaternion(b.joints!['thigh.L']), .5));
     expect(middle.view.time).toBe(1.05);

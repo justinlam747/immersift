@@ -148,21 +148,15 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
   function rebase(translationScale: number) {
     if (!latest || !live) return;
     if (livePov && anchor) {
-      const position: Vec3 = [livePov.position[0], livePov.position[1] - (walk?.rootOffset() ?? 0), livePov.position[2]];
-      anchor = { ...anchor, position, rotation: fromQuaternion(new Quaternion(...livePov.quaternion)), headRotation: livePov.headRotation,
-        movementYaw: livePov.movementYaw, bodyHeadingOffset: livePov.bodyHeadingOffset, viewHeading: livePov.viewHeading };
+      anchor = { ...anchor, position: livePov.position, rotation: fromQuaternion(new Quaternion(...livePov.quaternion)), headRotation: livePov.headRotation,
+        bodyHeadingOffset: livePov.bodyHeadingOffset, viewHeading: livePov.viewHeading, phoneAngles: livePov.phoneAngles };
       mapPov = alignPhonePov(latest, anchor, translationScale);
-      walk?.rebase({ ...livePov, position, time: latest.time });
+      walk?.rebase({ ...livePov, time: latest.time });
     } else mapPose = alignPhone(latest, { position: live.position, rotation: fromQuaternion(new Quaternion(...live.quaternion)) }, translationScale);
   }
   function applyPovPose(pose: PhonePose) {
     const mapped = mapPov?.(pose);
-    livePov = mapped ? { ...mapped, joints: walk?.update(mapped) ?? povJoints } : undefined;
-    if (livePov && walk) {
-      const offset = walk.rootOffset();
-      livePov.position = [livePov.position[0], livePov.position[1] + offset, livePov.position[2]];
-      livePov.view = { ...livePov.view, position: [livePov.view.position[0], livePov.view.position[1] + offset, livePov.view.position[2]] };
-    }
+    livePov = mapped ? { ...mapped, joints: walk?.update(mapped, mapped.travelDirection) ?? povJoints } : undefined;
     live = livePov?.view;
   }
   function receive(event: PhoneEvent) {
@@ -367,7 +361,7 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
         povJoints = Object.fromEntries(BONES.map(bone => [bone.id, sample(s.project, bone.id, 'rotation', s.time, targetId!)]));
         povScale = anchor.scale ?? [1, 1, 1];
         povModelScale = sample(s.project, 'model', 'scale', s.time, targetId!);
-        walk = createPovWalk(povJoints, povScale, anchor.legRig);
+        walk = createPovWalk(povJoints, povScale);
         mapPose = undefined;
         mapPov = alignPhonePov(latest, anchor, state.translationScale);
         applyPovPose(latest);

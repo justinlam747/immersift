@@ -23,8 +23,8 @@ async function pairPov(page: Page, prepare?: () => Promise<void>, targetId = 'hu
   await expect(mode).toHaveValue('camera');
   await mode.selectOption('pov');
   await expect(page.getByRole('combobox', { name: 'POV character', exact: true })).toHaveValue(targetId);
-  await page.getByRole('button', { name: 'Pair iPhone', exact: true }).click();
-  const code = await page.locator('.phone-pairing strong').innerText();
+  await expect.poll(async () => !!(await phoneInfo(page)).state.pairing).toBe(true);
+  const code = (await phoneInfo(page)).state.pairing!.code;
   const socket = new WebSocket(`ws://127.0.0.1:${process.env.TEST_PHONE_PORT || 3004}/phone?code=${code}`);
   await once(socket, 'open');
   let sequence = 0, tracking = 'normal', position = [0, 0, 0], quaternion = [0, 0, 0, 1], velocity = [0, 0, 0];
@@ -33,15 +33,24 @@ async function pairPov(page: Page, prepare?: () => Promise<void>, targetId = 'hu
     if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'pose', version: 1, seq: ++sequence, time: sequence / 30,
       tracking, position, quaternion }));
   }, 34);
-  await expect(page.getByText('Tracking ready', { exact: true })).toBeVisible();
+  await expect.poll(async () => (await phoneInfo(page)).state.tracking).toBe('normal');
+  const sendControl = (action: 'align' | 'record' | 'stop' | 'pause' | 'resume') => socket.send(JSON.stringify({ type: 'control', action }));
   const sender = {
     pose: (next: number[], rotation = [0, 0, 0, 1]) => { position = next; quaternion = rotation; },
     move: (next: number[]) => { velocity = next; },
     tracking: (value: string) => { tracking = value; },
+    sendControl,
+    control: async (action: 'align' | 'record' | 'stop' | 'pause' | 'resume') => {
+      sendControl(action);
+      const expected = action === 'align' ? { aligned: true } : action === 'record' ? { recording: true }
+        : action === 'pause' ? { paused: true } : action === 'resume' ? { aligned: true, paused: false }
+        : { aligned: false, recording: false };
+      await expect.poll(async () => (await phoneInfo(page)).state).toMatchObject(expected);
+    },
     close: () => { clearInterval(timer); socket.close(); },
   };
   socket.send(JSON.stringify({ type: 'settings', translationScale: 1 }));
-  await expect(page.getByRole('slider', { name: 'Movement sensitivity', exact: true })).toHaveValue('1');
+  await expect.poll(async () => (await phoneInfo(page)).state.translationScale).toBe(1);
   return sender;
 }
 
@@ -50,12 +59,18 @@ const horizontalDistance = (a: number[], b: number[]) => Math.hypot(a[0] - b[0],
 const quaternionDistance = (a: number[], b: number[]) => 2 * Math.acos(Math.min(1, Math.abs(a.reduce((dot, value, axis) => dot + value * b[axis], 0))));
 const jointDistance = (a: Record<string, number[]>, b: Record<string, number[]>) =>
   Math.max(...Object.keys(a).filter(target => target !== 'head').map(target => distance(a[target], b[target])));
+const gazeForward = ([x, y, z, w]: number[]) => {
+  const forward = [-2 * (x * z + w * y), 0, -(1 - 2 * (x * x + y * y))];
+  const length = Math.hypot(forward[0], forward[2]);
+  return forward.map(value => value / length);
+};
+const headingTravel = (from: number[], to: number[], forward: number[]) =>
+  ((to[0] - from[0]) * forward[0] + (to[2] - from[2]) * forward[2]) / horizontalDistance(from, to);
 
-test('horizontal POV travel plants the stance foot and settles into the calibrated pose without walking for height changes', async ({ page }) => {
+test('horizontal POV travel plays a regular walk at the calibrated floor height and settles when movement stops', async ({ page }) => {
   const sender = await pairPov(page);
   try {
-    await page.getByRole('button', { name: 'Set starting pose', exact: true }).click();
-    await expect.poll(async () => (await phoneInfo(page)).state.aligned).toBe(true);
+    await sender.control('align');
     const start = (await phoneInfo(page)).pov!;
     sender.pose([0, .8, 0]);
     await expect.poll(async () => (await phoneInfo(page)).positions.received).toEqual([0, .8, 0]);
@@ -63,43 +78,43 @@ test('horizontal POV travel plants the stance foot and settles into the calibrat
     expect(looking.position).toEqual(start.position);
     expect(looking.headRotation).toEqual(start.headRotation);
     expect(jointDistance(looking.joints, start.joints)).toBeLessThan(1e-8);
+    sender.pose([0, .8, 0], [0, Math.sin(.2), 0, Math.cos(.2)]);
+    await expect.poll(async () => quaternionDistance((await phoneInfo(page)).pov!.view.quaternion, start.view.quaternion)).toBeGreaterThan(.3);
+    expect(jointDistance((await phoneInfo(page)).pov!.joints, start.joints)).toBeLessThan(1e-8);
+    sender.pose([.0001, .8, 0]);
+    await expect.poll(async () => (await phoneInfo(page)).positions.received).toEqual([.0001, .8, 0]);
+    expect(jointDistance((await phoneInfo(page)).pov!.joints, start.joints)).toBeLessThan(1e-8);
 
     sender.move([0, 0, -.9]);
     await expect.poll(async () => distance((await phoneInfo(page)).pov!.joints['thigh.L'], start.joints['thigh.L'])).toBeGreaterThan(4);
     const walking = (await phoneInfo(page)).pov!;
-    expect(walking.position[1]).toBeLessThan(start.position[1]);
-    expect(walking.position[1]).toBeGreaterThanOrEqual(start.position[1] - .075);
+    expect(walking.position[1]).toBe(start.position[1]);
     for (const target of ['hips', 'spine', 'chest', 'neck']) expect(walking.joints[target]).toEqual(start.joints[target]);
     await expect.poll(async () => distance((await phoneInfo(page)).pov!.joints['thigh.L'], walking.joints['thigh.L'])).toBeGreaterThan(2);
-    const footFrames = await page.evaluate(async () => {
-      const phonePath = '/src/scene/phoneCamera.ts', modelPath = '/src/scene/mannequin.ts';
-      const { phoneCamera } = await import(phonePath), { createMannequin } = await import(modelPath);
-      const model = await createMannequin(), rig = model.createPovLegRig();
-      const frames: { position: number[]; feet: Record<'L' | 'R', { position: number[] }> }[] = [];
-      try {
-        const deadline = performance.now() + 5000;
-        let previousTime = -Infinity;
-        while (frames.length < 20 && performance.now() < deadline) {
-          const pose = phoneCamera.pov()!;
-          if (pose.time > previousTime) {
-            previousTime = pose.time;
-            frames.push({ position: pose.position, feet: rig.feet(pose, pose.joints, pose.scale) });
-          }
-          await new Promise(resolve => setTimeout(resolve, 16));
+    const walkFrames = await page.evaluate(async () => {
+      const phonePath = '/src/scene/phoneCamera.ts'; const { phoneCamera } = await import(phonePath);
+      const frames: { position: number[]; joints: Record<string, number[]> }[] = [];
+      const deadline = performance.now() + 5000;
+      let previousTime = -Infinity;
+      while (frames.length < 20 && performance.now() < deadline) {
+        const pose = phoneCamera.pov()!;
+        if (pose.time > previousTime) {
+          previousTime = pose.time;
+          frames.push({ position: pose.position, joints: pose.joints });
         }
-        return frames;
-      } finally { model.dispose(); }
+        await new Promise(resolve => setTimeout(resolve, 16));
+      }
+      return frames;
     });
-    expect(footFrames).toHaveLength(20);
-    const travellingFrames = footFrames.slice(1).map((frame, index) => ({ frame, previous: footFrames[index] }))
-      .filter(({ frame, previous }) => horizontalDistance(frame.position, previous.position) > .005);
-    expect(travellingFrames.length).toBeGreaterThan(12);
-    const stanceFrames = travellingFrames.filter(({ frame, previous }) =>
-      Math.min(distance(frame.feet.L.position, previous.feet.L.position), distance(frame.feet.R.position, previous.feet.R.position)) < .003);
-    expect(stanceFrames.length).toBeGreaterThan(10);
+    expect(walkFrames).toHaveLength(20);
+    expect(horizontalDistance(walkFrames[0].position, walkFrames.at(-1)!.position)).toBeGreaterThan(.45);
+    expect(walkFrames.every(frame => frame.position[1] === start.position[1])).toBe(true);
+    const alternating = walkFrames.filter(frame =>
+      (frame.joints['thigh.L'][0] - start.joints['thigh.L'][0]) * (frame.joints['thigh.R'][0] - start.joints['thigh.R'][0]) < 0);
+    expect(alternating.length).toBeGreaterThan(15);
     for (const side of ['L', 'R'] as const) {
-      const heights = footFrames.map(frame => frame.feet[side].position[1]);
-      expect(Math.max(...heights) - Math.min(...heights)).toBeGreaterThan(.015);
+      const angles = walkFrames.map(frame => frame.joints[`thigh.${side}`][0]);
+      expect(Math.max(...angles) - Math.min(...angles)).toBeGreaterThan(15);
     }
     const beforeSensitivity = await page.evaluate(async () => {
       const path = '/src/scene/phoneCamera.ts'; const { phoneCamera } = await import(path);
@@ -113,18 +128,17 @@ test('horizontal POV travel plants the stance foot and settles into the calibrat
 
     sender.move([0, 0, 0]);
     await expect.poll(async () => jointDistance((await phoneInfo(page)).pov!.joints, start.joints)).toBeLessThan(.05);
-    await expect.poll(async () => (await phoneInfo(page)).pov!.position[1]).toBeCloseTo(start.position[1], 4);
+    expect((await phoneInfo(page)).pov!.position[1]).toBe(start.position[1]);
   } finally { sender.close(); }
 });
 
-test('POV maps gaze independently from horizontal travel without creating a camera or persisting live poses', async ({ page }) => {
+test('POV steers horizontal travel from gaze without creating a camera or persisting live poses', async ({ page }) => {
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   const sender = await pairPov(page);
   try {
     const original = (await scene(page)).project;
     expect(original.camera).toBeUndefined();
-    await page.getByRole('button', { name: 'Set starting pose', exact: true }).click();
-    await expect.poll(async () => (await phoneInfo(page)).state.aligned).toBe(true);
+    await sender.control('align');
     const viewport = page.getByRole('region', { name: 'Scene editor', exact: true });
     await expect(viewport.getByText('Character POV', { exact: true })).toBeVisible();
     await expect(viewport.getByText('Film camera · 16:9', { exact: true })).toHaveCount(0);
@@ -135,7 +149,7 @@ test('POV maps gaze independently from horizontal travel without creating a came
     sender.pose([.4, .8, 0]);
     await expect.poll(async () => horizontalDistance((await phoneInfo(page)).pov!.position, start.position)).toBeCloseTo(.4, 6);
     const sideways = (await phoneInfo(page)).pov!;
-    expect(sideways.position[1]).toBeGreaterThanOrEqual(start.position[1] - .075);
+    expect(sideways.position[1]).toBe(start.position[1]);
     expect(sideways.headRotation).toEqual(start.headRotation);
     sender.pose([.4, .8, 0], [0, Math.sin(.3), 0, Math.cos(.3)]);
     await expect.poll(async () => (await phoneInfo(page)).pov!.headRotation).not.toEqual(start.headRotation);
@@ -148,7 +162,7 @@ test('POV maps gaze independently from horizontal travel without creating a came
     expect((await scene(page)).project).toEqual(original);
     await expect(page.getByRole('combobox', { name: 'Phone role', exact: true })).toBeDisabled();
     await expect(page.getByRole('combobox', { name: 'POV character', exact: true })).toBeDisabled();
-    await page.getByRole('button', { name: 'Return to editing', exact: true }).click();
+    await sender.control('stop');
     expect((await phoneInfo(page)).pov).toBeUndefined();
     expect((await scene(page)).phoneControl).toBe(false);
     expect((await scene(page)).project).toEqual(original);
@@ -157,11 +171,39 @@ test('POV maps gaze independently from horizontal travel without creating a came
   } finally { sender.close(); }
 });
 
-test('a new gaze direction smoothly turns the torso, guides physical travel, and replays the recorded body turn', async ({ page }) => {
+test('gaze steers continued physical travel and a backward step reverses the character', async ({ page }) => {
   const sender = await pairPov(page);
   try {
-    await page.getByRole('button', { name: 'Set starting pose', exact: true }).click();
-    await expect.poll(async () => (await phoneInfo(page)).state.aligned).toBe(true);
+    await sender.control('align');
+    const start = (await phoneInfo(page)).pov!;
+    const phoneTurn = [0, Math.SQRT1_2, 0, Math.SQRT1_2];
+    sender.pose([0, 0, 0], phoneTurn);
+    await expect.poll(async () => quaternionDistance((await phoneInfo(page)).pov!.view.quaternion, start.view.quaternion)).toBeGreaterThan(1.5);
+    const looking = (await phoneInfo(page)).pov!, forward = gazeForward(looking.view.quaternion);
+    expect(looking.position).toEqual(start.position);
+
+    // Physical -Z stays unchanged after looking left; gaze steers it toward the new scene heading.
+    sender.pose([0, 0, -.5], phoneTurn);
+    await expect.poll(async () => horizontalDistance((await phoneInfo(page)).pov!.position, start.position)).toBeCloseTo(.5, 6);
+    const steered = (await phoneInfo(page)).pov!;
+    expect(headingTravel(start.position, steered.position, forward)).toBeGreaterThan(.999);
+    expect(steered.position[1]).toBe(start.position[1]);
+
+    // With this phone yaw, physical +X is a backward step relative to the phone.
+    sender.pose([.25, 0, -.5], phoneTurn);
+    await expect.poll(async () => horizontalDistance((await phoneInfo(page)).pov!.position, steered.position)).toBeCloseTo(.25, 6);
+    const reversed = (await phoneInfo(page)).pov!;
+    expect(headingTravel(steered.position, reversed.position, forward)).toBeLessThan(-.999);
+    expect(horizontalDistance(reversed.position, start.position)).toBeCloseTo(.25, 6);
+    expect(quaternionDistance(reversed.view.quaternion, looking.view.quaternion)).toBeLessThan(1e-7);
+    expect(reversed.position[1]).toBe(start.position[1]);
+  } finally { sender.close(); }
+});
+
+test('a new gaze direction smoothly turns the torso, steers walking, and replays the recorded body turn', async ({ page }) => {
+  const sender = await pairPov(page);
+  try {
+    await sender.control('align');
     const start = (await phoneInfo(page)).pov!;
     const targets = await page.evaluate(async ({ body, gaze }) => {
       const path = '/src/core/project.ts'; const { toQuaternion } = await import(path);
@@ -169,8 +211,7 @@ test('a new gaze direction smoothly turns the torso, guides physical travel, and
       return { body: yaw.clone().multiply(yaw.clone().fromArray(body)).toArray(),
         gaze: yaw.clone().fromArray(gaze).multiply(yaw).toArray() };
     }, { body: start.quaternion, gaze: start.view.quaternion });
-    await page.getByRole('button', { name: 'Record POV performance', exact: true }).click();
-    await expect.poll(async () => (await phoneInfo(page)).state.recording).toBe(true);
+    await sender.control('record');
     await page.waitForTimeout(100);
     const phoneTurn = [0, Math.SQRT1_2, 0, Math.SQRT1_2];
     sender.pose([0, 0, 0], phoneTurn);
@@ -181,23 +222,15 @@ test('a new gaze direction smoothly turns the torso, guides physical travel, and
     expect(horizontalDistance(beginningTurn.position, start.position)).toBeLessThan(1e-8);
 
     // After a 90-degree phone yaw, its forward direction is physical -X.
-    // That displacement is transformed through the original calibration once.
+    // The character advances along its new gaze heading.
     sender.move([-.6, 0, 0]);
     await expect.poll(async () => horizontalDistance((await phoneInfo(page)).pov!.position, start.position)).toBeGreaterThan(.4);
     await expect.poll(async () => quaternionDistance((await phoneInfo(page)).pov!.quaternion, targets.body)).toBeLessThan(.04);
     const walking = (await phoneInfo(page)).pov!;
     expect(quaternionDistance(walking.view.quaternion, targets.gaze)).toBeLessThan(1e-7);
-    const forward = await page.evaluate(async quaternion => {
-      const path = '/src/core/project.ts'; const { toQuaternion } = await import(path);
-      // Rotate camera forward -Z without depending on the model's local yaw.
-      const rotation = toQuaternion([0, 0, 0]).fromArray(quaternion);
-      const x = rotation.x, y = rotation.y, z = rotation.z, w = rotation.w;
-      return [-2 * (x * z + w * y), 0, -(1 - 2 * (x * x + y * y))];
-    }, targets.gaze);
-    const travel = walking.position.map((value: number, axis: number) => value - start.position[axis]);
-    expect((travel[0] * forward[0] + travel[2] * forward[2]) / horizontalDistance(walking.position, start.position)).toBeGreaterThan(.999);
+    expect(headingTravel(start.position, walking.position, gazeForward(targets.gaze))).toBeGreaterThan(.999);
     sender.move([0, 0, 0]);
-    await page.getByRole('button', { name: /Stop & save/ }).click();
+    await sender.control('stop');
     const clip = (await scene(page)).project.clips![0];
     const body = clip.tracks.find((track: Track) => track.target === 'model' && track.channel === 'rotation')!;
     const turned = body.keys.find((key: { value: number[] }) => Math.abs(key.value[1] - body.keys[0].value[1]) > 75)!;
@@ -222,14 +255,12 @@ test('records an undoable persistent character take while preserving the film ca
   });
   try {
     const original = (await scene(page)).project;
-    await page.getByRole('button', { name: 'Set starting pose', exact: true }).click();
-    await expect.poll(async () => (await phoneInfo(page)).state.aligned).toBe(true);
+    await sender.control('align');
     const viewport = page.getByRole('region', { name: 'Scene editor', exact: true });
     await expect(viewport.getByRole('region', { name: 'Character POV pane', exact: true })).toBeVisible();
     await expect(viewport.getByRole('region', { name: 'Camera pane', exact: true })).toBeVisible();
     await expect(viewport.getByRole('combobox', { name: 'Desktop camera', exact: true })).toHaveValue(CAMERA_ID);
-    await page.getByRole('button', { name: 'Record POV performance', exact: true }).click();
-    await expect.poll(async () => (await phoneInfo(page)).state.recording).toBe(true);
+    await sender.control('record');
     const rejected = await page.evaluate(async () => {
       const path = '/src/scene/phoneCamera.ts'; const { phoneCamera } = await import(path);
       return [phoneCamera.setMode('camera'), phoneCamera.setMode('pov', 'supporting-character')];
@@ -241,7 +272,7 @@ test('records an undoable persistent character take while preserving the film ca
     await page.waitForTimeout(600); sender.move([0, 0, 0]);
     expect((await scene(page)).project).toEqual(original);
     await page.screenshot({ path: 'test-results/phone-pov-live.png', fullPage: true });
-    await page.getByRole('button', { name: /Stop & save/ }).click();
+    await sender.control('stop');
     const recorded = await scene(page), clip = recorded.project.clips![0];
     expect(clip.name).toBe('Phone POV take'); expect(clip.objectId).toBe('humanoid');
     expect(clip.tracks.map((track: Track) => [track.objectId, track.target, track.channel])).toEqual(expect.arrayContaining([
@@ -287,12 +318,12 @@ test('records an undoable persistent character take while preserving the film ca
 test('POV pause recenters without jumps and tracking loss saves the partial take before requiring alignment', async ({ page }) => {
   const sender = await pairPov(page);
   try {
-    await page.getByRole('button', { name: 'Set starting pose', exact: true }).click();
+    await sender.control('align');
     sender.pose([.2, .5, -.3], [0, Math.sin(.6), 0, Math.cos(.6)]);
     await expect.poll(async () => (await phoneInfo(page)).positions.received).toEqual([.2, .5, -.3]);
     sender.move([0, 0, -.8]);
     await expect.poll(async () => Math.abs((await phoneInfo(page)).pov!.joints['thigh.L'][0])).toBeGreaterThan(4);
-    await page.getByRole('button', { name: 'Pause character', exact: true }).click();
+    await sender.control('pause');
     const held = (await phoneInfo(page)).pov!;
     sender.move([0, 0, 0]);
     const repositionRotation = [0, Math.sin(.5), 0, Math.cos(.5)];
@@ -309,7 +340,7 @@ test('POV pause recenters without jumps and tracking loss saves the partial take
     expect(resumed.joints).toEqual(held.joints);
     sender.pose([2.1, 1, -2], repositionRotation);
     await expect.poll(async () => horizontalDistance((await phoneInfo(page)).pov!.position, held.position)).toBeCloseTo(.1, 6);
-    await page.getByRole('button', { name: 'Record POV performance', exact: true }).click();
+    await sender.control('record');
     await page.waitForTimeout(300); sender.tracking('limited');
     await expect(page.getByText(/Tracking is limited\. The captured portion/)).toBeVisible();
     const stopped = await phoneInfo(page), saved = await scene(page);
@@ -318,15 +349,16 @@ test('POV pause recenters without jumps and tracking loss saves the partial take
     expect(saved.project.clips).toHaveLength(1);
     expect(saved.project.clips![0].objectId).toBe('humanoid');
     sender.pose([8, 3, 5]); sender.tracking('normal');
-    await expect(page.getByText('Tracking ready', { exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Record POV performance', exact: true })).toBeDisabled();
+    await expect.poll(async () => (await phoneInfo(page)).state.tracking).toBe('normal');
+    sender.sendControl('record');
+    await page.waitForTimeout(100);
+    expect((await phoneInfo(page)).state.recording).toBe(false);
     expect((await phoneInfo(page)).pov).toBeUndefined();
     expect((await scene(page)).project).toEqual(saved.project);
-    await page.getByRole('button', { name: 'Set starting pose', exact: true }).click();
-    await expect.poll(async () => (await phoneInfo(page)).state.aligned).toBe(true);
+    await sender.control('align');
     const realigned = (await phoneInfo(page)).pov!;
     expect(distance(realigned.position, held.position)).toBeLessThan(.2);
-    expect(Math.abs(realigned.position[1] - held.position[1])).toBeLessThan(.075);
+    expect(realigned.position[1]).toBeCloseTo(held.position[1], 6);
   } finally { sender.close(); }
 });
 
@@ -361,17 +393,16 @@ test('POV preserves calibrated pose and scale on another humanoid without losing
   try {
     const original = (await scene(page)).project, before = await samples(1);
     const earlier = await samples(.5), later = await samples(4.5);
-    await page.getByRole('button', { name: 'Set starting pose', exact: true }).click();
-    await expect.poll(async () => (await phoneInfo(page)).state.aligned).toBe(true);
+    await sender.control('align');
     const start = (await phoneInfo(page)).pov!;
     expect(start.objectId).toBe('performer');
     expect(start.position).toEqual(before.position);
     const initialHead = before.joints.head;
     for (let axis = 0; axis < 3; axis++) expect(start.headRotation[axis]).toBeCloseTo(initialHead[axis], 6);
-    await page.getByRole('button', { name: 'Record POV performance', exact: true }).click();
+    await sender.control('record');
     await page.waitForTimeout(150); sender.pose([.15, .5, -.1], [0, Math.sin(.15), 0, Math.cos(.15)]);
     await page.waitForTimeout(250);
-    await page.getByRole('button', { name: /Stop & save/ }).click();
+    await sender.control('stop');
     const saved = (await scene(page)).project;
     const take = saved.clips!.find((clip: { name: string }) => clip.name === 'Phone POV take')!;
     expect(take.objectId).toBe('performer'); expect(take.start).toBe(1);

@@ -7,7 +7,6 @@ import { createSelectionHighlighter } from './selectionHighlight';
 import { createHumanoidAppearance } from './humanoidAppearance';
 import { CHARACTER_BONES, mapCharacterBones } from '../core/characterRig';
 import { disposeModel, loadModel } from './modelAsset';
-import { createPovLegRig } from '../core/phoneFeet';
 
 let sourceAsset: Promise<THREE.Group> | undefined;
 async function loadSourceAsset() {
@@ -140,19 +139,6 @@ export function buildMannequin(asset: THREE.Group, custom?: { assetId: string; r
     },
     setJointPose: (id: string, value: Vec3) => adapters.get(id)?.apply(value),
     readJointPose: (id: string): Vec3 => adapters.get(id)?.read() ?? [0, 0, 0],
-    createPovLegRig() {
-      const copies = new Map<THREE.Object3D, THREE.Object3D>();
-      function copyTransforms(source: THREE.Object3D): THREE.Object3D {
-        const target = source instanceof THREE.Bone ? new THREE.Bone() : new THREE.Object3D();
-        target.position.copy(source.position); target.quaternion.copy(source.quaternion); target.scale.copy(source.scale);
-        copies.set(source, target);
-        for (const child of source.children) if (!child.userData.boneId) target.add(copyTransforms(child));
-        return target;
-      }
-      const skeleton = copyTransforms(root);
-      const copiedBones = new Map([...bones].map(([id, bone]) => [id, copies.get(bone) as THREE.Bone]));
-      return createPovLegRig(skeleton, copiedBones, new Map([...adapters].map(([id, adapter]) => [id, adapter.copy(copiedBones.get(id)!)])));
-    },
     pickJoint(hit: THREE.Intersection): string | undefined {
       if (hit.object.userData.boneId) return hit.object.userData.boneId;
       const mesh = hit.object;
