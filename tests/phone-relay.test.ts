@@ -157,6 +157,17 @@ describe('phone relay', () => {
       const poses = phones.map((_phone, index) => ({ type: 'pose', version: 1, seq: 1, time: 1, tracking: 'normal', position: [index + 1, 0, 0], quaternion: [0, 0, 0, 1] }));
       phones.forEach((phone, index) => phone.send(JSON.stringify(poses[index])));
       expect(await Promise.all(nextEvent.map(next => next()))).toEqual(poses);
+      const handPackets = phones.map((_phone, index) => ({ type: 'hands', version: 1, seq: 1, time: 1,
+        status: 'tracking', intrinsics: [1, 1, .5, .5], cameraPosition: [index, 0, 0], cameraQuaternion: [0, 0, 0, 1],
+        hands: [{ side: index ? 'Right' : 'Left', confidence: .95, landmarks: Array.from({ length: 21 }, () => [.4, .2, 0]) }] }));
+      phones.forEach((phone, index) => phone.send(JSON.stringify(handPackets[index])));
+      expect(await Promise.all(nextEvent.map(next => next()))).toEqual(handPackets);
+      // Duplicate hand packets cannot block subsequent AR poses or escape session isolation.
+      phones[0].send(JSON.stringify(handPackets[0]));
+      phones[0].send(JSON.stringify({ ...poses[0], seq: 2, time: 2 }));
+      expect(await nextEvent[0]()).toEqual({ ...poses[0], seq: 2, time: 2 });
+      phones[1].send(JSON.stringify({ ...handPackets[1], seq: 2, time: 2, hands: [] }));
+      expect(await nextEvent[1]()).toEqual({ ...handPackets[1], seq: 2, time: 2, hands: [] });
       const streamId = 'de346203-e0f9-4a58-8af8-8469b0193206';
       const answer = { type: 'signal', version: 1, streamId, kind: 'answer', sdp: 'phone-two' };
       phones[1].send(JSON.stringify(answer)); expect(await nextEvent[1]()).toEqual(answer);

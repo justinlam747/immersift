@@ -8,7 +8,7 @@ import express from 'express';
 import { MAX_PAIRED_PHONES, desktopSignalSchema, phoneMessageSchema, phoneStateSchema, type PhoneEvent, type PhonePairing } from '../src/core/phoneProtocol';
 import { AppError } from './storage';
 
-interface Session extends PhonePairing { phone?: WebSocket; viewers: Set<Response>; lastSeq: number; lastTime: number }
+interface Session extends PhonePairing { phone?: WebSocket; viewers: Set<Response>; lastSeq: number; lastTime: number; handSeq: number; handTime: number }
 export class PhoneRelay {
   private sessions = new Map<string, Session>();
   private server = createServer(async (req, res) => {
@@ -38,7 +38,7 @@ export class PhoneRelay {
       // This dedicated listener exposes no project files or paid-provider API.
       if (++attempts > 30 || req.headers.origin || url.pathname !== '/phone' || !session || session.phone) { socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n'); return; }
       this.sockets.handleUpgrade(req, socket, head, phone => {
-        session.phone = phone; session.lastSeq = -1; session.lastTime = -1;
+        session.phone = phone; session.lastSeq = -1; session.lastTime = -1; session.handSeq = -1; session.handTime = -1;
         session.expiresAt = Date.now() + 60 * 60_000;
         this.emit(session, { type: 'connection', connected: true });
         phone.send(JSON.stringify({ type: 'connected' }));
@@ -48,10 +48,14 @@ export class PhoneRelay {
           if (binary || ++count > 90 || this.sessions.get(session.id) !== session) { phone.close(1008, 'Invalid stream'); return; }
           try {
             const message = phoneMessageSchema.parse(JSON.parse(data.toString()));
-            if (message.type !== 'signal' && data.toString().length > 4096) { phone.close(1008, 'Message too large'); return; }
+            if (message.type !== 'signal' && data.toString().length > (message.type === 'hands' ? 8192 : 4096)) { phone.close(1008, 'Message too large'); return; }
             if (message.type === 'pose') {
               if (message.seq <= session.lastSeq || message.time <= session.lastTime) return;
               session.lastSeq = message.seq; session.lastTime = message.time;
+            }
+            if (message.type === 'hands') {
+              if (message.seq <= session.handSeq || message.time <= session.handTime) return;
+              session.handSeq = message.seq; session.handTime = message.time;
             }
             this.emit(session, message);
           } catch { phone.close(1008, 'Invalid pose'); }
@@ -94,7 +98,7 @@ export class PhoneRelay {
     let code: string;
     do { code = String(randomInt(10_000_000, 100_000_000)); } while (this.findCode(code));
     const session: Session = { id: randomBytes(24).toString('hex'), code,
-      addresses: hosts.map(host => `${host}:${this.port}`), expiresAt: Date.now() + 10 * 60_000, viewers: new Set(), lastSeq: -1, lastTime: -1 };
+      addresses: hosts.map(host => `${host}:${this.port}`), expiresAt: Date.now() + 10 * 60_000, viewers: new Set(), lastSeq: -1, lastTime: -1, handSeq: -1, handTime: -1 };
     this.sessions.set(session.id, session);
     return { id: session.id, code: session.code, addresses: session.addresses, expiresAt: session.expiresAt };
   }

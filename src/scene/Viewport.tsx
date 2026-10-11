@@ -16,7 +16,7 @@ import { renderGuideSnapshot } from './guideScene';
 import { gizmoSizeForPart } from './gizmoSize';
 import { cameraFrame, cameraPreviewFrame, createShotCamera, MIN_PREVIEW_SCALE, SHOT_ASPECT } from './shotCamera';
 import { changeCameraView, registerCameraNavigation } from './cameraNavigation';
-import { phoneMappings, registerPhonePovAnchor, usePhoneMappings, type PhoneMapping } from './phoneCamera';
+import { phoneMappings, registerPhonePovAnchor, registerPhoneHandPose, usePhoneMappings, type PhoneMapping } from './phoneCamera';
 import { createEnvironmentController } from './environment';
 import { createSkyboxController } from './skybox';
 import { createFrameScheduler } from './frameScheduler';
@@ -25,6 +25,8 @@ import { createLivePovSmoothing } from './livePovSmoothing';
 import { createSceneSampler } from '../core/sceneSampler';
 import { createDesktopCameraDrafts } from './desktopCameraDrafts';
 import PovSplitControls from './PovSplitControls';
+import HandTrackingOverlay from './HandTrackingOverlay';
+import { applyHandIk } from './handIk';
 import { cameraFrameInPane, clampPovRatio, splitViewPanes, visibleEditorSize } from './splitView';
 import { applyCameraLens, createCameraOpticsRenderer } from './cameraOptics';
 import { samplePhoneReviewCamera } from './phoneReviewCamera';
@@ -274,6 +276,10 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       return { position: model.root.position.toArray() as Vec3, rotation: sample(before.project, 'model', 'rotation', before.time, objectId),
         headRotation: sample(before.project, 'head', 'rotation', before.time, objectId), parentRotation: fromQuaternion(parent),
         eyeOffset: eye.toArray() as Vec3, scale: model.root.scale.toArray() as Vec3 };
+    });
+    const unregisterHands = registerPhoneHandPose((objectId, pose, targets) => {
+      const model = models.get(objectId);
+      return model ? applyHandIk(model, pose, targets) : pose.joints ?? {};
     });
     function selectedRoot() { return isSceneCamera(studio.get().project, studio.get().objectId) ? selectedCamera().camera : selectedModel()?.root ?? props.get(studio.get().objectId)?.root; }
 
@@ -855,7 +861,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       // Save the phone take before applying any deferred desktop camera pose.
       phoneMappings.stopAll();
       blur(); flushCameraDrafts(); cameraDrafts.clear(); desktopCameraRef.current = null;
-      disposed = true; scheduler?.dispose(); wakeViewport.current = () => {}; unsubscribeStudio(); unsubscribePhones(); void environment.dispose().then(() => { directorOptics?.dispose(); optics.dispose(); directorRenderer?.dispose(); renderer.dispose(); }); skybox.dispose(); unregisterNavigation(); unregisterPov(); unregisterExport(); unregisterDirector(); placement.geometry.dispose(); placement.material.dispose(); resize.disconnect(); overlayResize.disconnect(); overlayChanges.disconnect(); shots.forEach(view => view.dispose()); povCameras.clear(); reviewCameras.clear();
+      disposed = true; scheduler?.dispose(); wakeViewport.current = () => {}; unsubscribeStudio(); unsubscribePhones(); void environment.dispose().then(() => { directorOptics?.dispose(); optics.dispose(); directorRenderer?.dispose(); renderer.dispose(); }); skybox.dispose(); unregisterNavigation(); unregisterPov(); unregisterHands(); unregisterExport(); unregisterDirector(); placement.geometry.dispose(); placement.material.dispose(); resize.disconnect(); overlayResize.disconnect(); overlayChanges.disconnect(); shots.forEach(view => view.dispose()); povCameras.clear(); reviewCameras.clear();
       renderer.domElement.removeEventListener('pointerdown', pointerDown); renderer.domElement.removeEventListener('pointermove', pointerMove); renderer.domElement.removeEventListener('pointerup', pointerUp); renderer.domElement.removeEventListener('pointercancel', blur);
       renderer.domElement.removeEventListener('wheel', wheel);
       window.removeEventListener('keydown', keyDown); window.removeEventListener('keyup', keyUp); window.removeEventListener('blur', blur); document.removeEventListener('visibilitychange', visibility);
@@ -870,6 +876,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       disabled={loading || !!error || !!state.preview || state.exporting || (recording && !desktopCameras.length)}
       onOpen={() => { void changeCameraView('shot'); }} onClose={() => { void changeCameraView('orbit'); }}
       onRatioChange={ratio => { const next = clampPovRatio(ratio); splitRatioRef.current = next; setSplitRatio(next); wakeViewport.current(); }} />}
+    {inPov && desktopCamera && primaryMapping && phone?.handTracking && <HandTrackingOverlay controller={primaryMapping.controller} />}
     {monitors.map((monitor, index) => <div key={monitor.id} className="pov-film-label" style={{ right: `calc(16px + ${index} * (min(25%, 220px) + 8px))` }}>{monitor.id === CAMERA_ID ? 'Film camera' : monitor.name} · 16:9</div>)}
     {(desktopCamera || state.camera === 'shot') && !showingPov && (!state.phoneControl || desktopCamera) && <button className="camera-frame-toggle icon-button" title={frameScale < 1 ? 'Reset camera preview' : 'Shrink camera preview'} aria-label={frameScale < 1 ? 'Reset camera preview' : 'Shrink camera preview'} aria-pressed={frameScale < 1} onClick={() => resizeCameraPreview.current(frameScale < 1 ? 1 : .72, frameScale < 1)}>{frameScale < 1 ? <Maximize2 size={18} /> : <Minimize2 size={18} />}</button>}
     {loading && !error && <div className="editor-loading" role="status">Loading editor…</div>}

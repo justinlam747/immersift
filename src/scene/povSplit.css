@@ -1,3 +1,6 @@
+.pov-hand-toggle { display: flex; align-items: center; gap: 8px; font-size: 11px; }
+.pov-hand-toggle input { width: 16px; height: 16px; accent-color: var(--accent); }
+
 .pov-split-controls {
   position: absolute;
   left: 0;
@@ -7,6 +10,19 @@
   z-index: 3;
   pointer-events: none;
 }
+
+.hand-tracking-overlay {
+  position: absolute; left: 12px; top: 118px; z-index: 3;
+  width: min(320px, calc(var(--render-pov-width, var(--pov-width, 50%)) - 24px));
+  padding: 10px; border: 1px solid var(--line); border-radius: 12px;
+  background: var(--panel); pointer-events: none; font: 10px/1.4 var(--font);
+}
+.hand-tracking-overlay strong { display: block; margin-bottom: 7px; font-weight: 600; }
+.hand-tracking-overlay canvas { display: block; width: 100%; height: auto; }
+.hand-tracking-legend { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
+.hand-tracking-legend span:first-child { color: #238b60; }
+.hand-tracking-legend span:last-child { color: #ce791e; }
+.hand-tracking-overlay p { color: var(--muted); margin: 5px 0 0; }
 
 .split-active .shot-frame { box-shadow: none; }
 .split-active .camera-frame-toggle { top: 116px; }

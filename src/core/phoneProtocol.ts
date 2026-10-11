@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { cameraLensSchema } from './cameraOptics';
+import { phoneHandsSchema } from './phoneHands';
 
 export const MAX_PAIRED_PHONES = 8;
 
@@ -10,6 +11,7 @@ export const phoneTakeSchema = z.object({ id: takeId, duration: z.number().finit
   lens: cameraLensSchema, mode: z.enum(['camera', 'pov']), name: z.string().min(1).max(120), translationScale: translationScaleSchema.optional() }).strict();
 export const phoneStateSchema = z.object({ aligned: z.boolean(), recording: z.boolean(),
   mode: z.enum(['camera', 'pov', 'secondary']).optional(),
+  handTracking: z.boolean().optional(),
   paused: z.boolean().optional(), translationScale: translationScaleSchema.optional(),
   lens: cameraLensSchema.optional(), lensAvailable: z.boolean().optional(),
   elapsed: z.number().finite().min(0).max(10).optional(), cameraName: z.string().max(120).optional(),
@@ -21,6 +23,8 @@ export const phonePoseSchema = z.object({
   time: z.number().finite().nonnegative(),
   tracking: z.enum(['normal', 'limited', 'unavailable']),
   position: z.tuple([coordinate, coordinate, coordinate]),
+  rawQuaternion: z.tuple([z.number().finite(), z.number().finite(), z.number().finite(), z.number().finite()])
+    .refine(q => Math.abs(Math.hypot(...q) - 1) < .02, 'Expected a unit quaternion').optional(),
   quaternion: z.tuple([z.number().finite(), z.number().finite(), z.number().finite(), z.number().finite()])
     .refine(q => Math.abs(Math.hypot(...q) - 1) < .02, 'Expected a unit quaternion'),
 }).strict();
@@ -47,7 +51,7 @@ export const phoneDiagnosticsSchema = z.object({ type: z.literal('diagnostics'),
   jitterMs: milliseconds.nullable(), rttMs: milliseconds.nullable(), path: z.string().max(240),
   samples: z.array(milliseconds).max(20), timedOut: z.number().int().min(0).max(20), status: z.string().max(240),
 }).strict();
-export const phoneMessageSchema = z.union([phonePoseSchema, phoneSignalSchema, phoneDiagnosticsSchema,
+export const phoneMessageSchema = z.union([phonePoseSchema, phoneHandsSchema, phoneSignalSchema, phoneDiagnosticsSchema,
   z.object({ type: z.literal('preview-ready'), version: z.literal(1) }).strict(),
   z.object({ type: z.literal('pulse'), version: z.literal(1), streamId, id: z.number().int().min(0).max(65535) }).strict(),
   z.object({ type: z.literal('settings'), translationScale: translationScaleSchema.optional(), lens: cameraLensSchema.optional() })

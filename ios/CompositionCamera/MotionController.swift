@@ -80,6 +80,11 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
         return view
     }()
 
+    @Published private(set) var handTrackingEnabled = false
+    @Published private(set) var handTrackingStatus = "Hand tracking off"
+    private let handTracker = HandTracker()
+    private var handSequence = 0
+    private var handSending = false
     private let session = ARSession()
     private var socket: URLSessionWebSocketTask?
     private var sequence = 0
@@ -243,6 +248,11 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
 
     private func applyState(_ event: [String: Any]) {
         povMode = event["mode"] as? String == "pov"
+        let enableHands = povMode && (event["handTracking"] as? Bool ?? false)
+        if handTrackingEnabled != enableHands {
+            handTrackingEnabled = enableHands; handTracker.reset()
+            handTrackingStatus = enableHands ? "Waiting for hand detection" : "Hand tracking off"
+        }
         aligned = event["aligned"] as? Bool ?? false
         recording = event["recording"] as? Bool ?? false
         paused = event["paused"] as? Bool ?? false
@@ -365,6 +375,26 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
     }
 
     func session(_ session: ARSession, didUpdate frame: ARFrame) {
+        if handTrackingEnabled && povMode && aligned && !paused && trackingReady && !handSending, let task = socket {
+            let current = generation
+            let rawPose = frame.camera.viewMatrix(for: .landscapeRight).inverse
+            let p = rawPose.columns.3, q = simd_normalize(simd_quatf(rawPose)).vector
+            let intrinsics = frame.camera.intrinsics, size = frame.camera.imageResolution
+            handTracker.submit(frame) { [weak self, weak task] hands, error in
+                guard let self, let task, current == self.generation, self.socket === task,
+                      self.handTrackingEnabled, self.aligned, !self.paused, !self.handSending else { return }
+                self.handSequence += 1; self.handSending = true
+                let status = error ?? (hands.isEmpty ? "No hands visible" : "Tracking \(hands.count) hand(s)")
+                if self.handTrackingStatus != status { self.handTrackingStatus = status }
+                var payload: [String: Any] = ["type": "hands", "version": 1, "seq": self.handSequence, "time": frame.timestamp,
+                    "status": error == nil ? "tracking" : "unavailable", "hands": hands,
+                    "cameraPosition": [p.x, p.y, p.z], "cameraQuaternion": [q.x, q.y, q.z, q.w],
+                    "intrinsics": [Double(intrinsics.columns.0.x) / Double(size.width), Double(intrinsics.columns.1.y) / Double(size.height),
+                                   Double(intrinsics.columns.2.x) / Double(size.width), Double(intrinsics.columns.2.y) / Double(size.height)]]
+                if let error { payload["message"] = error }
+                self.send(payload, through: task, hands: true)
+            }
+        }
         let quality: String
         let label: String
         switch frame.camera.trackingState {
@@ -398,6 +428,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
         // camera looks along -Z, quaternion order is x/y/z/w (matching Three.js).
         let pose = frame.camera.viewMatrix(for: .landscapeRight).inverse
         let position = pose.columns.3
+        let rawQ = simd_normalize(simd_quatf(pose)).vector
         // Filter at the AR frame rate, independently of network backpressure.
         let q = smoothOrientation(simd_normalize(simd_quatf(pose)), at: frame.timestamp, tracking: ready).vector
         guard let task = socket, !sending, frame.timestamp - lastSent >= 1.0 / 30.0 else { return }
@@ -405,7 +436,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
         sequence += 1; lastSent = frame.timestamp; sending = true
         send(["type": "pose", "version": 1, "seq": sequence, "time": frame.timestamp,
               "tracking": quality, "position": [position.x, position.y, position.z],
-              "quaternion": [q.x, q.y, q.z, q.w]], through: task, pose: true)
+              "quaternion": [q.x, q.y, q.z, q.w], "rawQuaternion": [rawQ.x, rawQ.y, rawQ.z, rawQ.w]], through: task, pose: true)
     }
 
     private func smoothOrientation(_ target: simd_quatf, at time: TimeInterval, tracking: Bool) -> simd_quatf {
@@ -433,14 +464,14 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
         String(format: "%.3f, %.3f, %.3f", position.x, position.y, position.z)
     }
 
-    private func send(_ object: [String: Any], through task: URLSessionWebSocketTask, pose: Bool = false) {
+    private func send(_ object: [String: Any], through task: URLSessionWebSocketTask, pose: Bool = false, hands: Bool = false) {
         guard let data = try? JSONSerialization.data(withJSONObject: object), let text = String(data: data, encoding: .utf8) else {
-            if pose { sending = false }; return
+            if pose { sending = false }; if hands { handSending = false }; return
         }
         task.send(.string(text)) { [weak self, weak task] error in
             DispatchQueue.main.async {
                 guard let self, let task, self.socket === task else { return }
-                if pose { self.sending = false }
+                if pose { self.sending = false }; if hands { self.handSending = false }
                 if error != nil { self.disconnect(message: "Connection lost. Reconnect and set the starting pose again.") }
             }
         }
@@ -468,6 +499,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
         connectionReady = false; connecting = false; lensAvailable = false
         completedTake = nil
         reviewPlaying = false; reviewTime = 0; elapsed = 0; cameraName = "Camera A"
+        handTracker.reset(); handSending = false; handSequence = 0; handTrackingEnabled = false; handTrackingStatus = "Hand tracking off"
         active = false; aligned = false; recording = false; paused = false; trackingReady = false; sending = false
         positionReadoutAt = -1; outgoingPosition = nil; positionReadout = "Waiting for ARKit position…"
         filteredOrientation = nil; orientationTime = nil
