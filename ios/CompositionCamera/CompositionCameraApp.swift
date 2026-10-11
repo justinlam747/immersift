@@ -310,6 +310,9 @@ private struct CameraSidebar: View {
                             CameraSlider(title: "Focus distance", value: Binding(get: { controller.focusDistance }, set: controller.setFocusDistance), range: 0.5...10, step: 0.1, readout: String(format: "%.1f m", controller.focusDistance))
                                 .disabled(!controller.lensAvailable || controller.recording)
                             Toggle("Composition grid", isOn: $gridVisible)
+                            if controller.povMode && controller.handTrackingEnabled {
+                                Text(controller.handTrackingStatus).frame(maxWidth: .infinity, alignment: .leading)
+                            }
                             Toggle("Debug information", isOn: Binding(get: { controller.debugEnabled }, set: controller.setDebugEnabled))
                             if controller.debugEnabled {
                                 Text(controller.tracking).frame(maxWidth: .infinity, alignment: .leading)
