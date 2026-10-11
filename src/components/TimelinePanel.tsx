@@ -11,7 +11,7 @@ export default function TimelinePanel() {
   const drag = useRef<{ y: number; height: number } | null>(null);
   const [height, setHeight] = useState(220);
   const [maxHeight, setMaxHeight] = useState(500);
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(true);
   const expandedHeight = Math.max(MIN_HEIGHT, Math.min(height, maxHeight));
   const expandForKeys = useCallback(() => setHeight(current => Math.max(current, 280)), []);
 

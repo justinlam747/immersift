@@ -8,7 +8,7 @@ for (const width of [1440, 390]) test(`manual and camera keyframes always return
   await page.addInitScript(value => localStorage.setItem('take-one-scene-v1', JSON.stringify(value)), project);
   await page.goto('/#editor');
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
-  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Animate', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Animate', exact: true }).click(); if (await page.getByRole('button', { name: 'Expand timeline', exact: true }).isVisible()) await page.getByRole('button', { name: 'Expand timeline', exact: true }).click();
   const back = page.getByRole('button', { name: 'All blocks', exact: true });
   await expect(back).toBeVisible();
   for (const mode of ['keys', 'value', 'velocity']) {
@@ -34,7 +34,7 @@ for (const width of [1440, 390]) test(`long object names fit the keyframe ruler 
   const project = putKey({ ...makeProject(), objects: [object], camera: makeCamera() }, 'model', 'position', 0, [0, 0, 0], 'smooth', undefined, object.id);
   await page.addInitScript(value => localStorage.setItem('take-one-scene-v1', JSON.stringify(value)), project);
   await page.goto('/#editor');
-  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Animate', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Animate', exact: true }).click(); if (await page.getByRole('button', { name: 'Expand timeline', exact: true }).isVisible()) await page.getByRole('button', { name: 'Expand timeline', exact: true }).click();
   for (const mode of ['keys', 'velocity']) {
     await page.getByLabel('Timeline mode', { exact: true }).selectOption(mode);
     const selector = page.getByLabel('Animated object', { exact: true });
@@ -55,11 +55,15 @@ for (const width of [1440, 390]) test(`long object names fit the keyframe ruler 
   await page.screenshot({ path: `test-results/timeline-long-name-${width}.png` });
 });
 
-for (const width of [1440, 390]) test(`timeline is enabled by default and its visibility setting persists at ${width}px`, async ({ page }) => {
+for (const width of [1440, 390]) test(`timeline is collapsed by default and its visibility setting persists at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 900 });
   await page.goto('/#editor');
   const timeline = page.locator('.timeline-panel');
   await expect(timeline).toBeVisible();
+  await expect(timeline).toHaveClass(/is-collapsed/);
+  await expect(page.getByRole('button', { name: 'Expand timeline', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Expand timeline', exact: true }).click();
+  await expect(timeline).not.toHaveClass(/is-collapsed/);
   const bounds = await timeline.boundingBox();
   expect(bounds!.y + bounds!.height).toBeCloseTo(900, 0);
   await page.getByRole('button', { name: 'Scene menu', exact: true }).click();
@@ -76,4 +80,5 @@ for (const width of [1440, 390]) test(`timeline is enabled by default and its vi
   await expect(timeline).toBeVisible();
   await page.reload();
   await expect(timeline).toBeVisible();
+  await expect(timeline).toHaveClass(/is-collapsed/);
 });

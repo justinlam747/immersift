@@ -41,7 +41,7 @@ test('Delete removes only the selected key; saved scaled objects spawn at the sa
   const scale = page.getByRole('spinbutton', { name: 'scale X', exact: true }); await scale.fill('2'); await scale.press('Enter');
   await page.getByText('Object details', { exact: true }).click(); await page.getByRole('button', { name: 'Save object', exact: true }).click();
   await expect(page.locator('.status-message')).toContainText('Object saved');
-  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Animate', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Animate', exact: true }).click(); if (await page.getByRole('button', { name: 'Expand timeline', exact: true }).isVisible()) await page.getByRole('button', { name: 'Expand timeline', exact: true }).click();
   const key = page.getByRole('button', { name: 'Scale key at 0.00 seconds' }); await key.focus(); await key.press('Enter'); await key.press('Delete');
   expect((await scene(page)).objects).toHaveLength(2); expect((await scene(page)).tracks).toHaveLength(0);
   await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Objects', exact: true }).click(); await page.getByLabel('Objects section', { exact: true }).selectOption('library'); await page.getByLabel('Saved object', { exact: true }).selectOption({ label: 'Box 1' }); await page.getByRole('button', { name: 'Add to scene', exact: true }).click();

@@ -28,7 +28,7 @@ test('Director generates real model assets and edits the imported rig with undo,
   await expect.poll(() => page.evaluate(async () => {
     try { const path = '/src/scene/directorCapture.ts'; return (await import(path)).captureDirectorFrame().image.startsWith('data:image/jpeg'); } catch { return false; }
   })).toBe(true);
-  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Animate', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Animate', exact: true }).click(); if (await page.getByRole('button', { name: 'Expand timeline', exact: true }).isVisible()) await page.getByRole('button', { name: 'Expand timeline', exact: true }).click();
   await page.getByLabel('Timeline playhead', { exact: true }).fill('1');
   await page.screenshot({ path: testInfo.outputPath('generated-rig.png'), fullPage: true });
   await ask(page, 'Move the generated astronaut to the left and lower its arm');

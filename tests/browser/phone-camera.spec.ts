@@ -152,7 +152,7 @@ test('phone stream drives a transient camera and records an undoable, persistent
     expect((await scene(page)).project).toEqual(original);
     await page.getByRole('button', { name: 'Scene menu', exact: true }).click();
     await page.getByRole('button', { name: 'Redo', exact: true }).click();
-    await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Animate', exact: true }).click();
+    await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Animate', exact: true }).click(); if (await page.getByRole('button', { name: 'Expand timeline', exact: true }).isVisible()) await page.getByRole('button', { name: 'Expand timeline', exact: true }).click();
     await page.screenshot({ path: 'test-results/phone-camera-take.png', fullPage: true });
     await page.reload(); expect((await scene(page)).project.clips[0]).toEqual(clip);
     expect(errors).toEqual([]);
@@ -195,7 +195,7 @@ test('sparse camera keys keep live tracking and preview settings independent and
     await page.screenshot({ path: 'test-results/phone-camera-recording-options-mobile.png', fullPage: true });
     await page.getByRole('button', { name: 'Close phone mapping', exact: true }).click();
     await page.evaluate(async () => { const path = '/src/core/store.ts'; const { studio } = await import(path); studio.selectClip(studio.get().project.clips[0].id, true); });
-    await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Animate', exact: true }).click();
+    await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Animate', exact: true }).click(); if (await page.getByRole('button', { name: 'Expand timeline', exact: true }).isVisible()) await page.getByRole('button', { name: 'Expand timeline', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Phone camera take keyframes', exact: true })).toBeVisible();
   } finally { sender.close(); }
 });
