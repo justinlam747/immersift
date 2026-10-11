@@ -3,7 +3,8 @@ import { Quaternion } from 'three';
 import { BONES, CAMERA_ID, fromQuaternion, getSceneCamera, isSceneCamera, relativePosition, sample, uid, type Project, type Vec3 } from '../core/project';
 import { MAX_PAIRED_PHONES, phonePoseSchema, translationScaleSchema, type PhoneEvent, type PhonePairing, type PhonePose } from '../core/phoneProtocol';
 import { alignPhone, cameraTake, cameraRecordingSchema, defaultCameraRecording, interpolateMotionSample, type CameraRecording, type MotionSample } from '../core/phoneMotion';
-import { alignPhonePov, povTake, type PovAnchor, type PovSample } from '../core/phonePov';
+import { alignPhonePov, interpolatePovSample, povTake, type PovAnchor, type PovSample } from '../core/phonePov';
+import { createPovWalk } from '../core/phoneWalk';
 import { studio } from '../core/store';
 import { changeCameraView } from './cameraNavigation';
 import { PhonePreview, initialPreviewState, type PreviewState } from './phonePreview';
@@ -54,6 +55,7 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
   let mapPov: ReturnType<typeof alignPhonePov> | undefined, livePov: PovSample | undefined, anchor: PovAnchor | undefined;
   let povJoints: Record<string, Vec3> = {}, povScale: Vec3 = [1, 1, 1];
   let povModelScale: Vec3 = [1, 1, 1];
+  let walk: ReturnType<typeof createPovWalk> | undefined;
   let take: { project: Project; objectId: string; start: number; limit: number; samples: MotionSample[]; povSamples: PovSample[]; pausedSeconds: number; pauseAt?: number; options: CameraRecording } | undefined;
   const preview = typeof document === 'undefined' ? undefined : new PhonePreview(value => update({ preview: value }));
   let stateMessages: Promise<unknown> = Promise.resolve();
@@ -77,19 +79,13 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
         const asset = isSceneCamera(finished.project, finished.objectId) ? cameraTake(finished.samples, finished.options)
           : povTake(finished.povSamples.map(sample => ({ ...sample, position: relativePosition(finished.project, finished.objectId, sample.position) })), finished.options);
         if (asset.kind !== 'camera' && object) {
-          // A clip replaces the object's timeline channels. Keep the calibrated pose
-          // on untouched joints so replay matches the live performance.
-          for (const bone of BONES) {
-            const value = povJoints[bone.id], fallback = object.pose?.[bone.id] ?? bone.rest;
-            if (bone.id !== 'head' && value && value.some((v, axis) => Math.abs(v - fallback[axis]) > 1e-7)) asset.tracks.push({ objectId: object.id, target: bone.id, channel: 'rotation', keys: [0, asset.duration].map(time => ({ id: uid(), time, value: [...value], ease: 'linear' })) });
-          }
           if (povModelScale.some((value, axis) => Math.abs(value - object.scale[axis]) > 1e-7)) asset.tracks.push({ objectId: object.id, target: 'model', channel: 'scale', keys: [0, asset.duration].map(time => ({ id: uid(), time, value: [...povModelScale], ease: 'linear' })) });
         }
         studio.recordPhoneTake(asset, finished.start, finished.project, finished.objectId); studio.persistNow();
       }
       catch (error) { message = (error as Error).message; }
     }
-    mapPose = undefined; mapPov = undefined; livePov = undefined; anchor = undefined; live = undefined;
+    mapPose = undefined; mapPov = undefined; livePov = undefined; anchor = undefined; live = undefined; walk = undefined;
     update({ aligned: false, recording: false, paused: false, message });
     studio.patch({ phoneControl: [...controllers].some(phone => phone.get().aligned), playing: false }); sendState();
   }
@@ -103,7 +99,13 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
     if (livePov && anchor) {
       anchor = { ...anchor, position: livePov.position, headRotation: livePov.headRotation, movementYaw: livePov.movementYaw };
       mapPov = alignPhonePov(latest, anchor, translationScale);
+      walk?.rebase({ ...livePov, time: latest.time });
     } else mapPose = alignPhone(latest, { position: live.position, rotation: fromQuaternion(new Quaternion(...live.quaternion)) }, translationScale);
+  }
+  function applyPovPose(pose: PhonePose) {
+    const mapped = mapPov?.(pose);
+    livePov = mapped ? { ...mapped, joints: walk?.update(mapped) ?? povJoints } : undefined;
+    live = livePov?.view;
   }
   function receive(event: PhoneEvent) {
     if (event.type === 'ended') { controller.disconnect(); return; }
@@ -139,10 +141,8 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
       return;
     }
     if ((!mapPose && !mapPov) || state.paused) return;
-    if (mapPov) {
-      livePov = mapPov(pose) ?? undefined;
-      live = livePov?.view;
-    } else live = mapPose!(pose);
+    if (mapPov) applyPovPose(pose);
+    else live = mapPose!(pose);
     if (!live) return;
     if (!take) return;
     const recorded = { ...live, time: live.time - take.pausedSeconds };
@@ -159,9 +159,7 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
         take.samples[take.samples.length - 1] = interpolateMotionSample(a, b, end);
         if (take.povSamples.length) {
           const previous = take.povSamples.at(-2)!, next = take.povSamples.at(-1)!;
-          const root = interpolateMotionSample(previous, next, end);
-          const head = interpolateMotionSample({ ...previous, quaternion: previous.headQuaternion }, { ...next, quaternion: next.headQuaternion }, end);
-          take.povSamples[take.povSamples.length - 1] = { ...next, ...root, headQuaternion: head.quaternion, headRotation: fromQuaternion(new Quaternion(...head.quaternion)), view: take.samples.at(-1)! };
+          take.povSamples[take.povSamples.length - 1] = interpolatePovSample(previous, next, end);
         }
       }
       stopTake();
@@ -172,7 +170,7 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
     get: () => state,
     subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
     pose: () => live,
-    pov: () => livePov && state.targetId ? { ...livePov, objectId: state.targetId, joints: povJoints, scale: povScale } : undefined,
+    pov: () => livePov && state.targetId ? { ...livePov, objectId: state.targetId, joints: livePov.joints ?? povJoints, scale: povScale } : undefined,
     setMode(mode: PhoneCameraState['mode'], targetId: string | null = null) {
       if (state.aligned || take || !['camera', 'pov', 'secondary'].includes(mode)) return false;
       if (mode === 'secondary' && targetId === CAMERA_ID) return false;
@@ -210,7 +208,7 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
       // does not jump the shot, and paused time is omitted from a recorded take.
       rebase(state.translationScale);
       if (take?.pauseAt !== undefined) { take.pausedSeconds += latest.time - take.pauseAt; take.pauseAt = undefined; }
-      if (mapPov) { livePov = mapPov(latest) ?? undefined; live = livePov?.view; }
+      if (mapPov) applyPovPose(latest);
       else live = mapPose!(latest);
       update({ paused: false, message: state.mode === 'pov' ? 'Move and look through the character’s eyes.' : take ? 'Recording your camera movement…' : 'Move the phone to frame your shot.' }); sendState();
     },
@@ -263,13 +261,14 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
         povJoints = Object.fromEntries(BONES.map(bone => [bone.id, sample(s.project, bone.id, 'rotation', s.time, targetId!)]));
         povScale = anchor.scale ?? [1, 1, 1];
         povModelScale = sample(s.project, 'model', 'scale', s.time, targetId!);
+        walk = createPovWalk(povJoints, povScale);
         mapPose = undefined;
         mapPov = alignPhonePov(latest, anchor, state.translationScale);
-        livePov = mapPov(latest) ?? undefined; live = livePov?.view;
+        applyPovPose(latest);
         if (!live) return;
       } else {
         if (!targetId || !getSceneCamera(s.project, targetId)) return;
-        mapPov = undefined; livePov = undefined;
+        mapPov = undefined; livePov = undefined; walk = undefined;
         mapPose = alignPhone(latest, { position: sample(s.project, 'model', 'position', s.time, targetId), rotation: sample(s.project, 'model', 'rotation', s.time, targetId) }, state.translationScale);
         live = mapPose(latest);
       }

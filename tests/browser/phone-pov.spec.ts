@@ -27,14 +27,16 @@ async function pairPov(page: Page, prepare?: () => Promise<void>, targetId = 'hu
   const code = await page.locator('.phone-pairing strong').innerText();
   const socket = new WebSocket(`ws://127.0.0.1:${process.env.TEST_PHONE_PORT || 3004}/phone?code=${code}`);
   await once(socket, 'open');
-  let sequence = 0, tracking = 'normal', position = [0, 0, 0], quaternion = [0, 0, 0, 1];
+  let sequence = 0, tracking = 'normal', position = [0, 0, 0], quaternion = [0, 0, 0, 1], velocity = [0, 0, 0];
   const timer = setInterval(() => {
+    position = position.map((value, axis) => value + velocity[axis] / 30);
     if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'pose', version: 1, seq: ++sequence, time: sequence / 30,
       tracking, position, quaternion }));
   }, 34);
   await expect(page.getByText('Tracking ready', { exact: true })).toBeVisible();
   const sender = {
     pose: (next: number[], rotation = [0, 0, 0, 1]) => { position = next; quaternion = rotation; },
+    move: (next: number[]) => { velocity = next; },
     tracking: (value: string) => { tracking = value; },
     close: () => { clearInterval(timer); socket.close(); },
   };
@@ -44,6 +46,41 @@ async function pairPov(page: Page, prepare?: () => Promise<void>, targetId = 'hu
 }
 
 const distance = (a: number[], b: number[]) => Math.hypot(...a.map((value, axis) => value - b[axis]));
+const jointDistance = (a: Record<string, number[]>, b: Record<string, number[]>) =>
+  Math.max(...Object.keys(a).filter(target => target !== 'head').map(target => distance(a[target], b[target])));
+
+test('horizontal POV travel interpolates a walk and settles into the calibrated pose without walking for gaze or height changes', async ({ page }) => {
+  const sender = await pairPov(page);
+  try {
+    await page.getByRole('button', { name: 'Set starting pose', exact: true }).click();
+    await expect.poll(async () => (await phoneInfo(page)).state.aligned).toBe(true);
+    const start = (await phoneInfo(page)).pov!;
+    sender.pose([0, .8, 0], [0, Math.sin(.25), 0, Math.cos(.25)]);
+    await expect.poll(async () => (await phoneInfo(page)).positions.received).toEqual([0, .8, 0]);
+    const looking = (await phoneInfo(page)).pov!;
+    expect(looking.position).toEqual(start.position);
+    expect(looking.headRotation).not.toEqual(start.headRotation);
+    expect(jointDistance(looking.joints, start.joints)).toBeLessThan(1e-8);
+
+    sender.move([0, 0, -.9]);
+    await expect.poll(async () => distance((await phoneInfo(page)).pov!.joints['thigh.L'], start.joints['thigh.L'])).toBeGreaterThan(4);
+    const walking = (await phoneInfo(page)).pov!;
+    expect(walking.position[1]).toBe(start.position[1]);
+    for (const target of ['hips', 'spine', 'chest', 'neck']) expect(walking.joints[target]).toEqual(start.joints[target]);
+    await expect.poll(async () => distance((await phoneInfo(page)).pov!.joints['thigh.L'], walking.joints['thigh.L'])).toBeGreaterThan(2);
+    const beforeSensitivity = await page.evaluate(async () => {
+      const path = '/src/scene/phoneCamera.ts'; const { phoneCamera } = await import(path);
+      const before = phoneCamera.pov()!; phoneCamera.setTranslationScale(2);
+      return { before, after: phoneCamera.pov()! };
+    });
+    expect(beforeSensitivity.after.position).toEqual(beforeSensitivity.before.position);
+    expect(beforeSensitivity.after.joints).toEqual(beforeSensitivity.before.joints);
+
+    sender.move([0, 0, 0]);
+    await expect.poll(async () => jointDistance((await phoneInfo(page)).pov!.joints, start.joints)).toBeLessThan(.05);
+    expect((await phoneInfo(page)).pov!.position[1]).toBe(start.position[1]);
+  } finally { sender.close(); }
+});
 
 test('POV maps gaze independently from horizontal travel without creating a camera or persisting live poses', async ({ page }) => {
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
@@ -109,21 +146,34 @@ test('records an undoable persistent character take while preserving the film ca
     });
     expect(rejected).toEqual([false, false]);
     await page.waitForTimeout(150);
-    sender.pose([.3, .6, -.2], [0, Math.sin(.2), 0, Math.cos(.2)]);
+    sender.pose([0, .6, 0], [0, Math.sin(.2), 0, Math.cos(.2)]); sender.move([.5, 0, -.8]);
     await expect.poll(async () => (await phoneInfo(page)).pov!.position).not.toEqual(original.objects[0].position);
-    await page.waitForTimeout(250);
+    await page.waitForTimeout(600); sender.move([0, 0, 0]);
     expect((await scene(page)).project).toEqual(original);
     await page.screenshot({ path: 'test-results/phone-pov-live.png', fullPage: true });
     await page.getByRole('button', { name: /Stop & save/ }).click();
     const recorded = await scene(page), clip = recorded.project.clips![0];
     expect(clip.name).toBe('Phone POV take'); expect(clip.objectId).toBe('humanoid');
-    expect(clip.tracks.map((track: Track) => [track.objectId, track.target, track.channel])).toEqual([
+    expect(clip.tracks.map((track: Track) => [track.objectId, track.target, track.channel])).toEqual(expect.arrayContaining([
       ['humanoid', 'model', 'position'], ['humanoid', 'model', 'rotation'], ['humanoid', 'head', 'rotation'],
-    ]);
+      ['humanoid', 'thigh.L', 'rotation'], ['humanoid', 'thigh.R', 'rotation'],
+    ]));
+    const trackTargets = clip.tracks.map((track: Track) => `${track.target}:${track.channel}`);
+    expect(new Set(trackTargets).size).toBe(trackTargets.length);
     const positionKeys = clip.tracks[0].keys, headKeys = clip.tracks[2].keys;
     expect(positionKeys.length).toBeGreaterThan(3);
     expect(positionKeys.at(-1)!.value).not.toEqual(positionKeys[0].value);
     expect(headKeys.at(-1)!.value).not.toEqual(headKeys[0].value);
+    const thigh = clip.tracks.find((track: Track) => track.target === 'thigh.L')!;
+    const animatedKey = thigh.keys.find((key: { value: number[] }) => distance(key.value, thigh.keys[0].value) > 2)!;
+    expect(animatedKey).toBeDefined();
+    const replayThigh = () => page.evaluate(async ({ time, objectId }) => {
+      const storePath = '/src/core/store.ts', projectPath = '/src/core/project.ts';
+      const { studio } = await import(storePath), { sample } = await import(projectPath);
+      return sample(studio.get().project, 'thigh.L', 'rotation', time, objectId);
+    }, { time: clip.start + animatedKey.time, objectId: clip.objectId });
+    const playedThigh = await replayThigh();
+    for (let axis = 0; axis < 3; axis++) expect(playedThigh[axis]).toBeCloseTo(animatedKey.value[axis], 6);
     expect(recorded.project.objects).toEqual(original.objects);
     expect(recorded.project.camera).toEqual(original.camera);
     expect(recorded.phoneControl).toBe(false);
@@ -137,6 +187,8 @@ test('records an undoable persistent character take while preserving the film ca
     await page.reload();
     // JSON persistence normalizes signed zero in quaternion-derived rotations.
     expect((await scene(page)).project.clips![0]).toEqual(JSON.parse(JSON.stringify(clip)));
+    const restoredThigh = await replayThigh();
+    for (let axis = 0; axis < 3; axis++) expect(restoredThigh[axis]).toBeCloseTo(animatedKey.value[axis], 6);
     expect((await scene(page)).project.camera).toEqual(original.camera);
   } finally { sender.close(); }
 });
@@ -147,8 +199,11 @@ test('POV pause recenters without jumps and tracking loss saves the partial take
     await page.getByRole('button', { name: 'Set starting pose', exact: true }).click();
     sender.pose([.2, .5, -.3], [0, Math.sin(.1), 0, Math.cos(.1)]);
     await expect.poll(async () => (await phoneInfo(page)).positions.received).toEqual([.2, .5, -.3]);
+    sender.move([0, 0, -.8]);
+    await expect.poll(async () => Math.abs((await phoneInfo(page)).pov!.joints['thigh.L'][0])).toBeGreaterThan(4);
     await page.getByRole('button', { name: 'Pause character', exact: true }).click();
     const held = (await phoneInfo(page)).pov!;
+    sender.move([0, 0, 0]);
     const repositionRotation = [0, Math.sin(.5), 0, Math.cos(.5)];
     sender.pose([2, 1, -2], repositionRotation);
     await expect.poll(async () => (await phoneInfo(page)).positions.received).toEqual([2, 1, -2]);
@@ -157,6 +212,7 @@ test('POV pause recenters without jumps and tracking loss saves the partial take
     const resumed = (await phoneInfo(page)).pov!;
     expect(distance(resumed.position, held.position)).toBeLessThan(1e-8);
     for (let axis = 0; axis < 3; axis++) expect(resumed.headRotation[axis]).toBeCloseTo(held.headRotation[axis], 8);
+    expect(jointDistance(resumed.joints, held.joints)).toBeLessThan(3);
     sender.pose([2.1, 1, -2], repositionRotation);
     await expect.poll(async () => distance((await phoneInfo(page)).pov!.position, held.position)).toBeCloseTo(.1, 6);
     await page.getByRole('button', { name: 'Record POV performance', exact: true }).click();

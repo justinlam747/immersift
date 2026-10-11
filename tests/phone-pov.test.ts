@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFile } from 'node:fs/promises';
 import { Quaternion, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { alignPhonePov, povTake, type PovAnchor, type PovSample } from '../src/core/phonePov';
+import { alignPhonePov, interpolatePovSample, povTake, type PovAnchor, type PovSample } from '../src/core/phonePov';
 import type { PhonePose } from '../src/core/phoneProtocol';
 import { BONES, HUMANOID_ID, fromQuaternion, makeProject, parseProject, sample, toQuaternion, type Vec3 } from '../src/core/project';
 import { insertClip, transformClip } from '../src/core/clips';
@@ -142,5 +142,40 @@ describe('phone humanoid POV', () => {
     expect(() => povTake([first])).toThrow(/movement/);
     expect(() => povTake([first, { ...first, time: first.time + 1 }])).toThrow(/gap/);
     expect(() => povTake([first, { ...first, time: first.time + .01 }])).toThrow(/one frame/);
+  });
+
+  it('replays walking joints on the frame grid and retains the gait arc between sparse keys', () => {
+    const map = alignPhonePov(pose({ time: 100 }), anchor);
+    const samples = Array.from({ length: 121 }, (_, i): PovSample => ({
+      ...map(pose({ time: 100 + i / 60, position: [0, 0, -i / 60], quaternion: toQuaternion([0, i / 2, 0]).toArray() }))!,
+      joints: { 'thigh.L': [Math.sin(i * Math.PI / 30) * 25, 0, -3], 'shin.L': [Math.max(0, Math.cos(i * Math.PI / 30)) * 35, 0, 0], chest: [10, 5, -2] },
+    }));
+    const asset = povTake(samples);
+    const project = parseProject(JSON.stringify(insertClip(makeProject(), asset, HUMANOID_ID, 0)));
+    for (const target of ['thigh.L', 'shin.L', 'chest']) {
+      expect(asset.tracks.filter(track => track.target === target)).toHaveLength(1);
+      for (let frame = 0; frame <= 60; frame++) {
+        expectQuaternion(toQuaternion(sample(project, target, 'rotation', frame / 30)).toArray(), toQuaternion(samples[frame * 2].joints![target]));
+      }
+    }
+    expect(asset.tracks.find(track => track.target === 'chest')!.keys).toHaveLength(2);
+    const sparse = povTake(samples, { intervalFrames: 30, ease: 'linear' });
+    expect(sparse.tracks.find(track => track.target === 'thigh.L')!.keys[1].rotationPath!.some(rotation => Math.abs(rotation[0]) > 20)).toBe(true);
+    expect(sample(project, 'model', 'position', 1)[1]).toBe(anchor.position[1]);
+    expect(() => povTake([samples[0], { ...samples[2], joints: undefined }])).toThrow(/Incomplete POV joint/);
+  });
+
+  it('interpolates root, gaze and walk pose together at the end of the recording window', () => {
+    const map = alignPhonePov(pose(), anchor);
+    const a: PovSample = { ...map(pose())!, joints: { 'thigh.L': [0, 0, -3] } };
+    const b: PovSample = { ...map(pose({ time: 1.1, position: [0, 1, -.4], quaternion: toQuaternion([0, 40, 0]).toArray() }))!, joints: { 'thigh.L': [30, 0, -3] } };
+    const middle = interpolatePovSample(a, b, 1.05);
+    expect(middle.time).toBe(1.05);
+    expect(middle.position[1]).toBe(anchor.position[1]);
+    expect(middle.position[2]).toBeCloseTo(anchor.position[2] + .2);
+    expectQuaternion(middle.headQuaternion, new Quaternion(...a.headQuaternion).slerp(new Quaternion(...b.headQuaternion), .5));
+    expectQuaternion(toQuaternion(middle.joints!['thigh.L']).toArray(), toQuaternion(a.joints!['thigh.L']).slerp(toQuaternion(b.joints!['thigh.L']), .5));
+    expect(middle.view.time).toBe(1.05);
+    expectQuaternion(middle.view.quaternion, new Quaternion(...a.view.quaternion).slerp(new Quaternion(...b.view.quaternion), .5));
   });
 });

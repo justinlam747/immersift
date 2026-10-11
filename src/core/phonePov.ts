@@ -1,8 +1,8 @@
 import { Quaternion, Vector3 } from 'three';
 import { validateAnimation } from './clips';
-import { cameraTake, defaultCameraRecording, type CameraRecording, type MotionSample } from './phoneMotion';
+import { cameraTake, defaultCameraRecording, interpolateMotionSample, type CameraRecording, type MotionSample } from './phoneMotion';
 import { translationScaleSchema, type PhonePose } from './phoneProtocol';
-import { HUMANOID_ID, fromQuaternion, toQuaternion, type AnimationAsset, type Vec3 } from './project';
+import { BONES, HUMANOID_ID, fromQuaternion, toQuaternion, uid, type AnimationAsset, type Vec3 } from './project';
 
 export interface PovAnchor {
   position: Vec3;
@@ -23,6 +23,19 @@ export interface PovSample extends MotionSample {
   headRotation: Vec3;
   movementYaw: number;
   view: MotionSample;
+  /** Calibrated body pose with the travel-driven walk blended into its limbs. */
+  joints?: Record<string, Vec3>;
+}
+
+export function interpolatePovSample(a: PovSample, b: PovSample, time: number): PovSample {
+  const root = interpolateMotionSample(a, b, time);
+  const head = interpolateMotionSample({ ...a, quaternion: a.headQuaternion }, { ...b, quaternion: b.headQuaternion }, time);
+  const alpha = Math.max(0, Math.min(1, (time - a.time) / (b.time - a.time)));
+  const joints = a.joints && b.joints ? Object.fromEntries(Object.entries(b.joints).map(([id, rotation]) => [id,
+    fromQuaternion(toQuaternion(a.joints![id] ?? rotation).slerp(toQuaternion(rotation), alpha)),
+  ])) : b.joints ?? a.joints;
+  return { ...b, ...root, headQuaternion: head.quaternion, headRotation: fromQuaternion(new Quaternion(...head.quaternion)), joints,
+    view: interpolateMotionSample({ ...a.view, time: a.time }, { ...b.view, time: b.time }, time) };
 }
 
 // The humanoid faces +Z; ARKit and Three.js cameras look along -Z.
@@ -76,10 +89,22 @@ export function povTake(samples: PovSample[], options: CameraRecording = default
   // Reuse the camera recorder's gap validation, frame sampling and captured rotation arcs.
   const body = cameraTake(samples, options);
   const head = cameraTake(samples.map(sample => ({ time: sample.time, position: [0, 0, 0], quaternion: sample.headQuaternion })), options);
+  const joints = BONES.filter(bone => bone.id !== 'head' && samples.some(sample => sample.joints?.[bone.id])).map(bone => {
+    const rotations = samples.map(sample => sample.joints?.[bone.id]);
+    if (rotations.some(rotation => !rotation)) throw new Error('Incomplete POV joint samples. Start a new take.');
+    const first = rotations[0]!;
+    if (rotations.every(rotation => rotation!.every((value, axis) => Math.abs(value - first[axis]) < 1e-7))) {
+      return { objectId: HUMANOID_ID, target: bone.id, channel: 'rotation' as const,
+        keys: [0, body.duration].map(time => ({ id: uid(), time, value: [...first] as Vec3, ease: options.ease })) };
+    }
+    const joint = cameraTake(samples.map((sample, index) => ({ time: sample.time, position: [0, 0, 0], quaternion: toQuaternion(rotations[index]!).toArray() })), options);
+    return { ...joint.tracks.find(track => track.channel === 'rotation')!, objectId: HUMANOID_ID, target: bone.id };
+  });
   return validateAnimation({ ...body, name: 'Phone POV take', kind: 'humanoid',
     tracks: [
       ...body.tracks.map(track => ({ ...track, objectId: HUMANOID_ID })),
       { ...head.tracks.find(track => track.channel === 'rotation')!, objectId: HUMANOID_ID, target: 'head' },
+      ...joints,
     ],
   });
 }
