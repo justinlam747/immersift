@@ -295,14 +295,14 @@ kbd { font: inherit; font-size: 11px; padding: 3px 6px; border: 1px solid var(--
   @keyframes arrive { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
 }
 
-.workspace { display: flex; flex: 1; min-height: 0; min-width: 0; }
-@media (min-width: 700px) {
+.workspace { position: relative; display: flex; flex: 1; min-height: 0; min-width: 0; }
+@media (min-width: 701px) {
   .app-shell:has(.output-sidebar) > .app-header { right: 316px; }
 }
-@media (min-width: 700px) and (max-width: 1100px) {
+@media (min-width: 701px) and (max-width: 1100px) {
   .app-shell:has(.output-sidebar) > .app-header { right: 296px; }
 }
-.assistant-panel { flex: 0 0 300px; width: 300px; min-height: 0; overflow-y: auto; padding: 60px 16px 18px; background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; gap: 14px; }
+.assistant-panel { position: absolute; z-index: 9; top: 0; right: 0; bottom: 0; width: 300px; min-height: 0; overflow-y: auto; padding: 60px 16px 18px; background: var(--panel); border-left: 1px solid var(--line); box-shadow: -8px 0 30px oklch(25% .01 90 / .04); display: flex; flex-direction: column; gap: 14px; }
 .panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .panel-heading h2 { font-size: 18px; letter-spacing: -.6px; display: flex; align-items: center; gap: 8px; }
 .eyebrow { display: block; color: var(--muted); font-size: 10px; margin-bottom: 8px; }
@@ -401,9 +401,9 @@ summary { font-size: 11px; color: var(--muted); cursor: pointer; padding: 6px 0;
 .block-timeline .timeline-footer > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .block-timeline .timeline-footer .button { padding: 6px 9px; min-height: 30px; font-size: 10px; }
 
-@media (max-width: 1050px) { .assistant-panel { flex-basis: 280px; width: 280px; } .with-panel .inspector { width: 270px; } }
+@media (max-width: 1050px) { .assistant-panel { width: 280px; } .with-panel .inspector { width: 270px; } }
 @media (max-width: 700px) {
-  .assistant-panel { position: absolute; z-index: 12; bottom: 0; left: 0; right: 0; width: 100%; max-height: 55dvh; padding: 18px 20px max(22px, env(safe-area-inset-bottom)); border: 1px solid var(--line); border-radius: 22px 22px 0 0; box-shadow: 0 -8px 30px oklch(25% .01 90 / .08); }
+  .assistant-panel { z-index: 12; top: auto; bottom: 0; left: 0; right: 0; width: 100%; max-height: 55dvh; padding: 18px 20px max(22px, env(safe-area-inset-bottom)); border: 1px solid var(--line); border-radius: 22px 22px 0 0; box-shadow: 0 -8px 30px oklch(25% .01 90 / .08); }
   .assistant-panel .panel-heading { position: sticky; top: -18px; background: var(--panel); padding-top: 8px; padding-bottom: 10px; z-index: 1; }
   .with-panel .inspector { width: auto; }
   .app-header { left: 12px; right: 12px; }

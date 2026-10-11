@@ -252,6 +252,7 @@ The Output sidebar replaces the earlier separate-page and preview-approval workf
 - Scope animation indexes to one immutable project snapshot and rebuild after edits; keep the canonical sampler free of mutable global caches. Compare optimized output against canonical sampling through clip gaps, velocity windows, camera tracks and interior keyframe times. See `src/core/sceneSampler.ts` and `tests/scene-sampler.test.ts`.
 - Give parallel Vite browser-test servers separate dependency caches. Sharing optimized React modules across server restarts can cause invalid hook calls in lazily loaded panels. Restart development servers after store edits before tests import the store directly, so test commands address the same module instance as the UI. See `vite.config.ts` and `playwright.config.ts`.
 - Pre-optimize dependencies imported only by workers during development. Vite can discover the encoder on the first export and reload the page while it is preparing a guide. Verify the first export against a fresh dependency cache, rather than relying on warmed browser suites. See `vite.config.ts` and `src/scene/guideEncoding.worker.ts`.
+- Separate sidebar code availability from component lifetime. Load panels within the editor's readiness boundary while retaining their intended mounting and cleanup behavior. Verify the first opening with subsequent script downloads blocked; a warmed cache can hide a loading fallback. See `src/Editor.tsx` and `tests/browser/sidebar-overlays.spec.ts`.
 
 ## Desktop camera alongside phone POV - 2026-10-10
 
