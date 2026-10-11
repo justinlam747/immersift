@@ -33,14 +33,10 @@ function showPage(next) {
   $(`#page-${page}`).focus({ preventScroll: true });
   $('#page-description').textContent = ['Start with a simple connection.', 'Your scene, through a camera interface.', 'A moment to review before the next take.'][page - 1];
 }
-function openPairing(manual) {
-  $('#scanner').hidden = manual;
-  $('#manual-fields').hidden = !manual;
-  $('#address').required = $('#code').required = manual;
-  $('#address').disabled = $('#code').disabled = !manual;
-  $('#dialog-title').textContent = manual ? 'Enter code' : 'Scan code';
-  $('#manual').hidden = manual;
-  if (!$('#pair-dialog').open) $('#pair-dialog').showModal();
+function connectPreview() {
+  paired = true;
+  $('#pair-dialog').close();
+  showPage(2);
 }
 function applyCameraSettings() {
   const v = values();
@@ -132,14 +128,12 @@ function updatePlayhead() {
   const scene = $('#review-shot .scene');
   if (scene && take) scene.querySelector('svg').style.transform = `scale(${take.settings.lens / 24 * (1 + .04 * (take.duration ? playhead / take.duration : 0))})`;
 }
-$('#scan').onclick = () => openPairing(false);
-$('#manual').onclick = () => openPairing(true);
+$('#scan').onclick = connectPreview;
+$('#manual').onclick = () => $('#pair-dialog').showModal();
 $('#close-dialog').onclick = () => $('#pair-dialog').close();
 $('#pair-form').onsubmit = event => {
   event.preventDefault();
-  paired = true;
-  $('#pair-dialog').close();
-  showPage(2);
+  connectPreview();
 };
 $$('[data-page]').forEach(button => { button.onclick = () => showPage(Number(button.dataset.page)); });
 $('#back-pair').onclick = () => showPage(1);

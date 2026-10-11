@@ -39,9 +39,26 @@
   <div class="device-stage">
     <main class="phone" aria-label="Landscape iPhone prototype">
       <section id="page-1" class="screen pairing-screen" tabindex="-1" aria-label="Pair phone">
+        <div class="pairing-camera">
+          <svg class="scanner-scene" viewBox="0 0 425 393" role="img" aria-label="Simulated camera preview aimed at a desktop pairing QR code" preserveAspectRatio="xMidYMid slice">
+            <defs><linearGradient id="scan-wall" x2="0" y2="1"><stop stop-color="#d9d4cb"/><stop offset="1" stop-color="#eee9df"/></linearGradient><linearGradient id="scan-desk" x2="0" y2="1"><stop stop-color="#b6aa98"/><stop offset="1" stop-color="#9e907e"/></linearGradient></defs>
+            <path fill="url(#scan-wall)" d="M0 0h425v300H0z"/><path fill="#f7f2e7" opacity=".55" d="m305 0 120 0v242L188 300z"/><path fill="url(#scan-desk)" d="M0 300h425v93H0z"/>
+            <ellipse cx="212" cy="341" rx="153" ry="14" fill="#6d655b" opacity=".16"/>
+            <path fill="#aaa59c" d="M198 282h29v43h-29z"/><path fill="#c8c3b9" d="m169 321 86 0 20 14H149z"/>
+            <rect x="35" y="53" width="355" height="242" rx="14" fill="#47443f"/><rect x="43" y="61" width="339" height="220" rx="7" fill="#f8f7f3"/>
+            <rect x="51" y="69" width="323" height="26" rx="4" fill="#eeece7"/><circle cx="62" cy="82" r="3" fill="#c6c1b8"/><circle cx="73" cy="82" r="3" fill="#c6c1b8"/><circle cx="84" cy="82" r="3" fill="#c6c1b8"/>
+            <g transform="translate(151 117)">
+              <rect width="124" height="124" rx="6" fill="#fff"/>
+              <g fill="none" stroke="#47443f" stroke-width="6"><path d="M13 13h30v30H13zM81 13h30v30H81zM13 81h30v30H13z"/></g>
+              <g fill="#47443f"><path d="M22 22h12v12H22zM90 22h12v12H90zM22 90h12v12H22zM55 10h9v17h-9zM55 36h9v9h-9zM72 47h9v18h-9zM10 55h18v9H10zM36 55h18v18H36zM55 64h9v18h-9zM91 55h20v9H91zM81 72h10v10H81zM101 73h10v19h-10zM72 90h19v9H72zM55 100h9v11h-9zM81 103h10v8H81zM101 103h10v8h-10z"/></g>
+            </g>
+          </svg>
+          <div class="scanner-target" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+          <span class="scanner-caption"><svg class="icon" aria-hidden="true"><use href="#i-camera"/></svg> Camera preview</span>
+        </div>
         <div class="pairing-content">
           <span class="wordmark">immersift</span>
-          <button id="scan" class="button primary"><svg class="icon"><use href="#i-qr"/></svg> Scan code</button>
+          <div class="pairing-actions"><button id="scan" class="button primary"><svg class="icon" aria-hidden="true"><use href="#i-qr"/></svg> Scan code</button><button id="manual" class="text-button">Enter manually</button></div>
         </div>
       </section>
       <section id="page-2" class="screen camera-screen" tabindex="-1" aria-label="Camera" hidden>
@@ -94,6 +111,6 @@
     </main>
   </div>
   <footer class="prototype-note">Local preview · Pairing and takes are simulated.</footer>
-  <dialog id="pair-dialog" aria-labelledby="dialog-title"><form id="pair-form"><button type="button" id="close-dialog" class="dialog-close icon-button" aria-label="Close pairing">×</button><h2 id="dialog-title">Scan code</h2><div id="scanner"><div class="scan-corners"><svg class="icon"><use href="#i-qr"/></svg></div><p>Scan the QR on your desktop.</p></div><div id="manual-fields" hidden><label>Computer address<input id="address" placeholder="192.168.1.10:3001" autocomplete="off"></label><label>Pairing code<input id="code" placeholder="8-digit code" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="off"></label></div><button class="button primary" type="submit">Connect</button><button type="button" id="manual" class="text-button">Enter manually</button></form></dialog>
+  <dialog id="pair-dialog" aria-labelledby="dialog-title"><form id="pair-form"><button type="button" id="close-dialog" class="dialog-close icon-button" aria-label="Close pairing">×</button><h2 id="dialog-title">Enter code</h2><div id="manual-fields"><label>Computer address<input id="address" placeholder="192.168.1.10:3001" autocomplete="off" required></label><label>Pairing code<input id="code" placeholder="8-digit code" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="off" required></label></div><button class="button primary" type="submit">Connect</button></form></dialog>
 </body>
 </html>

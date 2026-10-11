@@ -6,10 +6,11 @@ open `public/ios-layout.html` directly in a browser without a server.
 
 The interactive prototype has three pages:
 
-1. **Pair phone** — the landing screen shows only the wordmark and Scan code.
-   Open the scanner to connect or choose manual entry for an address and an
-   eight-digit code. Connecting enters camera mode. Later steps stay disabled
-   until their prerequisites are complete.
+1. **Pair phone** — a camera scanning preview fills the left half, with immersift
+   and Scan code in a white sidebar on the right. Scan code connects the sample
+   studio directly; Enter manually opens the address and eight-digit code form.
+   Both routes enter camera mode. The scanner image and connection are simulated.
+   Later steps stay disabled until their prerequisites are complete.
 2. **Camera** — a full-height viewfinder and a separate padded settings sidebar.
    The viewfinder and composition grid fit the space beside the sidebar. The
    sidebar starts with Motion speed, a 24–70 mm Zoom slider, Depth of field,
