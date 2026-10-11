@@ -125,6 +125,8 @@ h2 { font-size:20px; letter-spacing:-.6px; margin:2px 32px 16px 0; }
 .scan-corners { width:98px; height:98px; margin:0 auto 8px; border:2px solid var(--accent); border-radius:14px; display:grid; place-items:center; }
 .scan-corners .icon { width:55px; height:55px; color:var(--accent); }
 #scanner p { font-size:10px; margin:8px 0 0; }
+#pair-form > .button { margin-top:14px; }
+#pair-form > .text-button { padding:10px 0 0; }
 #manual-fields label { display:block; font-size:11px; margin:12px 0; }
 #manual-fields input { width:100%; margin-top:6px; border:1px solid var(--line); padding:10px; border-radius:9px; background:var(--panel); }
 @media(max-width:960px) { .device-toolbar,.prototype-note { margin-left:28px; margin-right:28px; }.phone { margin-left:0; }.page-header { padding-top:24px; } }
