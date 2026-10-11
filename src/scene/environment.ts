@@ -3,7 +3,7 @@ import type { SparkRenderer, SplatMesh } from '@sparkjsdev/spark';
 import { loadSpark } from './spark';
 import { loadModel, disposeModel } from './modelAsset';
 import { assetUrl } from '../core/api';
-import type { Environment } from '../core/environment';
+import { MAX_ENVIRONMENT_SPLATS, type Environment } from '../core/environment';
 import type { CameraLens } from '../core/cameraOptics';
 import { splatLensSettings } from './cameraOptics';
 
@@ -44,7 +44,7 @@ export function createEnvironmentController(scene: THREE.Scene, ground: THREE.Ob
       if (disposed || token !== epoch) return;
       sparkLibrary = library;
       const { SplatMesh, SplatFileType } = library;
-      const mesh = new SplatMesh({ url: assetUrl(next.assetId), fileType: SplatFileType.SPZ, maxSplats: 600_000, lod: false });
+      const mesh = new SplatMesh({ url: assetUrl(next.assetId), fileType: SplatFileType.SPZ, maxSplats: MAX_ENVIRONMENT_SPLATS, lod: false });
       try { await mesh.initialized; } catch (reason) { mesh.dispose(); throw reason; }
       if (disposed || token !== epoch) { mesh.dispose(); return; }
       splats = mesh; mesh.rotation.x = Math.PI; mesh.scale.setScalar(next.metricScale); mesh.position.y = next.groundOffset; root.add(mesh);

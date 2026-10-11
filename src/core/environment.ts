@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+export const MAX_ENVIRONMENT_SPLATS = 2_000_000;
+
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/);
 const vector = z.tuple([z.number().finite().min(-10000).max(10000), z.number().finite().min(-10000).max(10000), z.number().finite().min(-10000).max(10000)]);
 export const environmentRequestSchema = z.object({

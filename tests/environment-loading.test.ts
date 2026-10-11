@@ -13,15 +13,15 @@ function deferred<T>() {
 }
 const settings = environmentSchema.parse({ assetId: 'set', name: 'Workshop', position: [0, 0, 0], rotation: [0, 0, 0], scale: 1,
   metricScale: 1, groundOffset: 0, provenance: { name: 'Workshop', prompt: 'Workshop', quality: 'standard', worldId: 'world', model: 'marble-1.1' } });
-let initialization: Promise<void>, meshes: THREE.Group[];
+let initialization: Promise<void>, meshes: THREE.Group[], meshOptions: unknown[];
 class Mesh extends THREE.Group {
   initialized = initialization;
   dispose = vi.fn();
-  constructor() { super(); meshes.push(this); }
+  constructor(options: unknown) { super(); meshes.push(this); meshOptions.push(options); }
 }
 const library = { SplatMesh: Mesh, SplatFileType: { SPZ: 'spz' } } as unknown as Awaited<ReturnType<typeof loadSpark>>;
 
-beforeEach(() => { vi.mocked(loadSpark).mockReset(); initialization = Promise.resolve(); meshes = []; });
+beforeEach(() => { vi.mocked(loadSpark).mockReset(); initialization = Promise.resolve(); meshes = []; meshOptions = []; });
 
 it('does not download Spark for ordinary scenes or thumbnails', async () => {
   const scene = new THREE.Scene(), controller = createEnvironmentController(scene, new THREE.Group());
@@ -41,6 +41,7 @@ it('waits for both the renderer library and splat initialization before capture'
   expect(() => controller.assertReady(settings)).toThrow('Wait for the filming environment');
   download.resolve(library); await Promise.resolve();
   expect(meshes).toHaveLength(1); expect(controller.isReady()).toBe(false);
+  expect(meshOptions[0]).toMatchObject({ fileType: 'spz', maxSplats: 2_000_000, lod: false });
   initialized.resolve(); await ready;
   expect(controller.isReady()).toBe(true);
   await controller.dispose();

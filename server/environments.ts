@@ -1,6 +1,6 @@
 import { referenceImage } from './imageInputs';
 import { gunzipSync } from 'node:zlib';
-import { environmentCost, environmentSchema, validateEnvironmentInput, type EnvironmentJob, type EnvironmentRequest } from '../src/core/environment';
+import { MAX_ENVIRONMENT_SPLATS, environmentCost, environmentSchema, validateEnvironmentInput, type EnvironmentJob, type EnvironmentRequest } from '../src/core/environment';
 import { inspectModel } from '../src/core/modelAsset';
 import { AppError, type FileStore } from './storage';
 import { imageMime } from './media';
@@ -59,7 +59,8 @@ export function worldProvider(store: FileStore): WorldProvider {
 export function inspectSpz(bytes: Buffer) {
   const data = gunzipSync(bytes, { maxOutputLength: 150_000_000 });
   if (data.length < 16 || data.readUInt32LE(0) !== 0x5053474e || ![2, 3, 4].includes(data.readUInt32LE(4)) ||
-    data.readUInt32LE(8) < 1 || data.readUInt32LE(8) > 600_000) throw new Error('Invalid or oversized environment splat asset.');
+    data.readUInt32LE(8) < 1) throw new Error('Invalid or oversized environment splat asset.');
+  if (data.readUInt32LE(8) > MAX_ENVIRONMENT_SPLATS) throw new AppError(502, 'ENVIRONMENT_SPLAT_LIMIT', 'Environment exceeds the 2 million splat limit.');
 }
 
 export class Environments {
@@ -102,12 +103,20 @@ export class Environments {
         if (!operation.done) { job.status = 'running'; job.error = undefined; }
         else {
           const world = operation.response;
-          const url = world?.assets?.splats?.spz_urls?.['500k'] ?? world?.assets?.splats?.spz_urls?.['100k'];
-          if (!world || !url) throw new Error('World Labs returned no bounded-resolution SPZ environment.');
+          const urls = [...new Set(['full_res', '500k', '100k'].map(tier => world?.assets?.splats?.spz_urls?.[tier]).filter((url): url is string => Boolean(url)))];
+          if (!world || !urls.length) throw new Error('World Labs returned no SPZ environment.');
           const assets = job.assets ??= {};
           if (!assets.splat) {
-            const bytes = await this.provider.download(url); inspectSpz(bytes);
-            assets.splat = (await this.store.asset(bytes, 'application/octet-stream', 'environment')).id;
+            for (const [index, url] of urls.entries()) {
+              const bytes = await this.provider.download(url);
+              try { inspectSpz(bytes); }
+              catch (error) {
+                if (error instanceof AppError && error.code === 'ENVIRONMENT_SPLAT_LIMIT' && index < urls.length - 1) continue;
+                throw error;
+              }
+              assets.splat = (await this.store.asset(bytes, 'application/octet-stream', 'environment')).id;
+              break;
+            }
             await this.store.put('environments', id, job);
           }
           if (world.assets.mesh?.collider_mesh_url && !assets.collider) {

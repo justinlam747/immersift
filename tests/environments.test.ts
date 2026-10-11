@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { gzipSync } from 'node:zlib';
 import request from 'supertest';
 import { createApp } from '../server/app';
 import { FileStore } from '../server/storage';
@@ -22,7 +23,49 @@ const input = { name: 'Workshop', prompt: 'A detailed workshop', quality: 'stand
 const environment = environmentSchema.parse({ assetId: 'world-splat', name: 'Workshop', position: [0, 0, 0], rotation: [0, 0, 0], scale: 1,
   provenance: { ...input, worldId: 'world', model: 'marble-1.1' } });
 
+function countedSpz(count: number) {
+  const data = Buffer.alloc(16 + count * 19);
+  data.writeUInt32LE(0x5053474e, 0); data.writeUInt32LE(2, 4); data.writeUInt32LE(count, 8); data[13] = 12;
+  return gzipSync(data, { level: 1 });
+}
+
 describe('filming environments', () => {
+  it('accepts two million splats and rejects files above the demo limit', () => {
+    expect(() => inspectSpz(countedSpz(2_000_000))).not.toThrow();
+    expect(() => inspectSpz(countedSpz(2_000_001))).toThrow('2 million splat limit');
+  });
+  it('downloads and persists the full-resolution demo environment ahead of lower tiers', async () => {
+    const fs = await store(), provider = mockWorlds(), bytes = countedSpz(2_000_000);
+    provider.poll = async () => ({ done: true, response: { world_id: 'world', assets: { splats: { spz_urls: { full_res: 'full', '500k': 'medium', '100k': 'low' } } } } });
+    const download = vi.fn(async () => bytes); provider.download = download;
+    const service = new Environments(fs, provider); await service.create('job', 'project', input);
+    const complete = await service.refresh('job');
+    expect(complete.status).toBe('completed'); expect(download.mock.calls).toEqual([['full']]);
+    expect(await fs.requireAsset(complete.environment!.assetId)).toMatchObject({ role: 'environment', size: bytes.length });
+  });
+  it.each(['500k', '100k'])('falls back to %s when the full-resolution world exceeds two million splats', async tier => {
+    const fs = await store(), provider = mockWorlds();
+    provider.poll = async () => ({ done: true, response: { world_id: 'world', assets: { splats: { spz_urls: { full_res: 'full', [tier]: 'bounded' } } } } });
+    const download = vi.fn(async (url: string) => url === 'full' ? countedSpz(2_000_001) : splatFixture()); provider.download = download;
+    const service = new Environments(fs, provider); await service.create('job', 'project', input);
+    expect((await service.refresh('job')).status).toBe('completed');
+    expect(download.mock.calls).toEqual([['full'], ['bounded']]);
+  });
+  it('reports an over-limit world when no smaller tier is available', async () => {
+    const fs = await store(), provider = mockWorlds();
+    provider.poll = async () => ({ done: true, response: { world_id: 'world', assets: { splats: { spz_urls: { full_res: 'full' } } } } });
+    provider.download = async () => countedSpz(2_000_001);
+    const service = new Environments(fs, provider); await service.create('job', 'project', input);
+    expect(await service.refresh('job')).toMatchObject({ status: 'failed', error: 'Environment exceeds the 2 million splat limit.' });
+    expect(await fs.list('assets')).toEqual([]);
+  });
+  it('does not hide a corrupt full-resolution download by silently using a lower tier', async () => {
+    const fs = await store(), provider = mockWorlds();
+    provider.poll = async () => ({ done: true, response: { world_id: 'world', assets: { splats: { spz_urls: { full_res: 'full', '500k': 'medium' } } } } });
+    const download = vi.fn(async () => Buffer.from('invalid')); provider.download = download;
+    const service = new Environments(fs, provider); await service.create('job', 'project', input);
+    expect((await service.refresh('job')).status).toBe('failed'); expect(download.mock.calls).toEqual([['full']]);
+  });
   it('validates assets and invalidates guides without consuming an editable object slot', () => {
     const project = makeProject(), signature = sceneSignature(project);
     const next = applyDirectorActions(project, [{ kind: 'generate_environment', ...input }], {}, false, { 0: { environment, referenceAssetIds: [] } });
