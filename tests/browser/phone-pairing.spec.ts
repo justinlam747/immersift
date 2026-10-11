@@ -43,7 +43,7 @@ test('scannable local QR pairs through the existing relay and renewal revokes th
   const sender = new WebSocket(`ws://127.0.0.1:${process.env.TEST_PHONE_PORT || 3004}/phone?code=${next.code}`);
   try {
     await once(sender, 'open');
-    await expect(page.getByText('iPhone paired. Camera images stay on your phone.')).toBeVisible();
+    await expect(page.getByText('Finding the room…', { exact: true })).toBeVisible();
     await expect(page.getByRole('img', { name: 'iPhone pairing QR code' })).toBeHidden();
   } finally { sender.close(); }
 });

@@ -23,6 +23,22 @@ async function mappedPhone(page: Page, id: string) {
   return (await mappings(page)).find((mapping: { id: string }) => mapping.id === id)!;
 }
 
+async function expectPhonePickerFits(panel: ReturnType<Page['getByRole']>) {
+  const picker = panel.getByRole('combobox', { name: 'Mapped phone', exact: true });
+  const pickerBounds = await picker.boundingBox(), addBounds = await panel.getByRole('button', { name: 'Add phone', exact: true }).boundingBox();
+  expect(pickerBounds!.x + pickerBounds!.width).toBeLessThanOrEqual(addBounds!.x);
+  const selection = await picker.evaluate(select => {
+    const style = getComputedStyle(select), icon = getComputedStyle(select, '::picker-icon');
+    const text = select.querySelector('selectedcontent')?.getBoundingClientRect();
+    return { customizable: style.appearance === 'base-select', textRight: text?.right ?? 0, textWidth: text?.width ?? 0,
+      reservedRight: select.getBoundingClientRect().right - parseFloat(style.paddingRight) - parseFloat(icon.width) - parseFloat(icon.marginRight) };
+  });
+  if (selection.customizable) {
+    expect(selection.textWidth).toBeGreaterThan(0);
+    expect(selection.textRight, 'long phone names must leave room for the dropdown chevron').toBeLessThanOrEqual(selection.reservedRight + 1);
+  }
+}
+
 async function openMapping(page: Page) {
   await page.goto('/#editor');
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
@@ -95,6 +111,13 @@ for (const mobile of [false, true]) test(`phone mapping pairs independent QR ses
   await expect.poll(async () => (await mappings(page)).length).toBe(2);
   const second = (await mappings(page))[1];
   await expect(panel.getByRole('combobox', { name: 'Mapped phone', exact: true })).toHaveValue(second.id);
+  const longName = "Justin's iPhone with a very long camera name ".repeat(3).slice(0, 120);
+  await page.evaluate(async ({ firstId, secondId, name }) => {
+    const path = '/src/scene/phoneCamera.ts'; const { phoneMappings } = await import(path);
+    phoneMappings.rename(firstId, name); phoneMappings.rename(secondId, name);
+  }, { firstId: first.id, secondId: second.id, name: longName });
+  await expect(panel.getByRole('combobox', { name: 'Mapped phone', exact: true }).locator('option:checked')).toHaveText(longName);
+  await expectPhonePickerFits(panel);
   await expect(page.getByRole('img', { name: 'iPhone pairing QR code', exact: true })).toBeVisible();
   const secondQR = await readQR(page);
   expect(secondQR.code).not.toBe(firstQR.code);
@@ -117,8 +140,21 @@ for (const mobile of [false, true]) test(`phone mapping pairs independent QR ses
     secondSender = await sender(page, second.id);
     await expect.poll(async () => (await mappings(page)).filter((mapping: { state: { connected: boolean } }) => mapping.state.connected).length).toBe(2);
     await panel.getByRole('combobox', { name: 'Mapped phone', exact: true }).selectOption(first.id);
-    await expect(panel.getByText('iPhone paired. Camera images stay on your phone.', { exact: true })).toBeVisible();
+    await expect(panel.getByText('Tracking ready', { exact: true })).toBeVisible();
+    await expect(panel.getByRole('img', { name: 'iPhone pairing QR code', exact: true })).toBeHidden();
     await expect(panel.getByRole('combobox', { name: 'Phone role', exact: true })).toHaveValue('secondary');
+    await panel.getByRole('button', { name: 'Set starting pose', exact: true }).click();
+    await expect.poll(async () => (await mappedPhone(page, first.id)).state.aligned).toBe(true);
+    await expect(panel.getByRole('button', { name: 'Record camera move', exact: true })).toBeEnabled();
+    await expect(panel.getByRole('button', { name: 'Pause camera', exact: true })).toBeEnabled();
+    await expectPhonePickerFits(panel);
+    expect(await panel.locator('details').evaluateAll(details => details.every(detail => !(detail as HTMLDetailsElement).open))).toBe(true);
+    await panel.evaluate(element => { element.scrollTop = 0; });
+    const liveBounds = await panel.boundingBox(), recordBounds = await panel.getByRole('button', { name: 'Record camera move', exact: true }).boundingBox();
+    expect(recordBounds!.y + recordBounds!.height, 'the primary recording action stays in the compact default panel').toBeLessThanOrEqual(liveBounds!.y + liveBounds!.height);
+    if (!mobile) expect(await panel.evaluate(element => element.scrollHeight <= element.clientHeight + 1)).toBe(true);
+    expect(await panel.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+    await page.screenshot({ path: `test-results/phone-mapping-live-${mobile ? 'mobile' : 'desktop'}.png`, fullPage: true });
     expect(errors).toEqual([]);
   } finally { firstSender.close(); secondSender?.close(); }
 });
@@ -143,7 +179,11 @@ test('an extra-only scene can preview, pilot, edit and animate its own camera', 
   expect((await scene(page)).objectId).toBe(id); expect((await scene(page)).project.camera).toBeUndefined();
   await page.keyboard.down('w');
   try {
-    await expect.poll(async () => (await scene(page)).project.tracks.some(track => track.objectId === id && track.channel === 'position')).toBe(true);
+    await expect.poll(async () => {
+      const project = (await scene(page)).project;
+      return project.tracks.find(track => track.objectId === id && track.channel === 'position')?.keys[0]?.value
+        .some((value, axis) => value !== project.cameras![0].position[axis]) ?? false;
+    }).toBe(true);
   } finally { await page.keyboard.up('w'); }
   const piloted = (await scene(page)).project;
   expect(piloted.tracks.every(track => track.objectId === id)).toBe(true);

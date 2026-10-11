@@ -607,12 +607,28 @@ summary { font-size: 11px; color: var(--muted); cursor: pointer; padding: 6px 0;
 .phone-sensitivity small { color: var(--muted); line-height: 1.5; }
 .phone-recording-settings { display: grid; gap: 12px; margin: 16px 0; }
 .phone-recording-settings .small-copy { margin: 0; color: var(--muted); }
-.phone-mapping-picker { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
-.phone-mapping-picker .button { min-height: 38px; padding: 8px 10px; }
-.phone-mapping-picker select { white-space: nowrap; }
-.phone-mapping-role { margin: 0; }
+.phone-mapping-panel { gap: 10px; }
+.phone-mapping-panel > * { flex-shrink: 0; min-width: 0; }
+.phone-mapping-panel .panel-heading h2 { font-size: 16px; }
+.phone-mapping-panel .field-label { min-width: 0; gap: 5px; }
+.phone-mapping-panel .field-label select { min-width: 0; max-width: 100%; min-height: 38px; padding: 8px 10px; line-height: 1.4; white-space: nowrap; text-overflow: ellipsis; }
+.phone-mapping-panel select > button { display: flex; align-items: center; flex: 1; min-width: 0; padding: 0; text-align: left; color: inherit; }
+.phone-mapping-panel selectedcontent { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.phone-mapping-picker { display: grid; grid-template-columns: minmax(0, 1fr) 40px; gap: 8px; align-items: end; }
+.phone-mapping-picker .button { min-height: 40px; padding: 0; }
+.phone-mapping-picker .field-label select { min-height: 40px; }
+.phone-mapping-role { margin: 0; gap: 8px; }
+.phone-mapping-role .field-label { display: grid; grid-template-columns: 60px minmax(0, 1fr); align-items: center; gap: 8px; }
+.phone-add-camera { justify-self: end; min-height: 32px; padding: 5px 8px; font-size: 11px; }
+.phone-control-row, .phone-session-actions { display: flex; align-items: center; gap: 8px; }
+.phone-control-row .button { flex: 1; min-width: 0; padding: 8px; }
+.phone-session-actions { justify-content: space-between; }
+.phone-session-actions .button { min-height: 32px; padding: 5px 8px; font-size: 11px; font-weight: 500; }
 .phone-mapping-panel .small-copy { color: var(--muted); line-height: 1.6; }
-.phone-mapping-panel .phone-sensitivity { margin: 4px 0; }
+.phone-mapping-panel .phone-sensitivity { margin: 2px 0; gap: 5px; font-size: 11px; }
+.phone-mapping-panel .phone-recording-settings:not(.phone-mapping-role) { margin: 10px 0 2px; gap: 10px; }
+.phone-mapping-panel .phone-details { padding-top: 6px; font-size: 11px; }
+.phone-help-copy { display: grid; gap: 8px; padding: 8px 0 2px; font-size: 11px; line-height: 1.6; color: var(--muted); }
 .phone-details { border-top: 1px solid var(--line); padding-top: 12px; font-size: 12px; }
 .phone-details summary { cursor: pointer; color: var(--muted); padding: 4px 0; }
 .phone-details summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 4px; }

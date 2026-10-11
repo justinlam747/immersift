@@ -270,3 +270,7 @@ The Output sidebar replaces the earlier separate-page and preview-approval workf
 ## POV split view beside overlays - 2026-10-10
 
 - Sidebars and mobile sheets cover the canvas without resizing it. Derive split panes, controls and input bounds from the visible editor area while retaining the full renderer and phone-capture dimensions. Observe overlay changes so the divider and close control remain reachable; verify open panels at desktop and mobile sizes and unchanged returned preview pixels after resizing. See `src/scene/splitView.ts`, `src/scene/Viewport.tsx`, and `tests/browser/desktop-pov-camera.spec.ts`.
+
+## Compact phone mapping controls - 2026-10-11
+
+- In native `base-select` controls, truncation on the select does not constrain its selected label. Give the select button a shrinkable flex area and constrain `selectedcontent` with `min-width: 0`, overflow clipping and ellipsis, while retaining the native picker arrow and ordinary-select fallback. Verify a long selected name leaves geometric space for the chevron at desktop and mobile widths; checking the panel's scroll width alone can miss text painting over the arrow. See `src/components/PhoneCameraPanel.tsx`, `src/styles.css`, and `tests/browser/phone-mapping.spec.ts`.
