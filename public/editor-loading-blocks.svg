@@ -2,53 +2,65 @@
   <style>
     .moving-block { transform-box: fill-box; transform-origin: center; }
     @media (prefers-reduced-motion: no-preference) {
-      .orange-block { animation: orange-weave 2.7s ease-in-out infinite; }
-      .green-block { animation: green-weave 2.7s ease-in-out infinite; }
-      .dark-block { animation: dark-weave 2.7s ease-in-out infinite; }
-      @keyframes orange-weave {
-        0%, 100% { transform: translate(0, 0) scale(.9); }
-        33.333% { transform: translate(16px, 24px) scale(1); }
-        66.667% { transform: translate(-16px, 24px) scale(1); }
+      .orange-block { animation: orange-bump 3.6s cubic-bezier(.45, 0, .25, 1) infinite; }
+      .green-block { animation: green-bump 3.6s cubic-bezier(.45, 0, .25, 1) infinite; }
+      .dark-block { animation: dark-bump 3.6s cubic-bezier(.45, 0, .25, 1) infinite; }
+      @keyframes orange-bump {
+        0%, 12%, 100% { transform: translate(0, 0); }
+        44% { transform: translate(0, 2px); }
+        49% { transform: translate(0, 2px) scale(1.025, .975); }
+        65% { transform: translate(0, -2px); }
+        82% { transform: translate(0, .4px); }
       }
-      @keyframes green-weave {
-        0%, 100% { transform: translate(0, 0) scale(1); }
-        33.333% { transform: translate(16px, -24px) scale(.9); }
-        66.667% { transform: translate(32px, 0) scale(1); }
+      @keyframes green-bump {
+        0%, 12%, 100% { transform: translate(0, 0); }
+        44% { transform: translate(4px, -2px); }
+        49% { transform: translate(4px, -2px) scale(.975, 1.025); }
+        65% { transform: translate(-2px, 1px); }
+        82% { transform: translate(.5px, -.25px); }
       }
-      @keyframes dark-weave {
-        0%, 100% { transform: translate(0, 0) scale(1); }
-        33.333% { transform: translate(-32px, 0) scale(1); }
-        66.667% { transform: translate(-16px, -24px) scale(.9); }
+      @keyframes dark-bump {
+        0%, 12%, 100% { transform: translate(0, 0); }
+        44% { transform: translate(-4px, -2px); }
+        49% { transform: translate(-4px, -2px) scale(.975, 1.025); }
+        65% { transform: translate(2px, 1px); }
+        82% { transform: translate(-.5px, -.25px); }
       }
     }
   </style>
   <defs>
+    <filter id="soft-shadow" x="-35%" y="-25%" width="170%" height="165%">
+      <feDropShadow dx="0" dy="2" stdDeviation="1.5" flood-color="#493b30" flood-opacity=".13"/>
+    </filter>
+    <clipPath id="rounded-block">
+      <path d="M-1 -5.7 Q0 -6.3 1 -5.7 L10 -0.6 Q11 0 11 1.2 V11.5 Q11 12.7 10 13.3 L1 18.4 Q0 19 -1 18.4 L-10 13.3 Q-11 12.7 -11 11.5 V1.2 Q-11 0 -10 -0.6Z"/>
+    </clipPath>
     <linearGradient id="top" x2="1" y2="1"><stop stop-color="oklch(72% .12 44)"/><stop offset="1" stop-color="oklch(65% .14 44)"/></linearGradient>
     <linearGradient id="left" x2="0" y2="1"><stop stop-color="oklch(60% .15 44)"/><stop offset="1" stop-color="oklch(53% .145 44)"/></linearGradient>
     <linearGradient id="right" x2="1" y2="1"><stop stop-color="oklch(53% .145 44)"/><stop offset="1" stop-color="oklch(47% .134 44)"/></linearGradient>
-    <g id="block">
-      <path d="M0 -8 14 0 0 8 -14 0Z" fill="url(#top)"/>
-      <path d="M-14 0 0 8 0 24 -14 16Z" fill="url(#left)"/>
-      <path d="M0 8 14 0 14 16 0 24Z" fill="url(#right)"/>
-    </g>
+    <g id="block" filter="url(#soft-shadow)"><g clip-path="url(#rounded-block)">
+      <path d="M0 -6.3 11 0 0 6.3 -11 0Z" fill="url(#top)"/>
+      <path d="M-11 0 0 6.3 0 19 -11 12.7Z" fill="url(#left)"/>
+      <path d="M0 6.3 11 0 11 12.7 0 19Z" fill="url(#right)"/>
+    </g></g>
     <linearGradient id="green-top" x2="1" y2="1"><stop stop-color="oklch(58% .075 110)"/><stop offset="1" stop-color="oklch(51% .072 110)"/></linearGradient>
     <linearGradient id="green-left" x2="0" y2="1"><stop stop-color="oklch(46% .065 110)"/><stop offset="1" stop-color="oklch(41% .061 110)"/></linearGradient>
     <linearGradient id="green-right" x2="1" y2="1"><stop stop-color="oklch(41% .061 110)"/><stop offset="1" stop-color="oklch(35% .055 110)"/></linearGradient>
-    <g id="green-block">
-      <path d="M0 -8 14 0 0 8 -14 0Z" fill="url(#green-top)"/>
-      <path d="M-14 0 0 8 0 24 -14 16Z" fill="url(#green-left)"/>
-      <path d="M0 8 14 0 14 16 0 24Z" fill="url(#green-right)"/>
-    </g>
+    <g id="green-block" filter="url(#soft-shadow)"><g clip-path="url(#rounded-block)">
+      <path d="M0 -6.3 11 0 0 6.3 -11 0Z" fill="url(#green-top)"/>
+      <path d="M-11 0 0 6.3 0 19 -11 12.7Z" fill="url(#green-left)"/>
+      <path d="M0 6.3 11 0 11 12.7 0 19Z" fill="url(#green-right)"/>
+    </g></g>
     <linearGradient id="dark-top" x2="1" y2="1"><stop stop-color="oklch(61% .14 44)"/><stop offset="1" stop-color="oklch(54% .145 44)"/></linearGradient>
     <linearGradient id="dark-left" x2="0" y2="1"><stop stop-color="oklch(50% .145 44)"/><stop offset="1" stop-color="oklch(44% .132 44)"/></linearGradient>
     <linearGradient id="dark-right" x2="1" y2="1"><stop stop-color="oklch(44% .132 44)"/><stop offset="1" stop-color="oklch(38% .118 44)"/></linearGradient>
-    <g id="dark-block">
-      <path d="M0 -8 14 0 0 8 -14 0Z" fill="url(#dark-top)"/>
-      <path d="M-14 0 0 8 0 24 -14 16Z" fill="url(#dark-left)"/>
-      <path d="M0 8 14 0 14 16 0 24Z" fill="url(#dark-right)"/>
-    </g>
+    <g id="dark-block" filter="url(#soft-shadow)"><g clip-path="url(#rounded-block)">
+      <path d="M0 -6.3 11 0 0 6.3 -11 0Z" fill="url(#dark-top)"/>
+      <path d="M-11 0 0 6.3 0 19 -11 12.7Z" fill="url(#dark-left)"/>
+      <path d="M0 6.3 11 0 11 12.7 0 19Z" fill="url(#dark-right)"/>
+    </g></g>
   </defs>
-  <use class="moving-block orange-block" href="#block" x="36" y="10"/>
-  <use class="moving-block green-block" href="#green-block" x="20" y="34"/>
-  <use class="moving-block dark-block" href="#dark-block" x="52" y="34"/>
+  <use class="moving-block orange-block" href="#block" x="36" y="11"/>
+  <use class="moving-block green-block" href="#green-block" x="21" y="34"/>
+  <use class="moving-block dark-block" href="#dark-block" x="51" y="34"/>
 </svg>
