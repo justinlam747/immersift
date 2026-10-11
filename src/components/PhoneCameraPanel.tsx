@@ -1,5 +1,5 @@
 import { createElement, useEffect, useState, type ComponentProps } from 'react';
-import { Camera, MoreHorizontal, Plus, Smartphone, X } from 'lucide-react';
+import { MoreHorizontal, Plus, Shuffle, Smartphone, X } from 'lucide-react';
 import { phoneMappings, usePhoneMappings, usePhoneCamera, type PhoneCameraController } from '../scene/phoneCamera';
 import { changeCameraView } from '../scene/cameraNavigation';
 import { CAMERA_ID, MAX_SCENE_CAMERAS, sceneCameras } from '../core/project';
@@ -61,19 +61,20 @@ function PhoneControls({ controller, enabled }: { controller: PhoneCameraControl
   }
   return <>
     <section className="phone-recording-settings phone-mapping-role" aria-label="Connection settings">
-      <label className="field-label">Role<PhoneSelect aria-label="Phone role" value={phone.mode} disabled={modeLocked} onChange={event => setRole(event.target.value as 'camera' | 'pov' | 'secondary')}>
+      <label className="field-label"><span>Role</span><PhoneSelect aria-label="Phone role" value={phone.mode} disabled={modeLocked} onChange={event => setRole(event.target.value as 'camera' | 'pov' | 'secondary')}>
         <option value="pov">POV</option><option value="camera">Camera</option><option value="secondary">Secondary camera</option>
       </PhoneSelect></label>
-      {pov ? <label className="field-label">Character<PhoneSelect aria-label="POV character" value={target?.id ?? ''} disabled={modeLocked} onChange={event => controller.setMode('pov', event.target.value || null)}>
+      <button className="button secondary phone-role-swap" aria-label="Swap phone role" title="Swap phone role" disabled={modeLocked} onClick={() => setRole(phone.mode === 'camera' ? 'pov' : phone.mode === 'pov' ? 'secondary' : 'camera')}><Shuffle size={17} /></button>
+      {pov ? <label className="field-label"><span>Character</span><PhoneSelect aria-label="POV character" value={target?.id ?? ''} disabled={modeLocked} onChange={event => controller.setMode('pov', event.target.value || null)}>
         <option value="" disabled>Select a character</option>{characters.map(object => <option key={object.id} value={object.id}>{object.name}</option>)}
-      </PhoneSelect></label> : <label className="field-label">Camera<PhoneSelect aria-label="Mapped scene camera" value={phone.targetId ?? ''} disabled={modeLocked} onChange={event => controller.setMode(phone.mode, event.target.value || null)}>
+      </PhoneSelect></label> : <label className="field-label"><span>Camera</span><PhoneSelect aria-label="Mapped scene camera" value={phone.targetId ?? ''} disabled={modeLocked} onChange={event => controller.setMode(phone.mode, event.target.value || null)}>
         <option value="" disabled>Select a camera</option>{!studio.project.camera && phone.mode === 'camera' && <option value={CAMERA_ID}>Camera · created on alignment</option>}{cameraTargets.map(camera => <option key={camera.id} value={camera.id}>{camera.name}</option>)}
       </PhoneSelect></label>}
-      {pov && !characters.length && <p className="inline-error">Add a character to use POV.</p>}
-      {(!studio.phoneControl || pov) && <button className="button secondary phone-add-camera" aria-label="Add scene camera" disabled={studio.exporting || !!studio.preview || cameras.length >= MAX_SCENE_CAMERAS || phoneMappings.get().some(mapping => mapping.controller.get().recording)} onClick={() => {
+      {(!studio.phoneControl || pov) && <button className="button secondary phone-add-camera" aria-label="Add scene camera" title="Add camera" disabled={studio.exporting || !!studio.preview || cameras.length >= MAX_SCENE_CAMERAS || phoneMappings.get().some(mapping => mapping.controller.get().recording)} onClick={() => {
         try { const id = commands.addSceneCamera(); if (!pov) controller.setMode('secondary', id); else if (studio.phoneControl) void changeCameraView('shot', id); }
         catch (reason) { commands.patch({ status: (reason as Error).message }); }
-      }}><Camera size={15} />Add camera</button>}
+      }}><Plus size={17} /></button>}
+      {pov && !characters.length && <p className="inline-error">Add a character to use POV.</p>}
     </section>
     {!phone.pairing ? <button className="button secondary" disabled={!enabled || phone.message.startsWith('Opening phone connection')} onClick={() => void controller.pair()}>{phone.message.startsWith('Opening phone connection') ? 'Loading pairing code...' : 'Retry pairing'}</button> : <>
       {!phone.connected && <PhonePairingCard pairing={phone.pairing} connected={false} onRenew={() => void controller.pair()} />}

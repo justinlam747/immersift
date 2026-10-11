@@ -618,9 +618,10 @@ summary { font-size: 11px; color: var(--muted); cursor: pointer; padding: 6px 0;
 .phone-mapping-picker .field-label { display: contents; }
 .phone-mapping-picker .button { min-height: 38px; padding: 0; }
 .phone-mapping-picker .field-label select { min-height: 38px; }
-.phone-mapping-role { margin: 0; gap: 8px; padding-right: 40px; }
-.phone-mapping-role .field-label { display: grid; grid-template-columns: 60px minmax(0, 1fr); align-items: center; gap: 8px; }
-.phone-add-camera { justify-self: end; min-height: 32px; padding: 5px 8px; font-size: 11px; }
+.phone-mapping-role { margin: 0; gap: 8px; grid-template-columns: 60px minmax(0, 1fr) 32px; align-items: center; }
+.phone-mapping-role .field-label { display: contents; }
+.phone-mapping-role .inline-error { grid-column: 1 / -1; }
+.phone-add-camera, .phone-role-swap { width: 32px; min-height: 38px; padding: 0; justify-content: center; }
 .phone-control-row, .phone-session-actions { display: flex; align-items: center; gap: 8px; }
 .phone-control-row .button { flex: 1; min-width: 0; padding: 8px; }
 .phone-session-actions { justify-content: space-between; }

@@ -99,8 +99,14 @@ for (const mobile of [false, true]) test(`phone mapping pairs independent QR ses
   await expect(role).toHaveValue('camera');
   expect(await role.locator('option').evaluateAll(options => options.map(option => (option as HTMLOptionElement).value)))
     .toEqual(['pov', 'camera', 'secondary']);
-  await role.selectOption('pov');
+  const swap = panel.getByRole('button', { name: 'Swap phone role', exact: true });
+  await swap.click();
+  await expect(role).toHaveValue('pov');
   await expect(panel.getByRole('combobox', { name: 'POV character', exact: true })).toHaveValue('humanoid');
+  await swap.click();
+  await expect(role).toHaveValue('secondary');
+  await swap.click();
+  await expect(role).toHaveValue('camera');
   await role.selectOption('camera');
   await panel.getByRole('button', { name: 'Add scene camera', exact: true }).click();
   const added = (await scene(page)).project.cameras![0];
