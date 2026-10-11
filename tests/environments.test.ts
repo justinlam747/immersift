@@ -7,7 +7,7 @@ import request from 'supertest';
 import { createApp } from '../server/app';
 import { FileStore } from '../server/storage';
 import { Environments, inspectSpz, worldProvider } from '../server/environments';
-import { environmentSchema } from '../src/core/environment';
+import { environmentSchema, environmentRequestSchema, environmentCost, validateEnvironmentInput } from '../src/core/environment';
 import { makeProject, sample, validateProject } from '../src/core/project';
 import { sceneSignature } from '../src/core/proposals';
 import { applyDirectorActions, directorAssetsReady, type DirectorExecution } from '../src/core/director';
@@ -30,6 +30,15 @@ function countedSpz(count: number) {
 }
 
 describe('filming environments', () => {
+  it('bounds multi-image requests, preserves legacy single-image requests and estimates their cost', () => {
+    expect(environmentRequestSchema.parse({ ...input, sourceAssetId: 'front' }).sourceAssetId).toBe('front');
+    expect(environmentRequestSchema.parse({ ...input, sourceAssetIds: ['front', 'back', 'left', 'right'] }).sourceAssetIds).toHaveLength(4);
+    for (const sourceAssetIds of [[], ['front', 'front'], ['a', 'b', 'c', 'd', 'e']]) expect(() => environmentRequestSchema.parse({ ...input, sourceAssetIds })).toThrow();
+    expect(() => validateEnvironmentInput({ ...input, sourceAssetId: 'front', sourceAssetIds: ['back'] })).toThrow('not both');
+    expect(environmentCost('standard', 2)).toMatchObject({ credits: 1600, usd: 1.28 });
+    expect(environmentCost('draft', 4)).toMatchObject({ credits: 250, usd: .2 });
+    expect(environmentCost('standard', 1).credits).toBe(1580); expect(environmentCost('draft', 0).credits).toBe(230);
+  });
   it('accepts two million splats and rejects files above the demo limit', () => {
     expect(() => inspectSpz(countedSpz(2_000_000))).not.toThrow();
     expect(() => inspectSpz(countedSpz(2_000_001))).toThrow('2 million splat limit');

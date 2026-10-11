@@ -1,6 +1,6 @@
-import { referenceImage } from './imageInputs';
+import { referenceImage, validateReferenceImages } from './imageInputs';
 import { gunzipSync } from 'node:zlib';
-import { MAX_ENVIRONMENT_SPLATS, environmentCost, environmentSchema, validateEnvironmentInput, type EnvironmentJob, type EnvironmentRequest } from '../src/core/environment';
+import { MAX_ENVIRONMENT_SPLATS, environmentCost, environmentSchema, environmentRequestSchema, environmentSourceIds, validateEnvironmentInput, type EnvironmentJob, type EnvironmentRequest } from '../src/core/environment';
 import { inspectModel } from '../src/core/modelAsset';
 import { AppError, type FileStore } from './storage';
 import { imageMime } from './media';
@@ -27,10 +27,13 @@ export function worldProvider(store: FileStore): WorldProvider {
   return {
     async submit(input) {
       validateEnvironmentInput(input);
-      const image = input.sourceAssetId ? await referenceImage(store, input.sourceAssetId) : undefined;
-      const world_prompt = image ? { type: 'image', ...(input.prompt.trim() ? { text_prompt: input.prompt } : {}), image_prompt: {
+      const images = await Promise.all(environmentSourceIds(input).map(id => referenceImage(store, id)));
+      const content = images.map(image => ({
         source: 'data_base64', data_base64: image.data, extension: image.mimeType.split('/')[1].replace('jpeg', 'jpg'),
-      } } : { type: 'text', text_prompt: input.prompt };
+      }));
+      const guidance = input.prompt.trim() ? { text_prompt: input.prompt } : {};
+      const world_prompt = content.length > 1 ? { type: 'multi-image', ...guidance, multi_image_prompt: content.map(image => ({ content: image })) }
+        : content.length ? { type: 'image', ...guidance, image_prompt: content[0] } : { type: 'text', text_prompt: input.prompt };
       const result = await request('worlds:generate', { display_name: input.name.slice(0, 64), model: environmentCost(input.quality).model, world_prompt });
       if (typeof result.operation_id !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(result.operation_id)) throw new Error('World Labs returned no valid operation ID. Check provider history before starting another request.');
       return result.operation_id;
@@ -82,10 +85,12 @@ export class Environments {
       validateEnvironmentInput(input);
       try {
         const existing = await this.get(id);
-        if (existing.projectId !== projectId || Object.entries(input).some(([key, value]) => existing[key as keyof EnvironmentJob] !== value)) throw new AppError(409, 'ID_CONFLICT', 'This environment request ID is already in use.');
+        const fields = Object.keys(environmentRequestSchema.shape) as (keyof EnvironmentRequest)[];
+        if (existing.projectId !== projectId || fields.some(key => JSON.stringify(existing[key]) !== JSON.stringify(input[key]))) throw new AppError(409, 'ID_CONFLICT', 'This environment request ID is already in use.');
         return existing;
       } catch (error) { if (!(error instanceof AppError && error.status === 404)) throw error; }
-      if (input.sourceAssetId) await this.store.requireAsset(input.sourceAssetId, 'reference');
+      const references = await Promise.all(environmentSourceIds(input).map(id => this.store.requireAsset(id, 'reference')));
+      validateReferenceImages(references);
       const job: EnvironmentJob = { ...input, id, projectId, createdAt: new Date().toISOString(), status: 'submitting' };
       await this.store.put('environments', id, job);
       try { job.operationId = await this.provider.submit(input); job.status = 'running'; }
@@ -132,7 +137,7 @@ export class Environments {
           job.environment = environmentSchema.parse({ assetId: assets.splat, colliderAssetId: assets.collider, thumbnailAssetId: assets.thumbnail, name: job.name,
             position: [0, 0, 0], rotation: [0, 0, 0], scale: 1,
             metricScale: world.assets.splats.semantics_metadata?.metric_scale_factor ?? 1, groundOffset: world.assets.splats.semantics_metadata?.ground_plane_offset ?? 0,
-            provenance: { name: job.name, prompt: job.prompt, sourceAssetId: job.sourceAssetId, referenceMode: job.referenceMode, quality: job.quality, worldId: world.world_id, model: environmentCost(job.quality).model } });
+            provenance: { name: job.name, prompt: job.prompt, sourceAssetId: job.sourceAssetId, sourceAssetIds: job.sourceAssetIds, referenceMode: job.referenceMode, quality: job.quality, worldId: world.world_id, model: environmentCost(job.quality).model } });
           job.status = 'completed'; job.error = undefined;
         }
       } catch (error) { job.status = 'failed'; job.error = (error as Error).message; }

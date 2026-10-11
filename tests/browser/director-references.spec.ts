@@ -2,6 +2,33 @@ import { test, expect } from '@playwright/test';
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=', 'base64');
 
+test('uses four attached views for one multi-image environment and saves their provenance', async ({ page }) => {
+  await page.goto('/#editor');
+  await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
+  await page.getByRole('button', { name: 'Director', exact: true }).click();
+  await page.getByLabel('Director reference images').setInputFiles(['front', 'back', 'left', 'right'].map(name => ({ name: `${name}.png`, mimeType: 'image/png', buffer: Buffer.concat([png, Buffer.from(name)]) })));
+  const references = page.getByRole('region', { name: 'Director references' });
+  await expect(references.locator('img')).toHaveCount(4);
+  await expect(page.getByLabel('Director reference images')).toBeDisabled();
+  await expect(references).toContainText('four views of the same space');
+  await page.getByText('Options', { exact: true }).click();
+  await expect(page.locator('.director-quality')).toContainText('$1.28');
+  await page.getByLabel('Director environment quality').selectOption('draft');
+  await expect(page.locator('.director-quality')).toContainText('$0.20');
+  await page.getByRole('button', { name: 'Send to director' }).click();
+  await expect(page.getByRole('log')).toContainText('Changes applied');
+  const result = await page.evaluate(async () => {
+    const storePath = '/src/core/store.ts', sessionPath = '/src/core/directorSession.ts';
+    const { studio } = await import(storePath), project = studio.get().project;
+    return { provenance: project.environment?.provenance, proposal: (await import(sessionPath)).directorSession(project.id).get().proposal };
+  });
+  expect(result.proposal.actions).toHaveLength(1);
+  expect(result.proposal.actions[0]).toMatchObject({ quality: 'draft', prompt: '', referenceMode: 'follow' });
+  expect(result.provenance.sourceAssetIds).toHaveLength(4);
+  expect(result.provenance.sourceAssetIds).toEqual(result.proposal.actions[0].sourceAssetIds);
+  expect(result.provenance.sourceAssetId).toBeUndefined();
+});
+
 test('drops images into the Director conversation and composer', async ({ page }) => {
   await page.goto('/#editor');
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');

@@ -7,6 +7,7 @@ const vector = z.tuple([z.number().finite().min(-10000).max(10000), z.number().f
 export const environmentRequestSchema = z.object({
   name: z.string().trim().min(1).max(120), prompt: z.string().trim().max(4000),
   sourceAssetId: id.optional(), quality: z.enum(['standard', 'draft']).default('standard'),
+  sourceAssetIds: z.array(id).min(1).max(4).refine(ids => new Set(ids).size === ids.length, 'Choose each reference image once.').optional(),
   referenceMode: z.literal('follow').optional(),
 }).strict();
 export const environmentSchema = z.object({
@@ -19,15 +20,21 @@ export const environmentSchema = z.object({
 }).strict();
 export type Environment = z.infer<typeof environmentSchema>;
 export type EnvironmentRequest = z.infer<typeof environmentRequestSchema>;
+export function environmentSourceIds(input: Pick<EnvironmentRequest, 'sourceAssetId' | 'sourceAssetIds'>): string[] {
+  return input.sourceAssetIds ?? (input.sourceAssetId ? [input.sourceAssetId] : []);
+}
 export function validateEnvironmentInput(input: EnvironmentRequest) {
-  if (!input.sourceAssetId && (!input.prompt.trim() || input.referenceMode === 'follow')) throw new Error('Choose a reference image or describe the environment.');
+  if (input.sourceAssetId && input.sourceAssetIds) throw new Error('Choose a single reference or a reference image list, not both.');
+  const sources = environmentSourceIds(input);
+  if (input.sourceAssetIds && (!sources.length || sources.length > 4 || new Set(sources).size !== sources.length)) throw new Error('Choose one to four distinct reference images.');
+  if (!sources.length && (!input.prompt.trim() || input.referenceMode === 'follow')) throw new Error('Choose a reference image or describe the environment.');
 }
 export interface EnvironmentJob extends EnvironmentRequest {
   id: string; projectId: string; status: 'submitting' | 'running' | 'completed' | 'failed';
   assets?: { splat?: string; collider?: string; thumbnail?: string };
   createdAt: string; operationId?: string; environment?: Environment; error?: string;
 }
-export function environmentCost(quality: EnvironmentRequest['quality']) {
-  return { model: quality === 'draft' ? 'marble-1.0-draft' : 'marble-1.1', credits: quality === 'draft' ? 230 : 1580,
-    usd: (quality === 'draft' ? 230 : 1580) / 1250 };
+export function environmentCost(quality: EnvironmentRequest['quality'], referenceCount = 1) {
+  const credits = (quality === 'draft' ? 150 : 1500) + (referenceCount > 1 ? 100 : 80);
+  return { model: quality === 'draft' ? 'marble-1.0-draft' : 'marble-1.1', credits, usd: credits / 1250 };
 }

@@ -9,6 +9,7 @@ import type { MotionJob } from '../src/core/api';
 import type { DirectorAssets, DirectorAssetJobIds } from './directorAssets';
 import { directorTargetContext, resolveDirectorMotionTargets } from '../src/core/directorTargets';
 import { routeDirectorReferences, validateDirectorReferences } from './directorReferences';
+import { environmentSourceIds } from '../src/core/environment';
 
 interface ExecutionRecord extends DirectorExecution { project: Project; motionJobIds: Record<string, string>; assetJobIds?: Record<string, DirectorAssetJobIds> }
 export const directorDecisionSchema = z.object({ sessionId: z.string().max(80), revision: z.number().int().positive(), decision: z.enum(['approve', 'cancel', 'applied', 'refresh']), project: z.unknown() }).strict();
@@ -39,7 +40,10 @@ export class Director {
       catch (error) { return { message: `I need to adjust that plan before applying it. ${(error as Error).message}` }; }
       // These are server asset IDs, not model-provided URLs or arbitrary files.
       for (const action of result.actions) if (action.kind === 'create_object') await Promise.all(action.spec.referenceAssetIds.map(id => this.store.requireAsset(id, 'reference')));
-      for (const action of result.actions) if ((action.kind === 'generate_object' || action.kind === 'generate_environment') && action.sourceAssetId) await this.store.requireAsset(action.sourceAssetId, 'reference');
+      for (const action of result.actions) {
+        const sources = action.kind === 'generate_environment' ? environmentSourceIds(action) : action.kind === 'generate_object' && action.sourceAssetId ? [action.sourceAssetId] : [];
+        await Promise.all(sources.map(id => this.store.requireAsset(id, 'reference')));
+      }
       for (const prior of await this.store.list<DirectorProposal>('director-proposals')) if (prior.sessionId === input.sessionId && prior.status === 'pending') await this.store.put('director-proposals', prior.id, { ...prior, status: 'cancelled' });
       const proposal: DirectorProposal = { id: uid(), sessionId: input.sessionId, projectId: input.project.id, revision: 1, baseSignature: sceneSignature(input.project), summary: result.message, actions: result.actions, status: 'pending', source };
       await this.store.put('director-proposals', proposal.id, proposal);

@@ -37,11 +37,32 @@ describe('Director reference routing', () => {
     expect(routeDirectorReferences({ ...input(), text: 'Create this chair' }, [prop])[0]).toMatchObject({ sourceAssetId: 'reference' });
     expect(routeDirectorReferences({ ...input(), text: 'Generate a red chair' }, [prop])[0]).not.toHaveProperty('sourceAssetId');
   });
-  it('asks for a source when multiple references are ambiguous and rejects invented sources', () => {
-    expect(() => routeDirectorReferences({ ...input(), references: [...input().references!, { assetId: 'other', label: 'Chair' }] }, [environment])).toThrow('Which reference');
+  it('combines environment references while keeping ambiguous prop sources explicit and rejecting invented sources', () => {
+    const multiple = { ...input(), text: 'Follow the reference images', references: [...input().references!, { assetId: 'other', label: 'Room back' }] };
+    expect(routeDirectorReferences(multiple, [environment])[0]).toMatchObject({ sourceAssetIds: ['reference', 'other'], prompt: '', referenceMode: 'follow' });
+    expect(routeDirectorReferences(multiple, [{ ...environment, sourceAssetId: 'reference' }])[0]).toMatchObject({ sourceAssetIds: ['reference', 'other'] });
+    expect(routeDirectorReferences({ ...multiple, text: 'Create an environment following the reference image' }, [{ ...environment, sourceAssetId: 'reference' }])[0]).toMatchObject({ sourceAssetIds: ['reference', 'other'], prompt: '' });
+    expect(routeDirectorReferences({ ...multiple, text: 'Use Workshop alone for the environment' }, [{ ...environment, sourceAssetId: 'reference' }])[0]).toMatchObject({ sourceAssetId: 'reference' });
+    const prop: DirectorAction = { kind: 'generate_object', objectId: 'chair', name: 'Chair', prompt: 'Chair', dimensions: [1, 1, 1], position: [0, 0, 0], rotation: [0, 0, 0] };
+    expect(() => routeDirectorReferences(multiple, [prop])).toThrow('Which reference');
     expect(() => routeDirectorReferences(input(), [{ ...environment, sourceAssetId: 'invented' }])).toThrow('not attached');
     expect(() => routeDirectorReferences({ ...input(), references: [] }, [{ ...environment, sourceAssetId: 'invented' }])).toThrow('not attached');
     expect(() => routeDirectorReferences({ ...input(), references: [] }, [{ ...environment, prompt: '', referenceMode: 'follow' }])).toThrow('Choose a reference');
+    expect(() => routeDirectorReferences(input(), [{ ...environment, sourceAssetIds: ['reference', 'invented'] }])).toThrow('not attached');
+    expect(() => routeDirectorReferences(input(), [{ ...environment, sourceAssetId: 'reference', sourceAssetIds: ['reference'] }])).toThrow('not both');
+  });
+  it('preserves selected subsets, user modifications and saved multi-image sources in follow-up requests', () => {
+    const refs = ['front', 'back', 'side'].map(assetId => ({ assetId, label: assetId }));
+    const request = { ...input(), references: refs, text: 'Use front and back but make the walls red' };
+    const result = routeDirectorReferences(request, [{ ...environment, sourceAssetIds: ['front', 'back'] }])[0];
+    expect(result).toMatchObject({ sourceAssetIds: ['front', 'back'], prompt: request.text });
+    const project = { ...input().project, environment: { assetId: 'splat', name: 'Room', position: [0, 0, 0], rotation: [0, 0, 0], scale: 1, metricScale: 1, groundOffset: 0,
+      provenance: { name: 'Room', prompt: '', quality: 'standard', sourceAssetIds: ['front', 'back'], referenceMode: 'follow', worldId: 'world', model: 'marble-1.1' } } } as DirectorInput['project'];
+    expect(routeDirectorReferences({ ...request, project, references: [] }, [result])[0]).toMatchObject({ sourceAssetIds: ['front', 'back'] });
+  });
+  it.each(['Follow the references', 'Use references', 'Create an environment from references', 'Use these images'])('uses every attached view for a generic multi-reference request: %s', text => {
+    const request = { ...input(), text, references: [{ assetId: 'front', label: 'front.png' }, { assetId: 'back', label: 'back.png' }] };
+    expect(routeDirectorReferences(request, [{ ...environment, sourceAssetId: 'front' }])).toEqual([{ ...environment, prompt: '', sourceAssetIds: ['front', 'back'], referenceMode: 'follow' }]);
   });
   it('validates missing assets, duplicate attachments, MIME and combined size', async () => {
     const fs = await store();
@@ -74,6 +95,38 @@ describe('Director reference routing', () => {
     await expect(worldProvider(fs).submit({ ...request, sourceAssetId: undefined })).rejects.toThrow('Choose a reference');
     const service = new Environments(fs, mockWorlds()); await service.create('job', 'project', request);
     expect((await service.refresh('job')).environment?.provenance).toMatchObject(request);
+  });
+  it.each(['standard', 'draft'] as const)('submits all selected reference pixels in one %s multi-image request and retries idempotently', async quality => {
+    const fs = await store(), front = await fs.asset(referencePng, 'image/png', 'reference'), back = await fs.asset(Buffer.concat([referencePng, Buffer.from('back')]), 'image/png', 'reference');
+    vi.stubEnv('WORLDLABS_API_KEY', 'test');
+    const fetch = vi.fn(async () => Response.json({ operation_id: 'operation' })); vi.stubGlobal('fetch', fetch);
+    const request = { name: 'Room', prompt: '', quality, sourceAssetIds: [front.id, back.id], referenceMode: 'follow' as const };
+    await worldProvider(fs).submit(request);
+    const body = JSON.parse((fetch.mock.calls as unknown as [string, RequestInit][])[0][1].body as string);
+    expect(body.model).toBe(quality === 'draft' ? 'marble-1.0-draft' : 'marble-1.1');
+    expect(body.world_prompt).toEqual({ type: 'multi-image', multi_image_prompt: [referencePng, Buffer.concat([referencePng, Buffer.from('back')])].map(bytes => ({ content: { source: 'data_base64', data_base64: bytes.toString('base64'), extension: 'png' } })) });
+    await worldProvider(fs).submit({ ...request, prompt: 'Make the walls red' });
+    expect(JSON.parse((fetch.mock.calls as unknown as [string, RequestInit][])[1][1].body as string).world_prompt.text_prompt).toBe('Make the walls red');
+    const provider = mockWorlds(), submit = vi.spyOn(provider, 'submit'), service = new Environments(fs, provider);
+    await service.create('multi-job', 'project', request);
+    await new Environments(fs, provider).create('multi-job', 'project', JSON.parse(JSON.stringify(request)));
+    expect(submit).toHaveBeenCalledTimes(1);
+    await expect(service.create('multi-job', 'project', { ...request, sourceAssetIds: [back.id, front.id] })).rejects.toMatchObject({ code: 'ID_CONFLICT' });
+    const saved = (await service.refresh('multi-job')).environment!;
+    expect(saved.provenance).toMatchObject(request);
+    expect(saved.provenance.sourceAssetId).toBeUndefined();
+    await service.create('modified-job', 'project', { ...request, prompt: 'Red walls' });
+    await expect(service.create('modified-job', 'project', { name: request.name, prompt: 'Red walls', quality })).rejects.toMatchObject({ code: 'ID_CONFLICT' });
+  });
+  it('validates every multi-image asset before submitting or creating a durable job', async () => {
+    const fs = await store(), ref = await fs.asset(referencePng, 'image/png', 'reference'), provider = mockWorlds(), submit = vi.spyOn(provider, 'submit'), service = new Environments(fs, provider);
+    const request = { name: 'Room', prompt: '', quality: 'standard' as const, sourceAssetIds: [ref.id, 'missing'] };
+    await expect(service.create('multi-job', 'project', request)).rejects.toMatchObject({ status: 404 });
+    const wrong = await fs.asset(Buffer.from('video'), 'video/mp4', 'reference');
+    await expect(service.create('multi-job', 'project', { ...request, sourceAssetIds: [ref.id, wrong.id] })).rejects.toMatchObject({ code: 'INVALID_REFERENCE' });
+    await fs.put('assets', ref.id, { ...ref, size: 30_000_001 });
+    await expect(service.create('multi-job', 'project', { ...request, sourceAssetIds: [ref.id] })).rejects.toMatchObject({ code: 'INVALID_REFERENCE' });
+    expect(submit).not.toHaveBeenCalled(); expect(await fs.list('environments')).toEqual([]);
   });
   it('normalizes the proposal before storing it and never starts generation during planning', async () => {
     const fs = await store(), ref = await fs.asset(referencePng, 'image/png', 'reference'), providers = mockProviders(fs);
