@@ -43,6 +43,7 @@ test('director clarifies, previews, applies and saves a desk with undo/redo', as
   await expect(page.getByRole('status').filter({ hasText: 'Saving project' })).toHaveCount(0);
   await page.reload(); await expect.poll(async () => (await scene(page)).objects.length).toBe(2);
   expect((await scene(page)).objects[1]!.geometry!.parts).toHaveLength(5);
+  await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
   const guide = await page.evaluate(async () => { const path = '/src/scene/guideExport.ts'; const { blob } = await (await import(path)).exportGuide(); return { size: blob.size, type: blob.type }; });
   expect(guide.size).toBeGreaterThan(1000); expect(guide.type).toContain('video/');
 });

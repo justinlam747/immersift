@@ -17,6 +17,7 @@ test('multiple objects edit and animate independently, survive save/reopen, and 
   await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Objects', exact: true }).click();
   await page.getByRole('button', { name: 'Add box', exact: true }).click(); await page.getByRole('button', { name: 'Add box', exact: true }).click();
   await page.getByLabel('Selected object', { exact: true }).selectOption({ label: 'Box 1' }); await page.getByRole('button', { name: 'Edit transforms', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit position keys', exact: true }).click();
   const x = page.getByRole('spinbutton', { name: 'position X', exact: true }); await x.fill('0'); await x.press('Enter');
   await page.getByRole('spinbutton', { name: 'Pose time', exact: true }).fill('5'); await x.fill('3'); await x.press('Enter');
   await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Objects', exact: true }).click(); await page.getByLabel('Selected object', { exact: true }).selectOption({ label: 'Box 2' }); await page.getByRole('button', { name: 'Edit transforms', exact: true }).click();
@@ -48,21 +49,35 @@ test('Delete removes only the selected key; saved scaled objects spawn at the sa
   const spawned = await scene(page); expect(spawned.objects.at(-1).scale).toEqual([2, 1, 1]); expect(spawned.tracks).toHaveLength(0);
 });
 
-test('mocked prompt → spawn → movement → actual guide capture → mocked Seedance → download', async ({ page }) => {
+test('mocked Director → generated objects → movement → actual guide capture → mocked Seedance → download', async ({ page }) => {
   test.setTimeout(120000);
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
-  await ready(page); await page.getByRole('button', { name: 'AI assistant', exact: true }).click();
-  await page.getByRole('textbox', { name: 'AI prompt' }).fill('An oak plinth'); await page.getByRole('button', { name: 'Create suggestion', exact: true }).click();
-  await expect(page.getByRole('img', { name: /reference concept/ })).toBeVisible();
-  await page.getByRole('button', { name: 'Preview in scene' }).click(); expect((await scene(page)).objects).toHaveLength(1);
-  await page.getByRole('button', { name: 'Spawn', exact: true }).click(); expect((await scene(page)).objects).toHaveLength(2);
-  await page.getByRole('tab', { name: 'Movement' }).click(); await page.getByRole('textbox', { name: 'AI prompt' }).fill('Move right and back');
-  await page.getByRole('button', { name: 'Create suggestion', exact: true }).click(); await page.getByRole('button', { name: 'Preview in scene' }).click();
-  await page.getByRole('button', { name: 'Add animation block' }).click(); const animated = await scene(page); expect(animated.clips).toHaveLength(1);
-  expect(animated.clips[0].tracks).toHaveLength(1);
-  await page.getByRole('button', { name: 'Undo', exact: true }).click(); expect((await scene(page)).clips ?? []).toHaveLength(0);
-  await page.getByRole('button', { name: 'Redo', exact: true }).click(); expect((await scene(page)).clips).toHaveLength(1);
-  await page.screenshot({ path: 'test-results/ai-panel-desktop.png', fullPage: true });
+  await ready(page); const original = await scene(page);
+  await page.getByRole('button', { name: 'Director', exact: true }).click();
+  const director = page.getByRole('complementary', { name: 'Director', exact: true });
+  const proposal = director.getByRole('region', { name: 'Director proposal' });
+  await page.getByRole('textbox', { name: 'Message director' }).fill('Generate a detailed helmet and a rigged astronaut, then pose the astronaut');
+  await page.getByRole('button', { name: 'Send to director' }).click();
+  await expect(proposal).toContainText('Tripo/Meshy');
+  expect(await scene(page)).toEqual(original);
+  await proposal.getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect(page.getByText('Changes applied', { exact: true })).toBeVisible({ timeout: 30000 });
+  const generated = await scene(page), helmet = generated.objects.find((object: { id: string }) => object.id === 'director-helmet');
+  expect(generated.objects).toHaveLength(3); expect(helmet.modelAssetId).toBeTruthy(); expect(helmet.referenceAssetIds).toHaveLength(1);
+  await page.getByRole('textbox', { name: 'Message director' }).fill('Move the generated astronaut to the left and lower its arm');
+  await page.getByRole('button', { name: 'Send to director' }).click();
+  await expect(proposal).toContainText('replace its arm motion');
+  await proposal.getByRole('button', { name: 'Preview', exact: true }).click();
+  await expect(page.getByText('Suggestion preview · not applied')).toBeVisible(); expect(await scene(page)).toEqual(generated);
+  await proposal.getByRole('button', { name: 'End preview', exact: true }).click();
+  await proposal.getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect(page.getByText('Changes applied', { exact: true })).toBeVisible();
+  const animated = await scene(page); expect(animated.clips).toHaveLength(1); expect(animated.clips[0].name).toBe('Lower left arm');
+  expect(animated.objects.find((object: { id: string }) => object.id === 'director-actor').position).toEqual([-2, 0, 0]);
+  await director.getByRole('button', { name: 'Undo', exact: true }).click(); expect(await scene(page)).toEqual(generated);
+  await page.getByRole('button', { name: 'Director', exact: true }).focus(); await page.keyboard.press('Control+Shift+Z'); expect(await scene(page)).toEqual(animated);
+  await page.screenshot({ path: 'test-results/director-workflow-desktop.png', fullPage: true });
+  await page.getByRole('button', { name: 'Close director', exact: true }).click();
   await openOutput(page);
   await expect(page.locator('video')).toHaveCount(0);
   await page.getByRole('textbox', { name: 'Video instructions' }).fill('Natural oak, afternoon light');
@@ -73,10 +88,11 @@ test('mocked prompt → spawn → movement → actual guide capture → mocked S
   const guideAsset = await (await page.request.get(`/api/assets/${finished.generation.guideAssetId}`)).json();
   expect(guideAsset.width).toBe(1280); expect(guideAsset.height).toBe(720); expect(guideAsset.duration).toBeCloseTo(5, 2);
   await page.getByRole('button', { name: 'Close Output' }).click();
-  await page.getByRole('button', { name: 'Undo', exact: true }).click(); expect((await scene(page)).generation).toEqual(finished.generation);
-  await page.getByRole('button', { name: 'Redo', exact: true }).click(); expect((await scene(page)).generation).toEqual(finished.generation);
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Undo', exact: true }).click(); expect((await scene(page)).generation).toEqual(finished.generation);
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Redo', exact: true }).click(); expect((await scene(page)).generation).toEqual(finished.generation);
   await page.reload(); await openOutput(page); await expect(page.getByRole('link', { name: 'Download video', exact: true })).toBeVisible();
-  expect((await scene(page)).objects[1].referenceAssetIds).toEqual(animated.objects[1].referenceAssetIds);
+  expect((await scene(page)).objects.find((object: { id: string }) => object.id === 'director-helmet').referenceAssetIds).toEqual(helmet.referenceAssetIds);
+  for (const id of helmet.referenceAssetIds) expect((await page.request.get(`/api/assets/${id}`)).ok()).toBe(true);
   await page.getByRole('button', { name: 'Close Output' }).click();
   await page.evaluate(async () => { const path = '/src/core/store.ts'; (await import(path)).studio.duration(10); });
   await openOutput(page);
@@ -88,16 +104,27 @@ test('mocked prompt → spawn → movement → actual guide capture → mocked S
   await page.screenshot({ path: 'test-results/video-panel-desktop.png', fullPage: true }); expect(errors).toEqual([]);
 });
 
-test('invalid edited suggestions cannot mutate the scene and mobile AI is a bottom sheet', async ({ page }) => {
+test('invalid Director actions cannot preview scene mutations and the mobile Director fits', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 }); await ready(page); const before = await scene(page);
-  await page.getByRole('button', { name: 'AI assistant', exact: true }).click(); await page.getByRole('tab', { name: 'Movement' }).click();
-  await page.getByRole('textbox', { name: 'AI prompt' }).fill('Nod'); await page.getByRole('button', { name: 'Create suggestion', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Suggestion JSON' }).fill('{"kind":"movement","tracks":[]}'); await page.getByRole('button', { name: 'Preview in scene' }).click();
-  await expect(page.getByRole('alert')).toContainText('Invalid suggestion'); expect(await scene(page)).toEqual(before);
-  await expect(page.getByRole('button', { name: 'Add animation block' })).toBeDisabled();
-  const panel = await page.getByRole('complementary', { name: 'AI assistant' }).boundingBox(); expect(panel!.y).toBeGreaterThan(250); expect(panel!.width).toBe(390);
+  await page.route('**/api/director/turns', async route => {
+    const response = await route.fetch(), result = await response.json();
+    // A valid action before the malformed animation must also remain unapplied.
+    result.proposal.actions.push({ kind: 'animate', objectId: 'humanoid', name: 'Invalid motion', start: 0, duration: 2, tracks: [] });
+    await route.fulfill({ json: result });
+  });
+  await page.getByRole('button', { name: 'Director', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Message director' })).toBeInViewport();
+  await page.getByRole('textbox', { name: 'Message director' }).fill('Frame the character with the camera');
+  await page.getByRole('button', { name: 'Send to director' }).click();
+  const proposal = page.getByRole('region', { name: 'Director proposal' });
+  await expect(proposal.getByRole('button', { name: 'Apply', exact: true })).toBeInViewport();
+  await proposal.getByRole('button', { name: 'Preview', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('tracks'); expect(await scene(page)).toEqual(before);
+  expect(await page.evaluate(async () => { const path = '/src/core/store.ts'; return (await import(path)).studio.get().preview; })).toBeNull();
+  const panel = await page.getByRole('complementary', { name: 'Director', exact: true }).boundingBox();
+  expect(panel!.y).toBeGreaterThanOrEqual(0); expect(panel!.width).toBe(390); expect(panel!.y + panel!.height).toBeLessThanOrEqual(844);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await page.screenshot({ path: 'test-results/ai-panel-mobile.png', fullPage: true });
+  await page.screenshot({ path: 'test-results/director-workflow-mobile.png', fullPage: true });
 });
 
 test('a lost generation response survives reload without a second paid submission', async ({ page }) => {
@@ -141,7 +168,9 @@ test('switching projects during submission keeps the request in the original sav
 });
 
 test('a reference upload cannot attach to another project with the same humanoid ID', async ({ page }) => {
-  await ready(page); await page.getByRole('button', { name: 'Mannequin', exact: true }).click(); await page.getByText('Object details', { exact: true }).click();
+  await ready(page);
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Objects', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit transforms', exact: true }).click(); await page.getByText('Object details', { exact: true }).click();
   let release!: () => void; const held = new Promise<void>(resolve => { release = resolve; }); let uploaded = false;
   await page.route('**/api/assets?role=reference', async route => { const response = await route.fetch(); uploaded = true; await held; await route.fulfill({ response }); });
   await page.getByLabel('Add reference image', { exact: true }).setInputFiles({ name: 'reference.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j2ioAAAAASUVORK5CYII=', 'base64') });

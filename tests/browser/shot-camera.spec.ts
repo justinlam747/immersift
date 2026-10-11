@@ -125,6 +125,7 @@ test('camera manual keys stay visible and open from the animation blocks timelin
     studio.import(JSON.stringify(project));
   });
   await addSampleAnimation(page);
+  await page.getByRole('button', { name: 'Expand timeline', exact: true }).click();
   const middleKey = page.getByRole('button', { name: 'Camera manual key at 2.50 seconds', exact: true });
   await expect(middleKey).toBeVisible();
   await middleKey.click();
