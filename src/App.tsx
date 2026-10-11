@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
-import Editor from './Editor';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import HomePage from './components/HomePage';
 import { studio } from './core/store';
 
+const Editor = lazy(() => import('./Editor'));
 const currentPage = () => location.hash === '#output' ? 'output' : location.hash === '#editor' ? 'editor' : 'home';
 
 export default function App() {
@@ -23,7 +23,9 @@ export default function App() {
   return <>
     {page === 'home' && <HomePage onOpen={openEditor} onOutput={() => { location.hash = 'output'; }} />}
     {hasEditor && <div hidden={page === 'home'} inert={page === 'home'} aria-hidden={page === 'home' || undefined}>
-      <Editor active={page !== 'home'} outputOpen={page === 'output'} onOutputClose={openEditor} onHome={() => { location.hash = ''; }} onOutput={() => { location.hash = page === 'output' ? 'editor' : 'output'; }} />
+      <Suspense fallback={<p role="status">Loading editor…</p>}>
+        <Editor active={page !== 'home'} outputOpen={page === 'output'} onOutputClose={openEditor} onHome={() => { location.hash = ''; }} onOutput={() => { location.hash = page === 'output' ? 'editor' : 'output'; }} />
+      </Suspense>
     </div>}
   </>;
 }

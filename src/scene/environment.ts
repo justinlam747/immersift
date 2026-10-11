@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { SparkRenderer, SplatMesh, SplatFileType } from '@sparkjsdev/spark';
+import type { SparkRenderer, SplatMesh } from '@sparkjsdev/spark';
+import { loadSpark } from './spark';
 import { loadModel, disposeModel } from './modelAsset';
 import { assetUrl } from '../core/api';
 import type { Environment } from '../core/environment';
@@ -12,6 +13,7 @@ export function createEnvironmentController(scene: THREE.Scene, ground: THREE.Ob
   const releasing = new Set<Promise<void>>();
   let settings: Environment | undefined, key = '', epoch = 0, disposed = false, loaded = false, error = '';
   let splats: SplatMesh | undefined, collider: THREE.Object3D | undefined;
+  let sparkLibrary: Awaited<ReturnType<typeof loadSpark>> | undefined;
   let pending: Promise<void> = Promise.resolve();
   function clear() {
     splats?.dispose(); splats = undefined;
@@ -36,6 +38,10 @@ export function createEnvironmentController(scene: THREE.Scene, ground: THREE.Ob
     if (!next) { pending = Promise.resolve(); return; }
     transform(); report('Loading filming environment…');
     pending = (async () => {
+      const library = await loadSpark();
+      if (disposed || token !== epoch) return;
+      sparkLibrary = library;
+      const { SplatMesh, SplatFileType } = library;
       const mesh = new SplatMesh({ url: assetUrl(next.assetId), fileType: SplatFileType.SPZ, maxSplats: 600_000, lod: false });
       try { await mesh.initialized; } catch (reason) { mesh.dispose(); throw reason; }
       if (disposed || token !== epoch) { mesh.dispose(); return; }
@@ -53,10 +59,11 @@ export function createEnvironmentController(scene: THREE.Scene, ground: THREE.Ob
     if (disposed || error || next && !loaded) throw new Error(error || 'Wait for the filming environment to load.');
   }
   function rendererFor(renderer: THREE.WebGLRenderer, camera: THREE.Camera) {
+    if (!sparkLibrary) throw new Error('Wait for the filming environment to load.');
     let views = renderers.get(renderer);
     if (!views) { views = new Map(); renderers.set(renderer, views); }
     let spark = views.get(camera);
-    if (!spark) { spark = new SparkRenderer({ renderer, maxPixelRadius: 256, enableLod: false }); views.set(camera, spark); scene.add(spark); }
+    if (!spark) { spark = new sparkLibrary.SparkRenderer({ renderer, maxPixelRadius: 256, enableLod: false }); views.set(camera, spark); scene.add(spark); }
     for (const states of renderers.values()) for (const value of states.values()) value.visible = value === spark;
     return spark;
   }
