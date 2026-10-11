@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { createProp, propSignature } from './prop';
 import { registerDirectorCapture } from './directorCapture';
@@ -22,6 +22,8 @@ import { createSkyboxController } from './skybox';
 import { createFrameScheduler } from './frameScheduler';
 import { createSceneSampler } from '../core/sceneSampler';
 import { createDesktopCameraDrafts } from './desktopCameraDrafts';
+import PovSplitControls from './PovSplitControls';
+import { cameraFrameInPane, clampPovRatio, splitViewPanes, visibleEditorSize } from './splitView';
 
 function primaryPhoneMapping(mappings: readonly PhoneMapping[]) {
   return mappings.find(mapping => mapping.controller.get().mode === 'pov')
@@ -44,17 +46,20 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
   const resizeCameraPreview = useRef<(scale: number, resetPosition?: boolean) => void>(() => {});
   const [desktopCameraId, setDesktopCameraId] = useState<string | null>(null);
   const desktopCameraRef = useRef<string | null>(null);
+  const [splitRatio, setSplitRatio] = useState(.5);
+  const splitRatioRef = useRef(.5);
   const state = useStudioFields('project', 'camera', 'phoneControl', 'selectionActive', 'objectId', 'preview', 'exporting', 'directorPicking', 'mode');
   const mappings = usePhoneMappings();
   const liveMappings = mappings.filter(mapping => mapping.controller.get().aligned);
   const primaryMapping = primaryPhoneMapping(liveMappings);
   const phone = primaryMapping?.controller.get();
   const inPov = state.phoneControl && phone?.mode === 'pov';
-  const desktopCameras = sceneCameras(state.project).filter(view => !liveMappings.some(mapping => mapping.controller.get().targetId === view.id));
+  const desktopCameras = sceneCameras(state.project);
   const desktopCamera = inPov ? desktopCameras.find(view => view.id === desktopCameraId) : undefined;
+  const desktopReadOnly = !!desktopCamera && liveMappings.some(mapping => mapping.controller.get().targetId === desktopCamera.id);
   const showingPov = inPov && !desktopCamera;
   const recording = liveMappings.some(mapping => mapping.controller.get().recording);
-  const monitors = state.phoneControl ? sceneCameras(state.project).filter(view => desktopCamera ? view.id !== desktopCamera.id : inPov || view.id !== phone?.targetId).slice(0, 3) : [];
+  const monitors = state.phoneControl && !desktopCamera ? sceneCameras(state.project).filter(view => inPov || view.id !== phone?.targetId).slice(0, 3) : [];
   useEffect(() => { wakeViewport.current(); }, [active]);
   useEffect(() => {
     const container = host.current!;
@@ -79,13 +84,15 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
     const shots = new Map([[CAMERA_ID, shot]]);
     const povCameras = new Map<string, THREE.PerspectiveCamera>();
     const cameraDrafts = createDesktopCameraDrafts();
+    let cameraInputActive = true, splitCameraShare = 0, lastSplitCameraId: string | null = null;
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     let desktopProjectId = studio.get().project.id;
     function livePhones() { return phoneMappings.get().filter(mapping => mapping.controller.get().aligned); }
     function independentCameras() {
       const phones = livePhones();
       return sceneCameras(studio.get().project).filter(view => !phones.some(mapping => mapping.controller.get().targetId === view.id));
     }
-    function selectDesktopCamera(id: string | null) { desktopCameraRef.current = id; setDesktopCameraId(id); }
+    function selectDesktopCamera(id: string | null) { desktopCameraRef.current = id; cameraInputActive = !!id; setDesktopCameraId(id); }
     function syncCameras(project: Project, time: number) {
       const ids = new Set(sceneCameras(project).map(view => view.id));
       for (const [id, view] of shots) if (id !== CAMERA_ID && !ids.has(id)) { void environment.releaseView(renderer, view.camera); view.dispose(); shots.delete(id); }
@@ -100,7 +107,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       if (studio.get().phoneControl) {
         if (!livePhones().some(mapping => mapping.controller.get().mode === 'pov')) return;
         const available = independentCameras();
-        let target: ReturnType<typeof getSceneCamera> = available.find(view => view.id === preferredId) ?? available[0];
+        let target: ReturnType<typeof getSceneCamera> = getSceneCamera(studio.get().project, preferredId) ?? available[0] ?? sceneCameras(studio.get().project)[0];
         if (!target) {
           if (livePhones().some(mapping => mapping.controller.get().recording)) { studio.patch({ status: 'Add a scene camera after the take finishes.' }); return; }
           try { const id = studio.addSceneCamera(); target = getSceneCamera(studio.get().project, id); }
@@ -328,7 +335,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
     function canPilot() {
       const s = studio.get();
       return !s.exporting && !s.playing && !s.preview
-        && (s.phoneControl ? !!desktopCameraRef.current && livePhones().some(mapping => mapping.controller.get().mode === 'pov')
+        && (s.phoneControl ? cameraInputActive && !!desktopCameraRef.current && livePhones().some(mapping => mapping.controller.get().mode === 'pov')
           && independentCameras().some(view => view.id === desktopCameraRef.current) : s.camera === 'shot');
     }
     function flushCameraDrafts() {
@@ -367,6 +374,10 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
     function pointerDown(event: PointerEvent) {
       start.set(event.clientX, event.clientY);
       renderer.domElement.focus({ preventScroll: true });
+      if (desktopCameraRef.current) {
+        if (!inCameraPane(event.clientX, event.clientY)) { blur(); cameraInputActive = false; return; }
+        cameraInputActive = true;
+      }
       if (canPilot() && event.button === 1) {
         event.preventDefault(); previewPanning = true; renderer.domElement.setPointerCapture(event.pointerId); invalidate(); return;
       }
@@ -408,7 +419,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       } else studio.patch({ selectionActive: false });
     }
     function keyDown(e: KeyboardEvent) {
-      if (!activeView.current || (studio.get().phoneControl && !canPilot()) || studio.get().exporting || e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement).closest('input,textarea,select,button,[role="dialog"]')) return;
+      if (!activeView.current || (studio.get().phoneControl && !canPilot()) || studio.get().exporting || e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement).closest('input,textarea,select,button,[role="dialog"],[role="separator"]')) return;
       if ((studio.get().phoneControl || studio.get().camera === 'shot') && movementKeys.has(e.code)) {
         if (!canPilot()) return;
         e.preventDefault(); beginPilot();
@@ -425,11 +436,26 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
     renderer.domElement.addEventListener('pointercancel', blur);
     window.addEventListener('keydown', keyDown); window.addEventListener('keyup', keyUp); window.addEventListener('blur', blur); document.addEventListener('visibilitychange', visibility);
     let previewScale = 1, previewOffsetX = 0, previewOffsetY = 0;
+    let editorWidth = container.clientWidth, editorHeight = container.clientHeight;
+    let renderedPovWidth = -1;
+    function updatePovWidth(width: number) {
+      if (renderedPovWidth === width) return;
+      renderedPovWidth = width;
+      container.parentElement!.style.setProperty('--render-pov-width', `${width}px`);
+    }
+    function cameraPane(width: number, height: number) {
+      return desktopCameraRef.current ? splitViewPanes(editorWidth, editorHeight, 1 - splitCameraShare).camera : { x: 0, y: 0, width, height };
+    }
+    function inCameraPane(clientX: number, clientY: number) {
+      const bounds = container.getBoundingClientRect(), pane = cameraPane(bounds.width, bounds.height);
+      return clientX >= bounds.left + pane.x && clientX <= bounds.left + pane.x + pane.width && clientY >= bounds.top + pane.y && clientY <= bounds.top + pane.y + pane.height;
+    }
     function updateCameraFrame(width: number, height: number) {
-      const centered = cameraPreviewFrame(width, height, previewScale);
+      const pane = cameraPane(width, height);
+      const centered = cameraPreviewFrame(pane.width, pane.height, previewScale);
       previewOffsetX = Math.max(-centered.x, Math.min(centered.x, previewOffsetX));
       previewOffsetY = Math.max(-centered.y, Math.min(centered.y, previewOffsetY));
-      const frame = cameraPreviewFrame(width, height, previewScale, previewOffsetX, previewOffsetY);
+      const frame = cameraFrameInPane(pane, previewScale, previewOffsetX, previewOffsetY);
       for (const [name, value] of Object.entries(frame)) container.style.setProperty(`--frame-${name}`, `${value}px`);
     }
     function setPreviewScale(scale: number, resetPosition = false) {
@@ -449,7 +475,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
     }
     resizeCameraPreview.current = setPreviewScale;
     function wheel(event: WheelEvent) {
-      if (!canPilot()) return;
+      if (!canPilot() || (desktopCameraRef.current && !inCameraPane(event.clientX, event.clientY))) return;
       event.preventDefault();
       setPreviewScale(previewScale * Math.exp(-event.deltaY * .0015));
     }
@@ -458,18 +484,45 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       const { width, height } = container.getBoundingClientRect();
       if (!width || !height) return;
       camera.aspect = width / height; camera.updateProjectionMatrix(); renderer.setSize(width, height);
-      updateCameraFrame(width, height);
-      invalidate();
+      resizeEditorArea();
     }
     const resize = new ResizeObserver(resizeViewport); resize.observe(container);
-    let wasPhoneControlled = false, lastPhoneTargets = '';
+    const workspace = container.closest('.workspace')!;
+    const overlaySelector = '.assistant-panel, .output-sidebar, .timeline-panel';
+    function resizeEditorArea() {
+      const bounds = container.getBoundingClientRect();
+      const overlays = [...workspace.querySelectorAll<HTMLElement>(overlaySelector)].map(element => {
+        const pane = element.getBoundingClientRect();
+        return { x: pane.x - bounds.x, y: pane.y - bounds.y, width: pane.width, height: pane.height };
+      });
+      ({ width: editorWidth, height: editorHeight } = visibleEditorSize(bounds.width, bounds.height, overlays));
+      const viewport = container.parentElement!;
+      viewport.style.setProperty('--editor-width', `${editorWidth}px`);
+      viewport.style.setProperty('--editor-height', `${editorHeight}px`);
+      updatePovWidth(Math.round(editorWidth * (1 - splitCameraShare)));
+      updateCameraFrame(bounds.width, bounds.height);
+      invalidate();
+    }
+    const overlayResize = new ResizeObserver(resizeEditorArea);
+    function observeOverlays() {
+      overlayResize.disconnect();
+      workspace.querySelectorAll(overlaySelector).forEach(element => overlayResize.observe(element));
+      resizeEditorArea();
+    }
+    const overlayChanges = new MutationObserver(records => {
+      if (records.some(record => [...record.addedNodes, ...record.removedNodes].some(node =>
+        node instanceof Element && (node.matches(overlaySelector) || node.querySelector(overlaySelector))))) observeOverlays();
+    });
+    overlayChanges.observe(workspace, { childList: true, subtree: true });
+    observeOverlays();
+    let wasPhoneControlled = false, lastPhoneTargets = '', lastCameraFrameTarget: string | null = null;
     scheduler = createFrameScheduler(dt => {
       if (desktopProjectId !== studio.get().project.id) {
         cameraDrafts.clear(); blur(); selectDesktopCamera(null); desktopProjectId = studio.get().project.id;
       }
       const desktopId = desktopCameraRef.current;
       if (desktopId && (!studio.get().phoneControl || !livePhones().some(mapping => mapping.controller.get().mode === 'pov')
-        || !independentCameras().some(view => view.id === desktopId))) {
+        || !isSceneCamera(studio.get().project, desktopId))) {
         blur(); selectDesktopCamera(null);
         if (!studio.get().phoneControl && isSceneCamera(studio.get().project, desktopId)) studio.patch({ objectId: desktopId, camera: 'shot' });
       }
@@ -565,39 +618,47 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
         savePilot();
       }
       const width = container.clientWidth, height = container.clientHeight;
+      const desktopView = desktopCameraRef.current ? shots.get(desktopCameraRef.current) : undefined;
+      const targetShare = pov && desktopView ? 1 - splitRatioRef.current : 0;
+      const previousShare = splitCameraShare;
+      splitCameraShare = !pov || reducedMotion.matches ? targetShare : THREE.MathUtils.damp(splitCameraShare, targetShare, 18, dt || 1 / 60);
+      if (Math.abs(splitCameraShare - targetShare) < .001) splitCameraShare = targetShare;
+      if (desktopView) lastSplitCameraId = desktopCameraRef.current;
+      const splitDesktopView = pov && splitCameraShare > 0 && lastSplitCameraId ? shots.get(lastSplitCameraId) : undefined;
+      const panes = splitViewPanes(editorWidth, editorHeight, 1 - splitCameraShare);
+      updatePovWidth(panes.pov.width);
+      if (previousShare !== splitCameraShare || lastCameraFrameTarget !== desktopCameraRef.current) {
+        updateCameraFrame(width, height); lastCameraFrameTarget = desktopCameraRef.current;
+      }
       function renderFrame(view: THREE.PerspectiveCamera, frame: ReturnType<typeof cameraFrame>, hiddenCharacter?: string, clear = true) {
         if (clear) { renderer.setViewport(0, 0, width, height); renderer.setScissorTest(false); renderer.clear(); }
         renderer.setViewport(frame.x, height - frame.y - frame.height, frame.width, frame.height);
         renderer.setScissor(frame.x, height - frame.y - frame.height, frame.width, frame.height); renderer.setScissorTest(true);
         const model = hiddenCharacter ? models.get(hiddenCharacter) : undefined;
+        const wasVisible = model?.root.visible;
         if (model) model.root.visible = false;
         try { environment.render(renderer, view); }
-        finally { if (model) model.root.visible = true; renderer.setScissorTest(false); renderer.setViewport(0, 0, width, height); }
+        finally { if (model) model.root.visible = wasVisible!; renderer.setScissorTest(false); renderer.setViewport(0, 0, width, height); }
       }
       if (primary) {
         hideCameras();
         const frame = cameraFrame(width, height);
-        const desktopView = desktopCameraRef.current ? shots.get(desktopCameraRef.current) : undefined;
         const phoneView = (mapping: typeof primary) => mapping.controller.pov() ? povCameras.get(mapping.id) : shots.get(mapping.controller.get().targetId ?? CAMERA_ID)?.camera;
         for (const mapping of controls) {
           const view = phoneView(mapping);
-          if (!view || (!desktopView && mapping === primary) || !mapping.controller.previewDue()) continue;
+          if (!view || (!splitDesktopView && mapping === primary) || !mapping.controller.previewDue()) continue;
           renderFrame(view, frame, mapping.controller.pov()?.objectId);
           if (skybox.isReady() && environment.isReady()) mapping.controller.preview(renderer.domElement, frame, width);
         }
         const view = phoneView(primary);
-        if (desktopView) {
-          renderFrame(desktopView.camera, cameraPreviewFrame(width, height, previewScale, previewOffsetX, previewOffsetY));
-          if (view) {
-            const w = Math.min(width * .25, 220), h = w / SHOT_ASPECT;
-            const inset = { x: width - w - 16, y: 64, width: w, height: h };
-            renderFrame(view, inset, pov?.objectId, false);
-          }
+        if (splitDesktopView && view) {
+          renderFrame(view, cameraFrameInPane(panes.pov), pov?.objectId);
+          renderFrame(splitDesktopView.camera, cameraFrameInPane(panes.camera, previewScale, previewOffsetX, previewOffsetY), undefined, false);
         } else if (view) {
           renderFrame(view, frame, pov?.objectId);
           if (skybox.isReady() && environment.isReady()) primary.controller.preview(renderer.domElement, frame, width);
         }
-        const monitors = sceneCameras(project).filter(view => desktopView ? view.id !== desktopCameraRef.current : pov || view.id !== primary.controller.get().targetId).slice(0, 3);
+        const monitors = splitDesktopView ? [] : sceneCameras(project).filter(view => pov || view.id !== primary.controller.get().targetId).slice(0, 3);
         const w = Math.min(width * .25, 220), h = w / SHOT_ASPECT;
         monitors.forEach((monitor, index) => {
           const view = shots.get(monitor.id);
@@ -676,7 +737,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       // Save the phone take before applying any deferred desktop camera pose.
       phoneMappings.stopAll();
       blur(); flushCameraDrafts(); cameraDrafts.clear(); desktopCameraRef.current = null;
-      disposed = true; scheduler?.dispose(); wakeViewport.current = () => {}; unsubscribeStudio(); unsubscribePhones(); void environment.dispose().then(() => { directorRenderer?.dispose(); renderer.dispose(); }); skybox.dispose(); unregisterNavigation(); unregisterPov(); unregisterExport(); unregisterDirector(); placement.geometry.dispose(); placement.material.dispose(); resize.disconnect(); shots.forEach(view => view.dispose()); povCameras.clear();
+      disposed = true; scheduler?.dispose(); wakeViewport.current = () => {}; unsubscribeStudio(); unsubscribePhones(); void environment.dispose().then(() => { directorRenderer?.dispose(); renderer.dispose(); }); skybox.dispose(); unregisterNavigation(); unregisterPov(); unregisterExport(); unregisterDirector(); placement.geometry.dispose(); placement.material.dispose(); resize.disconnect(); overlayResize.disconnect(); overlayChanges.disconnect(); shots.forEach(view => view.dispose()); povCameras.clear();
       renderer.domElement.removeEventListener('pointerdown', pointerDown); renderer.domElement.removeEventListener('pointermove', pointerMove); renderer.domElement.removeEventListener('pointerup', pointerUp); renderer.domElement.removeEventListener('pointercancel', blur);
       renderer.domElement.removeEventListener('wheel', wheel);
       window.removeEventListener('keydown', keyDown); window.removeEventListener('keyup', keyUp); window.removeEventListener('blur', blur); document.removeEventListener('visibilitychange', visibility);
@@ -684,10 +745,13 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       (Array.isArray(grid.material) ? grid.material : [grid.material]).forEach(m => m.dispose()); groundGeometry.dispose(); groundMaterial.dispose(); keyLight.shadow.map?.dispose(); renderer.domElement.remove();
     };
   }, []);
-  return <section className={`viewport${(desktopCamera || state.camera === 'shot') && !showingPov ? ' shot-active' : ''}`} aria-label="Scene editor" aria-busy={loading && !error}>
+  return <section className={`viewport${(desktopCamera || state.camera === 'shot') && !showingPov ? ' shot-active' : ''}${inPov ? ' pov-active' : ''}${desktopCamera ? ' split-active' : ''}`} style={{ '--pov-width': `${splitRatio * 100}%` } as CSSProperties} aria-label="Scene editor" aria-busy={loading && !error}>
     <div ref={host} className="canvas-host"><div className="shot-frame" hidden={(!desktopCamera && state.camera !== 'shot') || showingPov} aria-label="Camera frame"><span>{desktopCamera?.name ?? getSceneCamera(state.project, state.objectId)?.name ?? 'Camera'} · 16:9 · {Math.round(frameScale * 100)}%</span></div></div>
     {showingPov && <div className="pov-view-label">Character POV{phone?.paused ? ' · Paused' : ''}</div>}
-    {desktopCamera && <div className="desktop-pov-label">Character POV · Phone</div>}
+    {inPov && <PovSplitControls open={!!desktopCamera} ratio={splitRatio} cameraName={desktopCamera?.name} povPaused={phone?.paused} cameraReadOnly={desktopReadOnly}
+      disabled={loading || !!error || !!state.preview || state.exporting || (recording && !desktopCameras.length)}
+      onOpen={() => { void changeCameraView('shot'); }} onClose={() => { void changeCameraView('orbit'); }}
+      onRatioChange={ratio => { const next = clampPovRatio(ratio); splitRatioRef.current = next; setSplitRatio(next); wakeViewport.current(); }} />}
     {monitors.map((monitor, index) => <div key={monitor.id} className="pov-film-label" style={{ right: `calc(16px + ${index} * (min(25%, 220px) + 8px))` }}>{monitor.id === CAMERA_ID ? 'Film camera' : monitor.name} · 16:9</div>)}
     {(desktopCamera || state.camera === 'shot') && !showingPov && (!state.phoneControl || desktopCamera) && <button className="camera-frame-toggle icon-button" title={frameScale < 1 ? 'Reset camera preview' : 'Shrink camera preview'} aria-label={frameScale < 1 ? 'Reset camera preview' : 'Shrink camera preview'} aria-pressed={frameScale < 1} onClick={() => resizeCameraPreview.current(frameScale < 1 ? 1 : .72, frameScale < 1)}>{frameScale < 1 ? <Maximize2 size={18} /> : <Minimize2 size={18} />}</button>}
     {loading && !error && <div className="editor-loading" role="status">Loading editor…</div>}
@@ -705,9 +769,9 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
     {!state.project.objects.some(o => !o.hidden) && <div className="empty-scene"><Box size={30} /><h2>Add a character</h2><button className="button primary" disabled={state.phoneControl} onClick={studio.add}>Add sample mannequin</button></div>}
     {!state.phoneControl && isSceneCamera(state.project, state.objectId) && state.selectionActive && state.camera === 'orbit' && <button className="button secondary camera-match" onClick={() => matchCamera.current()}>Set camera from this view</button>}
     <div className="viewport-bottom" inert={state.phoneControl && !inPov}>
-      {desktopCamera && <p className="desktop-camera-hint">Drag to aim · WASD to move · Q/E up/down{recording ? ' · Position saves after the take' : ''}</p>}
+      {desktopCamera && !desktopReadOnly && <p className="desktop-camera-hint">Drag in Camera to aim · WASD to move · Q/E up/down{recording ? ' · Position saves after the take' : ''}</p>}
       {inPov && <label className="desktop-camera-picker">Desktop camera<select aria-label="Desktop camera" value={desktopCamera?.id ?? ''} disabled={loading || !!error} onChange={event => event.target.value ? changeCameraView('shot', event.target.value) : changeCameraView('orbit')}>
-        <option value="">Phone POV</option>{desktopCameras.map(view => <option key={view.id} value={view.id}>{view.name}</option>)}
+        <option value="">Phone POV</option>{desktopCameras.map(view => <option key={view.id} value={view.id}>{view.name}{liveMappings.some(mapping => mapping.controller.get().targetId === view.id) ? ' · Phone' : ''}</option>)}
       </select></label>}
       <div className="camera-switch"><button title={inPov ? 'Show the phone’s character view' : 'Drag to orbit; scroll to zoom'} className={showingPov || (!state.phoneControl && state.camera === 'orbit') ? 'selected' : ''} onClick={() => changeCameraView('orbit')}><MousePointer2 size={15} />{inPov ? 'Phone POV' : 'Orbit'}</button><button title="Drag to aim; middle-drag to move preview; scroll to resize preview; WASD to move; Q/E up and down. Edits key at the playhead." className={desktopCamera || (!state.phoneControl && state.camera === 'shot') ? 'selected' : ''} disabled={loading || !!error || !!state.preview || (inPov && recording && !desktopCameras.length)} onClick={() => changeCameraView('shot')}><Camera size={15} /> Camera view</button></div>
     </div>

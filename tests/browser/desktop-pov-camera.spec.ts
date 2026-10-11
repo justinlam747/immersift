@@ -75,17 +75,45 @@ async function cameraPose(page: Page, id: string) {
   }, id);
 }
 
+async function settledCameraFrame(page: Page) {
+  const frame = page.getByLabel('Camera frame', { exact: true });
+  const pane = page.getByRole('region', { name: 'Camera pane', exact: true });
+  await expect(frame).toBeVisible(); await expect(pane).toBeVisible();
+  let previous: number[] | undefined, stable = 0;
+  await expect.poll(async () => {
+    const bounds = (await frame.boundingBox())!, area = (await pane.boundingBox())!;
+    const current = [bounds.x, bounds.y, bounds.width, bounds.height, area.x, area.width];
+    stable = previous && current.every((value, index) => Math.abs(value - previous![index]) < .5) ? stable + 1 : 0;
+    previous = current;
+    return stable >= 2 && bounds.width > 20 && bounds.x >= area.x - 1
+      && bounds.x + bounds.width <= area.x + area.width + 1;
+  }, { intervals: [100, 100, 100, 200] }).toBe(true);
+  return (await frame.boundingBox())!;
+}
+
 async function pilot(page: Page, keys: string[] = ['w', 'e']) {
   const canvas = page.getByLabel('Interactive 3D character viewport', { exact: true });
-  await canvas.focus();
+  const frame = await settledCameraFrame(page);
+  // Desktop input belongs to the right-hand camera pane; the left pane stays phone-controlled.
+  await page.mouse.click(frame.x + frame.width * .45, frame.y + frame.height * .5);
+  await expect(canvas).toBeFocused();
   for (const key of keys) await page.keyboard.down(key);
   try { await page.waitForTimeout(250); }
   finally { for (const key of keys) await page.keyboard.up(key); }
-  const bounds = (await canvas.boundingBox())!;
-  await page.mouse.move(bounds.x + bounds.width * .3, bounds.y + bounds.height * .55);
+  await page.mouse.move(frame.x + frame.width * .3, frame.y + frame.height * .55);
   await page.mouse.down();
-  try { await page.mouse.move(bounds.x + bounds.width * .5, bounds.y + bounds.height * .67, { steps: 8 }); }
+  try { await page.mouse.move(frame.x + frame.width * .5, frame.y + frame.height * .67, { steps: 8 }); }
   finally { await page.mouse.up(); }
+}
+
+async function cameraFrameCrop(page: Page) {
+  return page.getByLabel('Camera frame', { exact: true }).evaluate(element => {
+    const frame = element.getBoundingClientRect();
+    const canvas = element.closest('.viewport')?.querySelector('canvas') ?? document.querySelector('canvas[aria-label="Interactive 3D character viewport"]');
+    if (!canvas) throw new Error('Viewport canvas is missing');
+    const bounds = canvas.getBoundingClientRect();
+    return { x: frame.x - bounds.x, y: frame.y - bounds.y, width: frame.width, height: frame.height };
+  });
 }
 
 async function pixelDifference(page: Page, first: string, second: string,
@@ -101,8 +129,8 @@ async function pixelDifference(page: Page, first: string, second: string,
     }
     const a = await pixels(first), b = await pixels(second, crop);
     let total = 0, count = 0;
-    // Compare the left part so the desktop's small phone monitor cannot mask a wrong main view.
-    for (let y = 0; y < 36; y++) for (let x = 0; x < 40; x++) for (let channel = 0; channel < 3; channel++) {
+    // A crop isolates the camera pane from the separately rendered POV pane.
+    for (let y = 0; y < 36; y++) for (let x = 0; x < 64; x++) for (let channel = 0; channel < 3; channel++) {
       const index = (y * 64 + x) * 4 + channel; total += Math.abs(a[index] - b[index]); count++;
     }
     return total / count;
@@ -150,10 +178,7 @@ test('one live POV phone can add and pilot a stationary desktop camera while its
     expect(await pixelDifference(page, `data:image/jpeg;base64,${phonePreview}`, `data:image/jpeg;base64,${sender.preview()}`)).toBeLessThan(.1);
     const canvas = viewport.getByLabel('Interactive 3D character viewport', { exact: true });
     const screenshot = await canvas.screenshot();
-    const crop = await canvas.evaluate(async element => {
-      const path = '/src/scene/shotCamera.ts', bounds = element.getBoundingClientRect();
-      return (await import(path)).cameraFrame(bounds.width, bounds.height);
-    });
+    const crop = await cameraFrameCrop(page);
     expect(await pixelDifference(page, `data:image/jpeg;base64,${sender.preview()}`, `data:image/png;base64,${screenshot.toString('base64')}`, crop)).toBeGreaterThan(2);
     expect(await cameraPose(page, camera.id)).toEqual(saved);
     expect((await scene(page)).project).toEqual(savedProject);
@@ -249,7 +274,90 @@ test('an extra-only camera remains editable after returning to POV and aligning 
   } finally { sender.close(); }
 });
 
-test('desktop camera choices exclude a camera controlled by another aligned phone', async ({ page }) => {
+test('the camera slides into a resizable split view while POV input and phone preview remain independent', async ({ page }, testInfo) => {
+  const { sender } = await pairPov(page);
+  try {
+    const viewport = page.getByRole('region', { name: 'Scene editor', exact: true });
+    const divider = viewport.getByRole('separator', { name: 'Resize POV and camera views', exact: true });
+    const povPane = viewport.getByRole('region', { name: 'Character POV pane', exact: true });
+    const cameraPane = viewport.getByRole('region', { name: 'Camera pane', exact: true });
+    const phonePanel = page.getByRole('complementary', { name: 'Phone mapping', exact: true });
+    const open = viewport.getByRole('button', { name: 'Open split view', exact: true });
+    const panelBounds = (await phonePanel.boundingBox())!;
+    const openBounds = (await open.boundingBox())!;
+    expect(openBounds.x + openBounds.width).toBeLessThanOrEqual(panelBounds.x + 1);
+    await expect(divider).toBeHidden();
+    await open.click();
+    await expect(divider).toBeVisible();
+    await expect(povPane).toBeVisible(); await expect(cameraPane).toBeVisible();
+    await expect(viewport.locator('canvas')).toHaveCount(1);
+    const camera = (await scene(page)).project.cameras![0], initial = await cameraPose(page, camera.id);
+    await expect.poll(async () => {
+      const left = (await povPane.boundingBox())!, right = (await cameraPane.boundingBox())!;
+      return Math.abs(left.width - right.width);
+    }).toBeLessThan(3);
+    const initialFrame = await settledCameraFrame(page);
+    const closeBounds = (await viewport.getByRole('button', { name: 'Close split view', exact: true }).boundingBox())!;
+    expect(initialFrame.x + initialFrame.width).toBeLessThanOrEqual(panelBounds.x + 1);
+    expect(closeBounds.x + closeBounds.width).toBeLessThanOrEqual(panelBounds.x + 1);
+    await page.screenshot({ path: testInfo.outputPath('split-view-desktop.png') });
+    const beforeFrames = sender.frames();
+    await expect.poll(sender.frames).toBeGreaterThan(beforeFrames + 2);
+    const preview = sender.preview();
+
+    const dividerBounds = (await divider.boundingBox())!;
+    const leftBeforeDrag = (await povPane.boundingBox())!, rightBeforeDrag = (await cameraPane.boundingBox())!;
+    await page.mouse.move(dividerBounds.x + dividerBounds.width / 2, dividerBounds.y + dividerBounds.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(leftBeforeDrag.x + (leftBeforeDrag.width + rightBeforeDrag.width) * .62,
+      dividerBounds.y + dividerBounds.height / 2, { steps: 10 });
+    await page.mouse.up();
+    await expect.poll(async () => Number(await divider.getAttribute('aria-valuenow'))).toBeGreaterThan(58);
+    const savedRatio = await divider.getAttribute('aria-valuenow');
+    await divider.focus(); await page.keyboard.press('ArrowLeft');
+    await expect.poll(async () => Number(await divider.getAttribute('aria-valuenow'))).toBeLessThan(Number(savedRatio));
+    await page.keyboard.press('Enter');
+    await expect(divider).toHaveAttribute('aria-valuenow', '50');
+    await page.keyboard.press('ArrowRight');
+    const reopenedRatio = await divider.getAttribute('aria-valuenow');
+    const frame = await settledCameraFrame(page);
+    const right = (await cameraPane.boundingBox())!;
+    expect(frame.x).toBeGreaterThanOrEqual(right.x - 1);
+    expect(frame.x + frame.width).toBeLessThanOrEqual(right.x + right.width + 1);
+    expect(frame.width / frame.height).toBeCloseTo(16 / 9, 1);
+
+    const left = (await povPane.boundingBox())!;
+    await page.mouse.click(left.x + left.width * .45, left.y + left.height * .5);
+    await page.keyboard.down('w'); await page.waitForTimeout(150); await page.keyboard.up('w');
+    await page.mouse.move(left.x + left.width * .35, left.y + left.height * .5);
+    await page.mouse.down();
+    await page.mouse.move(left.x + left.width * .6, left.y + left.height * .65, { steps: 8 });
+    await page.mouse.up();
+    expect(await cameraPose(page, camera.id)).toEqual(initial);
+    const resizedFrames = sender.frames();
+    await expect.poll(sender.frames).toBeGreaterThan(resizedFrames + 2);
+    expect(await pixelDifference(page, `data:image/jpeg;base64,${preview}`, `data:image/jpeg;base64,${sender.preview()}`)).toBeLessThan(.1);
+
+    await viewport.getByRole('button', { name: 'Close split view', exact: true }).click();
+    await expect(divider).toBeHidden(); await expect(cameraPane).toBeHidden();
+    await viewport.getByRole('button', { name: 'Open split view', exact: true }).click();
+    await expect(divider).toHaveAttribute('aria-valuenow', reopenedRatio!);
+    await viewport.getByRole('button', { name: 'Phone POV', exact: true }).click();
+    await expect(divider).toBeHidden();
+    await viewport.getByRole('button', { name: 'Open split view', exact: true }).click();
+    await page.setViewportSize({ width: 600, height: 860 });
+    await expect.poll(async () => {
+      const left = (await povPane.boundingBox())!, right = (await cameraPane.boundingBox())!;
+      return left.width > 0 && right.width > 0 && left.x < right.x && Math.abs(left.x + left.width - right.x) < 3
+        && right.x + right.width <= 601;
+    }).toBe(true);
+    await settledCameraFrame(page);
+    await page.screenshot({ path: testInfo.outputPath('split-view-mobile.png') });
+    expect(await cameraPose(page, camera.id)).toEqual(initial);
+  } finally { sender.close(); }
+});
+
+test('a phone-controlled camera is viewable in the split pane but only independent cameras can be piloted', async ({ page }) => {
   const { id: firstId, sender: firstSender } = await pairPov(page);
   let secondSender: Awaited<ReturnType<typeof connectPhone>> | undefined;
   try {
@@ -266,11 +374,24 @@ test('desktop camera choices exclude a camera controlled by another aligned phon
     await expect.poll(async () => (await phones(page))[1].state.aligned).toBe(true);
     const viewport = page.getByRole('region', { name: 'Scene editor', exact: true });
     const picker = viewport.getByRole('combobox', { name: 'Desktop camera', exact: true });
-    await expect(picker.locator(`option[value="${owned.id}"]`)).toHaveCount(0);
+    await expect(picker.locator(`option[value="${owned.id}"]`)).toHaveCount(1);
     await viewport.getByRole('button', { name: 'Camera view', exact: true }).click();
-    const independent = (await scene(page)).project.cameras!.find(camera => camera.id !== owned.id)!;
-    expect(independent).toBeDefined(); await expect(picker).toHaveValue(independent.id);
+    await picker.selectOption(owned.id);
+    await expect(viewport.getByRole('separator', { name: 'Resize POV and camera views', exact: true })).toBeVisible();
+    await expect(viewport.getByLabel('Camera frame', { exact: true })).toBeVisible();
     const originalPhonePose = (await phones(page))[1].pose!;
+    await pilot(page, ['d']);
+    await page.mouse.wheel(0, 150);
+    expect((await scene(page)).project.tracks).toHaveLength(0);
+    const currentOwnedPose = (await phones(page))[1].pose!;
+    expect(currentOwnedPose).toEqual({ ...originalPhonePose, time: currentOwnedPose.time });
+    // Scene creation goes through the ordinary studio API because the current live mapping is locked.
+    await page.evaluate(async () => {
+      const path = '/src/core/store.ts'; (await import(path)).studio.addSceneCamera();
+    });
+    const independent = (await scene(page)).project.cameras!.find(camera => camera.id !== owned.id)!;
+    expect(independent).toBeDefined(); await picker.selectOption(independent.id);
+    await expect(picker).toHaveValue(independent.id);
     await pilot(page, ['d']);
     expect((await scene(page)).project.tracks.every(track => track.objectId === independent.id)).toBe(true);
     const currentPhonePose = (await phones(page))[1].pose!;
