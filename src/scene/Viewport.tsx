@@ -21,6 +21,7 @@ import { createEnvironmentController } from './environment';
 import { createSkyboxController } from './skybox';
 import { createFrameScheduler } from './frameScheduler';
 import { createLiveCameraSmoothing } from './liveCameraSmoothing';
+import { createLivePovSmoothing } from './livePovSmoothing';
 import { createSceneSampler } from '../core/sceneSampler';
 import { createDesktopCameraDrafts } from './desktopCameraDrafts';
 import PovSplitControls from './PovSplitControls';
@@ -251,6 +252,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
         if (object.kind === 'humanoid' && model) {
           root.scale.multiply(new THREE.Vector3(...object.dimensions.map((value, index) => value / HUMANOID_DIMENSIONS[index]) as Vec3));
           for (const id of model.bones.keys()) model.setJointPose(id, pose(id, 'rotation', object.id));
+          model.setHipsOffset(pose('hips', 'position', object.id));
         }
       }
       const visibleProps = project.objects.filter(object => object.kind === 'box' && !object.hidden).map(object => props.get(object.id)!);
@@ -539,6 +541,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
     observeOverlays();
     let wasPhoneControlled = false, lastPhoneTargets = '', lastCameraFrameTarget: string | null = null;
     const liveCameraSmoothing = new Map<string, ReturnType<typeof createLiveCameraSmoothing>>();
+    const livePovSmoothing = new Map<string, ReturnType<typeof createLivePovSmoothing>>();
     scheduler = createFrameScheduler(dt => {
       if (desktopProjectId !== studio.get().project.id) {
         cameraDrafts.clear(); blur(); selectDesktopCamera(null); desktopProjectId = studio.get().project.id;
@@ -573,9 +576,11 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       const controls = phoneMappings.get().filter(mapping => mapping.controller.get().aligned);
       const smoothingKeys = new Set(controls.map(mapping => `${mapping.id}:${mapping.controller.get().targetId}`));
       for (const key of liveCameraSmoothing.keys()) if (!smoothingKeys.has(key)) liveCameraSmoothing.delete(key);
+      for (const key of livePovSmoothing.keys()) if (!smoothingKeys.has(key)) livePovSmoothing.delete(key);
       const primary = primaryPhoneMapping(controls);
       const pov = primary?.controller.pov();
-      const targets = controls.map(mapping => `${mapping.id}:${mapping.controller.get().targetId}`).join(',');
+      const targets = phoneMappings.get().filter(mapping => mapping.controller.get().aligned || mapping.controller.get().locomotionTest.enabled)
+        .map(mapping => `${mapping.id}:${mapping.controller.get().targetId}:${mapping.controller.get().locomotionTest.enabled}`).join(',');
       const poseChanged = phoneReleased || targets !== lastPhoneTargets || s.time !== lastTime || project !== lastProject;
       lastPhoneTargets = targets;
       if (poseChanged && !dragging) { syncObjects(project, s.time); lastTime = s.time; lastProject = project; }
@@ -586,28 +591,43 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       const visibleSkins = project.objects.filter(object => object.kind === 'humanoid' && !object.hidden).map(object => models.get(object.id)?.appearance);
       setAppearanceStatus(visibleSkins.find(skin => skin?.error)?.error ?? (visibleSkins.some(skin => skin && !skin.loaded) ? 'Loading humanoid textures...' : ''));
       for (const mapping of controls) {
-        const rawPose = mapping.controller.pose(), performance = mapping.controller.pov();
+        const rawPose = mapping.controller.pose(), rawPerformance = mapping.controller.pov();
         const key = `${mapping.id}:${mapping.controller.get().targetId}`;
-        let smoothing = liveCameraSmoothing.get(key);
-        if (!smoothing) { smoothing = createLiveCameraSmoothing(); liveCameraSmoothing.set(key, smoothing); }
-        const pose = rawPose && smoothing.update(rawPose, dt, mapping.controller.get().paused || dt === 0);
+        let performance = rawPerformance;
+        if (rawPerformance) {
+          let smooth = livePovSmoothing.get(key);
+          if (!smooth) { smooth = createLivePovSmoothing(); livePovSmoothing.set(key, smooth); }
+          performance = smooth.update(rawPerformance, dt, mapping.controller.get().paused || dt === 0);
+        }
         if (performance) {
           const model = models.get(performance.objectId);
           if (model) {
             model.root.position.fromArray(performance.position); model.root.quaternion.fromArray(performance.quaternion);
             for (const [id, rotation] of Object.entries(performance.joints)) model.setJointPose(id, rotation);
             model.root.scale.fromArray(performance.scale); model.setJointPose('head', performance.headRotation);
+            model.setHipsOffset(performance.hipsOffset ?? [0, 0, 0]);
           }
           let view = povCameras.get(mapping.id);
           if (!view) { view = new THREE.PerspectiveCamera(65, SHOT_ASPECT, .03, 60); povCameras.set(mapping.id, view); }
           applyCameraLens(view, undefined, 65);
-          if (pose) { view.position.fromArray(pose.position); view.quaternion.fromArray(pose.quaternion); }
+          view.position.fromArray(performance.view.position); view.quaternion.fromArray(performance.view.quaternion);
         } else {
+          let smoothing = liveCameraSmoothing.get(key);
+          if (!smoothing) { smoothing = createLiveCameraSmoothing(); liveCameraSmoothing.set(key, smoothing); }
+          const pose = rawPose && smoothing.update(rawPose, dt, mapping.controller.get().paused || dt === 0);
           const view = shots.get(mapping.controller.get().targetId ?? CAMERA_ID);
           if (view) {
             applyCameraLens(view.camera, mapping.controller.get().lensAvailable ? mapping.controller.get().lens : undefined);
             if (pose) { view.camera.position.fromArray(pose.position); view.camera.quaternion.fromArray(pose.quaternion); }
           }
+        }
+      }
+      for (const mapping of phoneMappings.get()) {
+        const test = mapping.controller.testPose(dt);
+        const model = test && models.get(test.objectId);
+        if (test && model) {
+          for (const [id, rotation] of Object.entries(test.joints)) model.setJointPose(id, rotation);
+          model.setHipsOffset(test.hipsOffset);
         }
       }
       for (const [id, view] of povCameras) if (!phoneMappings.get().some(mapping => mapping.id === id)) { void environment.releaseView(renderer, view); optics.release(view); povCameras.delete(id); }
@@ -767,7 +787,8 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       // Phone preview delivery and splat internals currently need continuous
       // frames. Ordinary scenes settle after OrbitControls finishes damping.
       const connectedPreview = phoneMappings.get().some(mapping => mapping.controller.get().connected && (inShot || mapping.controller.reviewing()));
-      return s.playing || dragging || piloting || previewPanning || orbitMoving || !!controls.length || connectedPreview || !!project.environment;
+      const testingLocomotion = phoneMappings.get().some(mapping => mapping.controller.get().locomotionTest.enabled);
+      return s.playing || dragging || piloting || previewPanning || orbitMoving || !!controls.length || testingLocomotion || connectedPreview || !!project.environment;
     });
     function refreshScheduling() {
       if (disposed) return;

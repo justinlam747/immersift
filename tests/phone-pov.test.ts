@@ -461,4 +461,17 @@ describe('phone humanoid POV', () => {
     expect(middle.view.time).toBe(1.05);
     expectQuaternion(middle.view.quaternion, new Quaternion(...a.view.quaternion).slerp(new Quaternion(...b.view.quaternion), .5));
   });
+
+  it('records pelvis offsets independently of root travel and replays them after persistence', () => {
+    const map = alignPhonePov(pose({ time: 100 }), anchor);
+    const samples = Array.from({ length: 61 }, (_, i): PovSample => ({ ...map(pose({ time: 100 + i / 60 }))!, hipsOffset: [.04 * Math.sin(i / 10), .02 * Math.cos(i / 10), 0] }));
+    const asset = povTake(samples);
+    const project = parseProject(JSON.stringify(insertClip(makeProject(), asset, HUMANOID_ID, 0)));
+    expect(asset.tracks.filter(track => track.target === 'hips' && track.channel === 'position')).toHaveLength(1);
+    for (let frame = 0; frame <= 30; frame++) {
+      const actual = sample(project, 'hips', 'position', frame / 30), expected = samples[frame * 2].hipsOffset!;
+      for (let axis = 0; axis < 3; axis++) expect(actual[axis]).toBeCloseTo(expected[axis], 5);
+    }
+    expect(sample(project, 'model', 'position', .5)).toEqual(anchor.position);
+  });
 });

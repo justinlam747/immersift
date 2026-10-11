@@ -30,3 +30,22 @@ step once after preparing the original GLB, and commit the GLB and SVG together.
 The app exposes 17 major body controls. Additional source bones, including fingers,
 remain in the original rig and follow their parents. All motion during editing is
 driven by the app's keyframe tracks, not an imported animation mixer.
+
+## POV locomotion clips
+
+`src/core/locomotionClips.json` contains `Idle_Loop`, `Walk_Loop`,
+`Jog_Fwd_Loop`, and `Sprint_Loop` from Universal Animation Library Standard v3
+(June 2026), downloaded from https://quaternius.itch.io/universal-animation-library.
+These clips are CC0. The input is `Unreal-Godot/UAL1_Standard.glb`, the in-place
+version. Planar travel comes from AR; authored pelvis weight transfer and bounce
+are retained as an additive model-space hips position channel.
+
+Rebuild the compact samples with:
+
+```sh
+npx tsx scripts/prepare-locomotion.ts path/to/UAL1_Standard.glb
+```
+
+The script retargets world orientations through the original mannequin's neutral
+frames and samples at 60 Hz. Backward walking currently reverses the forward
+clip; the Standard pack does not supply a dedicated backward walk.

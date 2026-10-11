@@ -20,7 +20,8 @@ export function samplePhoneReviewCamera(camera: PerspectiveCamera, project: Proj
     if (!object || object.kind !== 'humanoid') return false;
     const scale = new Vector3(...sample(source, 'model', 'scale', time, review.targetId));
     scale.multiply(new Vector3(...object.dimensions.map((value, axis) => value / HUMANOID_DIMENSIONS[axis]) as Vec3));
-    camera.position.add(new Vector3(...review.eyeOffset ?? [0, 1.72, .08]).multiply(scale).applyQuaternion(camera.quaternion));
+    camera.position.add(new Vector3(...review.eyeOffset ?? [0, 1.72, .08])
+      .add(new Vector3(...sample(source, 'hips', 'position', time, review.targetId))).multiply(scale).applyQuaternion(camera.quaternion));
     for (const joint of ['hips', 'spine', 'chest', 'neck', 'head']) camera.quaternion.multiply(toQuaternion(sample(source, joint, 'rotation', time, review.targetId)));
     camera.quaternion.multiply(cameraBasis);
     applyCameraLens(camera, undefined, 65);

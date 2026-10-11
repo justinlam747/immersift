@@ -33,6 +33,8 @@ export interface PovSample extends MotionSample {
   view: MotionSample;
   /** Calibrated body pose with the travel-driven walk blended into its limbs. */
   joints?: Record<string, Vec3>;
+  /** Additive pelvis translation in normalized model coordinates. */
+  hipsOffset?: Vec3;
 }
 
 export function interpolatePovSample(a: PovSample, b: PovSample, time: number): PovSample {
@@ -42,7 +44,8 @@ export function interpolatePovSample(a: PovSample, b: PovSample, time: number): 
   const joints = a.joints && b.joints ? Object.fromEntries(Object.entries(b.joints).map(([id, rotation]) => [id,
     fromQuaternion(toQuaternion(a.joints![id] ?? rotation).slerp(toQuaternion(rotation), alpha)),
   ])) : b.joints ?? a.joints;
-  return { ...b, ...root, headQuaternion: head.quaternion, headRotation: fromQuaternion(new Quaternion(...head.quaternion)), joints,
+  const hipsOffset = b.hipsOffset?.map((value, axis) => (a.hipsOffset?.[axis] ?? 0) + (value - (a.hipsOffset?.[axis] ?? 0)) * alpha) as Vec3 | undefined;
+  return { ...b, ...root, headQuaternion: head.quaternion, headRotation: fromQuaternion(new Quaternion(...head.quaternion)), joints, hipsOffset,
     view: interpolateMotionSample({ ...a.view, time: a.time }, { ...b.view, time: b.time }, time) };
 }
 
@@ -143,6 +146,7 @@ export function alignPhonePov(origin: PhonePose, anchor: PovAnchor, translationS
 export function povTake(samples: PovSample[], options: CameraRecording = defaultCameraRecording): AnimationAsset {
   // Reuse the camera recorder's gap validation, frame sampling and captured rotation arcs.
   const body = cameraTake(samples, options);
+  const pelvis = samples.some(sample => sample.hipsOffset) ? cameraTake(samples.map(sample => ({ time: sample.time, position: sample.hipsOffset ?? [0, 0, 0], quaternion: [0, 0, 0, 1] })), options) : undefined;
   const head = cameraTake(samples.map(sample => ({ time: sample.time, position: [0, 0, 0], quaternion: sample.headQuaternion })), options);
   const joints = BONES.filter(bone => bone.id !== 'head' && samples.some(sample => sample.joints?.[bone.id])).map(bone => {
     const rotations = samples.map(sample => sample.joints?.[bone.id]);
@@ -160,6 +164,7 @@ export function povTake(samples: PovSample[], options: CameraRecording = default
       ...body.tracks.map(track => ({ ...track, objectId: HUMANOID_ID })),
       { ...head.tracks.find(track => track.channel === 'rotation')!, objectId: HUMANOID_ID, target: 'head' },
       ...joints,
+      ...(pelvis ? [{ ...pelvis.tracks.find(track => track.channel === 'position')!, objectId: HUMANOID_ID, target: 'hips' }] : []),
     ],
   });
 }

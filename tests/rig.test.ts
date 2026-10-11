@@ -8,6 +8,21 @@ import { buildMannequin } from '../src/scene/mannequin';
 import { gizmoSizeForPart } from '../src/scene/gizmoSize';
 
 describe('imported humanoid', () => {
+  it('applies additive pelvis offsets in model coordinates and restores the neutral rig', async () => {
+    const bytes = await readFile('public/models/humanoid.glb');
+    const gltf = await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
+    const model = buildMannequin(gltf.scene);
+    model.root.position.set(2, 0, -3); model.root.quaternion.copy(toQuaternion([0, 80, 0])); model.root.scale.set(2, 2, 2);
+    model.setJointPose('hips', [10, 15, 5]); model.root.updateMatrixWorld(true);
+    const original = model.bones.get('hips')!.getWorldPosition(new Vector3());
+    model.setHipsOffset([.04, .03, -.02]); model.root.updateMatrixWorld(true);
+    const difference = model.bones.get('hips')!.getWorldPosition(new Vector3()).sub(original);
+    const expected = new Vector3(.04, .03, -.02).multiplyScalar(2).applyQuaternion(model.root.quaternion);
+    expect(difference.distanceTo(expected)).toBeLessThan(1e-7);
+    model.setHipsOffset([0, 0, 0]); model.root.updateMatrixWorld(true);
+    expect(model.bones.get('hips')!.getWorldPosition(new Vector3()).distanceTo(original)).toBeLessThan(1e-7);
+    model.dispose();
+  });
   it('preserves the skinned asset and maps the existing editor controls', async () => {
     const bytes = await readFile('public/models/humanoid.glb');
     const gltf = await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');

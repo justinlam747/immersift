@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Quaternion, Vector3 } from 'three';
-import { createPovWalk } from '../src/core/phoneWalk';
+import { createPovWalk, defaultLocomotionSettings } from '../src/core/phoneWalk';
 import { alignPhonePov } from '../src/core/phonePov';
 import { BONES, toQuaternion, type Vec3 } from '../src/core/project';
 import type { MotionSample } from '../src/core/phoneMotion';
@@ -22,28 +22,18 @@ function travel(direction: Vec3, { duration = .25, fps = 60, scale = [1, 1, 1], 
 const angle = (a: Vec3, b: Vec3) => toQuaternion(a).angleTo(toQuaternion(b));
 
 describe('POV walking', () => {
-  it('uses a regular forward cycle with opposite arm and leg swing', () => {
+  it('uses an authored full-body cycle with bent knees and torso movement', () => {
     const forward = travel([0, 0, 1.2]).joints;
     expect(angle(forward['thigh.L'], baseline['thigh.L'])).toBeGreaterThan(.02);
-    expect(forward['thigh.L'][0]).toBeLessThan(-5);
-    expect(forward['thigh.R'][0]).toBeGreaterThan(5);
-    expect(forward['arm.L'][0]).toBeGreaterThan(3);
-    expect(forward['arm.R'][0]).toBeLessThan(-3);
-    expect(forward['shin.L'][0]).toBeGreaterThan(5);
+    for (const id of ['hips', 'chest', 'thigh.R', 'arm.L', 'arm.R', 'shin.L']) expect(angle(forward[id], baseline[id])).toBeGreaterThan(.02);
   });
 
   it('reverses the leg and arm cycle for physical backward travel', () => {
     const forward = travel([0, 0, 1.2]).joints, backward = travel([0, 0, -1.2], { travelDirection: -1 }).joints;
     const turnedBackward = travel([0, 0, -1.2], { rotation: [0, 90, 0], travelDirection: -1 }).joints;
-    expect(backward['thigh.L'][0]).toBeGreaterThan(5);
-    expect(backward['thigh.R'][0]).toBeLessThan(-5);
-    expect(backward['arm.L'][0]).toBeLessThan(-3);
-    expect(backward['arm.R'][0]).toBeGreaterThan(3);
-    expect(backward['shin.R'][0]).toBeGreaterThan(5);
-    expect(backward['shin.L']).toEqual(baseline['shin.L']);
-    const backwardLeg = toQuaternion(baseline['thigh.L']).invert().multiply(toQuaternion(backward['thigh.L']));
-    const forwardLeg = toQuaternion(baseline['thigh.R']).invert().multiply(toQuaternion(forward['thigh.R']));
-    expect(backwardLeg.angleTo(forwardLeg)).toBeLessThan(1e-7);
+    expect(angle(backward['thigh.L'], forward['thigh.L'])).toBeGreaterThan(.05);
+    const forwardWalk = travel([0, 0, 1.2]).walk, backwardWalk = travel([0, 0, -1.2], { travelDirection: -1 }).walk;
+    expect(forwardWalk.status().phase + backwardWalk.status().phase).toBeCloseTo(1, 8);
     for (const bone of BONES) expect(angle(turnedBackward[bone.id], backward[bone.id])).toBeLessThan(1e-7);
   });
 
@@ -80,13 +70,14 @@ describe('POV walking', () => {
     }
   });
 
-  it('preserves calibrated ancestors, head and hands and does not mutate its inputs or returned snapshots', () => {
+  it('layers body motion over calibration, preserves head control and does not mutate snapshots', () => {
     const posed: Record<string, Vec3> = { ...baseline, hips: [12, 8, -5], head: [-15, 40, 3], 'arm.L': [40, 15, 20] };
     const original = structuredClone(posed), walk = createPovWalk(posed);
     walk.update(sample(0));
     const first = walk.update(sample(.1, [0, 0, .12])), saved = structuredClone(first);
     const next = walk.update(sample(.2, [0, 0, .24]));
-    for (const id of ['hips', 'spine', 'chest', 'neck', 'head', 'hand.L', 'hand.R']) expect(next[id]).toEqual(posed[id]);
+    expect(next.head).toEqual(posed.head);
+    expect(angle(next.hips, posed.hips)).toBeGreaterThan(.02);
     expect(angle(next['arm.L'], posed['arm.L'])).toBeGreaterThan(.05);
     expect(first).toEqual(saved);
     first.head[0] = 123;
@@ -98,11 +89,12 @@ describe('POV walking', () => {
     const walk = createPovWalk(baseline);
     for (let i = 0; i <= 120; i++) {
       const joints = walk.update(sample(i / 60, [i % 2 ? .0005 : -.0005, 0, 0]));
-      for (const bone of BONES) expect(joints[bone.id]).toEqual(baseline[bone.id]);
+      expect(walk.status().mode).toBe('idle');
+      expect(joints.head).toEqual(baseline.head);
     }
   });
 
-  it('blends smoothly from idle and settles to the exact calibrated pose after stopping', () => {
+  it('blends smoothly from idle and returns to an animated idle after stopping', () => {
     const walk = createPovWalk(baseline);
     let previous = walk.update(sample(0)), maxChange = 0;
     for (let i = 1; i <= 150; i++) {
@@ -112,7 +104,8 @@ describe('POV walking', () => {
       if (i === 1) expect(angle(joints['thigh.L'], baseline['thigh.L'])).toBeLessThan(.03);
     }
     expect(maxChange).toBeLessThan(.15);
-    for (const bone of BONES) expect(previous[bone.id]).toEqual(baseline[bone.id]);
+    expect(walk.status().mode).toBe('idle');
+    expect(angle(previous['thigh.L'], baseline['thigh.L'])).toBeLessThan(.05);
   });
 
   it('preserves the held pose on a rebase and ignores relocation or elapsed pause time', () => {
@@ -148,12 +141,43 @@ describe('POV walking', () => {
     expect(walk.update(sample(20, [100, 0, 100]))).toEqual(joints);
   });
 
-  it('keeps the calibrated pose when looking around or moving vertically without horizontal travel', () => {
-    const walk = createPovWalk(baseline); walk.update(sample(0));
+  it('stays idle when looking around or moving vertically without horizontal travel', () => {
+    const walk = createPovWalk(baseline), reference = createPovWalk(baseline); walk.update(sample(0)); reference.update(sample(0));
     for (let frame = 1; frame <= 240; frame++) {
       const joints = walk.update(sample(frame / 60, [0, Math.sin(frame / 60), 0], [frame / 2, frame, frame / 3]));
-      expect(joints).toEqual(baseline);
+      expect(joints).toEqual(reference.update(sample(frame / 60)));
+      expect(walk.status().mode).toBe('idle');
     }
+  });
+
+  it('selects idle, walk, jog and run by effective speed with hysteresis', () => {
+    const walk = createPovWalk(baseline);
+    const settle = (speed: number) => { for (let frame = 0; frame < 120; frame++) walk.advance(1 / 60, speed); return walk.status().mode; };
+    expect(settle(0)).toBe('idle'); expect(settle(1)).toBe('walk'); expect(settle(2.4)).toBe('jog'); expect(settle(4.5)).toBe('run');
+    expect(settle(3.3)).toBe('run'); expect(settle(3)).toBe('jog');
+  });
+
+  it('retains authored pelvis weight transfer and bounce across a walking cycle', () => {
+    const walk = createPovWalk(baseline), offsets: Vec3[] = [];
+    for (let frame = 0; frame < 180; frame++) { walk.advance(1 / 60, 1.1); offsets.push(walk.hipsOffset()); }
+    expect(Math.max(...offsets.map(value => value[0])) - Math.min(...offsets.map(value => value[0]))).toBeGreaterThan(.03);
+    expect(Math.max(...offsets.map(value => value[1])) - Math.min(...offsets.map(value => value[1]))).toBeGreaterThan(.01);
+    const held = walk.hipsOffset(); walk.rebase(sample(20)); expect(walk.hipsOffset()).toEqual(held);
+    held[0] = 99; expect(walk.hipsOffset()[0]).not.toBe(99);
+  });
+
+  it('allows threshold, playback and stride tuning without restarting the phase', () => {
+    const a = createPovWalk(baseline), b = createPovWalk(baseline);
+    for (let frame = 0; frame < 60; frame++) { a.advance(1 / 60, 1); b.advance(1 / 60, 1); }
+    const before = b.status().phase;
+    expect(b.configure({ ...defaultLocomotionSettings, playback: { ...defaultLocomotionSettings.playback, walk: 1.5 } })).toBe(true);
+    expect(b.status().phase).toBe(before);
+    a.advance(.05, 1); b.advance(.05, 1);
+    const cycle = (end: number) => (end - before + 1) % 1;
+    expect(cycle(b.status().phase) / cycle(a.status().phase)).toBeCloseTo(1.5, 6);
+    expect(b.configure({ ...defaultLocomotionSettings, jogThreshold: 4, runThreshold: 3 })).toBe(false);
+    expect(b.configure({ ...defaultLocomotionSettings, stride: NaN })).toBe(false);
+    b.advance(.1, 4, 1, 'walk'); expect(b.status().mode).toBe('walk');
   });
 
   it('does not restart a new stride when travel turns a corner', () => {

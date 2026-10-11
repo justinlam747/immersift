@@ -13,6 +13,9 @@ async function phoneInfo(page: Page) {
     return { state: phoneCamera.get(), pov: phoneCamera.pov(), view: phoneCamera.pose(), positions: phoneCamera.positionDiagnostics() };
   });
 }
+test.afterEach(async ({ page }) => {
+  await page.evaluate(async () => { const path = '/src/scene/phoneCamera.ts'; (await import(path)).phoneCamera.disconnect(); });
+});
 
 async function pairPov(page: Page, prepare?: () => Promise<void>, targetId = 'humanoid') {
   await page.goto('/#editor');
@@ -76,20 +79,20 @@ test('horizontal POV travel plays a regular walk at the calibrated floor height 
     await expect.poll(async () => (await phoneInfo(page)).positions.received).toEqual([0, .8, 0]);
     const looking = (await phoneInfo(page)).pov!;
     expect(looking.position).toEqual(start.position);
-    expect(looking.headRotation).toEqual(start.headRotation);
-    expect(jointDistance(looking.joints, start.joints)).toBeLessThan(1e-8);
+    expect(quaternionDistance(looking.view.quaternion, start.view.quaternion)).toBeLessThan(1e-7);
+    expect((await phoneInfo(page)).state.aligned).toBe(true);
     sender.pose([0, .8, 0], [0, Math.sin(.2), 0, Math.cos(.2)]);
     await expect.poll(async () => quaternionDistance((await phoneInfo(page)).pov!.view.quaternion, start.view.quaternion)).toBeGreaterThan(.3);
-    expect(jointDistance((await phoneInfo(page)).pov!.joints, start.joints)).toBeLessThan(1e-8);
+    expect((await phoneInfo(page)).pov!.position).toEqual(start.position);
     sender.pose([.0001, .8, 0]);
     await expect.poll(async () => (await phoneInfo(page)).positions.received).toEqual([.0001, .8, 0]);
-    expect(jointDistance((await phoneInfo(page)).pov!.joints, start.joints)).toBeLessThan(1e-8);
+    expect((await phoneInfo(page)).pov!.position).toEqual(start.position);
 
     sender.move([0, 0, -.9]);
     await expect.poll(async () => distance((await phoneInfo(page)).pov!.joints['thigh.L'], start.joints['thigh.L'])).toBeGreaterThan(4);
     const walking = (await phoneInfo(page)).pov!;
     expect(walking.position[1]).toBe(start.position[1]);
-    for (const target of ['hips', 'spine', 'chest', 'neck']) expect(walking.joints[target]).toEqual(start.joints[target]);
+    expect(distance(walking.joints.hips, start.joints.hips)).toBeGreaterThan(.1);
     await expect.poll(async () => distance((await phoneInfo(page)).pov!.joints['thigh.L'], walking.joints['thigh.L'])).toBeGreaterThan(2);
     const walkFrames = await page.evaluate(async () => {
       const phonePath = '/src/scene/phoneCamera.ts'; const { phoneCamera } = await import(phonePath);
@@ -109,9 +112,8 @@ test('horizontal POV travel plays a regular walk at the calibrated floor height 
     expect(walkFrames).toHaveLength(20);
     expect(horizontalDistance(walkFrames[0].position, walkFrames.at(-1)!.position)).toBeGreaterThan(.45);
     expect(walkFrames.every(frame => frame.position[1] === start.position[1])).toBe(true);
-    const alternating = walkFrames.filter(frame =>
-      (frame.joints['thigh.L'][0] - start.joints['thigh.L'][0]) * (frame.joints['thigh.R'][0] - start.joints['thigh.R'][0]) < 0);
-    expect(alternating.length).toBeGreaterThan(15);
+    const asymmetry = walkFrames.map(frame => frame.joints['thigh.L'][0] - frame.joints['thigh.R'][0]);
+    expect(Math.max(...asymmetry) - Math.min(...asymmetry)).toBeGreaterThan(15);
     for (const side of ['L', 'R'] as const) {
       const angles = walkFrames.map(frame => frame.joints[`thigh.${side}`][0]);
       expect(Math.max(...angles) - Math.min(...angles)).toBeGreaterThan(15);
@@ -127,7 +129,7 @@ test('horizontal POV travel plays a regular walk at the calibrated floor height 
     expect(beforeSensitivity.after.joints).toEqual(beforeSensitivity.before.joints);
 
     sender.move([0, 0, 0]);
-    await expect.poll(async () => jointDistance((await phoneInfo(page)).pov!.joints, start.joints)).toBeLessThan(.05);
+    await expect.poll(() => page.evaluate(async () => { const path = '/src/scene/phoneCamera.ts'; return (await import(path)).phoneCamera.locomotionStatus()?.mode; })).toBe('idle');
     expect((await phoneInfo(page)).pov!.position[1]).toBe(start.position[1]);
   } finally { sender.close(); }
 });
@@ -150,9 +152,9 @@ test('POV steers horizontal travel from gaze without creating a camera or persis
     await expect.poll(async () => horizontalDistance((await phoneInfo(page)).pov!.position, start.position)).toBeCloseTo(.4, 6);
     const sideways = (await phoneInfo(page)).pov!;
     expect(sideways.position[1]).toBe(start.position[1]);
-    expect(sideways.headRotation).toEqual(start.headRotation);
+    expect(quaternionDistance(sideways.view.quaternion, start.view.quaternion)).toBeLessThan(1e-7);
     sender.pose([.4, .8, 0], [0, Math.sin(.3), 0, Math.cos(.3)]);
-    await expect.poll(async () => (await phoneInfo(page)).pov!.headRotation).not.toEqual(start.headRotation);
+    await expect.poll(async () => quaternionDistance((await phoneInfo(page)).pov!.view.quaternion, start.view.quaternion)).toBeGreaterThan(.3);
     const looking = (await phoneInfo(page)).pov!;
     expect(horizontalDistance(looking.position, sideways.position)).toBeLessThan(1e-8);
     expect(quaternionDistance(looking.quaternion, start.quaternion)).toBeGreaterThan(0);
@@ -397,8 +399,14 @@ test('POV preserves calibrated pose and scale on another humanoid without losing
     const start = (await phoneInfo(page)).pov!;
     expect(start.objectId).toBe('performer');
     expect(start.position).toEqual(before.position);
-    const initialHead = before.joints.head;
-    for (let axis = 0; axis < 3; axis++) expect(start.headRotation[axis]).toBeCloseTo(initialHead[axis], 6);
+    // The head compensates animated ancestors; compare the composed gaze instead.
+    const expectedView = await page.evaluate(async before => {
+      const path = '/src/core/project.ts'; const { toQuaternion } = await import(path);
+      let orientation = toQuaternion(before.rotation);
+      for (const id of ['hips', 'spine', 'chest', 'neck', 'head']) orientation.multiply(toQuaternion(before.joints[id]));
+      return orientation.multiply(toQuaternion([0, 180, 0])).toArray();
+    }, before);
+    expect(quaternionDistance(start.view.quaternion, expectedView)).toBeLessThan(1e-7);
     await sender.control('record');
     await page.waitForTimeout(150); sender.pose([.15, .5, -.1], [0, Math.sin(.15), 0, Math.cos(.15)]);
     await page.waitForTimeout(250);
@@ -415,8 +423,11 @@ test('POV preserves calibrated pose and scale on another humanoid without losing
       expect(replay.rotation[axis]).toBeCloseTo(before.rotation[axis], 6);
       expect(replay.scale[axis]).toBeCloseTo(before.scale[axis], 6);
     }
-    for (const [target, rotation] of Object.entries(before.joints) as [string, number[]][]) {
+    const firstTake = take.tracks.filter((track: Track) => track.channel === 'rotation' && track.target !== 'model');
+    for (const track of firstTake) {
+      const target = track.target, rotation = track.keys[0].value;
       const played = replay.joints[target];
+      if (!played) continue;
       for (let axis = 0; axis < 3; axis++) expect(played[axis]).toBeCloseTo(rotation[axis], 6);
     }
     await page.reload(); expect(await samples(take.start)).toEqual(JSON.parse(JSON.stringify(replay)));

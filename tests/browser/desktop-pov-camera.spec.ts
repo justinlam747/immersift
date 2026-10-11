@@ -147,6 +147,8 @@ test('one live POV phone can add and pilot a stationary desktop camera while its
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   const { id: phoneId, sender } = await pairPov(page);
   try {
+    // Freeze breathing/bounce while comparing preview pixels across desktop navigation.
+    await sender.control('pause');
     const original = (await scene(page)).project, initialPhone = (await phones(page))[0];
     expect(original.camera).toBeUndefined(); expect(original.cameras ?? []).toHaveLength(0);
     await expect(page.getByRole('button', { name: 'Add scene camera', exact: true })).toBeEnabled();
@@ -165,7 +167,7 @@ test('one live POV phone can add and pilot a stationary desktop camera while its
     await expect(viewport.getByLabel('Camera frame', { exact: true })).toBeVisible();
     await expect(viewport.getByRole('separator', { name: 'Resize POV and camera views', exact: true })).toBeVisible();
     expect((await settledCameraFrame(page)).width).toBeGreaterThan(300);
-    await expect(viewport.getByText('Character POV · Phone', { exact: true })).toBeVisible();
+    await expect(viewport.getByRole('region', { name: 'Character POV pane', exact: true })).toBeVisible();
     await pilot(page);
     await expect.poll(async () => (await cameraPose(page, camera.id)).position).not.toEqual(starting.position);
     const saved = await cameraPose(page, camera.id);
@@ -190,6 +192,7 @@ test('one live POV phone can add and pilot a stationary desktop camera while its
     expect(await cameraPose(page, camera.id)).toEqual(saved);
     expect((await scene(page)).project).toEqual(savedProject);
 
+    await sender.control('resume');
     sender.pose([.2, .7, -.1], [0, Math.sin(.2), 0, Math.cos(.2)]);
     await expect.poll(async () => (await phones(page))[0].pov!.position).not.toEqual(initialPhone.pov!.position);
     expect(await cameraPose(page, camera.id)).toEqual(saved);
@@ -294,6 +297,7 @@ test('aligning with an extra-only camera opens its editable split pane and reali
 test('the default camera split resizes while POV input and phone preview remain independent', async ({ page }, testInfo) => {
   const { sender } = await pairPov(page, true);
   try {
+    await sender.control('pause');
     const viewport = page.getByRole('region', { name: 'Scene editor', exact: true });
     const divider = viewport.getByRole('separator', { name: 'Resize POV and camera views', exact: true });
     const povPane = viewport.getByRole('region', { name: 'Character POV pane', exact: true });
@@ -354,6 +358,7 @@ test('the default camera split resizes while POV input and phone preview remain 
 
     await viewport.getByRole('button', { name: 'Close split view', exact: true }).click();
     await expect(divider).toBeHidden(); await expect(cameraPane).toBeHidden();
+    await sender.control('resume');
     const closedFrames = sender.frames(), beforeMovingPhone = (await phones(page))[0].pov!.position;
     sender.pose([.1, .5, -.2]);
     await expect.poll(async () => (await phones(page))[0].pov!.position).not.toEqual(beforeMovingPhone);

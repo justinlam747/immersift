@@ -7,6 +7,7 @@ import { MAX_PAIRED_PHONES } from '../core/phoneProtocol';
 import { studio as commands, useStudioFields } from '../core/store';
 import DropdownMenu from './DropdownMenu';
 import PhonePairingCard from './PhonePairingCard';
+import LocomotionControls from './LocomotionControls';
 
 const redundantStatusMessages = new Set([
   'Pair your phone, then align POV.', 'Opening phone connection…', 'Scan this code in immersift Camera.', 'Paused.',
@@ -52,7 +53,7 @@ function PhoneControls({ controller, enabled }: { controller: PhoneCameraControl
   const studio = useStudioFields('project', 'objectId', 'phoneControl', 'exporting', 'preview');
   const characters = studio.project.objects.filter(object => object.kind === 'humanoid' && !object.hidden);
   const cameras = sceneCameras(studio.project);
-  const pov = phone.mode === 'pov', modeLocked = phone.aligned || phone.recording;
+  const pov = phone.mode === 'pov', modeLocked = phone.aligned || phone.recording || phone.locomotionTest.enabled;
   const target = characters.find(object => object.id === phone.targetId);
   const cameraTargets = phone.mode === 'secondary' ? cameras.filter(camera => camera.id !== CAMERA_ID) : cameras;
   function setRole(mode: 'camera' | 'pov' | 'secondary') {
@@ -76,6 +77,7 @@ function PhoneControls({ controller, enabled }: { controller: PhoneCameraControl
       }}><Plus size={17} /></button>}
       {pov && !characters.length && <p className="inline-error">Add a character to use POV.</p>}
     </section>
+    {pov && <LocomotionControls controller={controller} phone={phone} />}
     <section className="phone-recording-settings phone-preview-settings" aria-label="Phone preview settings">
       <label className="field-label"><span>Preview</span><PhoneSelect aria-label="Preview mode" value={phone.preview.mode} onChange={event => void controller.configurePreview(event.target.value as 'jpeg' | 'webrtc')}>
         <option value="jpeg">JPEG</option><option value="webrtc">WebRTC</option>

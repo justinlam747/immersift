@@ -25,11 +25,12 @@ describe('owned phone review camera', () => {
     let source: Project = { ...makeProject(), duration: 2 };
     source.objects[0].globalPosition = [10, 0, 0]; source.objects[0].scale = [2, 2, 2];
     source = putKey(putKey(source, 'model', 'position', 0, [1, 0, 0], 'linear'), 'model', 'rotation', 0, [0, 90, 0], 'linear');
+    source = putKey(source, 'hips', 'position', 0, [.04, .03, 0], 'linear');
     const asset = animationFromTracks(source, HUMANOID_ID, 'POV take', 'edited'), project = insertClip({ ...source, tracks: [] }, asset, HUMANOID_ID, 0), clip = project.clips![0];
     const take = { id: clip.id, duration: 2, lens: defaultCameraLens, mode: 'pov' as const, name: asset.name, translationScale: 1 };
     const camera = new PerspectiveCamera();
     samplePhoneReviewCamera(camera, project, take, { targetId: HUMANOID_ID, mode: 'pov', eyeOffset: [0, 1.72, .08] }, .5);
-    expect(camera.position.x).toBeCloseTo(11.16); expect(camera.position.y).toBeCloseTo(3.44); expect(camera.position.z).toBeCloseTo(0);
+    expect(camera.position.x).toBeCloseTo(11.16); expect(camera.position.y).toBeCloseTo(3.5); expect(camera.position.z).toBeCloseTo(-.08);
     const basis = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI);
     expect(camera.quaternion.angleTo(toQuaternion([0, 90, 0]).multiply(basis))).toBeCloseTo(0); expect(camera.fov).toBe(65);
   });

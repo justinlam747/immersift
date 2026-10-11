@@ -377,7 +377,7 @@ export function validateProject(input: unknown): Project {
   for (const track of p.tracks) {
     if (!track || !['position', 'rotation', 'scale'].includes(track.channel) || !Array.isArray(track.keys) || track.keys.length > 1000 ||
       (cameraIds.has(track.objectId) ? (track.target !== 'model' || track.channel === 'scale') :
-        (!objects.has(track.objectId) || (track.target !== 'model' && (objects.get(track.objectId)?.kind !== 'humanoid' || !known.has(track.target) || track.channel !== 'rotation'))))) throw new Error('Unsupported object or bone track.');
+        (!objects.has(track.objectId) || (track.target !== 'model' && (objects.get(track.objectId)?.kind !== 'humanoid' || !known.has(track.target) || (track.channel !== 'rotation' && !(track.target === 'hips' && track.channel === 'position'))))))) throw new Error('Unsupported object or bone track.');
     const id = `${track.objectId}:${trackId(track.target, track.channel)}`;
     if (seenTracks.has(id)) throw new Error('Duplicate animation track.');
     seenTracks.add(id);

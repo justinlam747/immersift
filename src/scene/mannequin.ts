@@ -89,6 +89,8 @@ export function buildMannequin(asset: THREE.Group, custom?: { assetId: string; r
   asset.position.set(-center.x * normalization, -bounds.min.y * normalization, -center.z * normalization);
   root.updateMatrixWorld(true);
   const adapters = new Map(BONES.map(def => [def.id, createJointAdapter(bones.get(def.id)!, def.rest)]));
+  const hips = bones.get('hips')!, hipsRest = hips.position.clone();
+  const hipsFrame = new THREE.Matrix4(), offset = new THREE.Vector3(), origin = new THREE.Vector3();
   const reverseBones = new Map([...bones].map(([id, bone]) => [bone, id]));
   const markers = new Map<string, THREE.Mesh>();
   const markerGeometry = new THREE.OctahedronGeometry(.02 / normalization);
@@ -138,6 +140,12 @@ export function buildMannequin(asset: THREE.Group, custom?: { assetId: string; r
       return target;
     },
     setJointPose: (id: string, value: Vec3) => adapters.get(id)?.apply(value),
+    setHipsOffset(value: Vec3) {
+      hips.parent!.updateWorldMatrix(true, false);
+      hipsFrame.copy(hips.parent!.matrixWorld).invert().multiply(root.matrixWorld);
+      offset.fromArray(value).applyMatrix4(hipsFrame); origin.set(0, 0, 0).applyMatrix4(hipsFrame);
+      hips.position.copy(hipsRest).add(offset.sub(origin));
+    },
     readJointPose: (id: string): Vec3 => adapters.get(id)?.read() ?? [0, 0, 0],
     pickJoint(hit: THREE.Intersection): string | undefined {
       if (hit.object.userData.boneId) return hit.object.userData.boneId;

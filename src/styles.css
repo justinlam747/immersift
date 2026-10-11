@@ -628,6 +628,11 @@ summary { font-size: 11px; color: var(--muted); cursor: pointer; padding: 6px 0;
 .phone-session-actions { justify-content: space-between; }
 .phone-session-actions .button { min-height: 32px; padding: 5px 8px; font-size: 11px; font-weight: 500; }
 .phone-mapping-panel .small-copy { color: var(--muted); line-height: 1.6; }
+.locomotion-controls { display: grid; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.locomotion-controls h3 { margin: 0; font-size: 13px; }
+.locomotion-controls summary { cursor: pointer; font-size: 12px; }
+.locomotion-controls details > :not(summary) { margin-top: 12px; }
+.locomotion-controls input[type="range"] { padding: 0; accent-color: var(--text); }
 .phone-mapping-panel .phone-sensitivity { margin: 2px 0; gap: 5px; font-size: 11px; }
 .phone-mapping-panel .phone-recording-settings:not(.phone-mapping-role) { margin: 10px 0 2px; gap: 10px; }
 .phone-mapping-panel .phone-details { padding-top: 6px; font-size: 11px; }

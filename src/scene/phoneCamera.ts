@@ -1,11 +1,11 @@
 import { useSyncExternalStore } from 'react';
-import { Quaternion } from 'three';
-import { BONES, CAMERA_ID, fromQuaternion, getSceneCamera, isSceneCamera, relativePosition, sample, uid, type AnimationClip, type Project, type Vec3 } from '../core/project';
+import { Quaternion, Vector3 } from 'three';
+import { BONES, CAMERA_ID, HUMANOID_DIMENSIONS, fromQuaternion, getSceneCamera, isSceneCamera, relativePosition, sample, toQuaternion, uid, type AnimationClip, type Project, type Vec3 } from '../core/project';
 import { MAX_PAIRED_PHONES, phonePoseSchema, translationScaleSchema, type PhoneEvent, type PhonePairing, type PhonePose, type PhoneTake } from '../core/phoneProtocol';
 import { cameraLensSchema, defaultCameraLens, sameCameraLens, type CameraLens } from '../core/cameraOptics';
 import { alignPhone, cameraTake, cameraRecordingSchema, defaultCameraRecording, interpolateMotionSample, type CameraRecording, type MotionSample } from '../core/phoneMotion';
 import { alignPhonePov, interpolatePovSample, povTake, type PovAnchor, type PovSample } from '../core/phonePov';
-import { createPovWalk } from '../core/phoneWalk';
+import { createPovWalk, defaultLocomotionSettings, locomotionModes, locomotionSettingsSchema, type LocomotionSettings, type LocomotionOverride, type LocomotionMode } from '../core/phoneWalk';
 import { studio } from '../core/store';
 import { changeCameraView } from './cameraNavigation';
 import { PhonePreview, initialPreviewState, type PreviewState } from './phonePreview';
@@ -19,6 +19,8 @@ export interface PhoneCameraState {
   recordingOptions: CameraRecording;
   lens: CameraLens; lensAvailable: boolean; cameraName: string;
   lastTake: PhoneTake | null; reviewPlaying: boolean; reviewTime: number;
+  locomotion: LocomotionSettings;
+  locomotionTest: { enabled: boolean; speed: number; direction: 1 | -1; mode: LocomotionOverride };
 }
 export interface PhoneCameraController {
   id: string;
@@ -30,6 +32,10 @@ export interface PhoneCameraController {
   configureRecording(options: CameraRecording): boolean;
   positionDiagnostics(): { received: number[] | null; mapped: number[] | null };
   setTranslationScale(value: number): void;
+  setLocomotion(value: LocomotionSettings): boolean;
+  setLocomotionTest(value: Partial<PhoneCameraState['locomotionTest']>): void;
+  testPose(deltaSeconds: number): { objectId: string; joints: Record<string, Vec3>; hipsOffset: Vec3 } | undefined;
+  locomotionStatus(): { mode: LocomotionMode; speed: number } | undefined;
   setLens(value: CameraLens): boolean;
   reviewing(): { targetId: string; mode: 'camera' | 'pov'; eyeOffset?: Vec3 } | undefined;
   review(action: 'review-play' | 'review-pause' | 'review-seek' | 'review-keep' | 'review-retake', takeId: string, time?: number): boolean;
@@ -47,6 +53,11 @@ export interface PhoneCameraController {
 }
 const controllers = new Set<PhoneCameraController>();
 const editorHidden = () => typeof document !== 'undefined' && document.hidden;
+function parentOrientation(joints: Record<string, Vec3>) {
+  const parent = new Quaternion();
+  for (const id of ['hips', 'spine', 'chest', 'neck']) parent.multiply(toQuaternion(joints[id]));
+  return parent;
+}
 let povAnchor: ((objectId: string) => Promise<PovAnchor>) | undefined;
 export function registerPhonePovAnchor(handler: NonNullable<typeof povAnchor>) {
   povAnchor = handler;
@@ -54,7 +65,8 @@ export function registerPhonePovAnchor(handler: NonNullable<typeof povAnchor>) {
 }
 export function createPhoneCamera(id: string = uid()): PhoneCameraController {
   let state: PhoneCameraState = { mode: 'camera', targetId: CAMERA_ID, pairing: null, connected: false, tracking: 'waiting', aligned: false, recording: false, paused: false, translationScale: 5, elapsed: 0, message: '', preview: initialPreviewState, recordingOptions: defaultCameraRecording,
-    lens: { ...defaultCameraLens }, lensAvailable: false, cameraName: 'Camera', lastTake: null, reviewPlaying: false, reviewTime: 0 };
+    lens: { ...defaultCameraLens }, lensAvailable: false, cameraName: 'Camera', lastTake: null, reviewPlaying: false, reviewTime: 0,
+    locomotion: structuredClone(defaultLocomotionSettings), locomotionTest: { enabled: false, speed: 1.1, direction: 1, mode: 'auto' } };
   const listeners = new Set<() => void>();
   let events: EventSource | undefined, watch: ReturnType<typeof setInterval> | undefined;
   let latest: PhonePose | undefined, receivedAt = 0, revision = 0, alignmentRevision = 0;
@@ -63,6 +75,8 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
   let povJoints: Record<string, Vec3> = {}, povScale: Vec3 = [1, 1, 1];
   let povModelScale: Vec3 = [1, 1, 1];
   let walk: ReturnType<typeof createPovWalk> | undefined;
+  let testWalk: ReturnType<typeof createPovWalk> | undefined, testProject: string | undefined;
+  let povHipsOffset: Vec3 = [0, 0, 0], testHipsOffset: Vec3 = [0, 0, 0];
   let take: { project: Project; objectId: string; start: number; limit: number; samples: MotionSample[]; povSamples: PovSample[]; pausedSeconds: number; pauseAt?: number; options: CameraRecording; lens: CameraLens; translationScale: number; eyeOffset?: Vec3 } | undefined;
   let review: { clip: AnimationClip; projectId: string; previousLoop: boolean; observed?: AnimationClip; eyeOffset?: Vec3 } | undefined;
   const preview = typeof document === 'undefined' ? undefined : new PhonePreview(value => update({ preview: value }));
@@ -106,7 +120,7 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
   }
   function otherTargetOwner(targetId: string) {
     return [...controllers].find(phone => phone !== controller &&
-      (phone.get().aligned && phone.get().targetId === targetId || phone.reviewing()?.targetId === targetId));
+      ((phone.get().aligned || phone.get().locomotionTest.enabled) && phone.get().targetId === targetId || phone.reviewing()?.targetId === targetId));
   }
   function targetUnavailable(targetId: string) {
     if (!otherTargetOwner(targetId)) return false;
@@ -148,7 +162,9 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
   function rebase(translationScale: number) {
     if (!latest || !live) return;
     if (livePov && anchor) {
+      const parent = parentOrientation(livePov.joints ?? povJoints);
       anchor = { ...anchor, position: livePov.position, rotation: fromQuaternion(new Quaternion(...livePov.quaternion)), headRotation: livePov.headRotation,
+        parentRotation: fromQuaternion(parent),
         bodyHeadingOffset: livePov.bodyHeadingOffset, viewHeading: livePov.viewHeading, phoneAngles: livePov.phoneAngles };
       mapPov = alignPhonePov(latest, anchor, translationScale);
       walk?.rebase({ ...livePov, time: latest.time });
@@ -156,7 +172,18 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
   }
   function applyPovPose(pose: PhonePose) {
     const mapped = mapPov?.(pose);
-    livePov = mapped ? { ...mapped, joints: walk?.update(mapped, mapped.travelDirection) ?? povJoints } : undefined;
+    livePov = mapped ? { ...mapped, joints: walk?.update(mapped, mapped.travelDirection) ?? povJoints, hipsOffset: walk?.hipsOffset() } : undefined;
+    if (livePov?.joints) {
+      const relativeOffset = livePov.hipsOffset ?? [0, 0, 0];
+      livePov.hipsOffset = relativeOffset.map((value, axis) => value + povHipsOffset[axis]) as Vec3;
+      // Compensate the authored torso/neck motion so the gaze remains independent.
+      const parent = parentOrientation(livePov.joints);
+      const head = new Quaternion(...livePov.quaternion).multiply(parent).invert().multiply(new Quaternion(...livePov.view.quaternion))
+        .multiply(new Quaternion(0, 1, 0, 0)).normalize();
+      livePov.headQuaternion = head.toArray(); livePov.headRotation = fromQuaternion(head);
+      const offset = new Vector3(...relativeOffset).multiply(new Vector3(...povScale)).applyQuaternion(new Quaternion(...livePov.quaternion));
+      livePov.view = { ...livePov.view, position: new Vector3(...livePov.view.position).add(offset).toArray() };
+    }
     live = livePov?.view;
   }
   function receive(event: PhoneEvent) {
@@ -229,7 +256,7 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
     pose: () => live,
     pov: () => livePov && state.targetId ? { ...livePov, objectId: state.targetId, joints: livePov.joints ?? povJoints, scale: povScale } : undefined,
     setMode(mode: PhoneCameraState['mode'], targetId: string | null = null) {
-      if (state.aligned || take || !['camera', 'pov', 'secondary'].includes(mode)) return false;
+      if (state.aligned || state.locomotionTest.enabled || take || !['camera', 'pov', 'secondary'].includes(mode)) return false;
       if (mode === 'secondary' && targetId === CAMERA_ID) return false;
       if (mode === 'pov' && targetId && !studio.get().project.objects.some(object => object.id === targetId && object.kind === 'humanoid' && !object.hidden)) return false;
       if (mode !== 'pov' && targetId && targetId !== CAMERA_ID && !isSceneCamera(studio.get().project, targetId)) return false;
@@ -246,6 +273,39 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
       update({ recordingOptions: parsed.data });
       return true;
     },
+    setLocomotion(value) {
+      const parsed = locomotionSettingsSchema.safeParse(value);
+      if (!parsed.success || take) return false;
+      walk?.configure(parsed.data); testWalk?.configure(parsed.data);
+      update({ locomotion: parsed.data }); return true;
+    },
+    setLocomotionTest(value) {
+      const next = { ...state.locomotionTest, ...value };
+      if (Object.entries(next).every(([key, value]) => value === state.locomotionTest[key as keyof typeof next])) return;
+      if (!Number.isFinite(next.speed) || next.speed < 0 || next.speed > 8 || (next.mode !== 'auto' && !locomotionModes.includes(next.mode)) || ![1, -1].includes(next.direction)) return;
+      if (next.enabled && (state.aligned || take || review || state.mode !== 'pov' || !state.targetId || studio.get().exporting || studio.get().preview || studio.get().playing)) return;
+      if (next.enabled && !state.locomotionTest.enabled) {
+        const s = studio.get(), object = s.project.objects.find(object => object.id === state.targetId && object.kind === 'humanoid' && !object.hidden);
+        if (!object || targetUnavailable(object.id)) return;
+        const scale = sample(s.project, 'model', 'scale', s.time, object.id).map((value, axis) => value * object.dimensions[axis] / HUMANOID_DIMENSIONS[axis]) as Vec3;
+        testWalk = createPovWalk(Object.fromEntries(BONES.map(bone => [bone.id, sample(s.project, bone.id, 'rotation', s.time, object.id)])), scale, state.locomotion);
+        testHipsOffset = sample(s.project, 'hips', 'position', s.time, object.id);
+        testProject = s.project.id;
+      }
+      if (!next.enabled) { testWalk = undefined; testProject = undefined; }
+      update({ locomotionTest: next });
+    },
+    testPose(deltaSeconds) {
+      if (!testWalk || !state.locomotionTest.enabled || !state.targetId) return undefined;
+      const s = studio.get();
+      if (testProject !== s.project.id || s.playing || s.exporting || s.preview || !s.project.objects.some(object => object.id === state.targetId && !object.hidden)) {
+        controller.setLocomotionTest({ enabled: false }); return undefined;
+      }
+      const test = state.locomotionTest;
+      return { objectId: state.targetId, joints: testWalk.advance(deltaSeconds, test.speed * state.translationScale, test.direction, test.mode),
+        hipsOffset: testWalk.hipsOffset().map((value, axis) => value + testHipsOffset[axis]) as Vec3 };
+    },
+    locomotionStatus: () => (testWalk ?? walk)?.status(),
     positionDiagnostics: () => {
       const fresh = latest && performance.now() - receivedAt <= 500;
       return { received: fresh ? [...latest!.position] : null, mapped: fresh && live ? [...(livePov?.position ?? live.position)] : null };
@@ -331,6 +391,7 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
       } catch (error) { if (current === revision) update({ message: (error as Error).message }); }
     },
     async align() {
+      controller.setLocomotionTest({ enabled: false });
       if (editorHidden() || studio.get().exporting || studio.get().preview || take || !latest || latest.tracking !== 'normal' || performance.now() - receivedAt > 500) return;
       const current = revision, alignment = ++alignmentRevision, projectId = studio.get().project.id;
       const mode = state.mode, targetId = state.targetId;
@@ -359,9 +420,10 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
         if (!preparedAnchor || !s.project.objects.some(object => object.id === targetId && object.kind === 'humanoid' && !object.hidden)) return;
         anchor = preparedAnchor;
         povJoints = Object.fromEntries(BONES.map(bone => [bone.id, sample(s.project, bone.id, 'rotation', s.time, targetId!)]));
+        povHipsOffset = sample(s.project, 'hips', 'position', s.time, targetId!);
         povScale = anchor.scale ?? [1, 1, 1];
         povModelScale = sample(s.project, 'model', 'scale', s.time, targetId!);
-        walk = createPovWalk(povJoints, povScale);
+        walk = createPovWalk(povJoints, povScale, state.locomotion);
         mapPose = undefined;
         mapPov = alignPhonePov(latest, anchor, state.translationScale);
         applyPovPose(latest);
@@ -390,11 +452,12 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
       if (end - start < 1 / 30) { update({ message: 'Move the playhead earlier to leave room for a take.' }); return; }
       closeReview();
       take = { project: s.project, objectId, start, limit: end - start, samples: [live], povSamples: livePov ? [livePov] : [], pausedSeconds: 0, options: { ...state.recordingOptions }, lens: { ...state.lens }, translationScale: state.translationScale,
-        ...(anchor && state.mode === 'pov' ? { eyeOffset: [...anchor.eyeOffset ?? [0, 1.72, .08]] as Vec3 } : {}) };
+        ...(anchor && state.mode === 'pov' ? { eyeOffset: (anchor.eyeOffset ?? [0, 1.72, .08]).map((value, axis) => value - povHipsOffset[axis]) as Vec3 } : {}) };
       update({ recording: true, elapsed: 0, message: state.mode === 'pov' ? 'Recording your character performance…' : 'Recording your camera movement…' }); sendState();
     },
     stop: () => stopTake(take ? undefined : 'Phone control released. Saved motion is unchanged.'),
     disconnect() {
+      controller.setLocomotionTest({ enabled: false });
       preview?.disconnect();
       revision++; events?.close(); events = undefined; clearInterval(watch); watch = undefined;
       const id = state.pairing?.id;

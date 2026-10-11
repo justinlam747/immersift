@@ -42,7 +42,22 @@ Desktop camera gestures save editable keys at the playhead where the gesture beg
 
 Changing the connection mode or target is locked while the connection is aligned or recording. Choose **Return to editing** first. Limited tracking, stale poses, backgrounding, or disconnecting stops control and saves the usable portion of a recording. Calibrate again after tracking returns; do not treat relocalization as uninterrupted movement.
 
-POV and camera mode share the same pose transport and preview choices. In POV, ARKit's horizontal movement supplies travel distance and a regular walk cycle; orientation steers travel, gaze and smooth body heading. Camera mode continues to map physical translation directly. No LiDAR depth stream is needed for this boundary. Film cameras can be monitored beside POV in the split view, while the POV phone continues showing the character's eyes. Hand capture, measured gait and measured foot placement, and collisions remain separate follow-on systems.
+POV and camera mode share the same pose transport and preview choices. In POV, ARKit's horizontal movement supplies travel distance; orientation steers travel, gaze and smooth body heading. Effective movement speed selects authored Quaternius idle, walk, jog, or sprint clips. Pelvis weight transfer and bounce use a separate additive hips position track, keeping the travel root at its calibrated floor height. The complete avatar and eye view are smoothed at display rate. Camera mode continues to map physical translation directly. Film cameras can be monitored beside POV in the split view. Hand capture, measured foot placement, and collisions remain separate follow-on systems.
+
+On desktop, open **Phone mapping**, choose **POV** and a character, then expand
+**Test on desktop** under Walking. Start the walking test to preview in place
+without connecting a phone. Adjust test speed or force idle, walk, jog, or run;
+choose backward to reverse playback. Orbit around the character to inspect it.
+Stop the test to restore the scene pose. Previewing does not change keyframes.
+
+**Animation speed ranges** controls the idle-to-walk, walk-to-jog and jog-to-run
+thresholds, step length, and each clip's playback multiplier. Thresholds use
+movement speed after the Movement multiplier, normalized by character height.
+Keep thresholds in increasing order. Settings apply to both desktop tests and
+live AR movement, and remain fixed during recording. Settings currently last
+for the mapping's session; recorded takes retain their baked animation.
+The Standard pack has no dedicated backward walk, so backward steps reverse
+the forward cycle. An authored backward clip can replace this approximation later.
 
 The viewfinder shows a centered video-off icon and **Camera is disconnected** until the first decoded frame arrives, and again if frames stop arriving for more than 1.5 seconds (checked once per second). Pairing and motion tracking alone do not establish that video is arriving. Keep the editor visible, set the starting pose, and use **Retry preview** in the editor if the placeholder remains. JPEG stays hidden until a frame decodes, so no broken-image alt text appears.
 
