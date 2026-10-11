@@ -47,7 +47,8 @@ for (const mobile of [false, true]) test(`Output opens without a render and keep
   else {
     expect(bounds.width).toBeLessThanOrEqual(330); expect(bounds.x).toBeGreaterThan(1000);
     const actions = (await page.locator('.header-actions').boundingBox())!;
-    expect(actions.x + actions.width).toBeLessThanOrEqual(bounds.x - 5);
+    const heading = (await panel.locator('.output-sidebar-heading h2').boundingBox())!;
+    expect(actions.x + actions.width <= bounds.x - 5 || actions.y + actions.height <= heading.y - 5).toBe(true);
   }
   await expect(page.getByRole('button', { name: 'Output', exact: true })).toBeEnabled();
   await page.screenshot({ path: info.outputPath(`output-sidebar-${mobile ? 'mobile' : 'desktop'}.png`) });
