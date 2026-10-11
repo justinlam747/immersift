@@ -1,4 +1,27 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 64" fill="none">
+  <style>
+    .moving-block { transform-box: fill-box; transform-origin: center; }
+    @media (prefers-reduced-motion: no-preference) {
+      .orange-block { animation: orange-weave 2.7s ease-in-out infinite; }
+      .green-block { animation: green-weave 2.7s ease-in-out infinite; }
+      .dark-block { animation: dark-weave 2.7s ease-in-out infinite; }
+      @keyframes orange-weave {
+        0%, 100% { transform: translate(0, 0) scale(.9); }
+        33.333% { transform: translate(16px, 24px) scale(1); }
+        66.667% { transform: translate(-16px, 24px) scale(1); }
+      }
+      @keyframes green-weave {
+        0%, 100% { transform: translate(0, 0) scale(1); }
+        33.333% { transform: translate(16px, -24px) scale(.9); }
+        66.667% { transform: translate(32px, 0) scale(1); }
+      }
+      @keyframes dark-weave {
+        0%, 100% { transform: translate(0, 0) scale(1); }
+        33.333% { transform: translate(-32px, 0) scale(1); }
+        66.667% { transform: translate(-16px, -24px) scale(.9); }
+      }
+    }
+  </style>
   <defs>
     <linearGradient id="top" x2="1" y2="1"><stop stop-color="oklch(72% .12 44)"/><stop offset="1" stop-color="oklch(65% .14 44)"/></linearGradient>
     <linearGradient id="left" x2="0" y2="1"><stop stop-color="oklch(60% .15 44)"/><stop offset="1" stop-color="oklch(53% .145 44)"/></linearGradient>
@@ -25,7 +48,7 @@
       <path d="M0 8 14 0 14 16 0 24Z" fill="url(#dark-right)"/>
     </g>
   </defs>
-  <use href="#block" x="36" y="10"/>
-  <use href="#green-block" x="20" y="34"/>
-  <use href="#dark-block" x="52" y="34"/>
+  <use class="moving-block orange-block" href="#block" x="36" y="10"/>
+  <use class="moving-block green-block" href="#green-block" x="20" y="34"/>
+  <use class="moving-block dark-block" href="#dark-block" x="52" y="34"/>
 </svg>
