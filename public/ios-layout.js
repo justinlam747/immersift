@@ -39,7 +39,7 @@ function openPairing(manual) {
   $('#manual-fields').hidden = !manual;
   $('#address').required = $('#code').required = manual;
   $('#address').disabled = $('#code').disabled = !manual;
-  $('#dialog-title').textContent = manual ? 'Enter pairing code' : 'Scan desktop code';
+  $('#dialog-title').textContent = manual ? 'Enter code' : 'Scan code';
   $('#manual').hidden = manual;
   if (!$('#pair-dialog').open) $('#pair-dialog').showModal();
 }

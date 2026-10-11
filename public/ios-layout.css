@@ -117,16 +117,15 @@ dt { color:var(--muted); }dd { margin:0; font-weight:600; font-variant-numeric:t
 #save-status { font-size:8px; min-height:12px; text-align:center; }
 .prototype-note { max-width:932px; margin:0 auto 30px; display:flex; align-items:flex-start; gap:24px; color:var(--muted); padding:0 6px; font-size:10px; line-height:1.6; }
 .prototype-note>span { display:flex; align-items:center; gap:6px; white-space:nowrap; }.prototype-note p { margin:0; max-width:590px; }
-dialog { color:var(--ink); background:var(--panel); border:1px solid var(--line); border-radius:22px; width:340px; max-width:calc(100% - 32px); padding:26px; }
+dialog { color:var(--ink); background:var(--panel); border:1px solid var(--line); border-radius:22px; width:300px; max-width:calc(100% - 32px); padding:20px; }
 dialog::backdrop { background:oklch(.2 .01 70 / .35); }
 .dialog-close { position:absolute; right:12px; top:12px; font-size:20px; }
-h2 { font-size:23px; letter-spacing:-.8px; margin:10px 0 16px; }
+h2 { font-size:20px; letter-spacing:-.6px; margin:2px 32px 16px 0; }
 #scanner { padding:14px; background:var(--soft); border-radius:14px; text-align:center; }
-.scan-corners { width:98px; height:98px; margin:0 auto 10px; border:2px solid var(--accent); border-radius:14px; display:grid; place-items:center; }
+.scan-corners { width:98px; height:98px; margin:0 auto 8px; border:2px solid var(--accent); border-radius:14px; display:grid; place-items:center; }
 .scan-corners .icon { width:55px; height:55px; color:var(--accent); }
-#scanner p { font-size:10px; }.simulation-label { font-size:8px; color:var(--muted); }
+#scanner p { font-size:10px; margin:8px 0 0; }
 #manual-fields label { display:block; font-size:11px; margin:12px 0; }
 #manual-fields input { width:100%; margin-top:6px; border:1px solid var(--line); padding:10px; border-radius:9px; background:var(--panel); }
-.dialog-hint { font-size:10px; line-height:1.6; color:var(--muted); }
 @media(max-width:960px) { .device-toolbar,.prototype-note { margin-left:28px; margin-right:28px; }.phone { margin-left:0; }.page-header { padding-top:24px; } }
 @media(max-width:620px) { .prototype-tag,.flow small,.page-header p { display:none; }.flow { margin:28px auto; }.flow button { font-size:10px; gap:7px; }.flow-line { margin:0 10px; }.prototype-note { flex-direction:column; gap:6px; }.device-toolbar>span { max-width:180px; }.device-toolbar label { font-size:0; } }
