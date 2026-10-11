@@ -7,6 +7,7 @@ import request from 'supertest';
 import { connect } from 'node:net';
 import { PhoneRelay } from '../server/phoneRelay';
 import { AppError } from '../server/storage';
+import { defaultCameraLens } from '../src/core/cameraOptics';
 
 const relays: PhoneRelay[] = [];
 vi.mock('node:os', async importOriginal => {
@@ -76,6 +77,11 @@ describe('phone relay', () => {
     const paused = once(phone, 'message');
     await request(app).post(`/api/phone/${pairing.id}/state`).send({ aligned: true, recording: true, paused: true, translationScale: 5.5 }).expect(204);
     expect(JSON.parse((await paused)[0].toString())).toEqual({ type: 'state', aligned: true, recording: true, paused: true, translationScale: 5.5 });
+    const review = once(phone, 'message');
+    const completed = { aligned: false, recording: false, elapsed: .2, lens: defaultCameraLens, lensAvailable: true, cameraName: 'Camera',
+      lastTake: { id: 'saved-clip', duration: .2, lens: defaultCameraLens, mode: 'camera', name: 'Phone camera take', translationScale: .5 }, reviewPlaying: false, reviewTime: 0 };
+    await request(app).post(`/api/phone/${pairing.id}/state`).send(completed).expect(204);
+    expect(JSON.parse((await review)[0].toString())).toEqual({ type: 'state', ...completed });
     await request(app).post(`/api/phone/${pairing.id}/state`).send({ aligned: true, recording: false, paused: 'yes' }).expect(400);
     await request(app).post(`/api/phone/${pairing.id}/state`).send({ aligned: true, recording: false, translationScale: 11 }).expect(400);
     const closed = once(phone, 'close');

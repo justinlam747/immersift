@@ -2,7 +2,7 @@ import { Quaternion, Vector3 } from 'three';
 import { z } from 'zod';
 import { CAMERA_ID, fromQuaternion, toQuaternion, uid, unwrapRotation, type AnimationAsset, type ShotCamera, type Vec3 } from './project';
 import { validateAnimation } from './clips';
-import type { PhonePose } from './phoneProtocol';
+import { translationScaleSchema, type PhonePose } from './phoneProtocol';
 
 export interface MotionSample { time: number; position: Vec3; quaternion: [number, number, number, number] }
 export function interpolateMotionSample(a: MotionSample, b: MotionSample, time: number): MotionSample {
@@ -12,7 +12,7 @@ export function interpolateMotionSample(a: MotionSample, b: MotionSample, time: 
 }
 export function alignPhone(origin: PhonePose, camera: ShotCamera, translationScale = 1) {
   // Scale only displacement from the origin, never absolute position or rotation.
-  if (!Number.isFinite(translationScale) || translationScale < 1 || translationScale > 10) throw new Error('Movement sensitivity must be between 1× and 10×.');
+  if (!translationScaleSchema.safeParse(translationScale).success) throw new Error('Movement sensitivity must be between 0.5× and 10×.');
   const rotation = toQuaternion(camera.rotation).multiply(new Quaternion(...origin.quaternion).normalize().invert());
   return (pose: PhonePose): MotionSample => ({ time: pose.time,
     position: new Vector3(...pose.position).sub(new Vector3(...origin.position)).multiplyScalar(translationScale).applyQuaternion(rotation).add(new Vector3(...camera.position)).toArray() as Vec3,

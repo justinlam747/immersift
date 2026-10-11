@@ -13,7 +13,7 @@ struct CompositionCameraApp: App {
             CameraScreen(controller: controller)
                 .preferredColorScheme(.light)
                 .onChange(of: phase) { _, value in
-                    if value == .background { controller.disconnect(message: "Connection paused. Reconnect when ready.") }
+                    if value == .background { controller.disconnect(message: "Connection paused. Pair again when ready.") }
                 }
         }
     }
@@ -25,169 +25,453 @@ private struct CameraScreen: View {
     @State private var code = ""
     @Environment(\.scenePhase) private var phase
     @State private var scanning = false
+    @State private var scanRequestPending = false
+    @State private var scanRequestID = 0
+    @State private var pendingScanStart = false
     @State private var scanMessage = ""
     @State private var pendingPairing: CameraPairingCode?
     @State private var manualPairing = false
+    @State private var pendingManualConnection = false
+    @State private var gridVisible = true
+    @FocusState private var manualField: ManualField?
+    private enum ManualField: Hashable { case address, code }
 
     var body: some View {
-        VStack(spacing: 12) {
-            HStack(spacing: 9) {
-                Text("immersift").font(.system(size: 20, weight: .semibold))
-                Spacer()
-                HStack(spacing: 6) {
-                    Circle().fill(controller.recording && !controller.paused ? CameraPalette.red : controller.aligned && !controller.paused ? CameraPalette.green : CameraPalette.muted).frame(width: 6, height: 6)
-                    Text(status).font(.caption)
-                }.padding(.horizontal, 12).padding(.vertical, 8).background(CameraPalette.panel, in: Capsule())
-                Menu {
-                    Toggle("Debug information", isOn: Binding(get: { controller.debugEnabled }, set: controller.setDebugEnabled))
-                    if controller.active {
-                        Button("Return to editing", systemImage: "cursorarrow") { controller.control("stop") }
-                        Button("Disconnect", systemImage: "wifi.slash", role: .destructive) { controller.disconnect() }
-                    }
-                } label: {
-                    Image(systemName: "ellipsis").frame(width: 44, height: 36).background(CameraPalette.panel, in: RoundedRectangle(cornerRadius: 12))
-                }.accessibilityLabel("Camera options")
-            }
-            HStack(spacing: 16) {
-                ZStack {
-                    CameraPalette.raised
-                    if controller.receiverVisible {
-                        ReceiverView(webView: controller.webView)
+        GeometryReader { geometry in
+            if controller.connectionReady {
+                HStack(spacing: 0) {
+                    CameraMonitor(controller: controller, gridVisible: gridVisible, safeArea: geometry.safeAreaInsets)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    if let take = controller.completedTake {
+                        ReviewSidebar(controller: controller, take: take)
+                            .padding(.trailing, geometry.safeAreaInsets.trailing)
+                            .frame(width: 280 + geometry.safeAreaInsets.trailing)
                     } else {
-                        VStack(spacing: 12) {
-                            Image(systemName: "video.slash").font(.system(size: 32, weight: .light)).foregroundStyle(CameraPalette.muted).accessibilityHidden(true)
-                            Text("Camera is disconnected").font(.headline)
-                        }.padding().multilineTextAlignment(.center)
+                        CameraSidebar(controller: controller, gridVisible: $gridVisible)
+                            .padding(.trailing, geometry.safeAreaInsets.trailing)
+                            .frame(width: 280 + geometry.safeAreaInsets.trailing)
                     }
-                    if controller.paused {
-                        Label("Paused", systemImage: "pause.fill").font(.caption.weight(.semibold))
-                            .padding(12).background(CameraPalette.panel.opacity(0.94), in: Capsule()).allowsHitTesting(false)
-                    }
-                }.aspectRatio(16 / 9, contentMode: .fit)
-                    .clipShape(RoundedRectangle(cornerRadius: 22))
-                    .overlay(RoundedRectangle(cornerRadius: 22).stroke(CameraPalette.line, lineWidth: 1))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text(controller.active ? controller.povMode ? "Perform your character" : "Frame your shot" : "Connect your camera").font(.headline)
-                        if !controller.active {
-                            Button(action: scanPairingCode) { Label("Scan pairing code", systemImage: "qrcode.viewfinder") }.buttonStyle(CameraButtonStyle())
-                            Text("Open Phone mapping → Pair iPhone on your computer, then scan its QR code.").font(.caption).foregroundStyle(CameraPalette.muted)
-                            if !scanMessage.isEmpty { Text(scanMessage).font(.caption).foregroundStyle(CameraPalette.red) }
-                            DisclosureGroup("Enter manually", isExpanded: $manualPairing) {
-                                VStack(spacing: 12) {
-                                    TextField("Computer address:port", text: $address)
-                                        .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                                    TextField("8-digit pairing code", text: $code).keyboardType(.numberPad)
-                                    Button("Connect") { controller.connect(address: address, code: code) }.buttonStyle(CameraButtonStyle())
-                                }.padding(.top, 12)
-                            }.font(.subheadline)
-                        } else {
-                            Button("Set starting pose") { controller.control("align") }
-                                .disabled(!controller.trackingReady || controller.recording).buttonStyle(CameraButtonStyle())
-                            VStack(alignment: .leading, spacing: 4) {
-                                HStack {
-                                    Text("Movement").font(.subheadline)
-                                    Spacer()
-                                    Text(String(format: "%g×", controller.translationScale)).font(.subheadline.weight(.semibold)).monospacedDigit()
-                                }
-                                Slider(value: Binding(get: { controller.translationScale }, set: controller.setTranslationScale), in: 1...10, step: 0.5)
-                                    .disabled(controller.recording).accessibilityLabel("Movement sensitivity")
-                                Text(controller.recording ? "Finish the take to change sensitivity." : "10 cm on your phone = \(String(format: "%g", 10 * controller.translationScale)) cm in the scene.")
-                                    .font(.caption2).foregroundStyle(CameraPalette.muted)
-                            }
-                            Button { controller.control(controller.recording ? "stop" : "record") } label: {
-                                Label(controller.recording ? "Stop & save" : "Record", systemImage: controller.recording ? "stop.fill" : "record.circle")
-                            }.disabled(!controller.aligned || controller.paused && !controller.recording).buttonStyle(CameraButtonStyle(record: true))
-                            Button { controller.control(controller.paused ? "resume" : "pause") } label: {
-                                Label(controller.paused ? "Resume" : "Pause", systemImage: controller.paused ? "play.fill" : "pause.fill")
-                            }.disabled(!controller.aligned).buttonStyle(CameraButtonStyle())
-                        }
-                        Text(controller.message).font(.caption).foregroundStyle(CameraPalette.muted)
-                        if controller.debugEnabled {
-                            Divider()
-                            Text("DEBUG").font(.caption2.weight(.semibold)).tracking(2)
-                            Text(controller.tracking).font(.caption)
-                            Text(controller.positionReadout).font(.system(.caption2, design: .monospaced))
-                        }
-                    }.padding(16).textFieldStyle(.roundedBorder)
-                }.frame(width: 248).background(CameraPalette.panel, in: RoundedRectangle(cornerRadius: 22))
-                    .overlay(RoundedRectangle(cornerRadius: 22).stroke(CameraPalette.line, lineWidth: 1))
+                }
+            } else {
+                pairingScreen
             }
-        }.padding(16).foregroundStyle(CameraPalette.text).tint(CameraPalette.text).background(CameraPalette.background)
-            .sheet(isPresented: $scanning, onDismiss: connectScannedPairing) {
-                VStack(spacing: 12) {
-                    HStack {
-                        Text("Scan pairing code").font(.headline)
-                        Spacer()
-                        Button("Cancel") { pendingPairing = nil; scanning = false }
-                    }
-                    PairingScanner(onScan: { pairing in pendingPairing = pairing; scanning = false }, onError: { scanMessage = $0 })
-                        .clipShape(RoundedRectangle(cornerRadius: 18))
-                    Text(scanMessage.isEmpty ? "Point your camera at the QR code in immersift." : scanMessage)
-                        .font(.caption).foregroundStyle(CameraPalette.muted)
-                }.padding(16).background(CameraPalette.background).tint(CameraPalette.text)
+        }
+        .ignoresSafeArea(.container)
+        .foregroundStyle(CameraPalette.text)
+        .font(CameraFont.body(12))
+        .tint(CameraPalette.accent)
+        .background(CameraPalette.background)
+        .sheet(isPresented: $manualPairing, onDismiss: connectManualPairing) { manualSheet }
+        .onChange(of: phase) { _, value in
+            if value == .background {
+                scanRequestID += 1; scanRequestPending = false
+                pendingScanStart = false
+                pendingPairing = nil; pendingManualConnection = false; scanning = false
+            } else if value == .active {
+                startAuthorizedScanner()
             }
-            .onChange(of: phase) { _, value in
-                if value == .background { pendingPairing = nil; scanning = false }
-            }
+        }
     }
 
-    private func scanPairingCode() {
-        guard DataScannerViewController.isSupported else {
-            scanMessage = "QR scanning isn't supported on this iPhone. Use Enter manually."; manualPairing = true; return
+    private var pairingScreen: some View {
+        HStack(spacing: 0) {
+            ZStack {
+                CameraPalette.preview
+                if scanning {
+                    PairingScanner(onScan: { pairing in
+                        pendingPairing = pairing
+                        scanning = false
+                    }, onError: { scanMessage = $0 }, onStopped: connectScannedPairing)
+                } else {
+                    Image(systemName: "camera.viewfinder")
+                        .font(.system(size: 64, weight: .ultraLight))
+                        .foregroundStyle(CameraPalette.muted)
+                        .accessibilityHidden(true)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            VStack(spacing: 28) {
+                Text("immersift").font(CameraFont.body(28, weight: .bold)).foregroundStyle(CameraPalette.accent)
+                VStack(spacing: 6) {
+                    Button(action: scanPairingCode) {
+                        Label(scanning ? "Scanning…" : controller.connecting ? "Connecting…" : "Scan code", systemImage: "qrcode.viewfinder")
+                    }
+                    .buttonStyle(CameraButtonStyle(primary: true))
+                    .disabled(scanning || scanRequestPending || controller.connecting)
+                    Button("Enter manually") {
+                        scanRequestID += 1; scanRequestPending = false
+                        pendingScanStart = false
+                        pendingPairing = nil; scanning = false; manualPairing = true
+                    }
+                    .buttonStyle(CameraTextButtonStyle())
+                    .disabled(controller.connecting)
+                    if scanning {
+                        Button("Cancel scan") { pendingPairing = nil; scanning = false }
+                            .buttonStyle(CameraTextButtonStyle())
+                    }
+                }.frame(maxWidth: 200)
+                if !scanMessage.isEmpty {
+                    Text(scanMessage).font(CameraFont.body(11)).foregroundStyle(CameraPalette.muted).multilineTextAlignment(.center)
+                } else if controller.connecting || controller.message != "Open Phone camera in the desktop editor and choose Pair iPhone." {
+                    Text(controller.message).font(CameraFont.body(11)).foregroundStyle(CameraPalette.muted).multilineTextAlignment(.center)
+                }
+            }
+            .padding(32)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(CameraPalette.panel)
         }
+    }
+
+    private var manualSheet: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack {
+                    Text("Enter code").font(CameraFont.body(20, weight: .semibold))
+                    Spacer()
+                    Button { pendingManualConnection = false; manualPairing = false } label: {
+                        Image(systemName: "xmark").frame(width: 32, height: 32)
+                    }.accessibilityLabel("Close pairing")
+                }
+                TextField("Computer address:port", text: $address)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                    .focused($manualField, equals: .address)
+                    .accessibilityLabel("Computer address")
+                TextField("8-digit pairing code", text: $code).keyboardType(.numberPad)
+                    .focused($manualField, equals: .code)
+                    .accessibilityLabel("Pairing code")
+                Button("Connect") { pendingManualConnection = true; manualPairing = false }
+                    .buttonStyle(CameraButtonStyle(primary: true))
+                    .disabled(address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || code.utf8.count != 8 || !code.utf8.allSatisfy { (48...57).contains($0) })
+            }.padding(24)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { manualField = nil } } }
+        .font(CameraFont.body(12)).textFieldStyle(.roundedBorder)
+        .foregroundStyle(CameraPalette.text).tint(CameraPalette.accent).background(CameraPalette.background)
+        .presentationDetents([.height(290), .large])
+    }
+
+
+    private func scanPairingCode() {
+        guard !controller.connecting, phase == .active else { return }
+        guard DataScannerViewController.isSupported else {
+            scanMessage = "Scanning is unavailable on this iPhone. Enter the code manually."
+            manualPairing = true; return
+        }
+        scanRequestID += 1
+        let requestID = scanRequestID
+        scanRequestPending = true
         AVCaptureDevice.requestAccess(for: .video) { granted in
             DispatchQueue.main.async {
-                guard phase == .active else { return }
-                guard granted, DataScannerViewController.isAvailable else {
-                    scanMessage = "Allow camera access in Settings to scan. You can also enter the code manually."; manualPairing = true; return
+                guard requestID == scanRequestID else { return }
+                scanRequestPending = false
+                guard phase != .background, !controller.connecting, !manualPairing else { return }
+                guard granted else {
+                    scanMessage = "Allow camera access in Settings, or enter the code manually."
+                    manualPairing = true; return
                 }
-                controller.disconnect()
-                pendingPairing = nil; scanMessage = ""; scanning = true
+                pendingScanStart = true
+                startAuthorizedScanner()
             }
         }
+    }
+
+    private func startAuthorizedScanner() {
+        guard pendingScanStart, phase == .active, !controller.connecting, !manualPairing else { return }
+        pendingScanStart = false
+        guard DataScannerViewController.isAvailable else {
+            scanMessage = "The camera is unavailable. Enter the code manually."
+            manualPairing = true; return
+        }
+        pendingPairing = nil; scanMessage = ""; scanning = true
     }
 
     private func connectScannedPairing() {
-        guard let pairing = pendingPairing else { return }
-        pendingPairing = nil
-        guard phase == .active else { return }
-        // The scanner has stopped and its sheet is dismissed before ARKit takes the camera.
-        address = pairing.address; code = pairing.code
-        controller.connect(address: address, code: code)
+        // Dismantling the inline scanner releases the camera before ARKit starts.
+        DispatchQueue.main.async {
+            guard let pairing = pendingPairing, phase == .active else { return }
+            pendingPairing = nil
+            address = pairing.address; code = pairing.code
+            controller.connect(address: address, code: code)
+        }
     }
 
-    private var status: String {
-        if !controller.active { return "Not connected" }
-        if controller.paused { return controller.recording ? "Take paused" : controller.povMode ? "Character paused" : "Camera paused" }
-        if controller.recording { return "Recording" }
-        if controller.aligned { return controller.povMode ? "Character POV" : "Live camera" }
-        return controller.trackingReady ? "Ready" : "Finding the room"
+    private func connectManualPairing() {
+        guard pendingManualConnection, phase == .active else { return }
+        pendingManualConnection = false
+        scanMessage = ""
+        controller.connect(address: address, code: code)
+    }
+}
+
+private struct CameraMonitor: View {
+    @ObservedObject var controller: MotionController
+    let gridVisible: Bool
+    let safeArea: EdgeInsets
+
+    var body: some View {
+        ZStack {
+            CameraPalette.preview
+            if controller.receiverVisible {
+                ReceiverView(webView: controller.webView)
+            } else {
+                ProgressView("Loading preview…").font(CameraFont.body(12)).tint(CameraPalette.muted)
+            }
+            if controller.completedTake != nil {
+                Button {
+                    controller.toggleReviewPlayback()
+                } label: {
+                    Image(systemName: controller.reviewPlaying ? "pause" : "play")
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(CameraOverlayButtonStyle())
+                .accessibilityLabel(controller.reviewPlaying ? "Pause take preview" : "Play take preview")
+                VStack {
+                    Spacer()
+                    HStack(spacing: 10) {
+                        Slider(value: Binding(get: { controller.reviewTime }, set: {
+                            controller.seekReview(to: $0)
+                        }), in: 0...max(controller.completedTake?.duration ?? 0, 0.001))
+                        .accessibilityLabel("Preview playhead")
+                        Text(cameraTimecode(controller.reviewTime)).font(CameraFont.body(10, weight: .semibold)).monospacedDigit()
+                    }
+                    .padding(.horizontal, 16).padding(.bottom, max(12, safeArea.bottom))
+                }.foregroundStyle(.white)
+            } else {
+                if gridVisible { CompositionGrid().allowsHitTesting(false) }
+                VStack {
+                    HStack(spacing: 12) {
+                        Button { controller.disconnect() } label: {
+                            Image(systemName: "chevron.left").frame(width: 32, height: 32)
+                        }
+                        .buttonStyle(CameraOverlayButtonStyle(round: true))
+                        .disabled(controller.recording)
+                        .accessibilityLabel("Back to pairing")
+                        Text(controller.cameraName).lineLimit(1).truncationMode(.tail)
+                        Spacer()
+                        HStack(spacing: 6) {
+                            Circle().fill(controller.recording ? CameraPalette.accent : .white).frame(width: 5, height: 5)
+                            Text(controller.paused ? "PAUSED" : controller.recording ? "REC" : "LIVE")
+                        }
+                    }
+                    .font(CameraFont.body(10, weight: .semibold))
+                    .padding(.leading, max(16, safeArea.leading)).padding(.trailing, 16).padding(.top, max(16, safeArea.top))
+                    Spacer()
+                    HStack {
+                        Text(String(format: "%g mm", controller.focalLength))
+                        Spacer()
+                        Text("16:9 · 30 fps")
+                        Spacer()
+                        Text(cameraTimecode(controller.elapsed)).monospacedDigit()
+                    }
+                    .font(CameraFont.body(10, weight: .semibold))
+                    .padding(.leading, max(16, safeArea.leading)).padding(.trailing, 16).padding(.bottom, max(16, safeArea.bottom))
+                }.foregroundStyle(.white).shadow(color: .black.opacity(0.25), radius: 2, y: 1)
+                if controller.paused {
+                    Text("Take paused").font(CameraFont.body(11)).padding(12)
+                        .background(CameraPalette.panel, in: RoundedRectangle(cornerRadius: 12))
+                        .allowsHitTesting(false)
+                }
+            }
+        }.clipped()
+    }
+}
+
+private struct CameraSidebar: View {
+    @ObservedObject var controller: MotionController
+    @Binding var gridVisible: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(spacing: 10) {
+                    VStack(spacing: 4) {
+                        CameraSlider(title: "Motion speed", value: Binding(get: { controller.translationScale }, set: controller.setTranslationScale), range: 0.5...10, step: 0.5, readout: String(format: "%g×", controller.translationScale))
+                            .disabled(controller.recording)
+                        HStack { Text("0.5×"); Spacer(); Text("10×") }.font(CameraFont.body(10)).foregroundStyle(CameraPalette.muted)
+                    }
+                    CameraSlider(title: "Zoom", value: Binding(get: { controller.focalLength }, set: controller.setFocalLength), range: 24...70, step: 1, readout: String(format: "%g mm", controller.focalLength))
+                        .disabled(!controller.lensAvailable || controller.recording)
+                    CameraSlider(title: "Depth of field", value: Binding(get: { controller.aperture }, set: controller.setAperture), range: 1.4...16, step: 0.1, readout: String(format: "ƒ / %.1f", controller.aperture))
+                        .disabled(!controller.lensAvailable || controller.recording)
+                    Button { controller.control("align") } label: { Label("Set starting pose", systemImage: "viewfinder") }
+                        .buttonStyle(CameraButtonStyle())
+                        .disabled(!controller.trackingReady || controller.recording)
+                    DisclosureGroup("Camera settings") {
+                        VStack(spacing: 16) {
+                            CameraSlider(title: "Exposure", value: Binding(get: { controller.exposure }, set: controller.setExposure), range: -2...2, step: 0.1, readout: String(format: "%+.1f EV", controller.exposure))
+                                .disabled(!controller.lensAvailable || controller.recording)
+                            CameraSlider(title: "Focus distance", value: Binding(get: { controller.focusDistance }, set: controller.setFocusDistance), range: 0.5...10, step: 0.1, readout: String(format: "%.1f m", controller.focusDistance))
+                                .disabled(!controller.lensAvailable || controller.recording)
+                            Toggle("Composition grid", isOn: $gridVisible)
+                            Toggle("Debug information", isOn: Binding(get: { controller.debugEnabled }, set: controller.setDebugEnabled))
+                            if controller.debugEnabled {
+                                Text(controller.tracking).frame(maxWidth: .infinity, alignment: .leading)
+                                Text(controller.positionReadout).monospacedDigit().frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }.padding(.top, 16)
+                    }
+                    .font(CameraFont.body(11)).foregroundStyle(CameraPalette.muted)
+                    .padding(12).overlay(RoundedRectangle(cornerRadius: 12).stroke(CameraPalette.line, lineWidth: 1))
+                }.padding(.horizontal, 20).padding(.vertical, 16)
+            }
+            VStack(spacing: 8) {
+                HStack(spacing: 10) {
+                    Button { controller.control(controller.recording ? "stop" : "record") } label: {
+                        Label(controller.recording ? "Stop" : "Record", systemImage: controller.recording ? "stop.fill" : "record.circle")
+                    }
+                    .buttonStyle(CameraButtonStyle(primary: true))
+                    .disabled(!controller.aligned || controller.paused && !controller.recording)
+                    Button { controller.control(controller.paused ? "resume" : "pause") } label: {
+                        Label(controller.paused ? "Resume" : "Pause", systemImage: controller.paused ? "play" : "pause")
+                    }
+                    .buttonStyle(CameraButtonStyle())
+                    .disabled(!controller.recording)
+                }
+                Text(controller.message).font(CameraFont.body(10)).foregroundStyle(CameraPalette.muted)
+                    .multilineTextAlignment(.center).lineLimit(2).frame(height: 28, alignment: .top)
+            }.padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 12)
+                .overlay(alignment: .top) { CameraPalette.line.frame(height: 1) }
+        }.background(CameraPalette.panel)
+    }
+}
+
+private struct ReviewSidebar: View {
+    @ObservedObject var controller: MotionController
+    let take: CameraTake
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    HStack {
+                        Text("immersift").font(CameraFont.body(16, weight: .bold)).foregroundStyle(CameraPalette.accent)
+                        Spacer()
+                        Label("Take captured", systemImage: "checkmark").font(CameraFont.body(10)).foregroundStyle(CameraPalette.muted)
+                    }
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Review take").font(CameraFont.body(22, weight: .semibold))
+                        Text(take.name ?? (take.mode == "pov" ? "Character POV" : "Scene camera"))
+                            .font(CameraFont.body(11)).foregroundStyle(CameraPalette.muted)
+                        VStack(spacing: 16) {
+                            ReviewStat(title: "Duration", value: String(format: "%.1f s", take.duration))
+                            if let lens = take.lens {
+                                ReviewStat(title: "Lens / aperture", value: String(format: "%g mm / ƒ %.1f", lens.focalLength, lens.aperture))
+                                ReviewStat(title: "Exposure / motion", value: String(format: "%+.1f EV / %g×", lens.exposure, take.translationScale ?? controller.translationScale))
+                            } else if let speed = take.translationScale {
+                                ReviewStat(title: "Motion speed", value: String(format: "%g×", speed))
+                            }
+                        }.padding(.top, 12)
+                    }
+                }.padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 16)
+            }
+            VStack(spacing: 6) {
+                Button { controller.keepTake() } label: { Label("Keep take", systemImage: "checkmark") }
+                    .buttonStyle(CameraButtonStyle(primary: true))
+                Button { controller.retake() } label: { Label("Try another take", systemImage: "arrow.right") }
+                    .buttonStyle(CameraTextButtonStyle())
+                Text(controller.message).font(CameraFont.body(10)).foregroundStyle(CameraPalette.muted)
+                    .multilineTextAlignment(.center).lineLimit(2)
+            }.padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 20)
+        }.background(CameraPalette.panel)
+    }
+}
+
+
+private struct ReviewStat: View {
+    let title: String
+    let value: String
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(title).foregroundStyle(CameraPalette.muted)
+            Spacer(minLength: 0)
+            Text(value).fontWeight(.semibold).monospacedDigit()
+        }.font(CameraFont.body(11))
+    }
+}
+
+private struct CameraSlider: View {
+    let title: String
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    let step: Double
+    let readout: String
+
+    var body: some View {
+        VStack(spacing: 6) {
+            HStack {
+                Text(title).foregroundStyle(CameraPalette.muted)
+                Spacer()
+                Text(readout).fontWeight(.semibold).monospacedDigit()
+            }.font(CameraFont.body(12))
+            Slider(value: $value, in: range, step: step).accessibilityLabel(title).accessibilityValue(readout)
+        }
+    }
+}
+
+private struct CompositionGrid: View {
+    var body: some View {
+        GeometryReader { geometry in
+            Path { path in
+                for fraction in [CGFloat(1) / 3, CGFloat(2) / 3] {
+                    let x = geometry.size.width * fraction, y = geometry.size.height * fraction
+                    path.move(to: CGPoint(x: x, y: 0)); path.addLine(to: CGPoint(x: x, y: geometry.size.height))
+                    path.move(to: CGPoint(x: 0, y: y)); path.addLine(to: CGPoint(x: geometry.size.width, y: y))
+                }
+            }.stroke(.white.opacity(0.22), lineWidth: 1)
+        }.accessibilityHidden(true)
     }
 }
 
 private enum CameraPalette {
     static let background = Color.white
     static let panel = Color.white
-    static let raised = Color.white
+    static let preview = Color(red: 0.95, green: 0.94, blue: 0.92)
     static let line = Color(red: 224 / 255, green: 224 / 255, blue: 219 / 255)
     static let text = Color(red: 51 / 255, green: 45 / 255, blue: 35 / 255)
     static let muted = Color(red: 117 / 255, green: 104 / 255, blue: 84 / 255)
     static let accent = Color(red: 180 / 255, green: 81 / 255, blue: 34 / 255)
-    static let red = accent
-    static let green = accent
+}
+
+private enum CameraFont {
+    static func body(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
+        .custom(weight == .bold ? "Manrope-Bold" : weight == .semibold ? "Manrope-SemiBold" : "Manrope-Regular", size: size)
+    }
 }
 
 private struct CameraButtonStyle: ButtonStyle {
-    var record = false
+    var primary = false
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: record ? 50 : 42)
-            .foregroundStyle(record ? CameraPalette.panel : CameraPalette.text)
-            .background(record ? CameraPalette.red : CameraPalette.raised, in: RoundedRectangle(cornerRadius: 14))
-            .opacity(enabled ? configuration.isPressed ? 0.75 : 1 : 0.4)
+        configuration.label.font(CameraFont.body(12, weight: .semibold))
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .foregroundStyle(primary ? CameraPalette.panel : CameraPalette.text)
+            .background(primary ? CameraPalette.accent : CameraPalette.panel, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(primary ? CameraPalette.accent : CameraPalette.line, lineWidth: 1))
+            .opacity(enabled ? configuration.isPressed ? 0.75 : 1 : 0.34)
     }
+}
+
+private struct CameraTextButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(CameraFont.body(11)).foregroundStyle(CameraPalette.muted)
+            .frame(maxWidth: .infinity, minHeight: 36).opacity(configuration.isPressed ? 0.6 : 1)
+    }
+}
+
+private struct CameraOverlayButtonStyle: ButtonStyle {
+    var round = false
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(CameraFont.body(12, weight: .semibold)).foregroundStyle(CameraPalette.text)
+            .background(CameraPalette.panel, in: RoundedRectangle(cornerRadius: round ? 16 : 12))
+            .opacity(enabled ? configuration.isPressed ? 0.75 : 1 : 0.34)
+    }
+}
+
+private func cameraTimecode(_ seconds: Double) -> String {
+    let tenths = Int((max(0, seconds) * 10).rounded())
+    return String(format: "%02d:%02d.%d", tenths / 600, tenths % 600 / 10, tenths % 10)
 }
 
 private struct ReceiverView: UIViewRepresentable {
@@ -242,9 +526,10 @@ private struct CameraPairingCode: Decodable {
 private struct PairingScanner: UIViewControllerRepresentable {
     let onScan: (CameraPairingCode) -> Void
     let onError: (String) -> Void
-    func makeUIViewController(context: Context) -> PairingScannerController { PairingScannerController(onScan: onScan, onError: onError) }
+    let onStopped: () -> Void
+    func makeUIViewController(context: Context) -> PairingScannerController { PairingScannerController(onScan: onScan, onError: onError, onStopped: onStopped) }
     func updateUIViewController(_ controller: PairingScannerController, context: Context) {}
-    static func dismantleUIViewController(_ controller: PairingScannerController, coordinator: ()) { controller.stop() }
+    static func dismantleUIViewController(_ controller: PairingScannerController, coordinator: ()) { controller.shutdown() }
 }
 
 private final class PairingScannerController: UIViewController, DataScannerViewControllerDelegate {
@@ -253,10 +538,11 @@ private final class PairingScannerController: UIViewController, DataScannerViewC
         isGuidanceEnabled: true, isHighlightingEnabled: true)
     private let onScan: (CameraPairingCode) -> Void
     private let onError: (String) -> Void
+    private let onStopped: () -> Void
     private var accepted = false
 
-    init(onScan: @escaping (CameraPairingCode) -> Void, onError: @escaping (String) -> Void) {
-        self.onScan = onScan; self.onError = onError
+    init(onScan: @escaping (CameraPairingCode) -> Void, onError: @escaping (String) -> Void, onStopped: @escaping () -> Void) {
+        self.onScan = onScan; self.onError = onError; self.onStopped = onStopped
         super.init(nibName: nil, bundle: nil)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
@@ -275,6 +561,7 @@ private final class PairingScannerController: UIViewController, DataScannerViewC
     }
     override func viewWillDisappear(_ animated: Bool) { stop(); super.viewWillDisappear(animated) }
     func stop() { scanner.stopScanning() }
+    func shutdown() { stop(); onStopped() }
     func dataScanner(_ dataScanner: DataScannerViewController, didAdd addedItems: [RecognizedItem], allItems: [RecognizedItem]) {
         addedItems.forEach(read)
     }

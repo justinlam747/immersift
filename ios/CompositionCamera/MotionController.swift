@@ -5,9 +5,44 @@ import UIKit
 import simd
 import WebKit
 
+struct CameraLensSettings: Codable, Equatable {
+    let focalLength: Double
+    let aperture: Double
+    let exposure: Double
+    let focusDistance: Double
+
+    var isValid: Bool {
+        focalLength.isFinite && (24...70).contains(focalLength)
+            && aperture.isFinite && (1.4...16).contains(aperture)
+            && exposure.isFinite && (-2...2).contains(exposure)
+            && focusDistance.isFinite && (0.5...10).contains(focusDistance)
+    }
+
+    var payload: [String: Double] {
+        ["focalLength": focalLength, "aperture": aperture, "exposure": exposure, "focusDistance": focusDistance]
+    }
+}
+
+struct CameraTake: Decodable, Equatable {
+    let id: String
+    let duration: Double
+    let lens: CameraLensSettings?
+    let mode: String?
+    let name: String?
+    let translationScale: Double?
+
+    var isValid: Bool {
+        !id.isEmpty && id.utf8.count <= 128 && duration.isFinite && (1.0 / 30.0...10).contains(duration)
+            && (lens?.isValid ?? true)
+            && (translationScale.map { $0.isFinite && (0.5...10).contains($0) } ?? true)
+    }
+}
+
 // ARSession delegates run on the main queue; network completions return there explicitly.
 final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKNavigationDelegate {
     @Published private(set) var active = false
+    @Published private(set) var connectionReady = false
+    @Published private(set) var connecting = false
     @Published private(set) var tracking = "Waiting for tracking"
     @Published private(set) var trackingReady = false
     @Published private(set) var aligned = false
@@ -15,12 +50,21 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
     @Published private(set) var paused = false
     @Published private(set) var povMode = false
     @Published private(set) var translationScale = 5.0
+    @Published private(set) var focalLength = 35.0
+    @Published private(set) var aperture = 4.0
+    @Published private(set) var exposure = 0.0
+    @Published private(set) var focusDistance = 3.0
+    @Published private(set) var lensAvailable = false
+    @Published private(set) var elapsed = 0.0
+    @Published private(set) var cameraName = "Camera A"
+    @Published private(set) var completedTake: CameraTake?
+    @Published private(set) var reviewPlaying = false
+    @Published private(set) var reviewTime = 0.0
     @Published private(set) var debugEnabled = false
     @Published private(set) var positionReadout = "Waiting for ARKit position…"
     @Published private(set) var message = "Open Phone camera in the desktop editor and choose Pair iPhone."
     @Published private(set) var receiverVisible = false
     private var receiverLoaded = false
-    private var paired = false
     private var receiverDownload: URLSessionDataTask?
     lazy var webView: WKWebView = {
         let configuration = WKWebViewConfiguration()
@@ -44,6 +88,9 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
     private var positionReadoutAt: TimeInterval = -1
     private var outgoingPosition: SIMD3<Float>?
     private var settingsUpdate: DispatchWorkItem?
+    private var lensUpdate: DispatchWorkItem?
+    private var settingsRevision = 0
+    private var lensRevision = 0
 
     override init() {
         super.init()
@@ -52,6 +99,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
     }
 
     func connect(address: String, code: String) {
+        guard !connecting else { return }
         disconnect()
         guard ARWorldTrackingConfiguration.isSupported else {
             message = "This device does not support ARKit world tracking. Use a compatible physical iPhone."
@@ -67,11 +115,13 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
         }
         url.queryItems = [URLQueryItem(name: "code", value: pairing)]
         guard let endpoint = url.url else { return }
+        connecting = true
         let attempt = generation
         AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
             DispatchQueue.main.async {
                 guard let self, self.generation == attempt else { return }
                 guard granted else {
+                    self.connecting = false
                     self.message = "Allow camera access in iPhone Settings to track movement."
                     return
                 }
@@ -90,6 +140,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
                 guard let self, self.generation == attempt else { return }
                 guard error == nil, (response as? HTTPURLResponse)?.statusCode == 200,
                       let data, data.count < 200_000, let html = String(data: data, encoding: .utf8) else {
+                    self.connecting = false
                     self.message = "Could not load the receiver. Check the address, code, and Wi-Fi; update and restart the desktop bridge."
                     return
                 }
@@ -104,20 +155,25 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
     }
 
     fileprivate func receiverMessage(_ body: Any) {
+        guard receiverVisible else { return }
         guard let value = body as? [String: Any], let type = value["type"] as? String else { return }
         if type == "receiver-ready" {
             receiverLoaded = true
             deliver(["type": "debug", "enabled": debugEnabled])
-            if paired, let task = socket { send(["type": "preview-ready", "version": 1], through: task) }
-        } else if ["signal", "pulse", "diagnostics"].contains(type), paired, let task = socket {
+            if connectionReady, let task = socket { send(["type": "preview-ready", "version": 1], through: task) }
+        } else if ["signal", "pulse", "diagnostics"].contains(type), connectionReady, let task = socket {
             send(value, through: task)
         }
     }
 
     private func deliver(_ value: [String: Any]) {
         guard receiverLoaded else { return }
+        let attempt = generation
         webView.callAsyncJavaScript("return window.receiver.accept(message)", arguments: ["message": value], in: nil, in: .page) { [weak self] result in
-            if case .failure = result { self?.message = "The preview receiver stopped. Reconnect to reload it." }
+            DispatchQueue.main.async {
+                guard let self, self.generation == attempt else { return }
+                if case .failure = result { self.message = "The preview receiver stopped. Reconnect to reload it." }
+            }
         }
     }
 
@@ -155,7 +211,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
                     if let data = text.data(using: .utf8),
                        let event = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
                         if event["type"] as? String == "connected" {
-                            self.paired = true
+                            self.connectionReady = true; self.connecting = false
                             if self.receiverLoaded { self.send(["type": "preview-ready", "version": 1], through: task) }
                             self.sequence = 0; self.lastSent = -1
                             let configuration = ARWorldTrackingConfiguration()
@@ -166,12 +222,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
                         } else if ["preview-config", "signal", "render-stats"].contains(event["type"] as? String ?? "") {
                             self.deliver(event)
                         } else if event["type"] as? String == "state" {
-                            self.povMode = event["mode"] as? String == "pov"
-                            self.aligned = event["aligned"] as? Bool ?? false
-                            self.recording = event["recording"] as? Bool ?? false
-                            self.paused = event["paused"] as? Bool ?? false
-                            if let scale = event["translationScale"] as? Double, (1...10).contains(scale), self.settingsUpdate == nil { self.translationScale = scale }
-                            self.message = self.paused ? "Reposition your phone, then resume. Your pose stays here." : self.recording ? "Recording movement. Stop to save it." : self.aligned ? self.povMode ? "The phone is your eyes. Look and walk to perform." : "Move to frame your shot. Record when ready." : "Set your starting pose to begin."
+                            self.applyState(event)
                         }
                     }
                 @unknown default: break
@@ -181,29 +232,121 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
         }
     }
 
-    func control(_ action: String) {
-        guard let task = socket else { return }
+    private var lensSettings: CameraLensSettings {
+        CameraLensSettings(focalLength: focalLength, aperture: aperture, exposure: exposure, focusDistance: focusDistance)
+    }
+
+    private func applyState(_ event: [String: Any]) {
+        povMode = event["mode"] as? String == "pov"
+        aligned = event["aligned"] as? Bool ?? false
+        recording = event["recording"] as? Bool ?? false
+        paused = event["paused"] as? Bool ?? false
+        if let scale = event["translationScale"] as? Double, scale.isFinite,
+           (0.5...10).contains(scale), settingsUpdate == nil { translationScale = scale }
+        if let value = event["elapsed"] as? Double, value.isFinite, (0...10).contains(value) { elapsed = value }
+        if let name = event["cameraName"] as? String, !name.isEmpty { cameraName = String(name.prefix(120)) }
+        let lens = decode(CameraLensSettings.self, from: event["lens"])
+        lensAvailable = !povMode && lens?.isValid == true && (event["lensAvailable"] as? Bool ?? true)
+        if let lens, lens.isValid, lensUpdate == nil {
+            focalLength = lens.focalLength; aperture = lens.aperture
+            exposure = lens.exposure; focusDistance = lens.focusDistance
+        }
+        reviewPlaying = event["reviewPlaying"] as? Bool ?? false
+        if let value = event["reviewTime"] as? Double, value.isFinite, (0...10).contains(value) { reviewTime = value }
+        if let take = decode(CameraTake.self, from: event["lastTake"]), take.isValid {
+            if completedTake?.id != take.id {
+                completedTake = take
+            }
+        } else if event["lastTake"] is NSNull {
+            // Only the desktop's explicit null acknowledges Keep or Retake.
+            completedTake = nil
+            reviewPlaying = false; reviewTime = 0
+        }
+        message = (event["message"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            ?? (paused ? "Reposition your phone, then resume. Your pose stays here."
+                : recording ? "Recording movement. Stop to save it."
+                : aligned ? povMode ? "The phone is your eyes. Look and walk to perform." : "Move to frame your shot. Record when ready."
+                : "Set your starting pose to begin.")
+    }
+
+    private func decode<Value: Decodable>(_ type: Value.Type, from value: Any?) -> Value? {
+        guard let value, JSONSerialization.isValidJSONObject(value),
+              let data = try? JSONSerialization.data(withJSONObject: value) else { return nil }
+        return try? JSONDecoder().decode(type, from: data)
+    }
+
+    private func flushSettings(through task: URLSessionWebSocketTask) {
         if settingsUpdate != nil {
+            settingsRevision += 1
             settingsUpdate?.cancel(); settingsUpdate = nil
             send(["type": "settings", "translationScale": translationScale], through: task)
         }
+        if lensUpdate != nil {
+            lensRevision += 1
+            lensUpdate?.cancel(); lensUpdate = nil
+            send(["type": "settings", "lens": lensSettings.payload], through: task)
+        }
+    }
+
+    func control(_ action: String) {
+        guard connectionReady, let task = socket else { return }
+        flushSettings(through: task)
         send(["type": "control", "action": action], through: task)
     }
 
     func setTranslationScale(_ value: Double) {
-        guard value.isFinite, !recording else { return }
-        translationScale = min(10, max(1, value))
+        guard value.isFinite, connectionReady, !recording else { return }
+        translationScale = min(10, max(0.5, value))
         settingsUpdate?.cancel()
+        settingsRevision += 1
         let attempt = generation
+        let revision = settingsRevision
         let update = DispatchWorkItem { [weak self] in
-            guard let self, self.generation == attempt else { return }
+            guard let self, self.generation == attempt, self.settingsRevision == revision else { return }
             self.settingsUpdate = nil
-            guard self.paired, let task = self.socket else { return }
+            guard self.connectionReady, let task = self.socket else { return }
             self.send(["type": "settings", "translationScale": self.translationScale], through: task)
         }
         settingsUpdate = update
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: update)
     }
+
+    func setFocalLength(_ value: Double) { setLensValue(value, in: 24...70, at: \.focalLength) }
+    func setAperture(_ value: Double) { setLensValue(value, in: 1.4...16, at: \.aperture) }
+    func setExposure(_ value: Double) { setLensValue(value, in: -2...2, at: \.exposure) }
+    func setFocusDistance(_ value: Double) { setLensValue(value, in: 0.5...10, at: \.focusDistance) }
+
+    private func setLensValue(_ value: Double, in range: ClosedRange<Double>, at key: ReferenceWritableKeyPath<MotionController, Double>) {
+        guard value.isFinite, connectionReady, lensAvailable, !povMode, !recording else { return }
+        self[keyPath: key] = min(range.upperBound, max(range.lowerBound, value))
+        lensUpdate?.cancel()
+        lensRevision += 1
+        let attempt = generation
+        let revision = lensRevision
+        let update = DispatchWorkItem { [weak self] in
+            guard let self, self.generation == attempt, self.lensRevision == revision else { return }
+            self.lensUpdate = nil
+            guard self.connectionReady, let task = self.socket else { return }
+            self.send(["type": "settings", "lens": self.lensSettings.payload], through: task)
+        }
+        lensUpdate = update
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: update)
+    }
+
+    private func reviewControl(_ action: String, time: Double? = nil) {
+        guard connectionReady, !recording, let take = completedTake, let task = socket else { return }
+        var payload: [String: Any] = ["type": "control", "action": action, "takeId": take.id]
+        if let time {
+            guard time.isFinite else { return }
+            payload["time"] = min(take.duration, max(0, time))
+        }
+        send(payload, through: task)
+    }
+
+    func toggleReviewPlayback() { reviewControl(reviewPlaying ? "review-pause" : "review-play") }
+    func seekReview(to time: Double) { reviewControl("review-seek", time: time) }
+    func keepTake() { reviewControl("review-keep") }
+    func retake() { reviewControl("review-retake") }
 
     func setDebugEnabled(_ enabled: Bool) {
         debugEnabled = enabled
@@ -281,12 +424,17 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
     func disconnect(message: String = "Disconnected. Pair again when ready.") {
         generation += 1
         settingsUpdate?.cancel(); settingsUpdate = nil
+        lensUpdate?.cancel(); lensUpdate = nil
         receiverDownload?.cancel(); receiverDownload = nil
+        webView.stopLoading()
         if receiverLoaded { webView.evaluateJavaScript("window.receiver?.close()", completionHandler: nil) }
-        receiverLoaded = false; receiverVisible = false; paired = false
+        receiverLoaded = false; receiverVisible = false
         let previous = socket; socket = nil
         previous?.cancel(with: .goingAway, reason: nil)
         session.pause()
+        connectionReady = false; connecting = false; lensAvailable = false
+        completedTake = nil
+        reviewPlaying = false; reviewTime = 0; elapsed = 0; cameraName = "Camera A"
         active = false; aligned = false; recording = false; paused = false; trackingReady = false; sending = false
         positionReadoutAt = -1; outgoingPosition = nil; positionReadout = "Waiting for ARKit position…"
         tracking = "Waiting for tracking"; self.message = message

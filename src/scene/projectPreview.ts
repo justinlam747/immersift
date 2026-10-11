@@ -6,6 +6,7 @@ import { createMannequin, type Mannequin } from './mannequin';
 import { SHOT_ASPECT, SHOT_FOV } from './shotCamera';
 import { createEnvironmentController } from './environment';
 import { createSkyboxController } from './skybox';
+import { applyCameraLens, createCameraOpticsRenderer } from './cameraOptics';
 
 function createPreviewRenderer() {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -15,6 +16,7 @@ function createPreviewRenderer() {
   const scene = new THREE.Scene(); scene.background = new THREE.Color('#ffffff');
   const content = new THREE.Group(); scene.add(content);
   const camera = new THREE.PerspectiveCamera(SHOT_FOV, SHOT_ASPECT, .05, 500);
+  const optics = createCameraOpticsRenderer(renderer);
   scene.add(new THREE.HemisphereLight('#ffffff', '#b5b2a9', 2.1));
   const light = new THREE.DirectionalLight('#fff2db', 3.4); light.position.set(3, 6, 4); light.castShadow = true;
   light.shadow.mapSize.set(1024, 1024); light.shadow.camera.left = light.shadow.camera.bottom = -12;
@@ -57,6 +59,7 @@ function createPreviewRenderer() {
       }
       content.updateMatrixWorld(true);
       camera.far = 500;
+      applyCameraLens(camera, preview.camera?.lens);
       if (preview.camera) {
         camera.position.fromArray(preview.camera.position); camera.quaternion.copy(toQuaternion(preview.camera.rotation));
       } else {
@@ -70,12 +73,12 @@ function createPreviewRenderer() {
         camera.far = Math.max(500, distance + radius * 2);
       }
       camera.updateProjectionMatrix();
-      await environment.prepare(renderer, camera);
-      environment.render(renderer, camera);
+      await environment.prepare(renderer, camera, preview.camera?.lens);
+      optics.render(camera, preview.camera?.lens, () => environment.render(renderer, camera, preview.camera?.lens));
       return renderer.domElement.toDataURL('image/jpeg', .85);
     },
     dispose() {
-      void environment.dispose().then(() => { renderer.dispose(); renderer.forceContextLoss(); }); skybox.dispose();
+      void environment.dispose().then(() => { optics.dispose(); renderer.dispose(); renderer.forceContextLoss(); }); skybox.dispose();
       mannequins.forEach(mannequin => mannequin.dispose()); props.forEach(prop => prop.dispose()); ground.geometry.dispose(); ground.material.dispose();
       light.shadow.map?.dispose();
     },

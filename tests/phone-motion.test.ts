@@ -11,7 +11,7 @@ describe('phone camera motion', () => {
     const start = pose({ position: [4, 1, 2], quaternion: toQuaternion([20, 35, 10]).toArray() });
     const camera = makeCamera(), next = pose({ position: [4.2, 1.1, 1.7], quaternion: toQuaternion([25, 50, 15]).toArray() });
     const reference = alignPhone(start, camera)(next);
-    for (const gain of [1, 5, 10]) {
+    for (const gain of [.5, 1, 5, 10]) {
       const map = alignPhone(start, camera, gain), scaled = map(next);
       expect(map(start).position).toEqual(camera.position);
       const expected = new Vector3(...reference.position).sub(new Vector3(...camera.position)).multiplyScalar(gain).add(new Vector3(...camera.position));
@@ -32,6 +32,7 @@ describe('phone camera motion', () => {
   it('validates sensitivity and explicit pause/resume messages without breaking legacy state', () => {
     for (const action of ['pause', 'resume']) expect(phoneMessageSchema.safeParse({ type: 'control', action }).success).toBe(true);
     expect(phoneMessageSchema.safeParse({ type: 'settings', translationScale: 5.5 }).success).toBe(true);
+    expect(phoneMessageSchema.safeParse({ type: 'settings', translationScale: .5 }).success).toBe(true);
     for (const value of [0, 11, NaN, Infinity, '5']) {
       expect(phoneMessageSchema.safeParse({ type: 'settings', translationScale: value }).success).toBe(false);
       expect(phoneStateSchema.safeParse({ aligned: true, recording: false, translationScale: value }).success).toBe(false);

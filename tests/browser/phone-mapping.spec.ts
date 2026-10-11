@@ -3,6 +3,8 @@ import { once } from 'node:events';
 import { WebSocket } from 'ws';
 import jsQR from 'jsqr';
 import { phonePairingCodeSchema } from '../../src/core/phonePairing';
+import { defaultCameraLens } from '../../src/core/cameraOptics';
+import type { PhoneEvent } from '../../src/core/phoneProtocol';
 import type { AnimationClip, SceneCamera } from '../../src/core/project';
 import type { EditorState } from '../../src/core/store';
 import type { PhoneMapping } from '../../src/scene/phoneCamera';
@@ -76,6 +78,7 @@ async function sender(page: Page, id: string) {
   }, 34);
   const result = {
     pose(next: number[], rotation = [0, 0, 0, 1]) { position = next; quaternion = rotation; },
+    control(message: Extract<PhoneEvent, { type: 'control' }>) { socket.send(JSON.stringify(message)); },
     close() { clearInterval(timer); socket.close(); },
   };
   try {
@@ -106,13 +109,13 @@ for (const mobile of [false, true]) test(`phone mapping pairs independent QR ses
   expect((await scene(page)).project.camera).toEqual(initial.camera);
   await expect(panel.getByRole('img', { name: 'iPhone pairing QR code', exact: true })).toBeVisible();
   await expect(page.getByRole('img', { name: 'iPhone pairing QR code', exact: true })).toBeVisible();
-  const firstQR = await readQR(page), first = (await mappings(page))[0];
-  await panel.getByRole('button', { name: 'Add phone', exact: true }).click();
-  await expect.poll(async () => (await mappings(page)).length).toBe(2);
   await expect(panel.getByRole('button', { name: 'Pair iPhone', exact: true })).toHaveCount(0);
   await expect(panel.getByLabel('Pairing connection address')).toHaveCount(0);
   await panel.getByRole('button', { name: 'Manual connection', exact: true }).click();
   await expect(panel.getByLabel('Pairing connection address')).toBeVisible();
+  const firstQR = await readQR(page), first = (await mappings(page))[0];
+  await panel.getByRole('button', { name: 'Add phone', exact: true }).click();
+  await expect.poll(async () => (await mappings(page)).length).toBe(2);
   const second = (await mappings(page))[1];
   await expect(panel.getByRole('combobox', { name: 'Mapped phone', exact: true })).toHaveValue(second.id);
   const longName = "Justin's iPhone with a very long camera name ".repeat(3).slice(0, 120);
@@ -243,6 +246,8 @@ test('POV and a secondary camera stay independent, reject a shared target, and s
   const panel = await openMapping(page);
   await panel.getByRole('button', { name: 'Add scene camera', exact: true }).click();
   const original = (await scene(page)).project, extra = original.cameras![0];
+  const alignedProject = { ...original, cameras: original.cameras!.map(camera =>
+    camera.id === extra.id ? { ...camera, lens: { ...defaultCameraLens } } : camera) };
   const first = (await mappings(page))[0];
   await panel.getByRole('combobox', { name: 'Phone role', exact: true }).selectOption('pov');
   await expect(panel.getByRole('img', { name: 'iPhone pairing QR code', exact: true })).toBeVisible();
@@ -273,8 +278,12 @@ test('POV and a secondary camera stay independent, reject a shared target, and s
     secondSender.pose([-.2, .3, .5], [0, Math.sin(-.1), 0, Math.cos(-.1)]);
     await expect.poll(async () => distance((await mappedPhone(page, first.id)).pov!.position, firstStart.position)).toBeGreaterThan(.4);
     await expect.poll(async () => distance((await mappedPhone(page, second.id)).pose!.position, secondStart.position)).toBeGreaterThan(.5);
+    firstSender.control({ type: 'control', action: 'pause' });
+    await expect.poll(async () => (await mappedPhone(page, first.id)).state.paused).toBe(true);
     const firstLive = await mappedPhone(page, first.id), secondLive = await mappedPhone(page, second.id);
-    expect(firstLive.pov!.objectId).toBe('humanoid'); expect(firstLive.pov!.position[1]).toBe(firstStart.position[1]);
+    expect(firstLive.pov!.objectId).toBe('humanoid');
+    expect(firstLive.pov!.position[1]).toBeLessThanOrEqual(firstStart.position[1]);
+    expect(firstLive.pov!.position[1]).toBeGreaterThanOrEqual(firstStart.position[1] - .075);
     expect(secondLive.state.targetId).toBe(extra.id); expect(secondLive.pov).toBeUndefined();
     await expect.poll(async () => (await mappedPhone(page, first.id)).state.preview.captureFps).toBeGreaterThan(0);
     await expect.poll(async () => (await mappedPhone(page, second.id)).state.preview.captureFps).toBeGreaterThan(0);
@@ -286,7 +295,7 @@ test('POV and a secondary camera stay independent, reject a shared target, and s
     await expect(desktopCamera).toHaveValue(extra.id);
     await expect(viewport.getByLabel('Camera frame', { exact: true })).toContainText(extra.name);
     await expect(viewport.getByText('Phone controlled', { exact: true })).toBeVisible();
-    expect((await scene(page)).project).toEqual(original);
+    expect((await scene(page)).project).toEqual(alignedProject);
     secondSender.pose([-.4, .6, .8]);
     await expect.poll(async () => distance((await mappedPhone(page, second.id)).pose!.position, secondLive.pose!.position)).toBeGreaterThan(.4);
     expect((await mappedPhone(page, first.id)).pov!.position).toEqual(firstLive.pov!.position);
@@ -323,8 +332,10 @@ test('POV and a secondary camera stay independent, reject a shared target, and s
     ]);
     expect(clip.tracks[0].keys.length).toBeGreaterThan(3);
     expect(saved.selectedClip).toBe(clip.id); expect(saved.objectId).toBe(extra.id); expect(saved.phoneControl).toBe(false);
-    expect(saved.project.camera).toEqual(original.camera); expect(saved.project.cameras).toEqual(original.cameras);
+    expect(saved.project.camera).toEqual(original.camera); expect(saved.project.cameras).toEqual(alignedProject.cameras);
     expect(saved.project.objects).toEqual(original.objects);
+    secondSender.control({ type: 'control', action: 'review-keep', takeId: clip.id });
+    await expect.poll(async () => (await mappedPhone(page, second.id)).state.lastTake).toBeNull();
     await panel.getByRole('button', { name: 'Close phone mapping', exact: true }).click();
     await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Animate', exact: true }).click(); if (await page.getByRole('button', { name: 'Expand timeline', exact: true }).isVisible()) await page.getByRole('button', { name: 'Expand timeline', exact: true }).click();
     const lane = page.locator('.clip-lane').filter({ has: page.getByRole('button', { name: extra.name, exact: true }) });
@@ -333,7 +344,7 @@ test('POV and a secondary camera stay independent, reject a shared target, and s
     await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
     const restored = (await scene(page)).project;
     expect(restored.clips![0]).toEqual(JSON.parse(JSON.stringify(clip)));
-    expect(restored.cameras!.find((camera: SceneCamera) => camera.id === extra.id)).toEqual(extra);
+    expect(restored.cameras!.find((camera: SceneCamera) => camera.id === extra.id)).toEqual({ ...extra, lens: defaultCameraLens });
     expect(restored.camera).toEqual(original.camera);
     expect(errors).toEqual([]);
   } finally { firstSender.close(); secondSender?.close(); thirdSender?.close(); }

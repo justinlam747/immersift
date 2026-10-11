@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from 'react';
 import { Quaternion } from 'three';
-import { BONES, CAMERA_ID, fromQuaternion, getSceneCamera, isSceneCamera, relativePosition, sample, uid, type Project, type Vec3 } from '../core/project';
-import { MAX_PAIRED_PHONES, phonePoseSchema, translationScaleSchema, type PhoneEvent, type PhonePairing, type PhonePose } from '../core/phoneProtocol';
+import { BONES, CAMERA_ID, fromQuaternion, getSceneCamera, isSceneCamera, relativePosition, sample, uid, type AnimationClip, type Project, type Vec3 } from '../core/project';
+import { MAX_PAIRED_PHONES, phonePoseSchema, translationScaleSchema, type PhoneEvent, type PhonePairing, type PhonePose, type PhoneTake } from '../core/phoneProtocol';
+import { cameraLensSchema, defaultCameraLens, sameCameraLens, type CameraLens } from '../core/cameraOptics';
 import { alignPhone, cameraTake, cameraRecordingSchema, defaultCameraRecording, interpolateMotionSample, type CameraRecording, type MotionSample } from '../core/phoneMotion';
 import { alignPhonePov, interpolatePovSample, povTake, type PovAnchor, type PovSample } from '../core/phonePov';
 import { createPovWalk } from '../core/phoneWalk';
@@ -16,6 +17,8 @@ export interface PhoneCameraState {
   paused: boolean; translationScale: number;
   preview: PreviewState;
   recordingOptions: CameraRecording;
+  lens: CameraLens; lensAvailable: boolean; cameraName: string;
+  lastTake: PhoneTake | null; reviewPlaying: boolean; reviewTime: number;
 }
 export interface PhoneCameraController {
   id: string;
@@ -27,6 +30,9 @@ export interface PhoneCameraController {
   configureRecording(options: CameraRecording): boolean;
   positionDiagnostics(): { received: number[] | null; mapped: number[] | null };
   setTranslationScale(value: number): void;
+  setLens(value: CameraLens): boolean;
+  reviewing(): { targetId: string; mode: 'camera' | 'pov'; eyeOffset?: Vec3 } | undefined;
+  review(action: 'review-play' | 'review-pause' | 'review-seek' | 'review-keep' | 'review-retake', takeId: string, time?: number): boolean;
   pause(): void;
   resume(): void;
   pair(): Promise<void>;
@@ -47,7 +53,8 @@ export function registerPhonePovAnchor(handler: NonNullable<typeof povAnchor>) {
   return () => { if (povAnchor === handler) povAnchor = undefined; };
 }
 export function createPhoneCamera(id: string = uid()): PhoneCameraController {
-  let state: PhoneCameraState = { mode: 'camera', targetId: CAMERA_ID, pairing: null, connected: false, tracking: 'waiting', aligned: false, recording: false, paused: false, translationScale: 5, elapsed: 0, message: '', preview: initialPreviewState, recordingOptions: defaultCameraRecording };
+  let state: PhoneCameraState = { mode: 'camera', targetId: CAMERA_ID, pairing: null, connected: false, tracking: 'waiting', aligned: false, recording: false, paused: false, translationScale: 5, elapsed: 0, message: '', preview: initialPreviewState, recordingOptions: defaultCameraRecording,
+    lens: { ...defaultCameraLens }, lensAvailable: false, cameraName: 'Camera', lastTake: null, reviewPlaying: false, reviewTime: 0 };
   const listeners = new Set<() => void>();
   let events: EventSource | undefined, watch: ReturnType<typeof setInterval> | undefined;
   let latest: PhonePose | undefined, receivedAt = 0, revision = 0, alignmentRevision = 0;
@@ -56,23 +63,60 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
   let povJoints: Record<string, Vec3> = {}, povScale: Vec3 = [1, 1, 1];
   let povModelScale: Vec3 = [1, 1, 1];
   let walk: ReturnType<typeof createPovWalk> | undefined;
-  let take: { project: Project; objectId: string; start: number; limit: number; samples: MotionSample[]; povSamples: PovSample[]; pausedSeconds: number; pauseAt?: number; options: CameraRecording } | undefined;
+  let take: { project: Project; objectId: string; start: number; limit: number; samples: MotionSample[]; povSamples: PovSample[]; pausedSeconds: number; pauseAt?: number; options: CameraRecording; lens: CameraLens; translationScale: number; eyeOffset?: Vec3 } | undefined;
+  let review: { clip: AnimationClip; projectId: string; previousLoop: boolean; observed?: AnimationClip; eyeOffset?: Vec3 } | undefined;
   const preview = typeof document === 'undefined' ? undefined : new PhonePreview(value => update({ preview: value }));
-  let stateMessages: Promise<unknown> = Promise.resolve();
+  let stateSending = false, stateDirty = false, lastProgressSent = 0;
   let deletion: Promise<unknown> = Promise.resolve();
   function update(patch: Partial<PhoneCameraState>) { state = { ...state, ...patch }; listeners.forEach(listener => listener()); }
   function sendState() {
+    stateDirty = true;
+    if (stateSending) return;
     const id = state.pairing?.id;
-    if (!id) return;
-    const body = JSON.stringify({ aligned: state.aligned, recording: state.recording, paused: state.paused, translationScale: state.translationScale, mode: state.mode });
-    stateMessages = stateMessages.catch(() => {}).then(() => {
-      if (state.pairing?.id !== id) return;
-      return fetch(`/api/phone/${id}/state`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: AbortSignal.timeout(2000) });
-    }).catch(() => {});
+    if (!id) { stateDirty = false; return; }
+    stateDirty = false; stateSending = true;
+    const body = JSON.stringify({ aligned: state.aligned, recording: state.recording, paused: state.paused, translationScale: state.translationScale, mode: state.mode,
+      lens: state.lens, lensAvailable: state.lensAvailable, elapsed: state.elapsed, cameraName: state.cameraName,
+      lastTake: state.lastTake, reviewPlaying: state.reviewPlaying, reviewTime: state.reviewTime, message: state.message.slice(0, 500) });
+    void fetch(`/api/phone/${id}/state`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: AbortSignal.timeout(2000) })
+      .catch(() => {}).finally(() => {
+        stateSending = false;
+        if (stateDirty && state.pairing) sendState();
+      });
+  }
+  function progressState() {
+    const now = performance.now();
+    if (now - lastProgressSent >= 250) { lastProgressSent = now; sendState(); }
+  }
+  function currentReview() {
+    if (!review || studio.get().project.id !== review.projectId) return undefined;
+    const clip = studio.get().project.clips?.find(value => value.id === review!.clip.id);
+    if (!clip) return undefined;
+    if (clip !== review.observed) {
+      if (JSON.stringify(clip) !== JSON.stringify(review.clip)) return undefined;
+      review.observed = clip;
+    }
+    return review;
+  }
+  function closeReview() {
+    if (!review && !state.lastTake) return;
+    const previous = review; review = undefined;
+    if (previous && studio.get().project.id === previous.projectId && (studio.get().editingClip === previous.clip.id || !studio.get().editingClip)) studio.patch({ playing: false, editingClip: null, loop: previous.previousLoop });
+    update({ lastTake: null, reviewPlaying: false, reviewTime: 0 });
+  }
+  function otherTargetOwner(targetId: string) {
+    return [...controllers].find(phone => phone !== controller &&
+      (phone.get().aligned && phone.get().targetId === targetId || phone.reviewing()?.targetId === targetId));
+  }
+  function targetUnavailable(targetId: string) {
+    if (!otherTargetOwner(targetId)) return false;
+    update({ message: 'Another phone already controls this target or is reviewing its take. Keep or retake that take, or choose a different target.' });
+    sendState(); return true;
   }
   function stopTake(message = 'Take saved. Open Animate to replay and adjust it.') {
     alignmentRevision++;
     const finished = take; take = undefined;
+    const ownsPlayback = !!finished || !!review && studio.get().editingClip === review.clip.id;
     if (finished) {
       try {
         const object = finished.project.objects.find(object => object.id === finished.objectId);
@@ -81,13 +125,20 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
         if (asset.kind !== 'camera' && object) {
           if (povModelScale.some((value, axis) => Math.abs(value - object.scale[axis]) > 1e-7)) asset.tracks.push({ objectId: object.id, target: 'model', channel: 'scale', keys: [0, asset.duration].map(time => ({ id: uid(), time, value: [...povModelScale], ease: 'linear' })) });
         }
-        studio.recordPhoneTake(asset, finished.start, finished.project, finished.objectId); studio.persistNow();
+        if (asset.kind === 'camera') asset.lens = { ...finished.lens };
+        const clipId = studio.recordPhoneTake(asset, finished.start, finished.project, finished.objectId);
+        if (!studio.persistNow()) message = 'Take added to the scene. Browser storage is unavailable; use Save scene on the computer.';
+        const clip = studio.get().project.clips!.find(value => value.id === clipId)!;
+        review = { clip: structuredClone(clip), projectId: finished.project.id, previousLoop: studio.get().loop, eyeOffset: finished.eyeOffset };
+        update({ lastTake: { id: clipId, duration: asset.duration, lens: { ...finished.lens }, mode: asset.kind === 'camera' ? 'camera' : 'pov', name: asset.name, translationScale: finished.translationScale }, reviewPlaying: false, reviewTime: 0 });
       }
       catch (error) { message = (error as Error).message; }
     }
     mapPose = undefined; mapPov = undefined; livePov = undefined; anchor = undefined; live = undefined; walk = undefined;
     update({ aligned: false, recording: false, paused: false, message });
-    studio.patch({ phoneControl: [...controllers].some(phone => phone.get().aligned), playing: false }); sendState();
+    studio.patch({ phoneControl: [...controllers].some(phone => phone.get().aligned), ...(ownsPlayback ? { playing: false } : {}) });
+    if (review && finished) studio.patch({ objectId: review.clip.objectId, editingClip: review.clip.id, selectedClip: review.clip.id, time: review.clip.start, loop: false, ...(state.lastTake?.mode === 'camera' ? { camera: 'shot' as const } : {}) });
+    sendState();
   }
   function loseTracking(message: string) {
     latest = undefined;
@@ -127,8 +178,13 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
     if (event.type === 'signal') { preview?.signal(event); return; }
     if (event.type === 'pulse') { preview?.pulse(event.streamId, event.id); return; }
     if (event.type === 'diagnostics') { preview?.diagnostics(event); return; }
-    if (event.type === 'settings') { controller.setTranslationScale(event.translationScale); return; }
+    if (event.type === 'settings') {
+      if (event.translationScale !== undefined) controller.setTranslationScale(event.translationScale);
+      if (event.lens !== undefined) controller.setLens(event.lens);
+      return;
+    }
     if (event.type === 'control') {
+      if ('takeId' in event) { controller.review(event.action, event.takeId, 'time' in event ? event.time : undefined); return; }
       if (event.action === 'align') void controller.align();
       if (event.action === 'record') controller.record();
       if (event.action === 'stop') stopTake();
@@ -157,7 +213,7 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
     take.samples.push(recorded);
     if (livePov) take.povSamples.push({ ...livePov, time: recorded.time });
     studio.patch({ time: take.start + Math.min(elapsed, take.limit) });
-    if (Math.floor(elapsed * 10) !== Math.floor(state.elapsed * 10)) update({ elapsed: Math.min(elapsed, take.limit) });
+    if (Math.floor(elapsed * 10) !== Math.floor(state.elapsed * 10)) { update({ elapsed: Math.min(elapsed, take.limit) }); progressState(); }
     if (elapsed >= take.limit) {
       // Keep the last observed span for interpolation, but end at the available scene time.
       const a = take.samples.at(-2)!, b = take.samples.at(-1)!;
@@ -184,7 +240,10 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
       if (mode === 'pov' && targetId && !studio.get().project.objects.some(object => object.id === targetId && object.kind === 'humanoid' && !object.hidden)) return false;
       if (mode !== 'pov' && targetId && targetId !== CAMERA_ID && !isSceneCamera(studio.get().project, targetId)) return false;
       alignmentRevision++;
-      update({ mode, targetId: mode === 'camera' ? targetId ?? CAMERA_ID : targetId, translationScale: mode !== state.mode ? mode === 'pov' ? 1 : 5 : state.translationScale, message: mode === 'pov' ? 'Pair your phone, then align POV.' : '' });
+      if (review) closeReview();
+      const nextTarget = mode === 'camera' ? targetId ?? CAMERA_ID : targetId;
+      update({ mode, targetId: nextTarget, translationScale: mode !== state.mode ? mode === 'pov' ? 1 : 5 : state.translationScale,
+        ...cameraState(mode, nextTarget), message: mode === 'pov' ? 'Pair your phone, then align POV.' : '' });
       sendState(); return true;
     },
     configureRecording(options: CameraRecording) {
@@ -196,6 +255,46 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
     positionDiagnostics: () => {
       const fresh = latest && performance.now() - receivedAt <= 500;
       return { received: fresh ? [...latest!.position] : null, mapped: fresh && live ? [...(livePov?.position ?? live.position)] : null };
+    },
+    setLens(value: CameraLens) {
+      const parsed = cameraLensSchema.safeParse(value);
+      if (!parsed.success || state.mode === 'pov' || take || review || [...controllers].some(phone => phone.get().recording) || !state.targetId || !isSceneCamera(studio.get().project, state.targetId)) {
+        sendState(); return false;
+      }
+      if (targetUnavailable(state.targetId)) return false;
+      try {
+        if (!state.lensAvailable || !sameCameraLens(state.lens, parsed.data)) studio.cameraLens(parsed.data, state.targetId);
+        else sendState();
+        return true;
+      } catch (error) { update({ message: (error as Error).message }); sendState(); return false; }
+    },
+    reviewing: () => {
+      const saved = currentReview();
+      return saved && state.lastTake ? { targetId: saved.clip.objectId, mode: state.lastTake.mode, ...(saved.eyeOffset ? { eyeOffset: saved.eyeOffset } : {}) } : undefined;
+    },
+    review(action, takeId, time) {
+      const saved = currentReview();
+      if (!saved || state.lastTake?.id !== takeId || take || [...controllers].some(phone => phone.get().recording)) { sendState(); return false; }
+      if (targetUnavailable(saved.clip.objectId)) return false;
+      const s = studio.get();
+      if (s.exporting || s.preview) { update({ message: 'Finish capture or preview before reviewing the take.' }); sendState(); return false; }
+      if (action === 'review-keep') {
+        closeReview(); studio.patch({ time: saved.clip.start + saved.clip.duration });
+        update({ message: 'Take kept in the scene timeline.' }); sendState(); return true;
+      }
+      if (action === 'review-retake') {
+        try {
+          studio.discardPhoneTake(saved.clip, saved.projectId);
+          closeReview(); studio.persistNow(); update({ elapsed: 0, message: 'Set your starting pose for another take.' }); sendState(); return true;
+        } catch (error) { update({ message: (error as Error).message }); sendState(); return false; }
+      }
+      if (action === 'review-seek' && (time === undefined || !Number.isFinite(time) || time < 0 || time > saved.clip.duration)) { sendState(); return false; }
+      const at = Math.max(saved.clip.start, Math.min(saved.clip.start + saved.clip.duration, s.time));
+      studio.patch({ objectId: saved.clip.objectId, selectedClip: saved.clip.id, editingClip: saved.clip.id,
+        ...(state.lastTake.mode === 'camera' ? { camera: 'shot' as const } : {}), loop: false,
+        time: action === 'review-seek' ? saved.clip.start + time! : action === 'review-play' && at >= saved.clip.start + saved.clip.duration ? saved.clip.start : at,
+        playing: action === 'review-play' });
+      syncStudioState(); sendState(); return true;
     },
     setTranslationScale(value: number) {
       if (!translationScaleSchema.safeParse(value).success || take) { sendState(); return; }
@@ -242,6 +341,7 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
       const current = revision, alignment = ++alignmentRevision, projectId = studio.get().project.id;
       const mode = state.mode, targetId = state.targetId;
       if (mode === 'secondary' && (!targetId || targetId === CAMERA_ID)) { update({ message: 'Select an additional scene camera before aligning.' }); return; }
+      if (targetId && targetUnavailable(targetId)) return;
       const busy = [...controllers].find(phone => phone !== controller && phone.get().recording);
       if (busy) { update({ message: 'Finish the current take before aligning another phone.' }); return; }
       let preparedAnchor: PovAnchor | undefined;
@@ -257,9 +357,9 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
       }
       if (editorHidden() || current !== revision || !latest || latest.tracking !== 'normal' || performance.now() - receivedAt > 500) return;
       const s = studio.get(); if (s.exporting || s.preview || s.project.id !== projectId || alignment !== alignmentRevision || mode !== state.mode || targetId !== state.targetId || take) return;
-      if ([...controllers].some(phone => phone !== controller && phone.get().aligned && phone.get().targetId === targetId)) {
-        update({ message: 'Another phone already controls this target. Choose a different camera or character.' }); return;
-      }
+      if (targetId && targetUnavailable(targetId)) return;
+      if (review) closeReview();
+      if (targetId && targetUnavailable(targetId)) return;
       if ([...controllers].some(phone => phone !== controller && phone.get().recording)) { update({ message: 'Finish the current take before aligning another phone.' }); return; }
       if (mode === 'pov') {
         if (!preparedAnchor || !s.project.objects.some(object => object.id === targetId && object.kind === 'humanoid' && !object.hidden)) return;
@@ -274,6 +374,10 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
         if (!live) return;
       } else {
         if (!targetId || !getSceneCamera(s.project, targetId)) return;
+        if (!getSceneCamera(studio.get().project, targetId)!.lens) {
+          try { studio.cameraLens(defaultCameraLens, targetId); }
+          catch (error) { update({ message: (error as Error).message }); sendState(); return; }
+        }
         mapPov = undefined; livePov = undefined; walk = undefined;
         mapPose = alignPhone(latest, { position: sample(s.project, 'model', 'position', s.time, targetId), rotation: sample(s.project, 'model', 'rotation', s.time, targetId) }, state.translationScale);
         live = mapPose(latest);
@@ -290,7 +394,9 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
       if (clips.some(clip => start >= clip.start && start < clip.start + clip.duration)) { update({ message: `Move the playhead to an empty part of the ${state.mode === 'pov' ? 'character' : 'camera'} track before recording.` }); return; }
       const end = Math.min(s.project.duration, ...clips.filter(clip => clip.start > start).map(clip => clip.start));
       if (end - start < 1 / 30) { update({ message: 'Move the playhead earlier to leave room for a take.' }); return; }
-      take = { project: s.project, objectId, start, limit: end - start, samples: [live], povSamples: livePov ? [livePov] : [], pausedSeconds: 0, options: { ...state.recordingOptions } };
+      closeReview();
+      take = { project: s.project, objectId, start, limit: end - start, samples: [live], povSamples: livePov ? [livePov] : [], pausedSeconds: 0, options: { ...state.recordingOptions }, lens: { ...state.lens }, translationScale: state.translationScale,
+        ...(anchor && state.mode === 'pov' ? { eyeOffset: [...anchor.eyeOffset ?? [0, 1.72, .08]] as Vec3 } : {}) };
       update({ recording: true, elapsed: 0, message: state.mode === 'pov' ? 'Recording your character performance…' : 'Recording your camera movement…' }); sendState();
     },
     stop: () => stopTake(take ? undefined : 'Phone control released. Saved motion is unchanged.'),
@@ -299,6 +405,7 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
       revision++; events?.close(); events = undefined; clearInterval(watch); watch = undefined;
       const id = state.pairing?.id;
       stopTake(take ? undefined : 'Phone disconnected.'); latest = undefined;
+      closeReview();
       update({ pairing: null, connected: false, tracking: 'waiting' });
       if (id) deletion = fetch(`/api/phone/${id}`, { method: 'DELETE', keepalive: true, signal: AbortSignal.timeout(2000) }).catch(() => {});
     },
@@ -306,10 +413,34 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
       if (state.connected) preview?.frame(canvas, frame, cssWidth, !!live && !state.paused);
     },
     previewDue: () => state.connected && !!preview?.captureDue(),
-    dispose() { controller.disconnect(); controllers.delete(controller); listeners.clear(); },
+    dispose() { controller.disconnect(); unsubscribeStudio(); controllers.delete(controller); listeners.clear(); },
     configurePreview: (mode: PreviewState['mode'], fps: 30 | 60 = 60) => preview?.configure(mode, fps),
   };
+  function cameraState(mode = state.mode, targetId = state.targetId) {
+    const s = studio.get(), camera = mode === 'pov' || !targetId ? undefined : getSceneCamera(s.project, targetId);
+    const lens = camera?.lens ?? defaultCameraLens, lensAvailable = !!camera?.lens;
+    const cameraName = mode === 'pov' ? s.project.objects.find(object => object.id === targetId)?.name ?? 'Character POV' : camera?.name ?? 'Camera';
+    return { lens: { ...lens }, lensAvailable, cameraName };
+  }
+  function syncStudioState() {
+    const s = studio.get(), { lens, lensAvailable, cameraName } = cameraState();
+    if (state.lensAvailable !== lensAvailable || state.cameraName !== cameraName || !sameCameraLens(state.lens, lens)) {
+      update({ lens: { ...lens }, lensAvailable, cameraName }); sendState();
+    }
+    if (review && !currentReview()) { closeReview(); update({ message: 'The take changed in the editor. Review its timeline block.' }); sendState(); }
+    if (review) {
+      const reviewPlaying = s.editingClip === review.clip.id && s.playing;
+      const reviewTime = Math.max(0, Math.min(review.clip.duration, s.time - review.clip.start));
+      const transportChanged = state.reviewPlaying !== reviewPlaying;
+      if (transportChanged || state.reviewTime !== reviewTime) {
+        update({ reviewPlaying, reviewTime });
+        if (transportChanged) sendState(); else progressState();
+      }
+    }
+  }
+  const unsubscribeStudio = studio.subscribe(syncStudioState);
   controllers.add(controller);
+  syncStudioState();
   return controller;
 }
 export const phoneCamera = createPhoneCamera('phone-1');

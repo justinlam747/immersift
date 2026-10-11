@@ -6,6 +6,7 @@ import type { Skybox } from './skybox';
 import { validateVelocityKeys, velocitySceneTime, velocityTime, type VelocityKey, type VelocityTrack, type VelocityWindow } from './velocity';
 import { validateValueHandles, valueProgress, type Axis, type ValueHandles } from './valueGraph';
 import { propGeometrySchema, type PropGeometry } from './propGeometry';
+import { cameraLensSchema, defaultCameraLens, type CameraLens } from './cameraOptics';
 
 export type Vec3 = [number, number, number];
 export type Channel = 'position' | 'rotation' | 'scale';
@@ -19,6 +20,7 @@ export interface AnimationAsset {
   range?: { start: number; end: number; duration: number };
   velocityKeys?: VelocityKey[];
   velocityWindow?: VelocityWindow;
+  lens?: CameraLens;
 }
 export interface AnimationClip {
   id: string; name: string; objectId: string; source: AnimationAsset['source'];
@@ -26,6 +28,7 @@ export interface AnimationClip {
   tracks: Track[];
   velocityKeys?: VelocityKey[];
   velocityWindow?: VelocityWindow;
+  lens?: CameraLens;
 }
 export interface SceneObject {
   id: string; kind: 'humanoid' | 'box'; name: string;
@@ -52,7 +55,7 @@ export interface Generation {
   imagePairs?: Record<string, string>; imagePrompt?: string; dismissedImageAssetIds?: string[]; excludedReferenceAssetIds?: string[];
   uploadedImageAssetIds?: string[];
 }
-export interface ShotCamera { position: Vec3; rotation: Vec3 }
+export interface ShotCamera { position: Vec3; rotation: Vec3; lens?: CameraLens }
 export interface SceneCamera extends ShotCamera { id: string; name: string }
 export interface Project {
   environment?: Environment;
@@ -100,7 +103,7 @@ export const MAX_SCENE_CAMERAS = 16;
 export function makeCamera(): ShotCamera {
   const position: Vec3 = [3.1, 2.1, 5.2];
   const rotation = fromQuaternion(new Quaternion().setFromRotationMatrix(new Matrix4().lookAt(new Vector3(...position), new Vector3(0, .95, 0), new Vector3(0, 1, 0))));
-  return { position, rotation };
+  return { position, rotation, lens: { ...defaultCameraLens } };
 }
 export function sceneCameras(project: Project): SceneCamera[] {
   return [...(project.camera ? [{ ...project.camera, id: CAMERA_ID, name: 'Camera' }] : []), ...project.cameras ?? []];
@@ -109,6 +112,9 @@ export function getSceneCamera(project: Project, id: string): SceneCamera | unde
   return id === CAMERA_ID ? project.camera ? { ...project.camera, id, name: 'Camera' } : undefined : project.cameras?.find(camera => camera.id === id);
 }
 export const isSceneCamera = (project: Project, id: string) => !!getSceneCamera(project, id);
+export function cameraLensAt(project: Project, time: number, id = CAMERA_ID): CameraLens | undefined {
+  return clipAt(project, time, id)?.lens ?? getSceneCamera(project, id)?.lens;
+}
 export const hasTarget = (project: Project, id: string) => isSceneCamera(project, id) || project.objects.some(o => o.id === id && !o.hidden);
 export const primaryTarget = (project: Project) => project.objects.find(o => !o.hidden)?.id ?? sceneCameras(project)[0]?.id ?? HUMANOID_ID;
 export const hasCharacter = (project: Project) => project.objects.some(o => o.kind === 'humanoid' && !o.hidden);
@@ -307,6 +313,7 @@ export function validateProject(input: unknown): Project {
     !Number.isFinite(p.duration) || p.duration < 2 || p.duration > 10 ||
     !Array.isArray(p.objects) || p.objects.length > 32 || !Array.isArray(p.tracks) || p.tracks.length > 115 + MAX_SCENE_CAMERAS * 2) throw new Error('This file is not a compatible composition scene.');
   if (p.camera !== undefined && (!p.camera || !validVec(p.camera.position) || !validVec(p.camera.rotation))) throw new Error('Invalid camera pose.');
+  if (p.camera?.lens !== undefined) p.camera.lens = cameraLensSchema.parse(p.camera.lens);
   if (p.environment !== undefined) p.environment = environmentSchema.parse(p.environment);
   if (p.skybox !== undefined) {
     const s = p.skybox;
@@ -336,6 +343,7 @@ export function validateProject(input: unknown): Project {
       if (!camera || !validId(camera.id) || camera.id === CAMERA_ID || camera.id === HUMANOID_ID || objects.has(camera.id) || cameraIds.has(camera.id) ||
         typeof camera.name !== 'string' || !camera.name.trim() || camera.name.length > 120 || !validVec(camera.position) || !validVec(camera.rotation)) throw new Error('Invalid scene camera.');
       cameraIds.add(camera.id);
+      if (camera.lens !== undefined) camera.lens = cameraLensSchema.parse(camera.lens);
     }
   }
   // Retain saved assets and job IDs from retired-provider projects. New requests use Seedance.
@@ -405,6 +413,10 @@ export function validateProject(input: unknown): Project {
         clip.sourceStart < 0 || clip.sourceEnd > clip.sourceDuration + 1e-8 || clip.sourceEnd - clip.sourceStart < 1e-8 ||
         (ends.get(clip.objectId) ?? 0) > clip.start + 1e-8 || !Array.isArray(clip.tracks)) throw new Error('Invalid or overlapping animation blocks.');
       if (clip.tracks.some(t => t.objectId !== clip.objectId || t.keys.some(k => k.time > clip.sourceDuration + 1e-8))) throw new Error('Invalid animation block tracks.');
+      if (clip.lens !== undefined) {
+        if (!isSceneCamera(p, clip.objectId)) throw new Error('Lens settings belong to camera blocks.');
+        clip.lens = cameraLensSchema.parse(clip.lens);
+      }
       validateProject({ ...p, clips: undefined, velocities: undefined, duration: Math.max(2, clip.sourceDuration), tracks: clip.tracks });
       validateVelocityKeys(clip.velocityKeys, clip.sourceDuration);
       if (clip.velocityWindow) {

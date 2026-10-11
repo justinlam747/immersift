@@ -4,6 +4,7 @@ import { studio } from '../src/core/store';
 import { createPhoneCamera, phoneMappings, registerPhonePovAnchor, type PhoneCameraController } from '../src/scene/phoneCamera';
 import type { PovAnchor } from '../src/core/phonePov';
 import { registerCameraNavigation } from '../src/scene/cameraNavigation';
+import { defaultCameraLens } from '../src/core/cameraOptics';
 
 class FakeEvents {
   static instances = new Map<string, FakeEvents>();
@@ -44,6 +45,147 @@ afterEach(() => {
 });
 
 describe('phone mappings', () => {
+  it.each(['review-keep', 'review-retake'] as const)('reserves a saved camera target through paused and playing review until %s', async releaseAction => {
+    const owner = controller(), waiting = controller();
+    await pair(owner); await pair(waiting); await owner.align(); owner.record();
+    pose(owner, 2, [0, 0, -.1]); pose(owner, 3, [0, 0, -.2]); owner.stop();
+    const clip = studio.get().project.clips![0];
+    expect(owner.reviewing()?.targetId).toBe(CAMERA_ID);
+    await waiting.align();
+    expect(waiting.get().aligned).toBe(false);
+    expect(waiting.get().message).toContain('reviewing its take');
+    expect(waiting.setLens({ ...defaultCameraLens, focalLength: 70 })).toBe(false);
+    expect(owner.review('review-play', clip.id)).toBe(true);
+    await waiting.align(); pose(waiting, 2, [10, 0, 0]);
+    expect(waiting.pose()).toBeUndefined();
+    expect(owner.review('review-pause', clip.id)).toBe(true);
+    expect(owner.review(releaseAction, clip.id)).toBe(true);
+    await waiting.align();
+    expect(waiting.get().aligned).toBe(true);
+    expect(waiting.setLens({ ...defaultCameraLens, focalLength: 70 })).toBe(true);
+    expect(studio.get().project.clips?.some(value => value.id === clip.id)).toBe(releaseAction === 'review-keep');
+  });
+  it('reserves the target on automatic recording completion and releases it on disconnect', async () => {
+    const owner = controller(), waiting = controller();
+    await pair(owner); await pair(waiting); await owner.align(); owner.record();
+    for (let seq = 2; seq <= 51; seq++) pose(owner, seq, [0, 0, -seq / 100]);
+    expect(owner.get().recording).toBe(false);
+    expect(owner.get().lastTake?.duration).toBe(5);
+    pose(waiting, 2); await waiting.align();
+    expect(waiting.get().aligned).toBe(false);
+    owner.disconnect(); await waiting.align();
+    expect(waiting.get().aligned).toBe(true);
+  });
+  it('reserves a character during POV review and allows a different target to remain live', async () => {
+    unregisterAnchor = registerPhonePovAnchor(async () => anchor);
+    const owner = controller(), waiting = controller(), independent = controller();
+    owner.setMode('pov', HUMANOID_ID); waiting.setMode('pov', HUMANOID_ID); independent.setMode('secondary', 'side-camera');
+    await pair(owner); await pair(waiting); await pair(independent); await owner.align(); owner.record();
+    pose(owner, 2, [0, 0, -.1]); pose(owner, 3, [0, 0, -.2]); owner.stop();
+    await waiting.align(); await independent.align();
+    expect(waiting.get().aligned).toBe(false);
+    expect(independent.get().aligned).toBe(true);
+    expect(owner.review('review-play', owner.get().lastTake!.id)).toBe(true);
+    expect(owner.setMode('secondary', 'side-camera')).toBe(true);
+    await waiting.align(); expect(waiting.get().aligned).toBe(true);
+  });
+  it('keeps another phone’s review playing when an idle or different-target phone disconnects', async () => {
+    const owner = controller(), idle = controller(), independent = controller();
+    independent.setMode('secondary', 'side-camera');
+    await pair(owner); await pair(idle); await pair(independent); await owner.align(); owner.record();
+    pose(owner, 2); pose(owner, 3); owner.stop();
+    const clip = owner.get().lastTake!;
+    await independent.align();
+    expect(owner.review('review-play', clip.id)).toBe(true);
+    idle.disconnect(); expect(owner.get().reviewPlaying).toBe(true);
+    independent.disconnect(); expect(owner.get().reviewPlaying).toBe(true);
+    expect(studio.get().playing).toBe(true);
+  });
+  it('rechecks ownership when a pending alignment resumes after another phone saves a take', async () => {
+    let releasePending!: () => void, calls = 0;
+    const unregister = registerCameraNavigation(() => ++calls === 1 ? new Promise<void>(resolve => { releasePending = resolve; }) : Promise.resolve());
+    try {
+      const owner = controller(), pending = controller(); await pair(owner); await pair(pending);
+      const aligning = pending.align(); await owner.align(); owner.record();
+      pose(owner, 2); pose(owner, 3); owner.stop();
+      releasePending(); await aligning;
+      expect(owner.reviewing()?.targetId).toBe(CAMERA_ID);
+      expect(pending.get().aligned).toBe(false);
+      expect(pending.get().message).toContain('reviewing its take');
+    } finally { unregister(); }
+  });
+  it('coalesces state while the network is slow and sends only the latest settings afterward', async () => {
+    const pending: (() => void)[] = [], sent: { translationScale: number }[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith('/state')) {
+        sent.push(JSON.parse(init.body as string));
+        return new Promise<Response>(resolve => pending.push(() => resolve(new Response(null, { status: 204 }))));
+      }
+      return url === '/api/phone/session' ? Response.json({ id: 'slow-session', code: '12345678', addresses: ['192.168.1.2:3003'], expiresAt: Date.now() + 600000 })
+        : new Response(null, { status: 204 });
+    }));
+    const phone = controller(); await pair(phone);
+    for (let gain = .5; gain <= 10; gain += .5) phone.setTranslationScale(gain);
+    expect(sent).toHaveLength(1);
+    pending.shift()!();
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1].translationScale).toBe(10);
+    pending.shift()!();
+    await Promise.resolve(); await Promise.resolve();
+  });
+  it('persists lens settings on the selected camera and freezes captured settings during a real take', async () => {
+    const secondary = controller(); secondary.setMode('secondary', 'side-camera');
+    await pair(secondary); await secondary.align();
+    const lens = { focalLength: 70, aperture: 1.4, exposure: 1, focusDistance: .5 };
+    events(secondary).send({ type: 'settings', lens });
+    expect(secondary.get().lensAvailable).toBe(true);
+    expect(secondary.get().lens).toEqual(lens);
+    expect(studio.get().project.cameras?.find(camera => camera.id === 'side-camera')?.lens).toEqual(lens);
+    expect(studio.get().project.camera?.lens).toBeUndefined();
+    secondary.setTranslationScale(.5); secondary.record();
+    expect(secondary.setLens(defaultCameraLens)).toBe(false);
+    pose(secondary, 2, [0, 0, -.1]); pose(secondary, 3, [0, 0, -.2]); secondary.stop();
+    const clip = studio.get().project.clips![0];
+    expect(clip.lens).toEqual(lens);
+    expect(secondary.get().lastTake).toMatchObject({ id: clip.id, duration: clip.duration, lens, mode: 'camera', translationScale: .5 });
+    expect(secondary.setLens(defaultCameraLens)).toBe(false);
+    secondary.review('review-keep', clip.id);
+    expect(secondary.get().lastTake).toBeNull();
+    expect(secondary.setLens(defaultCameraLens)).toBe(true);
+    expect(studio.get().project.clips![0].lens).toEqual(lens);
+  });
+  it('reviews the actual saved clip and retakes only the matching unmodified take with undo', async () => {
+    const phone = controller(); await pair(phone); await phone.align(); phone.record();
+    pose(phone, 2, [0, 0, -.1]); pose(phone, 3, [0, 0, -.2]); phone.stop();
+    const clip = studio.get().project.clips![0], snapshot = structuredClone(studio.get().project);
+    expect(phone.review('review-play', 'wrong-take')).toBe(false);
+    expect(phone.review('review-seek', clip.id, clip.duration / 2)).toBe(true);
+    expect(studio.get().time).toBeCloseTo(clip.start + clip.duration / 2);
+    expect(phone.get().reviewTime).toBeCloseTo(clip.duration / 2);
+    expect(phone.review('review-play', clip.id)).toBe(true);
+    studio.tick(.05);
+    expect(phone.get().reviewPlaying).toBe(true);
+    expect(phone.get().reviewTime).toBeGreaterThan(clip.duration / 2);
+    expect(phone.review('review-pause', clip.id)).toBe(true);
+    expect(phone.get().reviewPlaying).toBe(false);
+    expect(phone.review('review-retake', clip.id)).toBe(true);
+    expect(studio.get().project.clips).toEqual([]);
+    expect(phone.get().lastTake).toBeNull();
+    expect(studio.get().loop).toBe(true);
+    studio.undo(); expect(studio.get().project).toEqual(snapshot);
+  });
+  it('does not let a stale review delete an edited take or expose lens controls in POV', async () => {
+    const phone = controller(); await pair(phone); await phone.align(); phone.record();
+    pose(phone, 2); pose(phone, 3); phone.stop();
+    const clip = studio.get().project.clips![0];
+    studio.transformClip(clip.id, 1, clip.duration);
+    expect(phone.get().lastTake).toBeNull();
+    expect(phone.review('review-retake', clip.id)).toBe(false);
+    expect(studio.get().project.clips![0].start).toBe(1);
+    phone.setMode('pov', HUMANOID_ID);
+    expect(phone.get().lensAvailable).toBe(false);
+    expect(phone.setLens(defaultCameraLens)).toBe(false);
+  });
   it('reports a camera creation failure without an unhandled alignment rejection', async () => {
     const main = controller();
     const unregister = registerCameraNavigation(async () => { throw new Error('A scene supports up to 16 cameras.'); });

@@ -9,6 +9,8 @@ import { clipPreview, clipProject, insertClip, replaceClipTracks, saveUnblockedK
 import { MAX_SPEED, velocityAt, velocityTime, type VelocityKey } from './velocity';
 import { type Axis, type HandleSide, type Influences } from './valueGraph';
 import { objectPosition, translateObject } from './project';
+import { cameraLensSchema, type CameraLens } from './cameraOptics';
+import type { AnimationClip } from './project';
 
 const STORAGE = 'take-one-scene-v1';
 function restore(): Project | undefined { try { const raw = localStorage.getItem(STORAGE); return raw ? parseProject(raw) : undefined; } catch { return undefined; } }
@@ -377,7 +379,7 @@ export const studio = {
     const cameras = sceneCameras(state.project);
     if (cameras.length >= MAX_SCENE_CAMERAS) throw new Error(`A scene supports up to ${MAX_SCENE_CAMERAS} cameras.`);
     const id = uid(), source = getSceneCamera(state.project, CAMERA_ID);
-    const pose = source ? { position: sample(state.project, 'model', 'position', state.time, source.id), rotation: sample(state.project, 'model', 'rotation', state.time, source.id) } : makeCamera();
+    const pose = source ? { position: sample(state.project, 'model', 'position', state.time, source.id), rotation: sample(state.project, 'model', 'rotation', state.time, source.id), ...(source.lens ? { lens: { ...source.lens } } : {}) } : makeCamera();
     const names = new Set(cameras.map(camera => camera.name));
     let number = state.project.camera ? 2 : 1;
     while (names.has(`Camera ${number}`)) number++;
@@ -407,10 +409,17 @@ export const studio = {
     }
     commit(clip ? replaceClipTracks(state.project, clip.id, project.tracks) : { ...project, velocities: state.project.velocities }, undefined, selected ? { selectedKey: selected.id } : undefined);
   },
+  cameraLens: (lens: CameraLens, objectId = CAMERA_ID) => {
+    if (state.exporting || state.preview || transaction || !isSceneCamera(state.project, objectId)) throw new Error('Finish capture or preview before changing the camera lens.');
+    const value = cameraLensSchema.parse(lens);
+    const project = objectId === CAMERA_ID ? { ...state.project, camera: { ...state.project.camera!, lens: value } }
+      : { ...state.project, cameras: state.project.cameras?.map(camera => camera.id === objectId ? { ...camera, lens: value } : camera) };
+    commit(validateProject(project), 'Camera lens updated.');
+  },
   recordCameraTake: (asset: AnimationAsset, start: number, expectedProject: Project) => {
     studio.recordPhoneTake(asset, start, expectedProject, CAMERA_ID);
   },
-  recordPhoneTake: (asset: AnimationAsset, start: number, expectedProject: Project, objectId: string) => {
+  recordPhoneTake: (asset: AnimationAsset, start: number, expectedProject: Project, objectId: string): string => {
     if (state.project !== expectedProject) throw new Error('The scene changed during recording. The take was not applied.');
     const camera = isSceneCamera(state.project, objectId);
     if (asset.kind === 'camera' && !camera) throw new Error('The phone camera is no longer available.');
@@ -421,6 +430,14 @@ export const studio = {
     const id = project.clips!.find(clip => !existing.has(clip.id))!.id;
     commit(project, camera ? 'Phone camera take saved. Drag its block to move or slow it down.' : 'Phone POV take saved. Open Animate to replay the character performance.');
     emit({ objectId, selectedClip: id, editingClip: null, time: start, selectionActive: false });
+    return id;
+  },
+  discardPhoneTake: (expectedClip: AnimationClip, expectedProjectId: string) => {
+    const clip = state.project.clips?.find(value => value.id === expectedClip.id);
+    if (state.project.id !== expectedProjectId || !clip || JSON.stringify(clip) !== JSON.stringify(expectedClip)) throw new Error('The saved take changed. Keep it or review its current timeline block.');
+    if (state.exporting || state.preview || transaction) throw new Error('Finish capture or preview before trying another take.');
+    commit(validateProject({ ...state.project, clips: state.project.clips!.filter(value => value.id !== clip.id) }), 'Phone take removed. Undo is available.');
+    emit({ objectId: clip.objectId, time: clip.start, selectedClip: null, editingClip: null });
   },
   removeObject: (objectId = state.objectId) => {
     const project = { ...state.project, objects: state.project.objects.filter(o => o.id !== objectId), cameras: state.project.cameras?.filter(camera => camera.id !== objectId), tracks: state.project.tracks.filter(t => t.objectId !== objectId), clips: state.project.clips?.filter(clip => clip.objectId !== objectId), velocities: state.project.velocities?.filter(track => track.objectId !== objectId) };

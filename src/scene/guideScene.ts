@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { CAMERA_ID, HUMANOID_DIMENSIONS, sample, toQuaternion, type Project, type Vec3 } from '../core/project';
+import { CAMERA_ID, HUMANOID_DIMENSIONS, cameraLensAt, sample, toQuaternion, type Project, type Vec3 } from '../core/project';
+import { applyCameraLens, createCameraOpticsRenderer } from './cameraOptics';
 import { createEnvironmentController } from './environment';
 import { createSkyboxController } from './skybox';
 import { createMannequin, type Mannequin } from './mannequin';
@@ -28,6 +29,7 @@ export function sampleGuideScene(project: Project, time: number, { models, props
     }
   }
   if (project.camera) {
+    applyCameraLens(camera, cameraLensAt(project, time, CAMERA_ID));
     camera.position.fromArray(sample(project, 'model', 'position', time, CAMERA_ID));
     camera.quaternion.copy(toQuaternion(sample(project, 'model', 'rotation', time, CAMERA_ID)));
   }
@@ -56,6 +58,7 @@ export async function renderGuideSnapshot(source: Project, fallbackCamera: THREE
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.1;
   const scene = new THREE.Scene(); scene.background = new THREE.Color('#ffffff'); scene.fog = new THREE.Fog('#ffffff', 6, 18);
   const camera = project.camera ? new THREE.PerspectiveCamera(SHOT_FOV, SHOT_ASPECT, .05, 60) : fallback;
+  const optics = createCameraOpticsRenderer(renderer);
   const width = Math.min(1280, Math.round(720 * camera.aspect)), height = Math.min(720, Math.round(1280 / camera.aspect));
   renderer.setViewport((1280 - width) / 2, (720 - height) / 2, width, height);
   scene.add(new THREE.HemisphereLight('#ffffff', '#b5b2a9', 2.1));
@@ -93,14 +96,19 @@ export async function renderGuideSnapshot(source: Project, fallbackCamera: THREE
     options.signal?.throwIfAborted();
     options.onProgress?.({ stage: 'loading', completed: total, total });
     let preparedView = '';
-    const draw = (time: number) => { sampleGuideScene(project, time, { models, props }, camera); environment.render(renderer, camera); };
+    const draw = (time: number) => {
+      sampleGuideScene(project, time, { models, props }, camera);
+      const lens = project.camera ? cameraLensAt(project, time, CAMERA_ID) : undefined;
+      optics.render(camera, lens, () => environment.render(renderer, camera, lens));
+    };
     const drawFrame = async (time: number) => {
       sampleGuideScene(project, time, { models, props }, camera);
-      const view = camera.matrixWorld.elements.join(',');
+      const lens = project.camera ? cameraLensAt(project, time, CAMERA_ID) : undefined;
+      const view = [...camera.matrixWorld.elements, ...camera.projectionMatrix.elements].join(',');
       if (project.environment && preparedView !== view) {
-        await awaitWithAbort(environment.prepare(renderer, camera), options.signal); preparedView = view;
+        await awaitWithAbort(environment.prepare(renderer, camera, lens), options.signal); preparedView = view;
       }
-      options.signal?.throwIfAborted(); environment.render(renderer, camera);
+      options.signal?.throwIfAborted(); optics.render(camera, lens, () => environment.render(renderer, camera, lens));
     };
     const encoder = await createGuideEncoder(renderer.domElement, options.signal);
     let blob: Blob;
@@ -116,6 +124,6 @@ export async function renderGuideSnapshot(source: Project, fallbackCamera: THREE
     disposed = true; skybox.dispose();
     await environment.dispose(); models.forEach(model => model.dispose()); props.forEach(prop => prop.dispose());
     ground.geometry.dispose(); ground.material.dispose(); keyLight.shadow.map?.dispose();
-    renderer.dispose(); renderer.forceContextLoss();
+    optics.dispose(); renderer.dispose(); renderer.forceContextLoss();
   }
 }

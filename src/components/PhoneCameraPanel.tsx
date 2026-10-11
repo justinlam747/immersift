@@ -108,7 +108,7 @@ function PhoneControls({ controller, enabled, debug }: { controller: PhoneCamera
       {phone.recording ? <button className="button phone-record" onClick={controller.stop}><Square size={15} />Stop & save · {phone.elapsed.toFixed(1)}s</button>
         : <button className="button phone-record" aria-label={pov ? 'Record POV performance' : 'Record camera move'} disabled={!phone.aligned || phone.paused} onClick={controller.record}><Circle size={15} />{pov ? 'Record POV' : 'Record camera'}</button>}
       <label className="phone-sensitivity" title={`10 cm on your phone = ${10 * phone.translationScale} cm in the scene.`}><span>Sensitivity <strong>{phone.translationScale}×</strong></span>
-        <input aria-label="Movement sensitivity" type="range" min="1" max="10" step="0.5" value={phone.translationScale} disabled={phone.recording} onChange={event => controller.setTranslationScale(Number(event.target.value))} />
+        <input aria-label="Movement sensitivity" type="range" min="0.5" max="10" step="0.5" value={phone.translationScale} disabled={phone.recording} onChange={event => controller.setTranslationScale(Number(event.target.value))} />
       </label>
       <details className="phone-details"><summary>Recording settings</summary><section className="phone-recording-settings" aria-label="Recording settings">
         <label className="field-label">Save key every<PhoneSelect aria-label="Save key every" value={phone.recordingOptions.intervalFrames} disabled={phone.recording} onChange={event => controller.configureRecording({ ...phone.recordingOptions, intervalFrames: Number(event.target.value) })}>

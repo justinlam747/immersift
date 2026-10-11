@@ -1,5 +1,5 @@
 import { skinSettings } from './humanoidAppearance';
-import { BONES, CAMERA_ID, sample, type Project, type SceneObject, type SceneCamera, type ShotCamera, type Vec3 } from './project';
+import { BONES, CAMERA_ID, cameraLensAt, sample, type Project, type SceneObject, type SceneCamera, type ShotCamera, type Vec3 } from './project';
 
 export interface ProjectPreview {
   environment?: Project['environment'];
@@ -27,10 +27,12 @@ export function projectPreview(project: Project): ProjectPreview {
     ...(project.camera ? { camera: {
       position: sample(project, 'model', 'position', 0, CAMERA_ID),
       rotation: sample(project, 'model', 'rotation', 0, CAMERA_ID),
+      ...(cameraLensAt(project, 0, CAMERA_ID) ? { lens: cameraLensAt(project, 0, CAMERA_ID) } : {}),
     } } : {}),
     ...(project.cameras?.length ? { cameras: project.cameras.map(camera => ({ ...camera,
       position: sample(project, 'model', 'position', 0, camera.id),
       rotation: sample(project, 'model', 'rotation', 0, camera.id),
+      ...(cameraLensAt(project, 0, camera.id) ? { lens: cameraLensAt(project, 0, camera.id) } : {}),
     })) } : {}),
   };
 }

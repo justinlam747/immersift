@@ -34,9 +34,10 @@ so its layout remains at the selected device size.
 This is a proposed camera interface, rather than an exact mirror of the current
 `ios/CompositionCamera/CompositionCameraApp.swift`. Pairing, tracking, recording,
 and playback are simulated. Depth, exposure, focus, and lens controls approximate
-visual effects on an SVG studio. Native support will require implementing the
-controls in SwiftUI and wiring them to the desktop scene renderer. Approved HTML
-changes must be ported back to SwiftUI and checked on a physical iPhone.
+visual effects on an SVG studio. The approved flow is now implemented in the
+native companion with real desktop lens controls and saved-take playback; see
+[Native camera flow](ios-camera-flow.md) for build/device verification. Later HTML
+changes still need to be ported to SwiftUI and checked on a physical iPhone.
 
 The preview uses the Manrope typography, white surfaces, neutral focus and borders,
 orange accent, and rounded control patterns in `.claude/brand-book.md`. Its UI

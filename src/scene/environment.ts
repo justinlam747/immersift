@@ -4,6 +4,8 @@ import { loadSpark } from './spark';
 import { loadModel, disposeModel } from './modelAsset';
 import { assetUrl } from '../core/api';
 import type { Environment } from '../core/environment';
+import type { CameraLens } from '../core/cameraOptics';
+import { splatLensSettings } from './cameraOptics';
 
 // Spark sorting is view-specific. Each camera needs its own state even when two
 // viewports share a WebGL renderer.
@@ -58,13 +60,14 @@ export function createEnvironmentController(scene: THREE.Scene, ground: THREE.Ob
     update(next);
     if (disposed || error || next && !loaded) throw new Error(error || 'Wait for the filming environment to load.');
   }
-  function rendererFor(renderer: THREE.WebGLRenderer, camera: THREE.Camera) {
+  function rendererFor(renderer: THREE.WebGLRenderer, camera: THREE.Camera, lens?: CameraLens) {
     if (!sparkLibrary) throw new Error('Wait for the filming environment to load.');
     let views = renderers.get(renderer);
     if (!views) { views = new Map(); renderers.set(renderer, views); }
     let spark = views.get(camera);
     if (!spark) { spark = new sparkLibrary.SparkRenderer({ renderer, maxPixelRadius: 256, enableLod: false }); views.set(camera, spark); scene.add(spark); }
     for (const states of renderers.values()) for (const value of states.values()) value.visible = value === spark;
+    Object.assign(spark, splatLensSettings(lens));
     return spark;
   }
   function disposeView(spark: SparkRenderer) {
@@ -98,13 +101,13 @@ export function createEnvironmentController(scene: THREE.Scene, ground: THREE.Ob
     assertPrepared(renderer: THREE.WebGLRenderer) {
       if (settings && !renderers.get(renderer)?.size) throw new Error('Prepare the environment before capturing this view.');
     },
-    async prepare(renderer: THREE.WebGLRenderer, camera: THREE.Camera) {
+    async prepare(renderer: THREE.WebGLRenderer, camera: THREE.Camera, lens?: CameraLens) {
       if (!settings) return;
       assertReady(settings); scene.updateMatrixWorld(true); camera.updateMatrixWorld(true);
-      await rendererFor(renderer, camera).update({ scene, camera });
+      await rendererFor(renderer, camera, lens).update({ scene, camera });
     },
-    render(renderer: THREE.WebGLRenderer, camera: THREE.Camera) {
-      if (settings && loaded) rendererFor(renderer, camera);
+    render(renderer: THREE.WebGLRenderer, camera: THREE.Camera, lens?: CameraLens) {
+      if (settings && loaded) rendererFor(renderer, camera, lens);
       else for (const states of renderers.values()) for (const value of states.values()) value.visible = false;
       renderer.render(scene, camera);
     },

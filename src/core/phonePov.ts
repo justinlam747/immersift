@@ -95,7 +95,7 @@ function gazeAngles(rotation: Quaternion, previous?: GazeAngles, preservedHeadin
 
 export function alignPhonePov(origin: PhonePose, anchor: PovAnchor, translationScale = 1): (pose: PhonePose) => PovSample | null {
   if (origin.tracking !== 'normal') throw new Error('Wait for normal tracking before aligning POV.');
-  if (!translationScaleSchema.safeParse(translationScale).success) throw new Error('Movement sensitivity must be between 1× and 10×.');
+  if (!translationScaleSchema.safeParse(translationScale).success) throw new Error('Movement sensitivity must be between 0.5× and 10×.');
   const body = toQuaternion(anchor.rotation);
   const parent = toQuaternion(anchor.parentRotation ?? [0, 0, 0]);
   const initialView = body.clone().multiply(parent).multiply(toQuaternion(anchor.headRotation ?? [0, 0, 0])).multiply(cameraBasis);

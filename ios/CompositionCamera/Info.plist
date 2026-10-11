@@ -15,5 +15,6 @@
   <key>UIRequiredDeviceCapabilities</key><array><string>arkit</string></array>
   <key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationLandscapeRight</string></array>
   <key>UILaunchScreen</key><dict/>
+  <key>UIAppFonts</key><array><string>Manrope.ttf</string><string>Manrope-SemiBold.ttf</string><string>Manrope-Bold.ttf</string></array>
   <key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
 </dict></plist>

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Group, PerspectiveCamera, Quaternion, type Scene } from 'three';
+import { Group, PerspectiveCamera, Quaternion, Vector4, type Scene, type WebGLRenderTarget } from 'three';
 import { CAMERA_ID, makeCamera, makeObject, makeProject, putKey, toQuaternion, type Project } from '../src/core/project';
 import { studio } from '../src/core/store';
 import { renderGuideSnapshot, sampleGuideScene, type GuideSceneObjects } from '../src/scene/guideScene';
@@ -9,7 +9,14 @@ vi.mock('three', async importOriginal => {
   const actual = await importOriginal<typeof import('three')>();
   return { ...actual, WebGLRenderer: class {
     domElement = { width: 1280, height: 720 }; shadowMap = {};
-    setPixelRatio() {} setSize() {} setViewport() {} dispose = fakes.dispose; forceContextLoss = fakes.lost;
+    toneMappingExposure = 1.1; autoClear = true; viewport = new Vector4(0, 0, 1280, 720); scissor = new Vector4(); scissorTest = false; target: WebGLRenderTarget | null = null;
+    setPixelRatio() {} getPixelRatio() { return 1; } setSize() {}
+    setViewport(x: number | Vector4, y?: number, width?: number, height?: number) { if (x instanceof Vector4) this.viewport.copy(x); else this.viewport.set(x, y!, width!, height!); }
+    getViewport(value: Vector4) { return value.copy(this.viewport); }
+    getScissor(value: Vector4) { return value.copy(this.scissor); } setScissor(value: Vector4) { this.scissor.copy(value); }
+    getScissorTest() { return this.scissorTest; } setScissorTest(value: boolean) { this.scissorTest = value; }
+    getRenderTarget() { return this.target; } setRenderTarget(value: WebGLRenderTarget | null) { this.target = value; }
+    render() {} dispose = fakes.dispose; forceContextLoss = fakes.lost;
   } };
 });
 vi.mock('../src/scene/skybox', () => ({ createSkyboxController: () => ({ ready: async () => {}, dispose: () => {} }) }));

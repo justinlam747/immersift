@@ -133,7 +133,7 @@ export class PhoneRelay {
       if (phone.bufferedAmount > 250_000) throw new AppError(429, 'PHONE_BUSY', 'Phone connection is congested. Retry preview.');
       phone.send(JSON.stringify(parsed.data)); res.sendStatus(204);
     });
-    app.post('/api/phone/:id/state', express.json({ limit: '1kb' }), (req, res) => {
+    app.post('/api/phone/:id/state', express.json({ limit: '4kb' }), (req, res) => {
       const phone = this.require(req.params.id).phone;
       const parsed = phoneStateSchema.safeParse(req.body);
       if (!parsed.success) throw new AppError(400, 'INVALID_PHONE_STATE', 'Invalid phone state.');

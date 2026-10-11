@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { MousePointer2, Move, Rotate3D, Maximize, Camera, Box, Minimize2, Maximize2 } from 'lucide-react';
-import { BONES, CAMERA_ID, MAX_SCENE_CAMERAS, HUMANOID_DIMENSIONS, HUMANOID_ID, clipAt, clipSourceTime, getSceneCamera, isSceneCamera, sceneCameras, hasCharacter, hasTarget, type Project, MAX_ROTATION_PATH_POINTS, fromQuaternion, rotationPathTo, sample, toQuaternion, unwrapRotation, type Vec3 } from '../core/project';
+import { BONES, CAMERA_ID, MAX_SCENE_CAMERAS, HUMANOID_DIMENSIONS, HUMANOID_ID, cameraLensAt, clipAt, clipSourceTime, getSceneCamera, isSceneCamera, sceneCameras, hasCharacter, hasTarget, type Project, MAX_ROTATION_PATH_POINTS, fromQuaternion, rotationPathTo, sample, toQuaternion, unwrapRotation, type Vec3 } from '../core/project';
 import { clipPreview } from '../core/clips';
 import { studio, useStudioFields } from '../core/store';
 import { refineRotationPath } from '../core/rotationPath';
@@ -25,6 +25,8 @@ import { createSceneSampler } from '../core/sceneSampler';
 import { createDesktopCameraDrafts } from './desktopCameraDrafts';
 import PovSplitControls from './PovSplitControls';
 import { cameraFrameInPane, clampPovRatio, splitViewPanes, visibleEditorSize } from './splitView';
+import { applyCameraLens, createCameraOpticsRenderer } from './cameraOptics';
+import { samplePhoneReviewCamera } from './phoneReviewCamera';
 
 function primaryPhoneMapping(mappings: readonly PhoneMapping[]) {
   return mappings.find(mapping => mapping.controller.get().mode === 'pov')
@@ -74,6 +76,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.1;
+    const optics = createCameraOpticsRenderer(renderer);
     renderer.domElement.setAttribute('aria-label', 'Interactive 3D character viewport');
     renderer.domElement.tabIndex = 0; container.appendChild(renderer.domElement);
     const scene = new THREE.Scene(); scene.background = new THREE.Color('#ffffff'); scene.fog = new THREE.Fog('#ffffff', 6, 18);
@@ -84,6 +87,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
     const shot = createShotCamera(scene);
     const shots = new Map([[CAMERA_ID, shot]]);
     const povCameras = new Map<string, THREE.PerspectiveCamera>();
+    const reviewCameras = new Map<string, THREE.PerspectiveCamera>();
     const cameraDrafts = createDesktopCameraDrafts();
     let cameraInputActive = true, splitCameraShare = 0, lastSplitCameraId: string | null = null;
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -113,7 +117,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
     }
     function syncCameras(project: Project, time: number) {
       const ids = new Set(sceneCameras(project).map(view => view.id));
-      for (const [id, view] of shots) if (id !== CAMERA_ID && !ids.has(id)) { void environment.releaseView(renderer, view.camera); view.dispose(); shots.delete(id); }
+      for (const [id, view] of shots) if (id !== CAMERA_ID && !ids.has(id)) { void environment.releaseView(renderer, view.camera); optics.release(view.camera); view.dispose(); shots.delete(id); }
       for (const id of ids) { if (!shots.has(id)) shots.set(id, createShotCamera(scene, id)); shots.get(id)!.sync(project, time); }
     }
     function selectedCameraId() { return desktopCameraRef.current ?? studio.get().objectId; }
@@ -596,13 +600,20 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
           }
           let view = povCameras.get(mapping.id);
           if (!view) { view = new THREE.PerspectiveCamera(65, SHOT_ASPECT, .03, 60); povCameras.set(mapping.id, view); }
+          applyCameraLens(view, undefined, 65);
           if (pose) { view.position.fromArray(pose.position); view.quaternion.fromArray(pose.quaternion); }
-        } else if (pose) {
+        } else {
           const view = shots.get(mapping.controller.get().targetId ?? CAMERA_ID);
-          if (view) { view.camera.position.fromArray(pose.position); view.camera.quaternion.fromArray(pose.quaternion); }
+          if (view) {
+            applyCameraLens(view.camera, mapping.controller.get().lensAvailable ? mapping.controller.get().lens : undefined);
+            if (pose) { view.camera.position.fromArray(pose.position); view.camera.quaternion.fromArray(pose.quaternion); }
+          }
         }
       }
-      for (const [id, view] of povCameras) if (!phoneMappings.get().some(mapping => mapping.id === id)) { void environment.releaseView(renderer, view); povCameras.delete(id); }
+      for (const [id, view] of povCameras) if (!phoneMappings.get().some(mapping => mapping.id === id)) { void environment.releaseView(renderer, view); optics.release(view); povCameras.delete(id); }
+      for (const [id, view] of reviewCameras) if (!phoneMappings.get().some(mapping => mapping.id === id && mapping.controller.reviewing()?.mode === 'camera')) {
+        void environment.releaseView(renderer, view); optics.release(view); reviewCameras.delete(id);
+      }
       shots.forEach((view, id) => view.show(isSceneCamera(project, id) && !inShot && !controls.length));
       models.forEach((model, id) => {
         const selected = s.selectionActive && s.objectId === id;
@@ -662,8 +673,62 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
         const model = hiddenCharacter ? models.get(hiddenCharacter) : undefined;
         const wasVisible = model?.root.visible;
         if (model) model.root.visible = false;
-        try { environment.render(renderer, view); }
+        const lens = lensForView(view);
+        try { optics.render(view, lens, () => environment.render(renderer, view, lens)); }
         finally { if (model) model.root.visible = wasVisible!; renderer.setScissorTest(false); renderer.setViewport(0, 0, width, height); }
+      }
+      function lensForView(view: THREE.PerspectiveCamera) {
+        const ownedReview = phoneMappings.get().find(mapping => reviewCameras.get(mapping.id) === view && mapping.controller.reviewing());
+        if (ownedReview?.controller.get().lastTake) return ownedReview.controller.get().lastTake!.lens;
+        const savedReview = phoneMappings.get().find(mapping => {
+          const review = mapping.controller.reviewing();
+          return review?.mode === 'camera' && shots.get(review.targetId)?.camera === view;
+        });
+        if (savedReview?.controller.get().lastTake) {
+          const lens = savedReview.controller.get().lastTake!.lens;
+          applyCameraLens(view, lens);
+          return lens;
+        }
+        const controlled = controls.find(mapping => povCameras.get(mapping.id) === view || shots.get(mapping.controller.get().targetId ?? CAMERA_ID)?.camera === view);
+        if (controlled) return controlled.controller.get().mode !== 'pov' && controlled.controller.get().lensAvailable ? controlled.controller.get().lens : undefined;
+        for (const [id, shot] of shots) if (shot.camera === view) {
+          const setup = !s.playing && phoneMappings.get().find(mapping => {
+            const state = mapping.controller.get();
+            return state.connected && state.targetId === id && state.mode !== 'pov' && !state.lastTake && state.lensAvailable;
+          });
+          const lens = setup ? setup.controller.get().lens : cameraLensAt(project, s.time, id);
+          applyCameraLens(view, lens);
+          return lens;
+        }
+        return undefined;
+      }
+      // A take remains tied to its own camera even when the desktop selection
+      // changes. Render that saved target for its phone before the main view.
+      const reviewingMappings = phoneMappings.get().filter(mapping => mapping.controller.reviewing() && mapping.controller.previewDue());
+      if (reviewingMappings.length) {
+        const cameraVisibility = [...shots.values()].map(view => ({ view, visible: view.body.visible }));
+        const frame = cameraFrame(width, height);
+        hideCameras();
+        try {
+          for (const mapping of reviewingMappings) {
+            const review = mapping.controller.reviewing()!;
+            const take = mapping.controller.get().lastTake!;
+            let view: THREE.PerspectiveCamera | undefined;
+            if (review.mode === 'camera') {
+              view = reviewCameras.get(mapping.id);
+              if (!view) { view = new THREE.PerspectiveCamera(38, SHOT_ASPECT, .05, 60); reviewCameras.set(mapping.id, view); }
+            }
+            if (review.mode === 'pov') {
+              const model = models.get(review.targetId);
+              if (!model) continue;
+              view = povCameras.get(mapping.id);
+              if (!view) { view = new THREE.PerspectiveCamera(65, SHOT_ASPECT, .03, 60); povCameras.set(mapping.id, view); }
+            }
+            if (!view || !samplePhoneReviewCamera(view, s.project, take, review, mapping.controller.get().reviewTime)) continue;
+            renderFrame(view, frame, review.mode === 'pov' ? review.targetId : undefined);
+            if (skybox.isReady() && environment.isReady()) mapping.controller.preview(renderer.domElement, frame, width);
+          }
+        } finally { cameraVisibility.forEach(({ view, visible }) => view.show(visible)); }
       }
       if (primary) {
         hideCameras();
@@ -690,17 +755,18 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
           if (!view) return;
           const x = width - (w + 8) * (index + 1) - 8;
           renderer.setViewport(x, 16, w, h); renderer.setScissor(x, 16, w, h); renderer.setScissorTest(true);
-          environment.render(renderer, view.camera);
+          const lens = lensForView(view.camera);
+          optics.render(view.camera, lens, () => environment.render(renderer, view.camera, lens));
         });
         renderer.setScissorTest(false); renderer.setViewport(0, 0, width, height);
       } else if (inShot) {
         const frame = cameraPreviewFrame(width, height, previewScale, previewOffsetX, previewOffsetY);
         renderFrame(selectedCamera().camera, frame);
-        for (const mapping of phoneMappings.get()) if (skybox.isReady() && environment.isReady()) mapping.controller.preview(renderer.domElement, frame, width);
+        for (const mapping of phoneMappings.get()) if (!mapping.controller.reviewing() && skybox.isReady() && environment.isReady()) mapping.controller.preview(renderer.domElement, frame, width);
       } else environment.render(renderer, camera);
       // Phone preview delivery and splat internals currently need continuous
       // frames. Ordinary scenes settle after OrbitControls finishes damping.
-      const connectedPreview = inShot && phoneMappings.get().some(mapping => mapping.controller.get().connected);
+      const connectedPreview = phoneMappings.get().some(mapping => mapping.controller.get().connected && (inShot || mapping.controller.reviewing()));
       return s.playing || dragging || piloting || previewPanning || orbitMoving || !!controls.length || connectedPreview || !!project.environment;
     });
     function refreshScheduling() {
@@ -715,6 +781,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
     const unsubscribePhones = phoneMappings.subscribe(refreshScheduling);
     refreshScheduling();
     let directorRenderer: THREE.WebGLRenderer | undefined;
+    let directorOptics: ReturnType<typeof createCameraOpticsRenderer> | undefined;
     const directorView = new THREE.PerspectiveCamera();
     const unregisterDirector = registerDirectorCapture(() => {
       const current = studio.get();
@@ -726,15 +793,17 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       const visibleHumanoidsReady = current.project.objects.filter(object => object.kind === 'humanoid' && !object.hidden).every(object => models.has(object.id));
       if (disposed || !visibleHumanoidsReady || dragging || current.exporting || current.phoneControl || !activeView.current) throw new Error('Finish loading, dragging or capture before asking the director.');
       directorRenderer ??= new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+      directorOptics ??= createCameraOpticsRenderer(directorRenderer);
       environment.assertPrepared(directorRenderer);
       directorRenderer.setPixelRatio(1); directorRenderer.setSize(768, 432); directorRenderer.toneMapping = renderer.toneMapping; directorRenderer.toneMappingExposure = renderer.toneMappingExposure;
       const view = directorView.copy(current.camera === 'shot' ? selectedCamera().camera : camera); view.aspect = 16 / 9; view.updateProjectionMatrix();
+      const lens = current.camera === 'shot' ? cameraLensAt(current.project, current.time, selectedCameraId()) : undefined;
       const hidden = [grid, placement, transform.getHelper(), ...[...shots.values()].flatMap(view => [view.body, view.helper]), ...[...models.values()].flatMap(model => [model.helper, ...model.markers.values()])];
       const visible = hidden.map(object => object.visible);
       try {
         syncObjects(current.project, current.time); hidden.forEach(object => { object.visible = false; }); models.forEach(model => model.highlightJoint(null));
         props.forEach(prop => prop.highlight(false));
-        environment.render(directorRenderer, view);
+        directorOptics.render(view, lens, () => environment.render(directorRenderer!, view, lens));
         return { image: directorRenderer.domElement.toDataURL('image/jpeg', .75), view: { position: view.position.toArray() as Vec3, rotation: fromQuaternion(view.quaternion), fov: view.fov } };
       } finally { hidden.forEach((object, index) => { object.visible = visible[index]; }); lastProject = null; invalidate(); }
     }, async () => {
@@ -745,7 +814,9 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       directorRenderer ??= new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
       directorRenderer.setPixelRatio(1); directorRenderer.setSize(768, 432);
       const view = directorView.copy(studio.get().camera === 'shot' ? selectedCamera().camera : camera); view.aspect = 16 / 9; view.updateProjectionMatrix();
-      await environment.prepare(directorRenderer, view);
+      const current = studio.get();
+      const lens = current.camera === 'shot' ? cameraLensAt(current.project, current.time, selectedCameraId()) : undefined;
+      await environment.prepare(directorRenderer, view, lens);
     });
     const exportView = () => studio.get().project.camera ? undefined : JSON.stringify([...camera.position.toArray(), ...camera.quaternion.toArray(), camera.fov, camera.aspect].map(value => Number(value.toFixed(5))));
     const unregisterExport = registerGuideExporter(async options => {
@@ -763,7 +834,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       // Save the phone take before applying any deferred desktop camera pose.
       phoneMappings.stopAll();
       blur(); flushCameraDrafts(); cameraDrafts.clear(); desktopCameraRef.current = null;
-      disposed = true; scheduler?.dispose(); wakeViewport.current = () => {}; unsubscribeStudio(); unsubscribePhones(); void environment.dispose().then(() => { directorRenderer?.dispose(); renderer.dispose(); }); skybox.dispose(); unregisterNavigation(); unregisterPov(); unregisterExport(); unregisterDirector(); placement.geometry.dispose(); placement.material.dispose(); resize.disconnect(); overlayResize.disconnect(); overlayChanges.disconnect(); shots.forEach(view => view.dispose()); povCameras.clear();
+      disposed = true; scheduler?.dispose(); wakeViewport.current = () => {}; unsubscribeStudio(); unsubscribePhones(); void environment.dispose().then(() => { directorOptics?.dispose(); optics.dispose(); directorRenderer?.dispose(); renderer.dispose(); }); skybox.dispose(); unregisterNavigation(); unregisterPov(); unregisterExport(); unregisterDirector(); placement.geometry.dispose(); placement.material.dispose(); resize.disconnect(); overlayResize.disconnect(); overlayChanges.disconnect(); shots.forEach(view => view.dispose()); povCameras.clear(); reviewCameras.clear();
       renderer.domElement.removeEventListener('pointerdown', pointerDown); renderer.domElement.removeEventListener('pointermove', pointerMove); renderer.domElement.removeEventListener('pointerup', pointerUp); renderer.domElement.removeEventListener('pointercancel', blur);
       renderer.domElement.removeEventListener('wheel', wheel);
       window.removeEventListener('keydown', keyDown); window.removeEventListener('keyup', keyUp); window.removeEventListener('blur', blur); document.removeEventListener('visibilitychange', visibility);
