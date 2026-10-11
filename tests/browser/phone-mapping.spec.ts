@@ -235,8 +235,13 @@ test('POV and a secondary camera stay independent, reject a shared target, and s
     await expect.poll(async () => (await mappedPhone(page, first.id)).state.preview.captureFps).toBeGreaterThan(0);
     await expect.poll(async () => (await mappedPhone(page, second.id)).state.preview.captureFps).toBeGreaterThan(0);
     const viewport = page.getByRole('region', { name: 'Scene editor', exact: true });
-    await expect(viewport.getByText('Character POV', { exact: true })).toBeVisible();
-    await expect(viewport.getByText(`${extra.name} · 16:9`, { exact: true })).toBeVisible();
+    await expect(viewport.getByRole('region', { name: 'Character POV pane', exact: true })).toBeVisible();
+    await expect(viewport.getByRole('region', { name: 'Camera pane', exact: true })).toBeVisible();
+    const desktopCamera = viewport.getByRole('combobox', { name: 'Desktop camera', exact: true });
+    await desktopCamera.selectOption(extra.id);
+    await expect(desktopCamera).toHaveValue(extra.id);
+    await expect(viewport.getByLabel('Camera frame', { exact: true })).toContainText(extra.name);
+    await expect(viewport.getByText('Phone controlled', { exact: true })).toBeVisible();
     expect((await scene(page)).project).toEqual(original);
     secondSender.pose([-.4, .6, .8]);
     await expect.poll(async () => distance((await mappedPhone(page, second.id)).pose!.position, secondLive.pose!.position)).toBeGreaterThan(.4);

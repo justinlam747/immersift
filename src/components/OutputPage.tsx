@@ -49,12 +49,12 @@ export default function OutputPage({ open, onClose, onOpen, floatingHost }: { op
   const stale = !!generation && (generation.sourceSignature !== signature || viewSignature !== undefined && generation.guideViewSignature !== viewSignature);
   const currentGuide = !!generation && !stale;
   const active = outputPending(session), sameProject = session?.project.id === s.project.id;
-  const locked = active || uploading || imageBusy || promptBusy;
+  const locked = active || uploading || imageBusy || promptBusy || s.phoneControl;
   const selectedModel = videoModel(active && sameProject ? session?.job?.videoModel ?? session?.project.generation?.videoModel ?? draft.model : draft.model);
   const resolution = active && sameProject ? session?.job?.resolution ?? session?.project.generation?.videoResolution ?? draft.resolution : draft.resolution;
   const references = generation ? videoReferences(s.project) : [...new Set([...s.project.objects.filter(object => !object.hidden).flatMap(object => object.referenceAssetIds).filter(id => !draft.excluded.includes(id)), ...draft.references])];
   const validDuration = videoDurationValid(selectedModel.id, s.project.duration), visibleObjects = s.project.objects.some(object => !object.hidden);
-  const canGenerate = !locked && !!draft.prompt.trim() && validDuration && references.length <= selectedModel.maxReferences && !!capabilities?.fal && !!capabilities.videoExport && visibleObjects && !s.phoneControl;
+  const canGenerate = !locked && !!draft.prompt.trim() && validDuration && references.length <= selectedModel.maxReferences && !!capabilities?.fal && !!capabilities.videoExport && visibleObjects;
   const output = sameProject && session?.job?.outputAssetId || generation?.outputAssetId;
   const previousOutput = sameProject && session?.project.generation?.outputAssetId || output;
   const resultGeneration = sameProject && session?.project.generation?.outputAssetId === previousOutput ? session.project.generation : generation;
@@ -68,6 +68,7 @@ export default function OutputPage({ open, onClose, onOpen, floatingHost }: { op
   const retiredModel = sameProject && !!historicalJob?.videoModel && !VIDEO_MODELS.some(model => model.id === historicalJob.videoModel);
 
   function updateDraft(value: Partial<Draft>) {
+    if (studio.get().phoneControl) return;
     const next = { ...draft, ...value }; setDraft(next); saveDraft(s.project.id, next);
     const current = studio.get().project.generation;
     if (current) studio.generation({ ...current, instructions: next.prompt, imagePrompt: next.prompt, videoModel: next.model, videoResolution: next.resolution });
@@ -103,9 +104,9 @@ export default function OutputPage({ open, onClose, onOpen, floatingHost }: { op
   function removeDraftUpload(id: string) {
     updateDraft({ uploaded: draft.uploaded.filter(value => value !== id), references: draft.references.filter(value => value !== id), excluded: [...new Set([...draft.excluded, id])] });
   }
-  const baselineDisabled = active || uploading || promptBusy;
-  const baselineControls = <><p className="output-note">Prepare a guide to optimize or create images.</p><button className="button secondary" disabled={locked || !visibleObjects || !capabilities?.videoExport || s.phoneControl} onClick={() => void prepare()}><RotateCw size={14} />{stale ? 'Update motion guide' : 'Prepare motion guide'}</button>{currentGuide && <p className="output-note" role="status">Motion guide ready. Reused until your scene changes.</p>}{sameProject && session?.stage === 'failed' && session.mode === 'prepare' && <button className="text-link" disabled={locked} onClick={() => void prepare()}>Retry preparation</button>}</>;
-  const promptField = <OutputPromptField target="video" title={<h3>Direction</h3>} value={draft.prompt} onChange={value => updateDraft({ prompt: value })} configured={!!capabilities?.gemini} disabled={active || uploading} optimizeDisabled={!currentGuide} onBusyChange={setPromptBusy} />;
+  const baselineDisabled = active || uploading || promptBusy || s.phoneControl;
+  const baselineControls = <><p className="output-note">Prepare a guide to optimize or create images.</p><button className="button secondary" disabled={locked || !visibleObjects || !capabilities?.videoExport} onClick={() => void prepare()}><RotateCw size={14} />{stale ? 'Update motion guide' : 'Prepare motion guide'}</button>{currentGuide && <p className="output-note" role="status">Motion guide ready. Reused until your scene changes.</p>}{sameProject && session?.stage === 'failed' && session.mode === 'prepare' && <button className="text-link" disabled={locked} onClick={() => void prepare()}>Retry preparation</button>}</>;
+  const promptField = <OutputPromptField target="video" title={<h3>Direction</h3>} value={draft.prompt} onChange={value => updateDraft({ prompt: value })} configured={!!capabilities?.gemini} disabled={active || uploading || s.phoneControl} optimizeDisabled={!currentGuide} onBusyChange={setPromptBusy} />;
   const panel = open && <aside className="output-sidebar" aria-label="Output workflow">
     <header className="output-sidebar-heading"><h2 ref={heading} tabIndex={-1}>Output</h2><button className="icon-button" aria-label="Close Output" title="Close Output" onClick={onClose}><X size={18} /></button></header>
     <div className="output-sidebar-scroll">
@@ -124,7 +125,7 @@ export default function OutputPage({ open, onClose, onOpen, floatingHost }: { op
         <div className="output-video-actions"><button className="button primary" disabled={!canGenerate} onClick={() => void generate()}>{previousOutput && <RotateCw size={14} />}{previousOutput ? 'Regenerate video' : 'Generate video'}</button></div>
         <p className="output-note">Saves this scene. You can keep editing.</p>
         {session && <>{!sameProject && <p className="output-note">{session.project.name}</p>}<OutputProgress session={session} /></>}
-        {sameProject && canRetryOutput(session) && <button className="button secondary" onClick={() => void retryOutputSubmission()}>Retry same request</button>}
+        {sameProject && canRetryOutput(session) && <button className="button secondary" disabled={s.phoneControl} onClick={() => void retryOutputSubmission()}>Retry same request</button>}
         {sameProject && session?.missing && !canRetryOutput(session) && <p className="output-note">The saved request is being checked. Its original composition is unavailable, so a changed scene cannot be submitted under this ID.</p>}
         {active && !sameProject && <p className="output-note">A saved composition is still generating. Its progress remains available in the editor.</p>}
         {!validDuration && <p className="inline-error">{selectedModel.name} needs a whole duration of {selectedModel.minDuration}–{selectedModel.maxDuration} seconds. Adjust the timeline or choose another model.</p>}

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { once } from 'node:events';
 import { WebSocket } from 'ws';
-import type { Track } from '../../src/core/project';
+import { CAMERA_ID, type Track } from '../../src/core/project';
 
 async function scene(page: Page) {
   return page.evaluate(async () => { const path = '/src/core/store.ts'; return (await import(path)).studio.get(); });
@@ -136,8 +136,9 @@ test('records an undoable persistent character take while preserving the film ca
     await page.getByRole('button', { name: 'Set starting pose', exact: true }).click();
     await expect.poll(async () => (await phoneInfo(page)).state.aligned).toBe(true);
     const viewport = page.getByRole('region', { name: 'Scene editor', exact: true });
-    await expect(viewport.getByText('Character POV', { exact: true })).toBeVisible();
-    await expect(viewport.getByText('Film camera · 16:9', { exact: true })).toBeVisible();
+    await expect(viewport.getByRole('region', { name: 'Character POV pane', exact: true })).toBeVisible();
+    await expect(viewport.getByRole('region', { name: 'Camera pane', exact: true })).toBeVisible();
+    await expect(viewport.getByRole('combobox', { name: 'Desktop camera', exact: true })).toHaveValue(CAMERA_ID);
     await page.getByRole('button', { name: 'Record POV performance', exact: true }).click();
     await expect.poll(async () => (await phoneInfo(page)).state.recording).toBe(true);
     const rejected = await page.evaluate(async () => {

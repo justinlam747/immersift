@@ -93,7 +93,24 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       const phones = livePhones();
       return sceneCameras(studio.get().project).filter(view => !phones.some(mapping => mapping.controller.get().targetId === view.id));
     }
-    function selectDesktopCamera(id: string | null) { desktopCameraRef.current = id; cameraInputActive = !!id; setDesktopCameraId(id); }
+    function selectDesktopCamera(id: string | null) {
+      const changed = desktopCameraRef.current !== id;
+      desktopCameraRef.current = id; cameraInputActive = !!id; setDesktopCameraId(id);
+      if (id && changed) setPreviewScale(1, true);
+    }
+    let splitPovId: string | null = null;
+    let knownSceneCameraIds = new Set<string>();
+    function syncPovSplit() {
+      const povId = studio.get().phoneControl ? livePhones().find(mapping => mapping.controller.get().mode === 'pov')?.id ?? null : null;
+      const cameras = sceneCameras(studio.get().project);
+      const addedCamera = cameras.some(view => !knownSceneCameraIds.has(view.id));
+      if (povId && (povId !== splitPovId || addedCamera) && !desktopCameraRef.current) {
+        const target = independentCameras()[0] ?? cameras[0];
+        if (target) selectDesktopCamera(target.id);
+      }
+      splitPovId = povId;
+      knownSceneCameraIds = new Set(cameras.map(view => view.id));
+    }
     function syncCameras(project: Project, time: number) {
       const ids = new Set(sceneCameras(project).map(view => view.id));
       for (const [id, view] of shots) if (id !== CAMERA_ID && !ids.has(id)) { void environment.releaseView(renderer, view.camera); view.dispose(); shots.delete(id); }
@@ -688,7 +705,8 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
     });
     function refreshScheduling() {
       if (disposed) return;
-      if (!activeView.current) blur();
+      syncPovSplit();
+      if (!activeView.current) { blur(); flushCameraDrafts(); }
       scheduler!.setEnabled(activeView.current && !document.hidden && !studio.get().exporting);
       invalidate();
     }

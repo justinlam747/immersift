@@ -53,11 +53,12 @@ async function connectPhone(page: Page, id: string) {
   } catch (error) { sender.close(); throw error; }
 }
 
-async function pairPov(page: Page) {
+async function pairPov(page: Page, cameraBeforeAlignment = false) {
   await page.goto('/#editor');
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
   await page.getByRole('button', { name: 'Phone mapping', exact: true }).click();
   await page.getByRole('combobox', { name: 'Phone role', exact: true }).selectOption('pov');
+  if (cameraBeforeAlignment) await page.getByRole('button', { name: 'Add scene camera', exact: true }).click();
   await page.getByRole('button', { name: 'Pair iPhone', exact: true }).click();
   await expect.poll(async () => !!(await phones(page))[0].state.pairing).toBe(true);
   const id = (await phones(page))[0].id, sender = await connectPhone(page, id);
@@ -155,9 +156,10 @@ test('one live POV phone can add and pilot a stationary desktop camera while its
     const phonePreview = sender.preview();
 
     const viewport = page.getByRole('region', { name: 'Scene editor', exact: true });
-    await viewport.getByRole('button', { name: 'Camera view', exact: true }).click();
     await expect(viewport.getByRole('combobox', { name: 'Desktop camera', exact: true })).toHaveValue(camera.id);
     await expect(viewport.getByLabel('Camera frame', { exact: true })).toBeVisible();
+    await expect(viewport.getByRole('separator', { name: 'Resize POV and camera views', exact: true })).toBeVisible();
+    expect((await settledCameraFrame(page)).width).toBeGreaterThan(300);
     await expect(viewport.getByText('Character POV · Phone', { exact: true })).toBeVisible();
     await pilot(page);
     await expect.poll(async () => (await cameraPose(page, camera.id)).position).not.toEqual(starting.position);
@@ -191,6 +193,13 @@ test('one live POV phone can add and pilot a stationary desktop camera while its
     await expect(viewport.getByLabel('Camera frame', { exact: true })).toBeHidden();
     await viewport.getByRole('combobox', { name: 'Desktop camera', exact: true }).selectOption(camera.id);
     expect(await cameraPose(page, camera.id)).toEqual(saved);
+    await viewport.getByRole('button', { name: 'Close split view', exact: true }).click();
+    await page.getByRole('button', { name: 'Add scene camera', exact: true }).click();
+    const added = (await scene(page)).project.cameras!.find(view => view.id !== camera.id)!;
+    await expect(viewport.getByRole('combobox', { name: 'Desktop camera', exact: true })).toHaveValue(added.id);
+    await settledCameraFrame(page);
+    expect(await cameraPose(page, camera.id)).toEqual(saved);
+    expect((await phones(page))[0].state).toMatchObject({ connected: true, aligned: true, targetId: initialPhone.state.targetId });
     expect(errors).toEqual([]);
   } finally { sender.close(); }
 });
@@ -232,7 +241,6 @@ test('desktop piloting during POV recording preserves the take project and saves
     // Re-aligning an extra-only scene still allows its saved camera without creating a main camera.
     await page.getByRole('button', { name: 'Set starting pose', exact: true }).click();
     await expect.poll(async () => (await phones(page))[0].state.aligned).toBe(true);
-    await viewport.getByRole('combobox', { name: 'Desktop camera', exact: true }).selectOption(camera.id);
     await expect(viewport.getByRole('combobox', { name: 'Desktop camera', exact: true })).toHaveValue(camera.id);
     await expect(viewport.getByLabel('Camera frame', { exact: true })).toBeVisible();
     expect((await scene(page)).project.camera).toBeUndefined();
@@ -251,19 +259,26 @@ test('desktop piloting during POV recording preserves the take project and saves
   } finally { sender.close(); }
 });
 
-test('an extra-only camera remains editable after returning to POV and aligning again', async ({ page }) => {
-  const { sender } = await pairPov(page);
+test('aligning with an extra-only camera opens its editable split pane and realignment reopens a closed split', async ({ page }) => {
+  const { sender } = await pairPov(page, true);
   try {
     const viewport = page.getByRole('region', { name: 'Scene editor', exact: true });
-    await viewport.getByRole('button', { name: 'Camera view', exact: true }).click();
     const camera = (await scene(page)).project.cameras![0];
+    const picker = viewport.getByRole('combobox', { name: 'Desktop camera', exact: true });
+    await expect(picker).toHaveValue(camera.id);
+    expect((await settledCameraFrame(page)).width).toBeGreaterThan(300);
+    await viewport.getByRole('button', { name: 'Shrink camera preview', exact: true }).click();
+    await expect(viewport.getByLabel('Camera frame', { exact: true })).toContainText('72%');
+    await viewport.getByRole('button', { name: 'Close split view', exact: true }).click();
+    await expect(viewport.getByRole('region', { name: 'Camera pane', exact: true })).toBeHidden();
     await page.getByRole('button', { name: 'Return to editing', exact: true }).click();
     await expect.poll(async () => (await scene(page)).phoneControl).toBe(false);
     await page.getByRole('button', { name: 'Set starting pose', exact: true }).click();
     await expect.poll(async () => (await phones(page))[0].state.aligned).toBe(true);
-    await viewport.getByRole('combobox', { name: 'Desktop camera', exact: true }).selectOption(camera.id);
+    await expect(picker).toHaveValue(camera.id);
     const initial = await cameraPose(page, camera.id);
     await expect(viewport.getByLabel('Camera frame', { exact: true })).toBeVisible();
+    await expect(viewport.getByLabel('Camera frame', { exact: true })).toContainText('100%');
     await pilot(page, ['a']);
     await expect.poll(async () => (await cameraPose(page, camera.id)).position).not.toEqual(initial.position);
     expect((await scene(page)).project.camera).toBeUndefined();
@@ -274,8 +289,8 @@ test('an extra-only camera remains editable after returning to POV and aligning 
   } finally { sender.close(); }
 });
 
-test('the camera slides into a resizable split view while POV input and phone preview remain independent', async ({ page }, testInfo) => {
-  const { sender } = await pairPov(page);
+test('the default camera split resizes while POV input and phone preview remain independent', async ({ page }, testInfo) => {
+  const { sender } = await pairPov(page, true);
   try {
     const viewport = page.getByRole('region', { name: 'Scene editor', exact: true });
     const divider = viewport.getByRole('separator', { name: 'Resize POV and camera views', exact: true });
@@ -284,10 +299,7 @@ test('the camera slides into a resizable split view while POV input and phone pr
     const phonePanel = page.getByRole('complementary', { name: 'Phone mapping', exact: true });
     const open = viewport.getByRole('button', { name: 'Open split view', exact: true });
     const panelBounds = (await phonePanel.boundingBox())!;
-    const openBounds = (await open.boundingBox())!;
-    expect(openBounds.x + openBounds.width).toBeLessThanOrEqual(panelBounds.x + 1);
-    await expect(divider).toBeHidden();
-    await open.click();
+    await expect(open).toBeHidden();
     await expect(divider).toBeVisible();
     await expect(povPane).toBeVisible(); await expect(cameraPane).toBeVisible();
     await expect(viewport.locator('canvas')).toHaveCount(1);
@@ -340,6 +352,13 @@ test('the camera slides into a resizable split view while POV input and phone pr
 
     await viewport.getByRole('button', { name: 'Close split view', exact: true }).click();
     await expect(divider).toBeHidden(); await expect(cameraPane).toBeHidden();
+    const closedFrames = sender.frames(), beforeMovingPhone = (await phones(page))[0].pov!.position;
+    sender.pose([.1, .5, -.2]);
+    await expect.poll(async () => (await phones(page))[0].pov!.position).not.toEqual(beforeMovingPhone);
+    await expect.poll(sender.frames).toBeGreaterThan(closedFrames + 2);
+    await expect(divider).toBeHidden(); await expect(cameraPane).toBeHidden();
+    const openBounds = (await open.boundingBox())!;
+    expect(openBounds.x + openBounds.width).toBeLessThanOrEqual(panelBounds.x + 1);
     await viewport.getByRole('button', { name: 'Open split view', exact: true }).click();
     await expect(divider).toHaveAttribute('aria-valuenow', reopenedRatio!);
     await viewport.getByRole('button', { name: 'Phone POV', exact: true }).click();
@@ -354,6 +373,185 @@ test('the camera slides into a resizable split view while POV input and phone pr
     await settledCameraFrame(page);
     await page.screenshot({ path: testInfo.outputPath('split-view-mobile.png') });
     expect(await cameraPose(page, camera.id)).toEqual(initial);
+  } finally { sender.close(); }
+});
+
+test('closing, reopening and switching the phone sidebar keeps POV tracking and JPEG preview live until Disconnect', async ({ page }) => {
+  const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
+  const { id, sender } = await pairPov(page, true);
+  try {
+    const viewport = page.getByRole('region', { name: 'Scene editor', exact: true });
+    const panel = page.getByRole('complementary', { name: 'Phone mapping', exact: true });
+    const output = page.getByRole('complementary', { name: 'Output workflow', exact: true });
+    const camera = (await scene(page)).project.cameras![0], initial = (await phones(page))[0];
+    let movement = 0;
+    async function expectLiveSession() {
+      const before = (await phones(page))[0].pov!.position, frames = sender.frames();
+      sender.pose([++movement * .1, .6, -.2]);
+      await expect.poll(async () => (await phones(page))[0].pov?.position).not.toEqual(before);
+      await expect.poll(sender.frames).toBeGreaterThan(frames + 2);
+      const live = (await phones(page))[0];
+      expect(live.id).toBe(id);
+      expect(live.state).toMatchObject({ connected: true, aligned: true, tracking: 'normal', mode: 'pov',
+        targetId: initial.state.targetId, pairing: initial.state.pairing });
+      expect((await scene(page)).phoneControl).toBe(true);
+      await expect(viewport.getByRole('region', { name: 'Camera pane', exact: true })).toBeVisible();
+      await expect(viewport.getByRole('combobox', { name: 'Desktop camera', exact: true })).toHaveValue(camera.id);
+    }
+
+    await panel.getByRole('button', { name: 'Close phone mapping', exact: true }).click();
+    await expect(panel).toBeHidden();
+    await expectLiveSession();
+    const beforePilot = await cameraPose(page, camera.id);
+    await pilot(page, ['d']);
+    await expect.poll(async () => (await cameraPose(page, camera.id)).position).not.toEqual(beforePilot.position);
+    await expectLiveSession();
+    const saved = (await scene(page)).project;
+
+    await page.getByRole('button', { name: 'Phone mapping', exact: true }).click();
+    await expect(panel).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Record POV performance', exact: true })).toBeEnabled();
+    await expectLiveSession();
+    await page.getByRole('button', { name: 'Output', exact: true }).click();
+    await expect(panel).toBeHidden(); await expect(output).toBeVisible();
+    await expectLiveSession();
+    await page.getByRole('button', { name: 'Phone mapping', exact: true }).click();
+    await expect(output).toBeHidden(); await expect(panel).toBeVisible();
+    await expectLiveSession();
+    expect((await scene(page)).project).toEqual(saved);
+
+    await panel.getByRole('button', { name: 'Disconnect phone', exact: true }).click();
+    await expect.poll(async () => (await phones(page))[0].state).toMatchObject({ connected: false, aligned: false,
+      recording: false, tracking: 'waiting', pairing: null });
+    expect((await phones(page))[0].pov).toBeUndefined();
+    expect((await scene(page)).phoneControl).toBe(false);
+    expect((await scene(page)).project).toEqual(saved);
+    await expect(panel.getByRole('button', { name: 'Pair iPhone', exact: true })).toBeVisible();
+    expect(errors).toEqual([]);
+  } finally { sender.close(); }
+});
+
+test('Output locks saved generation metadata during POV recording and its Stop control saves the take', async ({ page }) => {
+  const { sender } = await pairPov(page, true);
+  try {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j2ioAAAAASUVORK5CYII=', 'base64');
+    await page.route('**/api/assets/pov-output-*/file', route => route.fulfill({ contentType: 'image/png', body: png }));
+    await page.route('**/api/assets/pov-output-guide/*-frame', route => route.fulfill({ json: {
+      id: 'pov-output-reference', mimeType: 'image/png', size: png.length, role: 'reference', createdAt: new Date().toISOString(),
+    } }));
+    await page.evaluate(async () => {
+      const storePath = '/src/core/store.ts', proposalsPath = '/src/core/proposals.ts';
+      const { studio } = await import(storePath), { sceneSignature } = await import(proposalsPath);
+      studio.generation({ guideAssetId: 'pov-output-guide', sourceSignature: sceneSignature(studio.get().project),
+        instructions: 'Preserve the recorded character performance', videoModel: 'seedance-mini', videoResolution: '480p',
+        imageAssetIds: ['pov-output-reference', 'pov-output-baseline'], uploadedImageAssetIds: ['pov-output-reference'],
+        referenceAssetIds: ['pov-output-reference'], imageSources: { 'pov-output-baseline': 'pov-output-guide' } });
+    });
+    const original = (await scene(page)).project, initialPhone = (await phones(page))[0];
+    await page.getByRole('button', { name: 'Record POV performance', exact: true }).click();
+    await expect.poll(async () => (await phones(page))[0].state.recording).toBe(true);
+    await page.evaluate(async () => {
+      const path = '/src/core/store.ts'; window.desktopRecordingProject = (await import(path)).studio.get().project;
+    });
+    await page.getByRole('button', { name: 'Output', exact: true }).click();
+    const output = page.getByRole('complementary', { name: 'Output workflow', exact: true });
+    await expect(output).toBeVisible();
+    await expect(page.getByRole('complementary', { name: 'Phone mapping', exact: true })).toBeHidden();
+    await expect(output.getByRole('textbox', { name: 'Video instructions', exact: true })).toBeDisabled();
+    await expect(output.getByRole('button', { name: 'Optimize video direction prompt', exact: true })).toBeDisabled();
+    await expect(output.getByRole('combobox', { name: 'Video model', exact: true })).toBeDisabled();
+    await expect(output.getByRole('combobox', { name: 'Video resolution', exact: true })).toBeDisabled();
+    await expect(output.getByRole('checkbox', { name: 'Use for video', exact: true })).toBeDisabled();
+    await expect(output.getByRole('button', { name: 'Upload images', exact: true })).toBeDisabled();
+    await expect(output.getByLabel('Upload reference images', { exact: true })).toBeDisabled();
+    await expect(output.getByRole('button', { name: 'Remove image 1', exact: true })).toBeDisabled();
+    await expect(output.getByRole('button', { name: 'Remove video reference 1', exact: true })).toBeDisabled();
+    await output.locator('.output-baseline-disclosure > summary').click();
+    await expect(output.getByRole('button', { name: 'Use image 2 as baseline', exact: true })).toBeDisabled();
+    await expect(output.getByRole('button', { name: 'Remove image 2', exact: true })).toBeDisabled();
+    await expect(output.getByRole('button', { name: 'Generate images', exact: true })).toBeDisabled();
+    await expect(output.getByRole('button', { name: 'Generate video', exact: true })).toBeDisabled();
+
+    const before = (await phones(page))[0].pov!.position, frames = sender.frames();
+    sender.pose([.3, .8, -.2], [0, Math.sin(.15), 0, Math.cos(.15)]);
+    await expect.poll(async () => (await phones(page))[0].pov!.position).not.toEqual(before);
+    await expect.poll(sender.frames).toBeGreaterThan(frames + 2);
+    await expect.poll(async () => (await phones(page))[0].state.elapsed).toBeGreaterThan(.4);
+    expect((await phones(page))[0].state).toMatchObject({ connected: true, aligned: true, recording: true,
+      pairing: initialPhone.state.pairing });
+    expect((await scene(page)).project).toEqual(original);
+    expect(await page.evaluate(async () => {
+      const path = '/src/core/store.ts'; return (await import(path)).studio.get().project === window.desktopRecordingProject;
+    })).toBe(true);
+    await output.getByRole('button', { name: 'Stop phone control', exact: true }).click();
+    await expect.poll(async () => (await phones(page))[0].state.recording).toBe(false);
+    const saved = (await scene(page)).project, take = saved.clips![0];
+    expect(saved.clips).toHaveLength(1);
+    expect(take.name).toBe('Phone POV take'); expect(take.objectId).toBe('humanoid');
+    const positions = take.tracks.find(track => track.target === 'model' && track.channel === 'position')!.keys;
+    expect(positions.length).toBeGreaterThan(3);
+    expect(positions.at(-1)!.value).not.toEqual(positions[0].value);
+    expect(saved.generation).toEqual(original.generation);
+    expect(saved.objects).toEqual(original.objects); expect(saved.cameras).toEqual(original.cameras);
+    expect((await scene(page)).phoneControl).toBe(false);
+    expect((await phones(page))[0].state).toMatchObject({ connected: true, aligned: false, pairing: initialPhone.state.pairing });
+    await expect(output.getByRole('textbox', { name: 'Video instructions', exact: true })).toBeEnabled();
+    await expect(output.getByRole('combobox', { name: 'Video model', exact: true })).toBeEnabled();
+    await expect(output.getByRole('combobox', { name: 'Video resolution', exact: true })).toBeEnabled();
+  } finally { sender.close(); }
+});
+
+test('opening another project disconnects a live POV session even when its sidebar is closed', async ({ page }) => {
+  const { sender } = await pairPov(page, true);
+  try {
+    const originalId = (await scene(page)).project.id;
+    await page.getByRole('button', { name: 'Close phone mapping', exact: true }).click();
+    await expect.poll(async () => (await phones(page))[0].state.connected).toBe(true);
+    await page.evaluate(async () => {
+      const storePath = '/src/core/store.ts', projectPath = '/src/core/project.ts';
+      const { studio } = await import(storePath), { makeProject } = await import(projectPath);
+      studio.openProject(makeProject());
+    });
+    expect((await scene(page)).project.id).not.toBe(originalId);
+    await expect.poll(async () => (await phones(page))[0].state).toMatchObject({ connected: false, aligned: false,
+      recording: false, tracking: 'waiting', pairing: null });
+    expect((await phones(page))[0].pov).toBeUndefined();
+    expect((await scene(page)).phoneControl).toBe(false);
+  } finally { sender.close(); }
+});
+
+test('leaving the editor during a POV recording disconnects the phone and saves the partial take', async ({ page }) => {
+  const { sender } = await pairPov(page, true);
+  try {
+    const original = (await scene(page)).project, start = (await phones(page))[0].pov!.position;
+    const camera = original.cameras![0], initialCamera = await cameraPose(page, camera.id);
+    await page.getByRole('button', { name: 'Record POV performance', exact: true }).click();
+    await expect.poll(async () => (await phones(page))[0].state.elapsed).toBeGreaterThan(.15);
+    sender.pose([.4, .7, -.2], [0, Math.sin(.2), 0, Math.cos(.2)]);
+    await expect.poll(async () => (await phones(page))[0].pov!.position).not.toEqual(start);
+    await pilot(page, ['d']);
+    expect((await scene(page)).project).toEqual(original);
+    expect(await cameraPose(page, camera.id)).toEqual(initialCamera);
+    await expect.poll(async () => (await phones(page))[0].state.elapsed).toBeGreaterThan(.4);
+    await page.evaluate(() => { location.hash = ''; });
+    await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toBeHidden();
+    await expect.poll(async () => (await phones(page))[0].state).toMatchObject({ connected: false, aligned: false,
+      recording: false, tracking: 'waiting', pairing: null });
+    const saved = (await scene(page)).project;
+    expect((await scene(page)).phoneControl).toBe(false);
+    expect(saved.clips).toHaveLength(1);
+    const take = saved.clips![0], positionKeys = take.tracks.find(track => track.target === 'model' && track.channel === 'position')!.keys;
+    expect(take.name).toBe('Phone POV take'); expect(take.objectId).toBe('humanoid');
+    expect(positionKeys.length).toBeGreaterThan(3);
+    expect(positionKeys.at(-1)!.value).not.toEqual(positionKeys[0].value);
+    expect(saved.objects).toEqual(original.objects); expect(saved.cameras).toEqual(original.cameras);
+    expect(saved.tracks.length).toBeGreaterThan(0);
+    expect(saved.tracks.every(track => track.objectId === camera.id)).toBe(true);
+    expect(await cameraPose(page, camera.id)).not.toEqual(initialCamera);
+    await page.evaluate(() => { location.hash = 'editor'; });
+    await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toBeVisible();
+    expect((await scene(page)).project).toEqual(saved);
+    await expect(page.getByRole('button', { name: 'Pair iPhone', exact: true })).toBeVisible();
   } finally { sender.close(); }
 });
 

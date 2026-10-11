@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Camera, Circle, MoreHorizontal, Pause, Play, Plus, Smartphone, Square, X } from 'lucide-react';
 import { phoneMappings, usePhoneMappings, usePhoneCamera, type PhoneCameraController } from '../scene/phoneCamera';
+import { changeCameraView } from '../scene/cameraNavigation';
 import { latencyPercentile } from '../core/phoneLatency';
 import type { CameraRecording } from '../core/phoneMotion';
 import { CAMERA_ID, MAX_SCENE_CAMERAS, sceneCameras } from '../core/project';
@@ -17,7 +18,7 @@ export default function PhoneCameraPanel({ onClose }: { onClose: () => void }) {
   const [enabled, setEnabled] = useState<boolean | null>(null);
   useEffect(() => { let active = true;
     fetch('/api/phone').then(response => response.json()).then(value => { if (active) setEnabled(value.enabled); }).catch(() => { if (active) setEnabled(false); });
-    return () => { active = false; phoneMappings.disconnectAll(); };
+    return () => { active = false; };
   }, []);
   return <aside className="assistant-panel phone-mapping-panel" aria-label="Phone mapping">
     <div className="panel-heading"><h2><Smartphone size={19} />Phone mapping</h2><div className="phone-panel-actions">
@@ -77,10 +78,10 @@ function PhoneControls({ controller, enabled, debug }: { controller: PhoneCamera
       {!modeLocked && <p className="small-copy">{pov ? 'Look to turn the head. Walk to move the character.' : phone.mode === 'secondary' ? 'Control an additional camera independently.' : 'Move your phone to frame the scene.'}</p>}
       {pov && !characters.length && <p className="inline-error">Add a character to use POV.</p>}
       {(!studio.phoneControl || pov) && <button className="button secondary" disabled={studio.exporting || !!studio.preview || cameras.length >= MAX_SCENE_CAMERAS || phoneMappings.get().some(mapping => mapping.controller.get().recording)} onClick={() => {
-        try { const id = commands.addSceneCamera(); if (!pov) controller.setMode('secondary', id); }
+        try { const id = commands.addSceneCamera(); if (!pov) controller.setMode('secondary', id); else if (studio.phoneControl) void changeCameraView('shot', id); }
         catch (reason) { commands.patch({ status: (reason as Error).message }); }
       }}><Camera size={15} />Add scene camera</button>}
-      {pov && <p className="small-copy">Use Camera view on the desktop to position a scene camera with your keyboard and mouse. Your phone keeps its character view.</p>}
+      {pov && <p className="small-copy">Drag in the camera pane to aim; use WASD to move and Q/E for height. Your phone keeps its character view.</p>}
     </section>
     {!phone.pairing ? <button className="button primary" disabled={!enabled} onClick={() => void controller.pair()}>Pair iPhone</button> : <>
       <PhonePairingCard pairing={phone.pairing} connected={phone.connected} onRenew={() => void controller.pair()} />

@@ -7,6 +7,7 @@ import ObjectsPanel from './components/ObjectsPanel';
 import ProjectsPanel from './components/ProjectsPanel';
 import { studio, useStudioFields } from './core/store';
 import Viewport from './scene/Viewport';
+import { phoneMappings } from './scene/phoneCamera';
 import TimelinePanel from './components/TimelinePanel';
 import Inspector from './components/Inspector';
 import DirectorPanel from './components/DirectorPanel';
@@ -24,6 +25,8 @@ function saveFile(name: string, content: string) {
 }
 
 export default function Editor({ onHome, onOutput, onOutputClose, outputOpen = false, active = true }: { onHome: () => void; onOutput: () => void; onOutputClose: () => void; outputOpen?: boolean; active?: boolean }) {
+  useEffect(() => { if (!active) phoneMappings.disconnectAll(); }, [active]);
+  useEffect(() => phoneMappings.disconnectAll, []);
   const s = useStudioFields('preview', 'project', 'objectId', 'status', 'phoneControl', 'exporting', 'undoCount', 'redoCount', 'showRig', 'showGrid', 'selectionActive', 'playing');
   const [toolsHost, setToolsHost] = useState<HTMLDivElement | null>(null);
   const [floatingHost, setFloatingHost] = useState<HTMLDivElement | null>(null);
@@ -126,13 +129,13 @@ export default function Editor({ onHome, onOutput, onOutputClose, outputOpen = f
   }, [dialogOpen]);
 
   return <div className="app-shell">
-    <header className="app-header" inert={saving || s.phoneControl || s.exporting}>
-      <div ref={setToolsHost} className="header-transform-tools" />
+    <header className="app-header" inert={saving || s.exporting}>
+      <div ref={setToolsHost} className="header-transform-tools" inert={s.phoneControl} />
       <div className="header-actions">
         <button className={`icon-button editor-output ${outputOpen ? 'is-on' : ''}`} aria-label="Output" title="Output" aria-expanded={outputOpen} onClick={onOutput}><Download size={16} /></button>
         <button className={`icon-button ${sidePanel === 'phone' ? 'is-on' : ''}`} aria-label="Phone mapping" title="Map phones to characters and cameras" aria-expanded={sidePanel === 'phone'} onClick={() => toggleSide('phone')}><Smartphone size={19} /></button>
-        <button className={`icon-button ${sidePanel === 'director' ? 'is-on' : ''}`} aria-label="Director" title="Talk to Director" aria-expanded={sidePanel === 'director'} onClick={() => toggleSide('director')}><Mic size={18} /></button>
-        <div className="menu-wrap" ref={menuRef}>
+        <button className={`icon-button ${sidePanel === 'director' ? 'is-on' : ''}`} aria-label="Director" title="Talk to Director" aria-expanded={sidePanel === 'director'} disabled={s.phoneControl} onClick={() => toggleSide('director')}><Mic size={18} /></button>
+        <div className="menu-wrap" ref={menuRef} inert={s.phoneControl}>
           <button ref={menuButton} className={`icon-button ${menu ? 'is-on' : ''}`} aria-label="Scene menu" aria-expanded={menu} aria-controls="scene-menu" onClick={() => setMenu(!menu)}><MoreHorizontal size={22} /></button>
           {menu && <div id="scene-menu" className="scene-menu">
             <button aria-pressed={sidePanel === 'objects'} onClick={() => toggleSide('objects')}><Shapes size={16} />Objects</button>
