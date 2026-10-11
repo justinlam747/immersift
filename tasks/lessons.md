@@ -247,6 +247,7 @@ The Output sidebar replaces the earlier separate-page and preview-approval workf
 
 ## Editor performance - 2026-10-10
 
+- Tracking packet cadence and desktop render cadence are independent. Ease live display poses on every render using elapsed time and quaternion interpolation, keep smoothing state per phone and target, and preserve raw recording samples. Verify movement between packets and equal response over equal elapsed time at different refresh rates. See `src/scene/liveCameraSmoothing.ts`, `src/scene/Viewport.tsx`, and `tests/live-camera-smoothing.test.ts`.
 - When a viewport sleeps between changes, asynchronous model, texture and skybox completion must wake it. Connected phone previews may still need frames before alignment. Test actual viewport draw submissions after dormancy and after delayed loads. See `src/scene/Viewport.tsx` and `tests/browser/render-scheduling.spec.ts`.
 - A frame-rate cap must carry its scheduling remainder across callbacks. Restarting the interval after every frame under-renders on displays such as 75 or 144 Hz. Test multiple refresh rates and accumulated animation time. See `src/scene/frameScheduler.ts` and `tests/frame-scheduler.test.ts`.
 - Scope animation indexes to one immutable project snapshot and rebuild after edits; keep the canonical sampler free of mutable global caches. Compare optimized output against canonical sampling through clip gaps, velocity windows, camera tracks and interior keyframe times. See `src/core/sceneSampler.ts` and `tests/scene-sampler.test.ts`.
