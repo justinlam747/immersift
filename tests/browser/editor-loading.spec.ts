@@ -12,12 +12,14 @@ for (const width of [1440, 390]) test(`centers editor loading and clears it when
   try {
     await expect(editor).toHaveAttribute('aria-busy', 'true');
     await expect(loading).toBeVisible();
+    await expect(loading).toHaveCSS('font-size', '0px');
+    expect(await loading.evaluate(element => getComputedStyle(element, '::before').backgroundImage)).toContain('editor-loading-blocks.svg');
     const position = await loading.evaluate(element => {
       const range = document.createRange(); range.selectNodeContents(element);
       const text = range.getBoundingClientRect(), viewport = element.parentElement!.getBoundingClientRect();
       return { x: Math.abs(text.x + text.width / 2 - viewport.x - viewport.width / 2), y: Math.abs(text.y + text.height / 2 - viewport.y - viewport.height / 2), animation: getComputedStyle(element, '::before').animationName };
     });
-    expect(position.x).toBeLessThan(2); expect(position.y).toBeLessThan(30);
+    expect(position.x).toBeLessThan(2); expect(Math.abs(position.y - 32)).toBeLessThan(2);
     expect(position.animation).toBe('none');
   } finally { release(); }
   await expect(editor).toHaveAttribute('aria-busy', 'false');
