@@ -165,10 +165,12 @@ export class DirectorSession {
       const requestId = uid(); this.typedVoiceReferences.set(requestId, this.referenceSelection()); this.typedVoiceScenes.set(requestId, this.sceneSnapshot());
       if (this.typedVoiceReferences.size > 32) { const oldest = this.typedVoiceReferences.keys().next().value!; this.typedVoiceReferences.delete(oldest); this.typedVoiceScenes.delete(oldest); }
       if (!this.voice?.send({ type: 'text', text: clean, requestId })) { this.typedVoiceReferences.delete(requestId); this.typedVoiceScenes.delete(requestId); this.update({ error: 'Voice is connecting. Wait a moment, or stop voice to type.' }); }
-      else this.message('user', clean, this.referenceSelection().references);
+      else { this.message('user', clean, this.referenceSelection().references); this.update({ references: [], referenceBytes: {} }); this.voiceUpdate(); }
       return;
     }
-    this.message('user', clean, this.referenceSelection().references);
+    const selection = this.referenceSelection();
+    this.message('user', clean, selection.references);
+    this.update({ references: [], referenceBytes: {} });
     const decision = explicitDirectorDecision(clean);
     if (decision && this.state.proposal) { await this.decide(decision); return; }
     if (/^(retry|try again|check progress|status)$/i.test(clean) && this.state.execution) {
@@ -176,7 +178,7 @@ export class DirectorSession {
       else await this.checkProgress();
       return;
     }
-    await this.plan(clean);
+    await this.plan(clean, () => true, selection);
   }
   private async plan(text: string, stillAuthorized: () => boolean = () => true, selection = this.referenceSelection(), snapshot = this.sceneSnapshot()): Promise<DirectorTurn> {
     const result = await this.requestPlan(text, selection, snapshot);

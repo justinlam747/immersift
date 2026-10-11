@@ -6,7 +6,7 @@
 .director-attach:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
 .director-attach:has(input:disabled) { opacity: .45; cursor: not-allowed; }
 .director-reference-strip:empty { display: none; }
-.director-reference-strip { display: flex; gap: 8px; overflow-x: auto; max-width: 100%; }
+.director-reference-strip { display: flex; flex-wrap: wrap; gap: 8px; max-width: 100%; }
 .director-reference-strip > div, .director-reference-strip figure { position: relative; flex: 0 0 64px; min-width: 0; margin: 0; }
 .director-reference-strip img { display: block; width: 64px; height: 48px; border: 1px solid var(--line); border-radius: 12px; object-fit: cover; }
 .director-references .director-reference-strip .director-reference-remove { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 20px; height: 20px; padding: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 7px; color: var(--muted); opacity: 0; pointer-events: none; }
