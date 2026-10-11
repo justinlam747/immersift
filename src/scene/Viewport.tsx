@@ -564,6 +564,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
     {inPov && <div className="pov-view-label">Character POV{phone?.paused ? ' · Paused' : ''}</div>}
     {monitors.map((monitor, index) => <div key={monitor.id} className="pov-film-label" style={{ right: `calc(16px + ${index} * (min(25%, 220px) + 8px))` }}>{monitor.id === CAMERA_ID ? 'Film camera' : monitor.name} · 16:9</div>)}
     {state.camera === 'shot' && !inPov && <button className="camera-frame-toggle icon-button" title={frameScale < 1 ? 'Reset camera preview' : 'Shrink camera preview'} aria-label={frameScale < 1 ? 'Reset camera preview' : 'Shrink camera preview'} aria-pressed={frameScale < 1} onClick={() => resizeCameraPreview.current(frameScale < 1 ? 1 : .72, frameScale < 1)}>{frameScale < 1 ? <Maximize2 size={18} /> : <Minimize2 size={18} />}</button>}
+    {loading && !error && <div className="editor-loading" role="status">Loading editor…</div>}
     {error && <div className="viewport-error" role="alert">{error}</div>}
     {appearanceStatus && <div role="status" className="skybox-status humanoid-status">{appearanceStatus}</div>}
     {environmentStatus && <div className="skybox-status" role="status">{environmentStatus}</div>}

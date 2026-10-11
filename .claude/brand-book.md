@@ -39,3 +39,5 @@ A mobile-first videography editor. Use the user's direction: white surfaces thro
 - Phone recording settings: place Save key every and Interpolation in stacked field-label controls inside the Recording settings disclosure, using the existing white rounded selects. Lock them during a take and distinguish saved-key spacing on the 30 fps timeline from the independent live tracking/preview rate.
 
 - Phone mapping: keep pairing and roles in the dedicated header phone panel, separate from Environment. A compact Phone picker and Add phone action select independent QR connections. Phone role offers POV, Camera and Secondary camera with one target selector; Add scene camera creates another saved camera. Keep recording and preview settings in disclosures, debug details in the options menu, and core alignment/record/pause controls visible. Existing white panels, semantic tokens and rounded controls apply.
+
+- Editor startup: show a centered orange 24px loading ring and a muted Loading editor label on a white surface while the editor initializes. Clear it when the scene is ready or a startup error appears; keep the ring static for reduced motion.
