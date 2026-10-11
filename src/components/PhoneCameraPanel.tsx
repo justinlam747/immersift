@@ -14,6 +14,7 @@ const redundantStatusMessages = new Set([
   'Pair your phone, then align POV.', 'Opening phone connection…', 'Scan this code in immersift Camera.', 'Paused.',
   'Move and look through the character’s eyes.', 'Recording your camera movement…', 'Recording your character performance…',
   'Move the phone to frame your shot.', 'Character POV is live.', 'Camera is live.',
+  'Phone control released. Saved motion is unchanged.',
 ]);
 
 function PhoneSelect({ children, ...props }: ComponentProps<'select'>) {
@@ -144,12 +145,6 @@ function PhoneControls({ controller, enabled, debug }: { controller: PhoneCamera
         <button className="button secondary" disabled={!diagnostic || !diagnostic.samples.length && !diagnostic.timedOut} onClick={exportResults}>Export latency results</button>
       </section>}
     </>}
-    <details className="phone-details phone-help"><summary>Help</summary><div className="phone-help-copy">
-      <p>{pov ? 'Look to turn the head; walk to move. Hold at eye level and face forward before aligning. Floor height stays fixed.' : 'Hold the phone comfortably and align, then move it to frame your camera.'}</p>
-      {pov && <p>Drag in the camera pane to aim. Use WASD to move and Q/E for height. Your phone keeps its POV.</p>}
-      <p>Sensitivity scales movement: 10 cm on your phone = {10 * phone.translationScale} cm in the scene.</p>
-      <p>Camera images stay on your phone.</p>
-    </div></details>
     {phone.message && !redundantStatusMessages.has(phone.message) && <p className="panel-copy" role="status">{phone.message}</p>}
   </>;
 }
