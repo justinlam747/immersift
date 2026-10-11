@@ -5,6 +5,7 @@ import { isLocalPhoneAddress, phonePairingCode } from '../core/phonePairing';
 
 export default function PhonePairingCard({ pairing, connected, onRenew }: { pairing: PhonePairing; connected: boolean; onRenew: () => void }) {
   const [selected, setSelected] = useState('');
+  const [manual, setManual] = useState(false);
   const [now, setNow] = useState(Date.now);
   const addresses = pairing.addresses.filter(isLocalPhoneAddress);
   const address = addresses.includes(selected) ? selected : addresses[0];
@@ -21,11 +22,12 @@ export default function PhonePairingCard({ pairing, connected, onRenew }: { pair
       {address && <>
         <div className="phone-pairing-qr"><QRCodeSVG value={phonePairingCode(pairing, address, now)} size={216} marginSize={4} level="M" role="img" aria-label="iPhone pairing QR code" /></div>
         <p className="panel-copy small-copy">Open immersift Camera on your iPhone and tap <b>Scan pairing code</b>.</p>
-        <label className="field-label">Connection address<select aria-label="Pairing connection address" value={address} onChange={event => setSelected(event.target.value)}>
+        <button className="button secondary phone-manual-toggle" aria-expanded={manual} onClick={() => setManual(value => !value)}>Manual connection</button>
+        {manual && <label className="field-label">Connection address<select aria-label="Pairing connection address" value={address} onChange={event => setSelected(event.target.value)}>
           {addresses.map(value => <option key={value} value={value}>{value}</option>)}
-        </select></label>
+        </select></label>}
       </>}
-      <span className="field-label">Manual pairing code</span><strong>{pairing.code}</strong>
+      {(manual || !address) && <><span className="field-label">Manual pairing code</span><strong>{pairing.code}</strong></>}
       {!address && <><span className="field-label">Computer address</span>{pairing.addresses.length ? pairing.addresses.map(value => <p key={value}>{value}</p>) : <p>Connect this computer to a local network first.</p>}</>}
       <p className="panel-copy small-copy">Same Wi-Fi network. Expires in {Math.max(1, Math.ceil((pairing.expiresAt - now) / 60000))} min.</p>
     </>}

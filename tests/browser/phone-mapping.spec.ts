@@ -48,7 +48,7 @@ async function openMapping(page: Page) {
   await page.getByRole('button', { name: 'Phone mapping', exact: true }).click();
   const panel = page.getByRole('complementary', { name: 'Phone mapping', exact: true });
   await expect(panel.getByRole('heading', { name: 'Phone mapping', exact: true })).toBeVisible();
-  await expect(panel.getByRole('button', { name: 'Pair iPhone', exact: true })).toBeEnabled();
+  await expect(panel.getByRole('img', { name: 'iPhone pairing QR code', exact: true })).toBeVisible();
   return panel;
 }
 
@@ -104,11 +104,15 @@ for (const mobile of [false, true]) test(`phone mapping pairs independent QR ses
   await expect(role).toHaveValue('secondary');
   await expect(panel.getByRole('combobox', { name: 'Mapped scene camera', exact: true })).toHaveValue(added.id);
   expect((await scene(page)).project.camera).toEqual(initial.camera);
-  await panel.getByRole('button', { name: 'Pair iPhone', exact: true }).click();
+  await expect(panel.getByRole('img', { name: 'iPhone pairing QR code', exact: true })).toBeVisible();
   await expect(page.getByRole('img', { name: 'iPhone pairing QR code', exact: true })).toBeVisible();
   const firstQR = await readQR(page), first = (await mappings(page))[0];
   await panel.getByRole('button', { name: 'Add phone', exact: true }).click();
   await expect.poll(async () => (await mappings(page)).length).toBe(2);
+  await expect(panel.getByRole('button', { name: 'Pair iPhone', exact: true })).toHaveCount(0);
+  await expect(panel.getByLabel('Pairing connection address')).toHaveCount(0);
+  await panel.getByRole('button', { name: 'Manual connection', exact: true }).click();
+  await expect(panel.getByLabel('Pairing connection address')).toBeVisible();
   const second = (await mappings(page))[1];
   await expect(panel.getByRole('combobox', { name: 'Mapped phone', exact: true })).toHaveValue(second.id);
   const longName = "Justin's iPhone with a very long camera name ".repeat(3).slice(0, 120);
@@ -128,7 +132,7 @@ for (const mobile of [false, true]) test(`phone mapping pairs independent QR ses
   expect(await panel.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await panel.getByRole('button', { name: 'New pairing code', exact: true }).click();
-  await expect(page.locator('.phone-pairing strong')).not.toHaveText(secondQR.code);
+  await expect.poll(async () => (await mappings(page))[1].state.pairing?.code).not.toBe(secondQR.code);
   const renewed = await readQR(page);
   expect(renewed.code).not.toBe(secondQR.code);
   expect((await mappedPhone(page, first.id)).state.pairing!.code).toBe(firstQR.code);
@@ -241,7 +245,7 @@ test('POV and a secondary camera stay independent, reject a shared target, and s
   const original = (await scene(page)).project, extra = original.cameras![0];
   const first = (await mappings(page))[0];
   await panel.getByRole('combobox', { name: 'Phone role', exact: true }).selectOption('pov');
-  await panel.getByRole('button', { name: 'Pair iPhone', exact: true }).click();
+  await expect(panel.getByRole('img', { name: 'iPhone pairing QR code', exact: true })).toBeVisible();
   await expect.poll(async () => !!(await mappedPhone(page, first.id)).state.pairing).toBe(true);
   const firstSender = await sender(page, first.id);
   let secondSender: Awaited<ReturnType<typeof sender>> | undefined, thirdSender: Awaited<ReturnType<typeof sender>> | undefined;

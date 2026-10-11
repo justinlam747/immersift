@@ -703,3 +703,5 @@ summary { font-size: 11px; color: var(--muted); cursor: pointer; padding: 6px 0;
 .desktop-camera-picker select { max-width: 160px; min-width: 0; }
 .desktop-camera-hint { flex-basis: 100%; order: 2; margin: 0; padding: 6px 10px; border-radius: 8px; background: var(--panel); font-size: 11px; }
 .viewport-bottom:has(.desktop-camera-picker) { flex-wrap: wrap; }
+
+.phone-manual-toggle { align-self: center; min-height: 28px; padding: 4px 8px; font-size: 11px; }

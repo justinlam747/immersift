@@ -49,6 +49,10 @@ export default function PhoneCameraPanel({ onClose }: { onClose: () => void }) {
 
 function PhoneControls({ controller, enabled, debug }: { controller: PhoneCameraController; enabled: boolean; debug: boolean }) {
   const phone = usePhoneCamera(controller);
+  useEffect(() => {
+    const current = controller.get();
+    if (enabled && !current.pairing && !current.message.startsWith('Opening phone connection')) void controller.pair();
+  }, [controller, enabled]);
   const studio = useStudioFields('project', 'objectId', 'phoneControl', 'exporting', 'preview');
   const characters = studio.project.objects.filter(object => object.kind === 'humanoid' && !object.hidden);
   const cameras = sceneCameras(studio.project);
@@ -92,7 +96,7 @@ function PhoneControls({ controller, enabled, debug }: { controller: PhoneCamera
         catch (reason) { commands.patch({ status: (reason as Error).message }); }
       }}><Camera size={15} />Add camera</button>}
     </section>
-    {!phone.pairing ? <button className="button primary" disabled={!enabled} onClick={() => void controller.pair()}>Pair iPhone</button> : <>
+    {!phone.pairing ? <button className="button secondary" disabled={!enabled || phone.message.startsWith('Opening phone connection')} onClick={() => void controller.pair()}>{phone.message.startsWith('Opening phone connection') ? 'Loading pairing code...' : 'Retry pairing'}</button> : <>
       {!phone.connected && <PhonePairingCard pairing={phone.pairing} connected={false} onRenew={() => void controller.pair()} />}
       <p className="phone-tracking" role="status"><span className={phone.tracking === 'normal' ? 'saved-dot' : ''} />{phone.connected ? phone.tracking === 'normal' ? 'Tracking ready' : 'Finding the room…' : 'Waiting for iPhone'}</p>
       <div className="phone-control-row">
