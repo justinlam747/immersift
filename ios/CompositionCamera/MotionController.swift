@@ -50,6 +50,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
     @Published private(set) var paused = false
     @Published private(set) var povMode = false
     @Published private(set) var translationScale = 5.0
+    @Published private(set) var rotationResponse = 0.7
     @Published private(set) var focalLength = 35.0
     @Published private(set) var aperture = 4.0
     @Published private(set) var exposure = 0.0
@@ -87,6 +88,8 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
     private var generation = 0
     private var positionReadoutAt: TimeInterval = -1
     private var outgoingPosition: SIMD3<Float>?
+    private var filteredOrientation: simd_quatf?
+    private var orientationTime: TimeInterval?
     private var settingsUpdate: DispatchWorkItem?
     private var lensUpdate: DispatchWorkItem?
     private var settingsRevision = 0
@@ -94,6 +97,8 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
 
     override init() {
         super.init()
+        if let saved = UserDefaults.standard.object(forKey: "cameraRotationResponse") as? Double,
+           saved.isFinite, (0.1...1).contains(saved) { rotationResponse = saved }
         session.delegate = self
         session.delegateQueue = .main
     }
@@ -311,6 +316,12 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: update)
     }
 
+    func setRotationResponse(_ value: Double) {
+        guard value.isFinite, !recording else { return }
+        rotationResponse = min(1, max(0.1, value))
+        UserDefaults.standard.set(rotationResponse, forKey: "cameraRotationResponse")
+    }
+
     func setFocalLength(_ value: Double) { setLensValue(value, in: 24...70, at: \.focalLength) }
     func setAperture(_ value: Double) { setLensValue(value, in: 1.4...16, at: \.aperture) }
     func setExposure(_ value: Double) { setLensValue(value, in: -2...2, at: \.exposure) }
@@ -383,17 +394,39 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
             let outgoing = outgoingPosition.map(positionText) ?? "Waiting for pose send…"
             positionReadout = "AR XYZ (m)\n\(positionText(raw))\nOutgoing XYZ (m)\n\(outgoing)\nAR frame: \(String(format: "%.2f", frame.timestamp)) s"
         }
-        guard let task = socket, !sending, frame.timestamp - lastSent >= 1.0 / 30.0 else { return }
         // Invert the landscape view matrix to get camera-to-world. Y is up, meters,
         // camera looks along -Z, quaternion order is x/y/z/w (matching Three.js).
         let pose = frame.camera.viewMatrix(for: .landscapeRight).inverse
         let position = pose.columns.3
-        let q = simd_normalize(simd_quatf(pose)).vector
+        // Filter at the AR frame rate, independently of network backpressure.
+        let q = smoothOrientation(simd_normalize(simd_quatf(pose)), at: frame.timestamp, tracking: ready).vector
+        guard let task = socket, !sending, frame.timestamp - lastSent >= 1.0 / 30.0 else { return }
         outgoingPosition = SIMD3<Float>(position.x, position.y, position.z)
         sequence += 1; lastSent = frame.timestamp; sending = true
         send(["type": "pose", "version": 1, "seq": sequence, "time": frame.timestamp,
               "tracking": quality, "position": [position.x, position.y, position.z],
               "quaternion": [q.x, q.y, q.z, q.w]], through: task, pose: true)
+    }
+
+    private func smoothOrientation(_ target: simd_quatf, at time: TimeInterval, tracking: Bool) -> simd_quatf {
+        guard tracking else {
+            filteredOrientation = nil; orientationTime = nil
+            return target
+        }
+        let previousTime = orientationTime
+        orientationTime = time
+        // Alignment and resume must use a settled physical orientation as their origin.
+        guard aligned, !paused, let previous = filteredOrientation, let previousTime,
+              time > previousTime, time - previousTime < 0.5, rotationResponse < 1 else {
+            filteredOrientation = target
+            return target
+        }
+        // Lower response rejects rapid shake while still settling on the exact heading.
+        let timeConstant = 0.35 * (1 - rotationResponse)
+        let alpha = Float(1 - exp(-(time - previousTime) / timeConstant))
+        let result = simd_normalize(simd_slerp(previous, target, alpha))
+        filteredOrientation = result
+        return result
     }
 
     private func positionText(_ position: SIMD3<Float>) -> String {
@@ -437,6 +470,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
         reviewPlaying = false; reviewTime = 0; elapsed = 0; cameraName = "Camera A"
         active = false; aligned = false; recording = false; paused = false; trackingReady = false; sending = false
         positionReadoutAt = -1; outgoingPosition = nil; positionReadout = "Waiting for ARKit position…"
+        filteredOrientation = nil; orientationTime = nil
         tracking = "Waiting for tracking"; self.message = message
         UIApplication.shared.isIdleTimerDisabled = false
     }

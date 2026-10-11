@@ -290,6 +290,12 @@ private struct CameraSidebar: View {
                             .disabled(controller.recording)
                         HStack { Text("0.5×"); Spacer(); Text("10×") }.font(CameraFont.body(10)).foregroundStyle(CameraPalette.muted)
                     }
+                    VStack(spacing: 4) {
+                        CameraSlider(title: "Turn response", value: Binding(get: { controller.rotationResponse }, set: controller.setRotationResponse), range: 0.1...1, step: 0.05, readout: String(format: "%.0f%%", controller.rotationResponse * 100))
+                            .disabled(controller.recording)
+                            .accessibilityHint("Lower values soften hand shake. Higher values follow turns faster.")
+                        HStack { Text("Smooth"); Spacer(); Text("Direct") }.font(CameraFont.body(10)).foregroundStyle(CameraPalette.muted)
+                    }
                     CameraSlider(title: "Zoom", value: Binding(get: { controller.focalLength }, set: controller.setFocalLength), range: 24...70, step: 1, readout: String(format: "%g mm", controller.focalLength))
                         .disabled(!controller.lensAvailable || controller.recording)
                     CameraSlider(title: "Depth of field", value: Binding(get: { controller.aperture }, set: controller.setAperture), range: 1.4...16, step: 0.1, readout: String(format: "ƒ / %.1f", controller.aperture))
