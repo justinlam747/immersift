@@ -385,9 +385,6 @@ summary { font-size: 11px; color: var(--muted); cursor: pointer; padding: 6px 0;
 .animation-block { position: absolute; top: 7px; height: 46px; min-width: 5px; background: var(--raised); border: 1px solid var(--line); border-radius: 12px; cursor: grab; display: flex; align-items: center; overflow: hidden; touch-action: none; z-index: 2; }
 .animation-block.is-selected { background: var(--panel); border-color: var(--faint); box-shadow: inset 0 0 0 1px var(--faint); }
 .animation-block:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.animation-block > span { display: block; padding: 6px 13px; min-width: 0; pointer-events: none; }
-.animation-block strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 650; }
-.animation-block small { display: block; font-size: 10px; font-variant-numeric: tabular-nums; color: var(--muted); margin-top: 4px; }
 .clip-edge { position: absolute; width: 9px; top: 0; bottom: 0; cursor: ew-resize; touch-action: none; padding: 0; }
 .clip-edge::after { content: ''; position: absolute; width: 2px; height: 14px; top: 15px; left: 3px; border-radius: 2px; background: var(--faint); opacity: .65; }
 .clip-edge.left { left: 0; }.clip-edge.right { right: 0; }
@@ -696,7 +693,6 @@ summary { font-size: 11px; color: var(--muted); cursor: pointer; padding: 6px 0;
   .block-timeline .timeline-actions .button { padding: 8px; font-size: 10px; }
   .block-timeline .timeline-footer > span { max-width: 45%; }
   .clip-breadcrumb { gap: 8px; padding: 8px; }.clip-breadcrumb span { display: none; }
-  .animation-block strong { font-size: 9px; }.animation-block small { font-size: 9px; }
 }
 .pov-view-label, .pov-film-label {
   position: absolute; pointer-events: none; z-index: 3;

@@ -36,7 +36,6 @@ function ClipBlock({ clip, duration }: { clip: AnimationClip; duration: number }
       if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); studio.selectClip(clip.id); studio.transformClip(clip.id, clip.start + (event.key === 'ArrowRight' ? 1 : -1) / 30, clip.duration); }
     }}>
     <button className="clip-edge left" aria-label={`Resize start of ${clip.name}`} title="Drag to stretch" onPointerDown={event => down(event, 'left')} {...events} />
-    <span><strong>{clip.name}</strong><small>{clip.duration.toFixed(2)}s</small></span>
     <button className="clip-edge right" aria-label={`Resize end of ${clip.name}`} title="Drag to stretch" onPointerDown={event => down(event, 'right')} {...events} />
   </div>;
 }
