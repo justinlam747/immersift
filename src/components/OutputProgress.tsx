@@ -5,9 +5,9 @@ import { formatDuration, videoTimings } from '../core/videoTiming';
 import { type OutputSession, type OutputStage, outputPending, setOutputMonitorPreferences } from '../core/outputSession';
 
 const names: Record<OutputStage, string> = {
-  loading: 'Loading composition', rendering: 'Rendering motion guide', encoding: 'Encoding motion guide',
-  uploading: 'Uploading motion guide', submitting: 'Submitting saved composition', queued: 'Queued with provider',
-  processing: 'Generating your video', downloading: 'Downloading and saving your video', ready: 'Video ready', failed: 'Generation failed',
+  loading: 'Loading assets', rendering: 'Rendering guide', encoding: 'Encoding guide',
+  uploading: 'Uploading guide', submitting: 'Submitting request', queued: 'Queued',
+  processing: 'Generating video', downloading: 'Downloading video', ready: 'Video ready', failed: 'Generation failed',
 };
 export function outputStageLabel(session: OutputSession) {
   if (session.missing) return 'Submission not confirmed';
@@ -49,18 +49,18 @@ export default function OutputProgress({ session, floating = false, onOpen }: { 
     </div>
     {!minimized && <>
       {floating && <p className="output-monitor-project">{session.project.name}</p>}
-      <div className="output-monitor-detail">
-        {frameProgress ? <span>{session.completed ?? 0} / {session.total} frames</span> : session.stage === 'queued' && queue !== undefined ? <span>Provider queue position: {queue + 1}</span> : <span>{session.stage === 'ready' ? session.mode === 'prepare' ? 'Saved composition prepared' : 'Saved to your project' : 'Saved composition'}</span>}
-        {pending && <span className="output-stage-time">{elapsed} in this stage</span>}
-      </div>
+      {pending && <div className="output-monitor-detail">
+        {frameProgress ? <span>{session.completed ?? 0} / {session.total} frames</span> : session.stage === 'queued' && queue !== undefined ? <span>Provider queue position: {queue + 1}</span> : null}
+        <span className="output-stage-time">{elapsed} in this stage</span>
+      </div>}
       {frameProgress && <progress aria-label="Motion guide frames rendered" max={session.total} value={session.completed ?? 0} />}
-      {pending && ['loading', 'rendering', 'encoding', 'uploading'].includes(session.stage) && <p className="output-monitor-check">Keep this browser session open. Editing and closing Output are available.</p>}
+      {pending && ['loading', 'rendering', 'encoding', 'uploading'].includes(session.stage) && <p className="output-monitor-check">Keep this tab open. You can keep editing.</p>}
       <div className="output-stage-path" aria-label="Generation stages">
         {(session.mode === 'prepare' ? ['Prepare', 'Ready'] : ['Prepare', 'Queue', 'Generate', 'Ready']).map((label, index) => {
           return <span key={label} className={index < stageOrder || session.stage === 'ready' ? 'is-complete' : index === stageOrder && pending ? 'is-current' : ''}>{index < stageOrder || session.stage === 'ready' ? <Check size={11} /> : <i />}{label}</span>;
         })}
       </div>
-      {checkAt && pending && <p className="output-monitor-check">{delayed ? 'Status checks delayed. Your saved request is still being checked.' : <>Last successful check <time dateTime={checkAt}>{new Date(checkAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</time></>}</p>}
+      {checkAt && pending && <p className="output-monitor-check">{delayed ? 'Status checks delayed. Still checking this request.' : <>Checked <time dateTime={checkAt}>{new Date(checkAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</time></>}</p>}
       {!floating && <details className="output-timing-details"><summary>Timing details</summary>{Object.entries(session.stages).filter(([name]) => ['loading', 'rendering', 'encoding', 'uploading'].includes(name)).map(([name, value]) => <p key={name}>{names[name as OutputStage]}: {formatDuration(Date.parse(value.finishedAt ?? (pending ? new Date(now).toISOString() : session.finishedAt ?? session.stageStartedAt)) - Date.parse(value.startedAt))}</p>)}{timing && <><p>Upload & submission: {timing.upload ?? 'Not recorded'} · Queue: {timing.queue ?? 'Not recorded'} · Generation: {timing.generation ?? 'Not recorded'} · Download & save: {timing.download ?? 'Not recorded'}</p><p>Provider stage boundaries are observed during status checks.</p>{session.job?.requestId && <p>Provider request: {session.job.requestId}</p>}<small>Saved request {session.id.slice(0, 8)}</small></>}</details>}
       {session.error && <p className="inline-error" role={session.stage === 'failed' ? 'alert' : undefined}>{session.error}</p>}
     </>}

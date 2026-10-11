@@ -4,8 +4,8 @@ import type { Job } from '../../src/core/api';
 for (const mobile of [false, true]) test(`video timing and compact monitoring survive closing Output on ${mobile ? 'mobile' : 'desktop'}`, async ({ page }, info) => {
   if (mobile) await page.setViewportSize({ width: 390, height: 844 });
   const now = new Date('2026-10-10T12:00:00Z');
-  await page.clock.install({ time: now });
-  await page.clock.pauseAt(now);
+  // Keep elapsed time fixed while allowing the editor and Output to load.
+  await page.clock.setFixedTime(now);
   const at = (offset: number) => new Date(now.getTime() + offset * 1000).toISOString();
   let checks = 0;
   let job: Job = { id: 'timed-video', projectId: 'project', mode: 'live', status: 'queued', guideAssetId: 'timed-guide', referenceAssetIds: [], prompt: 'Test', duration: 5, resolution: '480p', createdAt: at(-90), submittedAt: at(-80), queuePosition: 0, lastCheckedAt: at(0) };
@@ -35,9 +35,11 @@ for (const mobile of [false, true]) test(`video timing and compact monitoring su
   await expect(compact).toContainText(/queue position.*1/i);
   await expect(editor).not.toHaveAttribute('inert');
   await expect(page.getByRole('button', { name: 'Output', exact: true })).toBeEnabled();
+  await page.clock.install({ time: now });
+  await page.clock.pauseAt(now);
   job = { ...job, status: 'running', runningAt: at(0), lastCheckedAt: at(5) };
   await page.clock.fastForward(5000);
-  await expect(compact).toContainText(/Processing your video|Generating your video/);
+  await expect(compact).toContainText('Generating video');
   await expect(compact.locator('[aria-label="Total elapsed time"]')).toContainText('1m 35s');
   await expect(compact).not.toContainText(/queue position/i);
   await compact.getByRole('button', { name: 'Open Output', exact: true }).click();
@@ -45,7 +47,7 @@ for (const mobile of [false, true]) test(`video timing and compact monitoring su
   await expect(status.locator('[aria-label="Total elapsed time"]')).toContainText('1m 35s');
   job = { ...job, providerCompletedAt: at(5), lastCheckedAt: at(10) };
   await page.clock.fastForward(5000);
-  await expect(status).toContainText(/Downloading and saving your video|Downloading your video/);
+  await expect(status).toContainText('Downloading video');
   await expect(status).toContainText('Download & save: 5s');
   await page.getByRole('button', { name: 'Close Output', exact: true }).click();
   await expect(compact).toContainText(/Downloading/);

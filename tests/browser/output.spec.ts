@@ -398,7 +398,9 @@ test('Seedance speed tiers and resolution persist and are sent with the paid req
   const models = page.getByRole('combobox', { name: 'Video model' }), resolution = page.getByRole('combobox', { name: 'Video resolution' });
   await expect(models).toHaveValue('seedance-fast'); await expect(resolution).toHaveValue('480p');
   await expect(models.locator('option')).toHaveCount(3);
-  await expect(models).toContainText('Lower latency'); await expect(models).toContainText('Lightweight');
+  await expect(models).toContainText('Seedance Fast'); await expect(models).toContainText('Seedance Mini');
+  await expect(models.locator('option[value="seedance-fast"]')).toHaveAttribute('title', 'Lower latency');
+  await expect(models.locator('option[value="seedance-mini"]')).toHaveAttribute('title', 'Lightweight · Lower cost');
   const cost = page.getByRole('region', { name: 'Estimated video cost' });
   await expect(cost).toContainText('$0.65 USD');
   await expect(models).not.toContainText('LTX');
@@ -545,11 +547,11 @@ test('removed LTX selections preserve saved results and use Seedance for new req
   const models = page.getByRole('combobox', { name: 'Video model' });
   await expect(models).toHaveValue('seedance-fast'); await expect(models.locator('option')).toHaveCount(3);
   await expect(models).not.toContainText('LTX');
-  await page.getByText('Cost details & previous request', { exact: true }).click();
+  await page.getByText('Cost details', { exact: true }).click();
   await expect(page.getByText('This saved request used a removed model.', { exact: false })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Estimated video cost' })).toContainText('$0.04 USD');
   await expect(page.getByRole('button', { name: /^Regenerate video/ })).toBeEnabled();
-  await expect(page.getByRole('button', { name: /^Regenerate video/ })).toContainText('$0.65 USD');
+  await expect(page.getByRole('region', { name: 'Estimated video cost' })).toContainText('$0.65 USD');
   await page.evaluate(async () => {
     const module = '/src/core/store.ts'; const { studio } = await import(module);
     const { jobId: _jobId, ...generation } = studio.get().project.generation;
