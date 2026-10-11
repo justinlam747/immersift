@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, MapPin, Mic, MicOff, Minus, Play, RefreshCw, Send, Sparkles, Trash2, Undo2, X } from 'lucide-react';
-import { studio, useStudio } from '../core/store';
+import { studio, useStudioFields } from '../core/store';
 import { directorSession, useDirector } from '../core/directorSession';
 import { autosaveKeyframeTargets, directorAssetsReady } from '../core/director';
 import { sceneSignature } from '../core/proposals';
@@ -12,7 +12,7 @@ import DirectorReferences, { GenerationInputs, ReferenceThumbnails } from './Dir
 import './director.css';
 
 export default function DirectorPanel({ open, active, onOpen, onClose }: { open: boolean; active: boolean; onOpen: () => void; onClose: () => void }) {
-  const editor = useStudio(), session = useMemo(() => directorSession(editor.project.id), [editor.project.id]);
+  const editor = useStudioFields('project', 'directorPicking', 'preview', 'undoCount', 'exporting', 'phoneControl', 'directorPlacement'), session = useMemo(() => directorSession(editor.project.id), [editor.project.id]);
   const state = useDirector(session), [text, setText] = useState(''), [capabilities, setCapabilities] = useState<Capabilities | null>(null);
   const messages = useRef<HTMLDivElement>(null), input = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {

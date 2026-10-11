@@ -5,7 +5,7 @@ import { latencyPercentile } from '../core/phoneLatency';
 import type { CameraRecording } from '../core/phoneMotion';
 import { CAMERA_ID, MAX_SCENE_CAMERAS, sceneCameras } from '../core/project';
 import { MAX_PAIRED_PHONES } from '../core/phoneProtocol';
-import { studio as commands, useStudio } from '../core/store';
+import { studio as commands, useStudioFields } from '../core/store';
 import DropdownMenu from './DropdownMenu';
 import PhonePairingCard from './PhonePairingCard';
 
@@ -37,7 +37,7 @@ export default function PhoneCameraPanel({ onClose }: { onClose: () => void }) {
 
 function PhoneControls({ controller, enabled, debug }: { controller: PhoneCameraController; enabled: boolean; debug: boolean }) {
   const phone = usePhoneCamera(controller);
-  const studio = useStudio();
+  const studio = useStudioFields('project', 'objectId', 'phoneControl', 'exporting', 'preview');
   const characters = studio.project.objects.filter(object => object.kind === 'humanoid' && !object.hidden);
   const cameras = sceneCameras(studio.project);
   const pov = phone.mode === 'pov', modeLocked = phone.aligned || phone.recording;

@@ -2,7 +2,7 @@ import EnvironmentPanel from './EnvironmentPanel';
 import { useEffect, useState } from 'react';
 import { Box, Camera, Image, Move3D, Plus, Rotate3D, Save, Trash2, X } from 'lucide-react';
 import { api, assetUrl, type SavedObject } from '../core/api';
-import { studio, useStudio } from '../core/store';
+import { studio, useStudioFields } from '../core/store';
 import { getSceneCamera, hasPrimaryCharacter, MAX_SCENE_CAMERAS, sample, sceneCameras, type Vec3 } from '../core/project';
 import { objectFromSpec } from '../core/proposals';
 import ObjectGenerationPanel from './ObjectGenerationPanel';
@@ -16,7 +16,7 @@ const sections = { scene: 'Scene objects', object: 'Generate object', character:
 type Section = keyof typeof sections;
 
 export default function ObjectsPanel({ onClose }: { onClose: () => void }) {
-  const s = useStudio();
+  const s = useStudioFields('project', 'objectId', 'exporting', 'phoneControl', 'preview');
   const [section, setSection] = useState<Section>('scene'), [visited, setVisited] = useState<Section[]>([]);
   const [previewTarget, setPreviewTarget] = useState<HTMLDivElement | null>(null);
   const [library, setLibrary] = useState<SavedObject[]>([]), [savedId, setSavedId] = useState('');
@@ -40,7 +40,7 @@ export default function ObjectsPanel({ onClose }: { onClose: () => void }) {
     if (!object || saving) return;
     setSaving(true); setError('');
     try {
-      const item = await api.saveObject({ ...object, scale: sample(s.project, 'model', 'scale', s.time, object.id) });
+      const item = await api.saveObject({ ...object, scale: sample(s.project, 'model', 'scale', studio.get().time, object.id) });
       setLibrary(items => [item, ...items.filter(value => value.id !== item.id)]); setSavedId(item.id);
       studio.patch({ status: 'Object saved to your library.' });
     } catch (reason) { setError((reason as Error).message); }

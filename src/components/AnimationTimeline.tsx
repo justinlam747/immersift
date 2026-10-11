@@ -2,10 +2,11 @@ import { useRef, type CSSProperties } from 'react';
 import { Box, Camera, Diamond, Play, Pause, Scissors, Trash2, UserRound } from 'lucide-react';
 import { validateAnimation } from '../core/clips';
 import { isSceneCamera, motionSceneTime, sceneCameras, type AnimationClip } from '../core/project';
-import { studio, useStudio } from '../core/store';
+import { studio, useStudio, useStudioFields } from '../core/store';
+import { TimelinePlayhead, TimelineTimecode } from './TimelineClock';
 
 function ClipBlock({ clip, duration }: { clip: AnimationClip; duration: number }) {
-  const s = useStudio();
+  const s = useStudioFields('selectedClip');
   const drag = useRef<{ x: number; start: number; duration: number; width: number; mode: 'move' | 'left' | 'right'; active: boolean } | null>(null);
   function down(event: React.PointerEvent, mode: 'move' | 'left' | 'right') {
     event.stopPropagation(); event.preventDefault(); studio.selectClip(clip.id);
@@ -40,17 +41,24 @@ function ClipBlock({ clip, duration }: { clip: AnimationClip; duration: number }
   </div>;
 }
 
+function SplitClipButton() {
+  const splittable = useStudio(value => {
+    const clip = value.project.clips?.find(item => item.id === value.selectedClip);
+    return !!clip && value.time > clip.start && value.time < clip.start + clip.duration;
+  });
+  return <button className="button secondary" disabled={!splittable} onClick={studio.splitClip}><Scissors size={14} />Split</button>;
+}
+
 export default function AnimationTimeline({ onManual }: { onManual: (id: string) => void }) {
-  const s = useStudio();
+  const s = useStudioFields('selectedClip', 'project', 'playing', 'objectId');
   const selected = s.project.clips?.find(clip => clip.id === s.selectedClip);
   const objects = s.project.objects.filter(object => !object.hidden).map(object => ({ id: object.id, name: object.name, icon: object.kind === 'humanoid' ? UserRound : Box }));
   objects.push(...sceneCameras(s.project).map(camera => ({ id: camera.id, name: camera.name, icon: Camera })));
-  const splittable = selected && s.time > selected.start && s.time < selected.start + selected.duration;
   return <section className="timeline block-timeline" aria-label="Animation blocks timeline" style={{ '--timeline-duration': s.project.duration } as CSSProperties}>
     <div className="timeline-toolbar">
       <button className="play-button" aria-label={s.playing ? 'Pause timeline' : 'Play timeline'} onClick={studio.togglePlay}>{s.playing ? <Pause size={17} /> : <Play size={17} fill="currentColor" />}</button>
-      <output className="timecode" aria-label="Current time">{s.time.toFixed(2)}<span> / {s.project.duration.toFixed(2)} s</span></output>
-      <div className="timeline-actions"><button className="button secondary" disabled={!splittable} onClick={studio.splitClip}><Scissors size={14} />Split</button></div>
+      <TimelineTimecode duration={s.project.duration} />
+      <div className="timeline-actions"><SplitClipButton /></div>
       <label className="duration-label">Duration <select aria-label="Timeline duration" value={s.project.duration} onChange={event => studio.duration(Number(event.target.value))}>{Array.from({ length: 9 }, (_, i) => <option key={i} value={i + 2}>{i + 2}s</option>)}</select></label>
     </div>
     <div className="timeline-content"><div className="timeline-tracks">
@@ -79,7 +87,7 @@ export default function AnimationTimeline({ onManual }: { onManual: (id: string)
           </div>
         </div>;
       })}</div>
-      <div className="playhead-area"><div className="playhead" style={{ left: `${s.time / s.project.duration * 100}%` }}><span /></div><input className="scrubber" type="range" aria-label="Timeline playhead" min="0" max={s.project.duration} step={1 / 30} value={s.time} onChange={event => studio.seek(Number(event.target.value))} /></div>
+      <TimelinePlayhead duration={s.project.duration} />
     </div>
     </div>
     <div className="timeline-footer"><span title="Drag blocks to move; drag edges to change speed; double-click for keyframes">{selected ? `${selected.name} · ${selected.source === 'prepared' ? 'Prepared animation' : selected.source === 'ai' ? 'AI generated' : 'Edited animation'}` : 'Select a block to edit'}</span>

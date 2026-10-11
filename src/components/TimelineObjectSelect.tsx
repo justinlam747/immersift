@@ -1,8 +1,8 @@
 import { getSceneCamera, sceneCameras } from '../core/project';
-import { studio, useStudio } from '../core/store';
+import { studio, useStudioFields } from '../core/store';
 
 export default function TimelineObjectSelect() {
-  const s = useStudio();
+  const s = useStudioFields('project', 'objectId');
   const name = getSceneCamera(s.project, s.objectId)?.name ?? s.project.objects.find(object => object.id === s.objectId)?.name ?? 'Select object';
   return <select className="timeline-object-select" aria-label="Animated object" title={name} value={s.objectId} onChange={event => studio.selectObject(event.target.value)}>
     <button type="button"><span>{name}</span></button>

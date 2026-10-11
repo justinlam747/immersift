@@ -3,7 +3,7 @@ import { Diamond, Focus, X } from 'lucide-react';
 import { api, assetUrl } from '../core/api';
 import { BONES, clipAt, clipSourceTime, getSceneCamera, objectPosition, relativePosition, type Channel, type Vec3, sample } from '../core/project';
 import { clipPreview } from '../core/clips';
-import { studio, useStudio } from '../core/store';
+import { studio, useStudioFields } from '../core/store';
 import { changeCameraView } from '../scene/cameraNavigation';
 import HumanoidAppearanceControls from './HumanoidAppearanceControls';
 import ObjectFields from './ObjectFields';
@@ -24,7 +24,7 @@ function AxisInput({ axis, value, channel, onCommit }: { axis: number; value: nu
 }
 
 export default function Inspector({ onClose }: { onClose: () => void }) {
-  const s = useStudio();
+  const s = useStudioFields('project', 'objectId', 'camera', 'time', 'editingClip', 'selected', 'channel', 'positionMode', 'space', 'playing');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const object = s.project.objects.find(o => o.id === s.objectId);

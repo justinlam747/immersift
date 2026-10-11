@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Download, ExternalLink, RotateCw, Trash2, Upload, X } from 'lucide-react';
 import { DEFAULT_VIDEO_MODEL, DEFAULT_VIDEO_RESOLUTION, VIDEO_MODELS, estimateVideoCost, formatVideoCost, videoDurationValid, videoModel, type VideoModelId, type VideoResolution } from '../core/videoModels';
 import { api, assetUrl, type Capabilities } from '../core/api';
-import { studio, useStudio } from '../core/store';
+import { studio, useStudioFields } from '../core/store';
 import type { Generation, Project } from '../core/project';
 import { sceneSignature, videoReferences } from '../core/proposals';
 import { guideViewSignature } from '../scene/guideExport';
@@ -29,7 +29,7 @@ function readDraft(project: Project): Draft {
 function saveDraft(id: string, draft: Draft) { try { localStorage.setItem(draftKey(id), JSON.stringify(draft)); } catch { /* Settings remain available in this editor session. */ } }
 
 export default function OutputPage({ open, onClose, onOpen, floatingHost }: { open: boolean; onClose: () => void; onOpen: () => void; floatingHost: HTMLElement | null }) {
-  const s = useStudio(), generation = s.project.generation, session = useOutputSession();
+  const s = useStudioFields('project', 'phoneControl'), generation = s.project.generation, session = useOutputSession();
   const [draft, setDraft] = useState(() => readDraft(s.project));
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null), [connectionError, setConnectionError] = useState(''), [connectionVersion, setConnectionVersion] = useState(0);
   const [imageBusy, setImageBusy] = useState(!!generation?.imageRequest), [promptBusy, setPromptBusy] = useState(false), [uploading, setUploading] = useState(false), [error, setError] = useState('');

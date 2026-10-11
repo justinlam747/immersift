@@ -4,14 +4,14 @@ import { Box } from 'lucide-react';
 import { api, assetUrl, ApiError, type Capabilities } from '../core/api';
 import { objectFromSpec } from '../core/proposals';
 import { saveCurrentProject } from '../core/projectSession';
-import { studio, useStudio } from '../core/store';
+import { studio, useStudioFields } from '../core/store';
 import { uid, type Vec3 } from '../core/project';
 import { objectDimensions, objectJobInputSchema, type ObjectJob, type ObjectJobInput } from '../core/objectGeneration';
 import ObjectModelPreview from './ObjectModelPreview';
 import ProgressStatus from './ProgressStatus';
 
 export default function ObjectGenerationPanel({ previewTarget }: { previewTarget: HTMLDivElement | null }) {
-  const { project, exporting, phoneControl } = useStudio();
+  const { project, exporting, phoneControl } = useStudioFields('project', 'exporting', 'phoneControl');
   const [mode, setMode] = useState<'image' | 'text'>('image'), [prompt, setPrompt] = useState('');
   const [jobs, setJobs] = useState<ObjectJob[]>([]), [selected, setSelected] = useState('');
   const [capabilities, setCapabilities] = useState<Capabilities>(), [busy, setBusy] = useState(false), [error, setError] = useState('');

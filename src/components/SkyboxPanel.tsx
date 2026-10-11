@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../core/api';
-import { studio, useStudio } from '../core/store';
+import { studio, useStudioFields } from '../core/store';
 import { MAX_SKYBOX_BYTES, type Skybox } from '../core/skybox';
 import { loadSkybox } from '../scene/skybox';
 import ProgressStatus from './ProgressStatus';
 
 export default function SkyboxPanel() {
-  const { project, exporting } = useStudio();
+  const { project, exporting } = useStudioFields('project', 'exporting');
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const input = useRef<HTMLInputElement>(null), operation = useRef(0);
   useEffect(() => { operation.current++; setBusy(false); setError(''); return () => { operation.current++; }; }, [project.id]);

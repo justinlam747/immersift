@@ -1,4 +1,5 @@
-import { useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import { selectorSnapshot, shallowEqual } from './selectorSnapshot';
 import { type AnimationAsset, type Channel, type Project, type Vec3, type ShotCamera, CAMERA_ID, MAX_SCENE_CAMERAS, clipAt, clipSceneTime, clipSourceTime, getSceneCamera, hasTarget, isSceneCamera, sceneCameras, primaryTarget, makeCamera, HUMANOID_ID, makeObject, validateProject, type SceneObject, type Generation, makeProject, moveKey, parseProject, sample, snapTime, clipTimelineTime, clipTimelineSceneTime, motionTime, motionSceneTime, uid } from './project';
 import { applyProposal, sceneSignature, type Proposal } from './proposals';
 import { prepareDirectorActions, type DirectorExecution } from './director';
@@ -469,4 +470,20 @@ export const studio = {
     past.push(state.project); emit({ project, preview: null, playing: false, time: Math.min(state.time, project.duration), selectedKey: null, selectedVelocityKey: null, undoCount: past.length, redoCount: future.length, status: 'Change restored.' }); persist();
   },
 };
-export function useStudio() { return useSyncExternalStore(studio.subscribe, studio.get); }
+const selectState = (value: EditorState) => value;
+export function useStudio<T = EditorState>(selector: (value: EditorState) => T = selectState as (value: EditorState) => T, equal: (a: T, b: T) => boolean = Object.is): T {
+  const committed = useRef<{ value: T } | undefined>(undefined);
+  const snapshot = useMemo(() => selectorSnapshot(studio.get, selector, equal, () => committed.current), [selector, equal]);
+  const value = useSyncExternalStore(studio.subscribe, snapshot);
+  useEffect(() => { committed.current = { value }; }, [value]);
+  return value;
+}
+
+/** Subscribe to the fields a panel displays without subscribing to the animation clock. */
+export function useStudioFields<K extends keyof EditorState>(...keys: K[]): Pick<EditorState, K> {
+  return useStudio(value => {
+    const selected = {} as Pick<EditorState, K>;
+    for (const key of keys) selected[key] = value[key];
+    return selected;
+  }, shallowEqual);
+}

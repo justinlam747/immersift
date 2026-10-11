@@ -1,16 +1,17 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ArrowLeft, Diamond, Plus, Trash2 } from 'lucide-react';
 import { BONES, clipSceneTime, getSceneCamera, hasTarget, motionSceneTime, type Channel, type Track, type Keyframe } from '../core/project';
-import { studio, useStudio } from '../core/store';
+import { studio, useStudioFields } from '../core/store';
 import AnimationTimeline from './AnimationTimeline';
 import VelocityTimeline from './VelocityTimeline';
 import TimelineTransport from './TimelineTransport';
 import TimelineModeSelect from './TimelineModeSelect';
 import TimelineObjectSelect from './TimelineObjectSelect';
 import ValueTimeline from './ValueTimeline';
+import { TimelinePlayhead } from './TimelineClock';
 
 function Lane({ target, channel, label, track, duration, offset }: { target: string; channel: Channel; label: string; track?: Track; duration: number; offset: number }) {
-  const s = useStudio();
+  const s = useStudioFields('selected', 'channel', 'selectedKey');
   const rail = useRef<HTMLDivElement>(null);
   const drag = useRef<{ id: string; x: number; time: number; width: number; active: boolean } | null>(null);
   const selected = s.selected === target && s.channel === channel;
@@ -46,14 +47,14 @@ function Lane({ target, channel, label, track, duration, offset }: { target: str
 }
 
 export default function Timeline({ collapsed = false, onOpenKeys }: { collapsed?: boolean; onOpenKeys?: () => void }) {
-  const s = useStudio();
+  const s = useStudioFields('selected', 'channel', 'selectedKey', 'timelineMode', 'project', 'objectId', 'editingClip', 'playing');
   const [view, setView] = useState<'auto' | 'blocks' | 'keys'>('auto');
   const graphMode = s.timelineMode !== 'keys';
   const camera = getSceneCamera(s.project, s.objectId);
   const clip = s.project.clips?.find(value => value.id === s.editingClip);
   const showBlocks = !clip && (view === 'blocks' || view === 'auto' && !!(s.project.clips?.length || (!s.project.tracks.length && !camera)));
   useEffect(() => { if (!showBlocks) onOpenKeys?.(); }, [showBlocks, onOpenKeys]);
-  const duration = clip?.duration ?? s.project.duration, offset = clip?.start ?? 0, time = Math.max(0, Math.min(duration, s.time - offset));
+  const duration = clip?.duration ?? s.project.duration, offset = clip?.start ?? 0;
   const tracks = useMemo(() => graphMode ? [] : clip ? clip.tracks.map(track => ({ ...track,
     keys: track.keys.map(key => ({ ...key, time: clipSceneTime(clip, key.time) - clip.start })).filter(key => key.time >= -1e-8 && key.time <= duration + 1e-8) }))
     : s.project.tracks.map(track => ({ ...track, keys: track.keys.map(key => ({ ...key, time: motionSceneTime(s.project, key.time, track.objectId) })) })), [s.project, clip, duration, graphMode]);
@@ -81,7 +82,7 @@ export default function Timeline({ collapsed = false, onOpenKeys }: { collapsed?
     <div className="timeline-content"><div className="timeline-tracks">
       <div className="timeline-ruler"><div className="ruler-label">{clip ? 'Keyframes' : <TimelineObjectSelect />}</div><div className="ruler-ticks">{Array.from({ length: Math.floor(duration) + 1 }, (_, i) => <span key={i} style={{ left: `${i / duration * 100}%` }}>{i}<small>s</small></span>)}</div></div>
       <div className="lanes">{lanes.map(lane => <Lane key={`${lane.target}:${lane.channel}`} {...lane} duration={duration} offset={offset} track={tracks.find(t => t.objectId === s.objectId && t.target === lane.target && t.channel === lane.channel)} />)}</div>
-        <div className="playhead-area"><div className="playhead" style={{ left: `${time / duration * 100}%` }}><span /></div><input className="scrubber" type="range" aria-label="Timeline playhead" min="0" max={duration} step={1 / 30} value={time} onChange={e => studio.seek(offset + Number(e.target.value))} /></div>
+      <TimelinePlayhead duration={duration} offset={offset} />
     </div>
     </div>
     <div className="timeline-footer"><span>{selectedKey ? `Key at ${selectedKey.time.toFixed(2)}s` : 'Select a key to edit'}</span><button className="icon-button" aria-label="Delete key" title="Delete selected key (Delete / Backspace)" disabled={!selectedKey} onClick={studio.deleteKey}><Trash2 size={15} /></button></div></>}

@@ -5,12 +5,12 @@ import { api, ApiError, assetUrl, type Capabilities } from '../core/api';
 import { CHARACTER_STAGES, characterJobInputSchema, type CharacterJob, type CharacterJobInput } from '../core/characterGeneration';
 import { HUMANOID_DIMENSIONS, HUMANOID_ID, makeObject, uid, type Vec3 } from '../core/project';
 import { saveCurrentProject } from '../core/projectSession';
-import { studio, useStudio } from '../core/store';
+import { studio, useStudioFields } from '../core/store';
 import ObjectModelPreview from './ObjectModelPreview';
 import ProgressStatus from './ProgressStatus';
 
 export default function CharacterGenerationPanel({ previewTarget }: { previewTarget: HTMLDivElement | null }) {
-  const state = useStudio(), projectId = state.project.id, pendingKey = `composition-character-request:${projectId}`;
+  const state = useStudioFields('project', 'exporting', 'phoneControl', 'preview', 'objectId'), projectId = state.project.id, pendingKey = `composition-character-request:${projectId}`;
   const [prompt, setPrompt] = useState('A realistic adult human wearing a plain blue shirt, dark trousers and sneakers');
   const [name, setName] = useState('Tripo character'), [jobs, setJobs] = useState<CharacterJob[]>([]), [selected, setSelected] = useState('');
   const [capabilities, setCapabilities] = useState<Capabilities>(), [busy, setBusy] = useState(false), [error, setError] = useState('');

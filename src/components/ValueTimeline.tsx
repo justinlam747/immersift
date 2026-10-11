@@ -2,10 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Diamond, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { BONES, clipSceneTime, clipSourceTime, defaultValue, getSceneCamera, motionSceneTime, motionTime, sampleTrack, type Channel, type Keyframe } from '../core/project';
 import { type Axis, type HandleSide } from '../core/valueGraph';
-import { studio, useStudio } from '../core/store';
+import { studio, useStudioFields } from '../core/store';
 import TimelineTransport from './TimelineTransport';
 import TimelineModeSelect from './TimelineModeSelect';
 import TimelineObjectSelect from './TimelineObjectSelect';
+import { TimelinePlayhead } from './TimelineClock';
 
 function Field({ label, value, onCommit }: { label: string; value: number; onCommit: (value: number) => void }) {
   const [draft, setDraft] = useState(value.toFixed(2));
@@ -18,7 +19,7 @@ function Field({ label, value, onCommit }: { label: string; value: number; onCom
 }
 
 export default function ValueTimeline() {
-  const s = useStudio(), [axis, setAxis] = useState<Axis>(0);
+  const s = useStudioFields('project', 'objectId', 'editingClip', 'selected', 'channel', 'selectedKey', 'playing'), [axis, setAxis] = useState<Axis>(0);
   const camera = getSceneCamera(s.project, s.objectId);
   const clip = s.project.clips?.find(value => value.id === s.editingClip);
   const duration = clip?.duration ?? s.project.duration, offset = clip?.start ?? 0;
@@ -124,7 +125,7 @@ export default function ValueTimeline() {
             }}><span /></button>)}
         </div>
       </div>
-      <div className="playhead-area"><div className="playhead" style={{ left: `${x(s.time)}%` }}><span /></div><input className="scrubber" aria-label="Timeline playhead" type="range" min="0" max={duration} step={1 / 30} value={Math.max(0, Math.min(duration, s.time - offset))} onChange={event => studio.seek(offset + Number(event.target.value))} /></div>
+      <TimelinePlayhead duration={duration} offset={offset} />
     </div></div>
     <div className="timeline-footer value-footer"><span>{selected ? 'Drag orange handles to ease' : 'Select a key for handles'}</span><div className="key-options">{selected && <>
       <Field key={`${selected.id}-time`} label="Time" value={toScene(selected.time) - offset} onCommit={value => studio.updateValueKey(selected.id, offset + value, axis, selected.value[axis])} />

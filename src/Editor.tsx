@@ -1,19 +1,23 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Bone, Check, Diamond, Download, Eye, Film, FolderOpen, HelpCircle, Mic, MoreHorizontal, Pencil, Redo2, RotateCcw, Save, Shapes, Smartphone, Trash2, Undo2, X } from 'lucide-react';
 import { importProject, openSavedProject, saveCurrentProject } from './core/projectSession';
 import ProjectNameDialog from './components/ProjectNameDialog';
 import { CAMERA_ID, hasPrimaryCharacter, hasTarget, sceneCameras } from './core/project';
 import ObjectsPanel from './components/ObjectsPanel';
 import ProjectsPanel from './components/ProjectsPanel';
-import { studio, useStudio } from './core/store';
+import { studio, useStudioFields } from './core/store';
 import Viewport from './scene/Viewport';
 import TimelinePanel from './components/TimelinePanel';
 import Inspector from './components/Inspector';
-import DirectorPanel from './components/DirectorPanel';
-import PhoneCameraPanel from './components/PhoneCameraPanel';
-import OutputPage from './components/OutputPage';
+
+const DirectorPanel = lazy(() => import('./components/DirectorPanel'));
+const PhoneCameraPanel = lazy(() => import('./components/PhoneCameraPanel'));
+const OutputPage = lazy(() => import('./components/OutputPage'));
 
 type Panel = 'scene' | 'animate';
+function hasStoredOutput() {
+  try { return !!localStorage.getItem('immersift-output-session-v1'); } catch { return false; }
+}
 function saveFile(name: string, content: string) {
   const url = URL.createObjectURL(new Blob([content], { type: 'application/json' }));
   const anchor = document.createElement('a'); anchor.href = url; anchor.download = name; anchor.click();
@@ -21,7 +25,7 @@ function saveFile(name: string, content: string) {
 }
 
 export default function Editor({ onHome, onOutput, onOutputClose, outputOpen = false, active = true }: { onHome: () => void; onOutput: () => void; onOutputClose: () => void; outputOpen?: boolean; active?: boolean }) {
-  const s = useStudio();
+  const s = useStudioFields('preview', 'project', 'objectId', 'status', 'phoneControl', 'exporting', 'undoCount', 'redoCount', 'showRig', 'showGrid', 'selectionActive', 'playing');
   const [toolsHost, setToolsHost] = useState<HTMLDivElement | null>(null);
   const [floatingHost, setFloatingHost] = useState<HTMLDivElement | null>(null);
   const [panel, setPanel] = useState<Panel>(() => {
@@ -32,6 +36,9 @@ export default function Editor({ onHome, onOutput, onOutputClose, outputOpen = f
     try { localStorage.setItem('immersift-show-timeline', String(panel === 'animate')); } catch { /* Keep the setting for this session when storage is unavailable. */ }
   }, [panel]);
   const [sidePanel, setSidePanel] = useState<'objects' | 'projects' | 'director' | 'phone' | null>(null);
+  const [directorMounted, setDirectorMounted] = useState(false);
+  const [outputMounted, setOutputMounted] = useState(() => outputOpen || !!s.project.generation || hasStoredOutput());
+  useEffect(() => { if (outputOpen || s.project.generation) setOutputMounted(true); }, [outputOpen, s.project.generation]);
   useEffect(() => { if (outputOpen) setSidePanel(null); }, [outputOpen]);
   const [saving, setSaving] = useState(false);
   const [naming, setNaming] = useState(false);
@@ -43,6 +50,7 @@ export default function Editor({ onHome, onOutput, onOutputClose, outputOpen = f
     finally { setSaving(false); setMenu(false); }
   }
   function toggleSide(panel: typeof sidePanel) {
+    if (panel === 'director') setDirectorMounted(true);
     if (outputOpen) onOutputClose();
     const keepEnvironmentPreview = s.preview?.environment && (sidePanel === 'director' && panel === 'objects' || sidePanel === 'objects' && panel === 'director');
     setSidePanel(current => current === panel ? null : panel);
@@ -171,14 +179,14 @@ export default function Editor({ onHome, onOutput, onOutputClose, outputOpen = f
       {panel === 'animate' && <div inert={s.phoneControl} className="phone-timeline-lock"><TimelinePanel /></div>}
     </main>
     {sidePanel === 'objects' && <ObjectsPanel onClose={() => setSidePanel(null)} />}
-    {sidePanel === 'phone' && <PhoneCameraPanel onClose={() => setSidePanel(null)} />}
-    <DirectorPanel open={sidePanel === 'director'} active={active} onOpen={() => toggleSide('director')} onClose={() => setSidePanel(null)} />
+    {sidePanel === 'phone' && <Suspense fallback={<aside className="assistant-panel" role="status">Loading phone mapping…</aside>}><PhoneCameraPanel onClose={() => setSidePanel(null)} /></Suspense>}
+    {directorMounted && <Suspense fallback={sidePanel === 'director' ? <aside className="assistant-panel" role="status">Loading Director…</aside> : null}><DirectorPanel open={sidePanel === 'director'} active={active} onOpen={() => toggleSide('director')} onClose={() => setSidePanel(null)} /></Suspense>}
     {sidePanel === 'projects' && <ProjectsPanel onClose={() => setSidePanel(null)} onOpen={async id => {
       setSaving(true); studio.patch({ playing: false });
       try { await openSavedProject(id); setSidePanel(null); }
       finally { setSaving(false); }
     }} />}
-    <OutputPage open={outputOpen && active} onClose={onOutputClose} onOpen={onOutput} floatingHost={floatingHost} />
+    {(outputMounted || outputOpen || !!s.project.generation) && <Suspense fallback={outputOpen ? <aside className="output-sidebar" role="status">Loading Output…</aside> : null}><OutputPage open={outputOpen && active} onClose={onOutputClose} onOpen={onOutput} floatingHost={floatingHost} /></Suspense>}
     </div>
     {saving && <div className="project-saving" role="status">Saving project…</div>}
     {naming && <ProjectNameDialog name={s.project.name} title="Rename project" action="Save name" onClose={() => setNaming(false)} onSubmit={async name => { studio.rename(name); await saveCurrentProject(); }} />}

@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, assetUrl } from '../core/api';
 import { HUMANOID_PRESETS, MAX_TEXTURE_BYTES, skinColors, skinSettings, textureDimensions, type HumanoidSkin } from '../core/humanoidAppearance';
-import { studio, useStudio } from '../core/store';
+import { studio, useStudioFields } from '../core/store';
 import ProgressStatus from './ProgressStatus';
 
 export default function HumanoidAppearanceControls() {
-  const state = useStudio(), object = state.project.objects.find(item => item.id === state.objectId)!;
+  const state = useStudioFields('project', 'objectId', 'exporting', 'phoneControl', 'preview'), object = state.project.objects.find(item => item.id === state.objectId)!;
   const settings = skinSettings(object.appearance), colors = skinColors(settings);
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const mounted = useRef(true), uploading = useRef(false);

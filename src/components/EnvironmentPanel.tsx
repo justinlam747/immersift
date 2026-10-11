@@ -4,10 +4,10 @@ import { type Environment } from '../core/environment';
 import { directorSession, useDirector } from '../core/directorSession';
 import { saveCurrentProject } from '../core/projectSession';
 import type { SavedSet } from '../core/sets';
-import { studio, useStudio } from '../core/store';
+import { studio, useStudioFields } from '../core/store';
 
 export default function EnvironmentPanel() {
-  const editor = useStudio(), projectId = editor.project.id;
+  const editor = useStudioFields('project', 'preview', 'exporting', 'phoneControl'), projectId = editor.project.id;
   const session = useMemo(() => directorSession(projectId), [projectId]), state = useDirector(session);
   const [error, setError] = useState(''), [busy, setBusy] = useState(false);
   const [name, setName] = useState(''), [sets, setSets] = useState<SavedSet[]>([]);

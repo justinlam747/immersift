@@ -2,10 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Diamond, Plus, Trash2 } from 'lucide-react';
 import { clipTimelineSceneTime, clipTimelineTime } from '../core/project';
 import { MAX_SPEED, velocityAt, type VelocityKey } from '../core/velocity';
-import { studio, useStudio } from '../core/store';
+import { studio, useStudioFields } from '../core/store';
 import TimelineTransport from './TimelineTransport';
 import TimelineModeSelect from './TimelineModeSelect';
 import TimelineObjectSelect from './TimelineObjectSelect';
+import { TimelinePlayhead } from './TimelineClock';
 
 const EMPTY_KEYS: VelocityKey[] = [];
 
@@ -21,10 +22,9 @@ function NumberField({ label, value, max, step, onCommit }: { label: string; val
 }
 
 export default function VelocityTimeline() {
-  const s = useStudio();
+  const s = useStudioFields('project', 'editingClip', 'objectId', 'selectedVelocityKey', 'playing');
   const clip = s.project.clips?.find(value => value.id === s.editingClip);
   const duration = clip?.duration ?? s.project.duration, offset = clip?.start ?? 0;
-  const time = Math.max(0, Math.min(duration, s.time - offset));
   const sourceKeys = clip ? clip.velocityKeys ?? EMPTY_KEYS : s.project.velocities?.find(track => track.objectId === s.objectId)?.keys ?? EMPTY_KEYS;
   const { keys, points } = useMemo(() => {
     const keys = sourceKeys.map(key => ({ ...key, time: clip ? clipTimelineSceneTime(clip, key.time) - offset : key.time }))
@@ -95,7 +95,7 @@ export default function VelocityTimeline() {
             }}><Diamond size={11} fill="currentColor" /></button>)}
         </div>
       </div>
-      <div className="playhead-area"><div className="playhead" style={{ left: `${time / duration * 100}%` }}><span /></div><input className="scrubber" aria-label="Timeline playhead" type="range" min="0" max={duration} step={1 / 30} value={time} onChange={event => studio.seek(offset + Number(event.target.value))} /></div>
+      <TimelinePlayhead duration={duration} offset={offset} />
     </div></div>
     <div className="timeline-footer velocity-footer">
       <span title="Speed values are relative; the animation keeps its duration. All-zero keys pause motion.">Relative speed · fixed duration</span>

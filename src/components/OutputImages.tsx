@@ -3,7 +3,7 @@ import { Download, ImagePlus, Trash2, Upload } from 'lucide-react';
 import { api, ApiError, assetUrl, type Asset, type ImageJob } from '../core/api';
 import { uid, type ImageRequest } from '../core/project';
 import { videoReferences } from '../core/proposals';
-import { studio, useStudio } from '../core/store';
+import { studio, useStudioFields } from '../core/store';
 import ServiceIcon from './ServiceIcon';
 import ProgressStatus from './ProgressStatus';
 import { excludeVideoReference, imageGenerationReferences, removeOutputImage } from '../core/outputImages';
@@ -11,7 +11,7 @@ import { excludeVideoReference, imageGenerationReferences, removeOutputImage } f
 export default function OutputImages({ configured, disabled, prompt, onBusyChange, children, baselineControls, baselineOpen, onBaselineToggle, guideStale = false }: {
   configured: boolean; disabled: boolean; prompt: string; onBusyChange: (busy: boolean) => void; children: ReactNode; baselineControls?: ReactNode; baselineOpen?: boolean; onBaselineToggle?: (open: boolean) => void; guideStale?: boolean;
 }) {
-  const s = useStudio(), generation = s.project.generation, request = generation?.imageRequest;
+  const s = useStudioFields('project'), generation = s.project.generation, request = generation?.imageRequest;
   const [job, setJob] = useState<ImageJob | null>(null);
   const [error, setError] = useState(''), [requestError, setRequestError] = useState(''), [missing, setMissing] = useState(false), [submitting, setSubmitting] = useState(false);
   const [uploading, setUploading] = useState(false);
