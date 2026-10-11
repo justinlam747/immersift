@@ -97,14 +97,21 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
   function rebase(translationScale: number) {
     if (!latest || !live) return;
     if (livePov && anchor) {
-      anchor = { ...anchor, position: livePov.position, headRotation: livePov.headRotation, movementYaw: livePov.movementYaw };
+      const position: Vec3 = [livePov.position[0], livePov.position[1] - (walk?.rootOffset() ?? 0), livePov.position[2]];
+      anchor = { ...anchor, position, rotation: fromQuaternion(new Quaternion(...livePov.quaternion)), headRotation: livePov.headRotation,
+        movementYaw: livePov.movementYaw, bodyHeadingOffset: livePov.bodyHeadingOffset, viewHeading: livePov.viewHeading };
       mapPov = alignPhonePov(latest, anchor, translationScale);
-      walk?.rebase({ ...livePov, time: latest.time });
+      walk?.rebase({ ...livePov, position, time: latest.time });
     } else mapPose = alignPhone(latest, { position: live.position, rotation: fromQuaternion(new Quaternion(...live.quaternion)) }, translationScale);
   }
   function applyPovPose(pose: PhonePose) {
     const mapped = mapPov?.(pose);
     livePov = mapped ? { ...mapped, joints: walk?.update(mapped) ?? povJoints } : undefined;
+    if (livePov && walk) {
+      const offset = walk.rootOffset();
+      livePov.position = [livePov.position[0], livePov.position[1] + offset, livePov.position[2]];
+      livePov.view = { ...livePov.view, position: [livePov.view.position[0], livePov.view.position[1] + offset, livePov.view.position[2]] };
+    }
     live = livePov?.view;
   }
   function receive(event: PhoneEvent) {
@@ -208,8 +215,7 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
       // does not jump the shot, and paused time is omitted from a recorded take.
       rebase(state.translationScale);
       if (take?.pauseAt !== undefined) { take.pausedSeconds += latest.time - take.pauseAt; take.pauseAt = undefined; }
-      if (mapPov) applyPovPose(latest);
-      else live = mapPose!(latest);
+      if (!mapPov) live = mapPose!(latest);
       update({ paused: false, message: state.mode === 'pov' ? 'Move and look through the character’s eyes.' : take ? 'Recording your camera movement…' : 'Move the phone to frame your shot.' }); sendState();
     },
     async pair() {
@@ -261,7 +267,7 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
         povJoints = Object.fromEntries(BONES.map(bone => [bone.id, sample(s.project, bone.id, 'rotation', s.time, targetId!)]));
         povScale = anchor.scale ?? [1, 1, 1];
         povModelScale = sample(s.project, 'model', 'scale', s.time, targetId!);
-        walk = createPovWalk(povJoints, povScale);
+        walk = createPovWalk(povJoints, povScale, anchor.legRig);
         mapPose = undefined;
         mapPov = alignPhonePov(latest, anchor, state.translationScale);
         applyPovPose(latest);
