@@ -77,9 +77,7 @@ function PhoneControls({ controller, enabled }: { controller: PhoneCameraControl
       {pov && !characters.length && <p className="inline-error">Add a character to use POV.</p>}
     </section>
     {!phone.pairing ? <button className="button secondary" disabled={!enabled || phone.message.startsWith('Opening phone connection')} onClick={() => void controller.pair()}>{phone.message.startsWith('Opening phone connection') ? 'Loading pairing code...' : 'Retry pairing'}</button> : <>
-      {!phone.connected && <PhonePairingCard pairing={phone.pairing} connected={false} onRenew={() => void controller.pair()} />}
-      {phone.connected && <p className="panel-copy" role="status">iPhone paired.</p>}
-      <button className="button secondary" aria-label="Disconnect phone" onClick={controller.disconnect}>Disconnect</button>
+      <PhonePairingCard pairing={phone.pairing} connected={phone.connected} onRenew={() => void controller.pair()} onDisconnect={controller.disconnect} />
     </>}
     {phone.message && !redundantStatusMessages.has(phone.message) && <p className="panel-copy" role="status">{phone.message}</p>}
   </>;
