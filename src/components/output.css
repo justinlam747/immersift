@@ -2,12 +2,6 @@
 .output-cost { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 16px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); }
 .output-cost > div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12px; }
 .output-cost strong { font-size: 18px; font-variant-numeric: tabular-nums; }
-.output-cost p { margin: 8px 0 0; color: var(--muted); font-size: 11px; line-height: 1.6; }
-.output-cost a { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
-.output-cost details { font-size: 10px; color: var(--muted); }
-.output-cost details[open] { grid-column: 1 / -1; }
-.output-cost summary { cursor: pointer; width: fit-content; }
-.output-cost summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .output-model-fields { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr); gap: 12px; }
 .output-model-fields select { width: 100%; min-width: 0; min-height: 52px; }
 .output-model-fields .field-label { gap: 6px; }

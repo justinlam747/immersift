@@ -548,9 +548,8 @@ test('removed LTX selections preserve saved results and use Seedance for new req
   const models = page.getByRole('combobox', { name: 'Video model' });
   await expect(models).toHaveValue('seedance-fast'); await expect(models.locator('option')).toHaveCount(3);
   await expect(models).not.toContainText('LTX');
-  await page.getByText('Cost details', { exact: true }).click();
-  await expect(page.getByText('This saved request used a removed model.', { exact: false })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Estimated video cost' })).toContainText('$0.04 USD');
+  await expect(page.getByText('Cost details', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Estimated video cost' })).not.toContainText('$0.04 USD');
   await expect(page.getByRole('button', { name: /^Regenerate video/ })).toBeEnabled();
   await expect(page.getByRole('region', { name: 'Estimated video cost' })).toContainText('$0.65 USD');
   await page.evaluate(async () => {
@@ -560,7 +559,7 @@ test('removed LTX selections preserve saved results and use Seedance for new req
     localStorage.removeItem('immersift-output-session-v1');
   });
   await page.reload(); await openBaseline(page);
-  await expect(page.getByRole('region', { name: 'Estimated video cost' })).toContainText('Not recorded');
+  await expect(page.getByRole('region', { name: 'Estimated video cost' })).toContainText('$0.65 USD');
   await expect(page.getByRole('link', { name: 'Download video', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: /^Regenerate video/ })).toBeEnabled();
 });

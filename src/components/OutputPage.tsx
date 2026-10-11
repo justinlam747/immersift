@@ -62,10 +62,7 @@ export default function OutputPage({ open, onClose, onOpen, floatingHost }: { op
   const earlierResult = stale || !!resultGuide && resultGuide !== generation?.guideAssetId || sameProject && session?.project.generation?.sourceSignature !== signature;
   const nextEstimate = estimateVideoCost(selectedModel.id, resolution, s.project.duration, s.project.duration);
   const activeEstimate = sameProject && active ? session?.job?.costEstimate ?? estimateVideoCost(selectedModel.id, resolution, session!.project.duration, session!.project.duration) : undefined;
-  const estimate = activeEstimate ?? nextEstimate, hasRequest = !!(generation?.jobId || previousOutput);
-  const historicalJob = [session?.job, session?.previousJob].find(job => !!job && (job.id === generation?.jobId || !!previousOutput && job.outputAssetId === previousOutput));
-  const previousEstimate = historicalJob?.costEstimate;
-  const retiredModel = sameProject && !!historicalJob?.videoModel && !VIDEO_MODELS.some(model => model.id === historicalJob.videoModel);
+  const estimate = activeEstimate ?? nextEstimate;
 
   function updateDraft(value: Partial<Draft>) {
     if (studio.get().phoneControl) return;
@@ -121,7 +118,7 @@ export default function OutputPage({ open, onClose, onOpen, floatingHost }: { op
       <section className="output-generation" aria-label="Video generation">
         <div className="output-section-title"><h3>Generate video</h3><p className="output-summary">{s.project.duration}s · 16:9 · Audio off</p></div>
         <div className="output-model-fields"><label className="field-label">Model<select aria-label="Video model" value={selectedModel.id} disabled={locked} onChange={event => updateDraft({ model: event.target.value as VideoModelId })}>{VIDEO_MODELS.map(model => <option key={model.id} value={model.id} title={model.label}>{model.name.replace(' 2.0', '')}</option>)}</select></label><label className="field-label">Resolution<select aria-label="Video resolution" value={resolution} disabled={locked} onChange={event => updateDraft({ resolution: event.target.value as VideoResolution })}><option value="480p" title="Faster drafts">480p</option><option value="720p" title="More detail">720p</option></select></label></div>
-        <section className="output-cost" aria-label="Estimated video cost"><div><span>{sameProject && active ? 'Estimate at submission' : 'Next video estimate'}</span><strong>{estimate ? `~${formatVideoCost(estimate)}` : 'Unavailable'}</strong></div><details><summary>Cost details</summary><p>{selectedModel.description} Queue times vary.</p>{estimate && <p>${estimate.outputUsd.toFixed(2)} output + ${estimate.guideUsd.toFixed(2)} motion guide. {active && retiredModel ? 'Pricing' : <a href={`https://fal.ai/models/${selectedModel.model}`} target="_blank" rel="noreferrer">Pricing</a>} checked {estimate.pricingCheckedAt}.</p>}<p>Approximate USD video charge; image generation is separate.</p>{hasRequest && <p>Previous request estimate: {previousEstimate ? `~${formatVideoCost(previousEstimate)} · checked ${previousEstimate.pricingCheckedAt}` : 'Not recorded'}.</p>}{retiredModel && <p>This saved request used a removed model. New requests will use {videoModel(draft.model).name}.</p>}</details></section>
+        <section className="output-cost" aria-label="Estimated video cost"><div><span>{sameProject && active ? 'Estimate at submission' : 'Next video estimate'}</span><strong>{estimate ? `~${formatVideoCost(estimate)}` : 'Unavailable'}</strong></div></section>
         <div className="output-video-actions"><button className="button primary" disabled={!canGenerate} onClick={() => void generate()}>{previousOutput && <RotateCw size={14} />}{previousOutput ? 'Regenerate video' : 'Generate video'}</button></div>
         <p className="output-note">Saves this scene. You can keep editing.</p>
         {session && <>{!sameProject && <p className="output-note">{session.project.name}</p>}<OutputProgress session={session} /></>}
