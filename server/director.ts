@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { applyDirectorActions, directorInputSchema, directorResponseSchema, rebaseMotion, type DirectorExecution, type DirectorProposal, type DirectorTurn } from '../src/core/director';
+import { applyDirectorActions, prepareDirectorActions, directorInputSchema, directorResponseSchema, rebaseMotion, type DirectorExecution, type DirectorProposal, type DirectorTurn, type DirectorSnapshotBindings } from '../src/core/director';
 import { HUMANOID_ID, parseProject, uid, type Project } from '../src/core/project';
 import { sceneSignature } from '../src/core/proposals';
 import { AppError, type FileStore } from './storage';
@@ -47,11 +47,23 @@ export class Director {
     });
   }
   async get(id: string): Promise<DirectorExecution> {
-    const { project: _project, motionJobIds: _jobs, assetJobIds: _assets, ...result } = await this.store.get<ExecutionRecord>('director-executions', id); return result;
+    const { project, motionJobIds: _jobs, assetJobIds: _assets, ...result } = await this.store.get<ExecutionRecord>('director-executions', id);
+    if (result.status === 'ready') {
+      const snapshot: DirectorSnapshotBindings = { placements: {}, motionOffsets: {} };
+      let before = project;
+      for (const [index, action] of result.proposal.actions.entries()) {
+        if (action.kind === 'generate_motion') snapshot.motionOffsets[index] = before.objects.find(object => object.id === (action.objectId ?? HUMANOID_ID))?.globalPosition ?? [0, 0, 0];
+        const prepared = prepareDirectorActions(before, [action], result.animations[index] ? { 0: result.animations[index] } : {}, false, result.generatedObjects?.[index] ? { 0: result.generatedObjects[index] } : {});
+        if (prepared.placement) snapshot.placements[index] = prepared.placement;
+        before = prepared.project;
+      }
+      result.snapshot = snapshot;
+    }
+    return result;
   }
   async proposal(id: string) { return this.store.get<DirectorProposal>('director-proposals', id); }
   async decide(id: string, raw: unknown): Promise<DirectorExecution> {
-    const input = directorDecisionSchema.parse(raw), project = parseProject(JSON.stringify(input.project));
+    const input = directorDecisionSchema.parse(raw); let project = parseProject(JSON.stringify(input.project));
     return this.exclusive(id, async () => {
       const proposal = await this.proposal(id);
       if (proposal.sessionId !== input.sessionId || proposal.projectId !== project.id) throw new AppError(409, 'DIRECTOR_SESSION_CHANGED', 'Return to the project and conversation that created this proposal.');
@@ -90,6 +102,8 @@ export class Director {
         const record: ExecutionRecord = { ...existing, id, project, proposal, animations, status: 'ready', error: undefined, errorCode: undefined, preparation: undefined, motionJobIds: existing?.motionJobIds ?? {} };
         await this.store.put('director-proposals', id, proposal); await this.store.put('director-executions', id, record); return this.get(id);
       }
+      // Retries prepare the original request, regardless of later editor changes.
+      if (existing && input.decision === 'approve') project = existing.project;
       if (sceneSignature(project) !== proposal.baseSignature) throw new AppError(409, 'DIRECTOR_STALE', 'The scene changed. Refresh and review the proposal before approving.');
       if (existing && proposal.status === 'approved' && ['running', 'ready'].includes(existing.status)) return this.get(id);
       if (proposal.actions.some(a => a.kind === 'generate_environment') && !this.providers.configured.environments) throw new AppError(503, 'WORLDLABS_NOT_CONFIGURED', 'Configure WORLDLABS_API_KEY to generate filming sets.');

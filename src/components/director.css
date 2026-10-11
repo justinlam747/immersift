@@ -16,8 +16,6 @@
 @media (prefers-reduced-motion: no-preference) { .director-reference-remove { transition: opacity .16s ease; } }
 .director-quality { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--muted); font-size: 10px; }
 .director-quality select { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px; }
-.director-generation-inputs details { margin: 8px 0; font-size: 11px; }
-.director-generation-inputs img { display: block; width: 100%; max-height: 150px; object-fit: contain; margin-top: 8px; }
 .director-panel .panel-heading { margin-bottom: 12px; }
 .director-panel .panel-heading > div:first-child { display: flex; align-items: baseline; gap: 8px; flex-direction: row-reverse; }
 .director-panel .panel-heading { flex: 0 0 auto; }
@@ -41,14 +39,6 @@
 .director-message p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 5px 0 0; font-size: 12px; line-height: 1.7; color: var(--text); }
 .director-message.user { margin-left: 22px; padding: 10px 13px; background: var(--raised); border-radius: 12px 12px 2px 12px; }
 .director-thinking { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 11px; }
-.director-proposal { flex: 0 0 auto; max-height: 35%; overflow: auto; padding: 13px; margin: 0 0 12px; border: 1px solid var(--line); border-radius: 11px; background: var(--panel); }
-.director-proposal-title, .director-proposal-title > span { display: flex; align-items: center; gap: 6px; }
-.director-proposal-title { justify-content: space-between; font-size: 10px; font-weight: 700; color: var(--muted); }
-.director-proposal-title small { white-space: nowrap; font-weight: 400; }
-.director-proposal > p { margin: 9px 0 12px; font-size: 12px; line-height: 1.65; }
-.director-proposal > small { display: block; font-size: 10px; line-height: 1.6; color: var(--muted); margin-bottom: 10px; }
-.director-proposal-actions { display: flex; gap: 6px; flex-wrap: wrap; }
-.director-proposal-actions .button { padding: 8px 10px; font-size: 10px; min-height: 32px; }
 .director-composer { flex: 0 0 auto; background: var(--bg); border: 1px solid var(--line); border-radius: 16px; padding: 20px; }
 .director-composer:focus-within { border-color: var(--faint); }
 .director-composer textarea { display: block; width: 100%; resize: none; min-height: 64px; max-height: 150px; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 12px; line-height: 1.6; padding: 0; }
@@ -59,14 +49,7 @@
 .director-mic.is-on { background: var(--raised); color: var(--mint); }
 .director-send { border: 0; width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; background: var(--accent); color: var(--panel); }
 .director-panel button:disabled { opacity: .45; cursor: not-allowed; }
-.director-error { display: flex; gap: 6px; color: var(--red); background: var(--accent-soft); border-radius: 8px; padding: 9px; margin-bottom: 10px; }
-.director-error p, .director-config { font-size: 11px; line-height: 1.6; margin: 0; }
-.director-error button, .director-applied button { background: none; border: 0; color: inherit; }
-.director-error button { align-self: start; }
-.director-error .director-retry { margin-top: 6px; text-decoration: underline; font-size: 11px; padding: 0; }
 .director-config { padding: 10px 0; color: var(--muted); }
-.director-applied { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0 14px; font-size: 11px; color: var(--accent); }
-.director-applied span, .director-applied button { display: flex; align-items: center; gap: 5px; font-size: 11px; }
 .director-dock { position: fixed; z-index: 45; top: 80px; right: 20px; display: flex; border: 1px solid var(--line); border-radius: 24px; background: var(--panel); box-shadow: 0 5px 22px oklch(29% .022 83 / .07); }
 .director-dock button { display: flex; align-items: center; gap: 7px; padding: 11px 13px; border: 0; background: transparent; font-size: 11px; color: var(--muted); }
 .director-voice-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
@@ -75,25 +58,9 @@
 .director-placement-hint button { border: 0; background: transparent; margin-left: 10px; font-size: 10px; text-decoration: underline; color: var(--accent); }
 @media (max-width: 700px) { .assistant-panel.director-panel { max-height: 65dvh; height: 65dvh; padding: 14px 18px; overflow-y: auto; } .director-welcome { padding-top: 4px; } .director-examples { margin-top: 10px; } .director-dock { top: 70px; right: 10px; } }
 
-.director-yolo { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; flex-shrink: 0; white-space: nowrap; font-size: 11px; font-weight: 600; color: var(--muted); cursor: pointer; }
-.director-yolo input { appearance: none; display: grid; align-items: center; width: 36px; height: 20px; padding: 2px; margin: 0; border: 1px solid var(--faint); border-radius: 999px; background: var(--panel); cursor: pointer; }
-.director-yolo input::before { content: ''; width: 14px; height: 14px; border-radius: 50%; background: var(--muted); }
-.director-yolo input:checked { background: var(--accent); border-color: var(--accent); }
-.director-yolo input:checked::before { transform: translateX(16px); background: var(--panel); }
-.director-yolo input:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
-.director-yolo:has(input:checked) { color: var(--accent); }
 .director-options { margin-top: 8px; font-size: 11px; color: var(--muted); }
 .director-options > summary { width: fit-content; padding: 6px 0; cursor: pointer; }
 .director-options-content { display: grid; gap: 10px; padding: 8px 0 10px; }
 .director-composer { max-height: 55%; overflow-y: auto; }
 .director-composer-actions .director-mic { margin-right: auto; }
 .director-composer-actions .director-send { flex-shrink: 0; }
-@media (prefers-reduced-motion: no-preference) { .director-yolo input, .director-yolo input::before { transition: background-color .16s ease, border-color .16s ease, transform .16s ease; } }
-
-.director-progress { flex: 0 0 auto; padding: 12px; margin-bottom: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
-.director-progress-heading, .director-progress-heading > span { display: flex; align-items: center; gap: 7px; }
-.director-progress-heading { justify-content: space-between; font-size: 11px; color: var(--text); }
-.director-progress-heading svg { flex-shrink: 0; }
-.director-progress time { color: var(--muted); font-size: 10px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.director-progress p { margin: 7px 0 0; color: var(--muted); font-size: 10px; line-height: 1.6; }
-.director-progress button { margin-top: 8px; padding: 0; border: 0; background: transparent; color: var(--text); text-decoration: underline; font-size: 11px; }

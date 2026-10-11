@@ -50,7 +50,7 @@ export const directorContextSchema = z.object({
 }).strict();
 export type DirectorContext = z.infer<typeof directorContextSchema>;
 export const directorInputSchema = z.object({ sessionId: id, project: z.unknown(), context: directorContextSchema,
-  executionId: id.optional(), yolo: z.boolean().optional(),
+  executionId: id.optional(),
   references: z.array(directorReferenceSchema).max(4).optional(), environmentQuality: z.enum(['standard', 'draft']).optional(),
   messages: z.array(directorMessageSchema).max(30), text: z.string().trim().min(1).max(4000),
   image: z.string().max(1_400_000).regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/).optional(),
@@ -63,10 +63,12 @@ export interface DirectorProposal {
 export interface DirectorTurn { message: string; proposal?: DirectorProposal; source?: DirectorResponseSource }
 export interface DirectorGeneratedObject { modelAssetId?: string; referenceAssetIds: string[]; environment?: Environment }
 export type DirectorGenerationStage = 'environment' | 'object-concept' | 'object-mesh' | 'character' | 'rig' | 'motion';
+export interface DirectorSnapshotBindings { placements: Record<string, Vec3>; motionOffsets: Record<string, Vec3> }
 export interface DirectorExecution {
   id: string; proposal: DirectorProposal; status: 'running' | 'ready' | 'failed' | 'cancelled' | 'applied';
   animations: Record<string, AnimationAsset>; generatedObjects?: Record<string, DirectorGeneratedObject>; error?: string; errorCode?: string;
   preparation?: { actionIndex: number; stage: DirectorGenerationStage };
+  snapshot?: DirectorSnapshotBindings;
 }
 export function directorAssetsReady(actions: DirectorAction[], execution?: DirectorExecution | null) {
   return actions.every((action, index) => action.kind === 'generate_environment' ? !!execution?.generatedObjects?.[index]?.environment
@@ -97,7 +99,7 @@ export function applyDirectorActions(project: Project, actions: DirectorAction[]
   return prepareDirectorActions(project, actions, animations, allowPending, generatedObjects).project;
 }
 
-export function prepareDirectorActions(project: Project, actions: DirectorAction[], animations: Record<string, AnimationAsset> = {}, allowPending = false, generatedObjects: Record<string, DirectorGeneratedObject> = {}): { project: Project; placement?: Vec3 } {
+export function prepareDirectorActions(project: Project, actions: DirectorAction[], animations: Record<string, AnimationAsset> = {}, allowPending = false, generatedObjects: Record<string, DirectorGeneratedObject> = {}, snapshot?: DirectorSnapshotBindings): { project: Project; placement?: Vec3 } {
   if (actions.filter(action => action.kind === 'generate_environment').length > 1) throw new Error('Generate one environment per filming set.');
   let next = validateProject(project);
   let placement: Vec3 | undefined;
@@ -109,7 +111,8 @@ export function prepareDirectorActions(project: Project, actions: DirectorAction
       if (environment) next.environment = environmentSchema.parse(environment);
     } else if (action.kind === 'set_placement') {
       const location = action.location;
-      if (location.kind === 'absolute') placement = location.position;
+      if (snapshot?.placements[index]) placement = snapshot.placements[index];
+      else if (location.kind === 'absolute') placement = location.position;
       else {
         if (!next.objects.some(object => object.id === location.objectId && !object.hidden)) throw new Error('The marker reference object no longer exists or is hidden.');
         if (location.time > next.duration) throw new Error('The marker reference time is outside the scene.');
@@ -181,7 +184,13 @@ export function prepareDirectorActions(project: Project, actions: DirectorAction
       let asset: AnimationAsset;
       if (action.kind === 'animate') {
         asset = validateAnimation({ id: uid(), name: action.name, kind, source: 'ai', duration: action.duration, tracks: action.tracks.map(t => ({ ...t, objectId, keys: t.keys.map(k => ({ ...k, id: uid(), value: t.target === 'model' && t.channel === 'position' ? relativePosition(next, objectId, k.value) : k.value })) })) });
-      } else if (animations[String(index)]) asset = validateAnimation(animations[String(index)]);
+      } else if (animations[String(index)]) {
+        asset = validateAnimation(animations[String(index)]);
+        const offset = snapshot?.motionOffsets[index];
+        if (offset) asset = { ...asset, tracks: asset.tracks.map(track => track.target === 'model' && track.channel === 'position'
+          ? { ...track, keys: track.keys.map(key => ({ ...key, value: relativePosition(next, objectId, key.value.map((value, axis) => value + offset[axis]) as Vec3) })) }
+          : track) };
+      }
       else if (allowPending) asset = { id: `pending-${index}`, name: action.prompt.slice(0, 120), kind: 'humanoid', source: 'ai', duration: action.duration,
         tracks: [{ objectId, target: 'model', channel: 'position', keys: [0, action.duration].map(time => ({ id: uid(), time, value: relativePosition(next, objectId, sample(next, 'model', 'position', action.start, objectId)), ease: 'linear' })) }] };
       else throw new Error('The generated motion is not ready yet.');

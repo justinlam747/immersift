@@ -44,6 +44,21 @@ describe('director backend', () => {
     await context.director.turn(body);
     await expect(context.director.decide(proposal.id, decision(refreshed.proposal, changed))).rejects.toMatchObject({ code: 'DIRECTOR_CANCELLED' });
   });
+  it('recovers resolved marker positions and motion offsets from the original request', async () => {
+    const store = new FileStore(directory); await store.init();
+    const providers = mockProviders(store); providers.director = async () => ({ kind: 'proposal' as const, message: 'Place a marker and walk.', actions: [
+      { kind: 'set_placement' as const, location: { kind: 'relative' as const, objectId: 'humanoid', offset: [5, 0, 0] as [number, 0, number], time: 0 } },
+      { kind: 'generate_motion' as const, prompt: 'Walk', start: 0, duration: 2 },
+    ] });
+    const motion = { create: async () => ({ id: 'job', status: 'ready', animation: wave }), get: async () => ({ id: 'job', status: 'ready', animation: wave }) } as any;
+    const director = new Director(store, providers, motion);
+    const body = input(); body.project.objects[0].globalPosition = [2, 0, 1];
+    const proposal = (await director.turn(body)).proposal!;
+    await director.decide(proposal.id, decision(proposal, body.project));
+    await vi.waitFor(async () => expect((await director.get(proposal.id)).status).toBe('ready'));
+    const recovered = await new Director(store, providers, motion).get(proposal.id);
+    expect(recovered.snapshot).toEqual({ placements: { 0: [7, 0, 1] }, motionOffsets: { 1: [2, 0, 1] } });
+  });
   it('does not call Hunyuan before approval, and preserves generated motion when refreshing', async () => {
     const store = new FileStore(directory); await store.init();
     const provider = mockProviders(store); provider.director = async () => ({ kind: 'proposal', message: 'Wave for two seconds.', actions: [{ kind: 'generate_motion', prompt: 'Wave', start: 0, duration: 2 }] });
@@ -60,10 +75,10 @@ describe('director backend', () => {
     await vi.waitFor(async () => expect((await director.get(proposal.id)).status).toBe('ready'));
     expect(create).toHaveBeenCalledTimes(1);
   });
-  it('passes the named Human to YOLO planning and binds an omitted motion target to that custom ID', async () => {
+  it('passes the named Human to automatic planning and binds an omitted motion target to that custom ID', async () => {
     const store = new FileStore(directory); await store.init();
     const provider = mockProviders(store), body = input();
-    body.text = 'make the human dance'; body.yolo = true;
+    body.text = 'make the human dance';
     body.project.objects[0].id = 'custom-human'; body.project.objects[0].name = 'Human';
     const plan = vi.fn(async (): Promise<import('../src/core/director').DirectorResponse> => ({ kind: 'proposal', message: 'Make Human dance.', actions: [{ kind: 'generate_motion', prompt: 'Dance', start: 0, duration: 2 }] }));
     provider.director = plan;
@@ -98,6 +113,20 @@ describe('director backend', () => {
     const record = await store.get<Record<string, unknown>>('director-executions', proposal.id);
     await store.put('director-executions', proposal.id, { ...record, status: 'running' }); await director.recover();
     expect((await director.get(proposal.id)).error).toContain('restarted'); expect(await store.list('projects')).toEqual([]);
+  });
+  it('retries a failed recovered execution against its original snapshot after scene edits', async () => {
+    const store = new FileStore(directory); await store.init(); const provider = mockProviders(store);
+    provider.director = async () => ({ kind: 'proposal', message: 'Wave.', actions: [{ kind: 'generate_motion', prompt: 'Wave', start: 0, duration: 2 }] });
+    const create = vi.fn().mockRejectedValueOnce(new Error('Temporary failure')).mockImplementation(async (project: Project, args: { id: string }) => ({ ...args, project, projectId: project.id, status: 'completed', createdAt: '', model: 'fal-ai/hunyuan-motion', baseSignature: sceneSignature(project), animation: wave }));
+    const motion = { create, get: async () => { throw new AppError(404, 'NOT_FOUND', 'Missing job'); } };
+    const director = new Director(store, provider, motion), body = input(), proposal = (await director.turn(body)).proposal!;
+    await director.decide(proposal.id, decision(proposal, body.project));
+    await vi.waitFor(async () => expect((await director.get(proposal.id)).status).toBe('failed'));
+    const edited = structuredClone(body.project); edited.objects[0].position = [4, 0, 0];
+    const recovered = new Director(store, provider, motion);
+    await recovered.decide(proposal.id, decision(proposal, edited));
+    await vi.waitFor(async () => expect((await recovered.get(proposal.id)).status).toBe('ready'));
+    expect(create.mock.calls[1][0]).toEqual(body.project);
   });
   it('returns actionable capability and validation errors', async () => {
     const context = await createApp({ dataDir: directory, providers: store => { const provider = mockProviders(store); provider.configured.gemini = false; return provider; } });

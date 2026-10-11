@@ -30,7 +30,7 @@ function createPreviewRenderer() {
   const mannequins = new Map<string, Mannequin>();
 
   return {
-    async capture(preview: ProjectPreview) {
+    async capture(preview: ProjectPreview, fov = SHOT_FOV) {
       await skybox.ready(preview.environment ? undefined : preview.skybox);
       await environment.ready(preview.environment);
       props.forEach(prop => prop.dispose()); props = [];
@@ -58,7 +58,7 @@ function createPreviewRenderer() {
         content.add(root);
       }
       content.updateMatrixWorld(true);
-      camera.far = 500;
+      camera.far = 500; camera.fov = fov;
       applyCameraLens(camera, preview.camera?.lens);
       if (preview.camera) {
         camera.position.fromArray(preview.camera.position); camera.quaternion.copy(toQuaternion(preview.camera.rotation));
@@ -90,7 +90,7 @@ let worker: ReturnType<typeof createPreviewRenderer> | undefined;
 let queue = Promise.resolve();
 let idle: ReturnType<typeof setTimeout> | undefined;
 const images = new Map<string, string>();
-export function renderProjectPreview(key: string, preview: ProjectPreview, signal: AbortSignal): Promise<string | null> {
+export function renderProjectPreview(key: string, preview: ProjectPreview, signal: AbortSignal, fov?: number): Promise<string | null> {
   const cached = images.get(key);
   if (cached) return Promise.resolve(cached);
   const result = queue.then(async () => {
@@ -100,7 +100,7 @@ export function renderProjectPreview(key: string, preview: ProjectPreview, signa
     clearTimeout(idle);
     try {
       worker ??= createPreviewRenderer();
-      const image = await worker.capture(preview);
+      const image = await worker.capture(preview, fov);
       images.set(key, image);
       if (images.size > 48) images.delete(images.keys().next().value!);
       return signal.aborted ? null : image;

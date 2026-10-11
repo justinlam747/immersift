@@ -149,10 +149,10 @@ export const studio = {
   patch: emit,
   directorBusy: () => !!transaction || state.exporting || state.phoneControl,
   applyDirector: (execution: DirectorExecution) => {
+    if (execution.proposal.projectId !== state.project.id) throw new Error('Return to the project that requested these changes.');
     if (execution.status !== 'ready' || execution.proposal.status !== 'approved') throw new Error('Approve the current proposal before applying it.');
     if (studio.directorBusy()) throw new Error('Finish the current drag, capture or phone control before applying.');
-    if (execution.proposal.baseSignature !== sceneSignature(state.project)) throw new Error('The scene changed. Refresh the director proposal before applying.');
-    const prepared = prepareDirectorActions(state.project, execution.proposal.actions, execution.animations, false, execution.generatedObjects);
+    const prepared = prepareDirectorActions(state.project, execution.proposal.actions, execution.animations, false, execution.generatedObjects, execution.snapshot);
     const placement = prepared.placement;
     const project = execution.proposal.actions.some(action => action.kind === 'generate_environment') && directorStage?.id === execution.id && directorStage.signature === sceneSignature(state.project) ? directorStage.project : prepared.project;
     directorStage = undefined;

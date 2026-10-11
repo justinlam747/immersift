@@ -64,7 +64,6 @@
 .environment-adjustments summary { cursor: pointer; font-size: 11px; font-weight: 600; }
 .environment-adjustments summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 4px; }
 .environment-adjustments[open] > .skybox-controls { margin-top: 18px; }
-.environment-panel .director-proposal { padding: 14px; border: 1px solid var(--line); border-radius: 18px; background: var(--bg); font-size: 11px; line-height: 1.65; }
 .environment-panel .panel-actions { flex-wrap: wrap; }
 .saved-set { display: grid; gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 18px; background: var(--panel); }
 .saved-set > span { font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }

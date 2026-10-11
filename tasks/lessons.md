@@ -1,5 +1,11 @@
 # Implementation lessons
 
+## Automatic Director requests - 2026-10-11
+
+The automatic chat workflow replaces the earlier Director review, refresh and YOLO controls described below.
+
+- Keep request scene data, playhead, target and camera view consistent with the submitted image. Capture them before asynchronous planning or voice acknowledgements; if the live renderer is not ready, render the captured scene and camera independently rather than recapturing the edited viewport. Carry typed voice snapshots by request ID into the original turn. Verify edits during planning, delayed voice tools and fallback rendering after the live viewport is replaced. See `src/core/directorSession.ts`, `src/scene/directorCapture.ts`, `tests/director-reference-session.test.ts`, `tests/director-automatic-session.test.ts`, and `tests/director-capture-snapshot.test.ts`.
+
 ## Reference-driven Director tasks - 2026-10-02
 
 - Pass labeled reference assets as actual image bytes to the interpreting model and route the selected asset ID into the generation task. An ID mentioned in prose does not establish visual conditioning. Assert both Gemini's image parts and World Labs' submitted image payload, including the absence of invented text for an image-only request. See `server/providers.ts`, `server/directorReferences.ts`, and `tests/director-references.test.ts`.

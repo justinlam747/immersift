@@ -25,58 +25,35 @@ async function ask(page: Page, text: string) {
 }
 async function scene(page: Page) { return page.evaluate<Project>(async () => { const path = '/src/core/store.ts'; return (await import(path)).studio.get().project; }); }
 
-test('normal mode offers visible objects and uses the selected character for an unresolved request', async ({ page }, info) => {
+test('the picker selects the character used by an automatic request', async ({ page }, info) => {
   await open(page);
   const picker = page.getByRole('combobox', { name: 'Director target object' });
   await expect(picker.locator('option')).toHaveText(['Automatic — match the request', 'Astronaut · Character', 'Human · Character', 'Building · Object']);
-  await ask(page, 'Make someone dance');
-  await expect(page.getByRole('log')).toContainText('Choose a character');
-  await picker.selectOption('human-custom-id');
-  await page.getByRole('button', { name: 'Use for this request', exact: true }).click();
-  const proposal = page.getByRole('region', { name: 'Director proposal' });
-  await expect(proposal).toContainText('Make Human dance');
-  expect((await scene(page)).clips ?? []).toHaveLength(0);
-  await page.screenshot({ path: info.outputPath('director-object-picker.png') });
-  await proposal.getByRole('button', { name: 'Apply', exact: true }).click();
+  await picker.selectOption('human-custom-id'); await ask(page, 'Make someone dance');
   await expect.poll(async () => (await scene(page)).clips?.[0]?.objectId).toBe('human-custom-id');
-  await picker.selectOption('');
-  await ask(page, 'Make someone dance');
-  await expect(page.getByRole('region', { name: 'Director proposal' })).toHaveCount(0);
-  await picker.selectOption('astronaut-id');
-  await page.getByRole('button', { name: 'Use for this request', exact: true }).click();
-  await expect(proposal).toContainText('Make Astronaut dance');
-  await proposal.getByRole('button', { name: 'Apply', exact: true }).click();
+  await picker.selectOption('astronaut-id'); await ask(page, 'Make someone dance');
   await expect.poll(async () => (await scene(page)).clips?.map(clip => clip.objectId).sort()).toEqual(['astronaut-id', 'human-custom-id']);
+  await page.screenshot({ path: info.outputPath('director-object-picker.png') });
 });
 
-test('YOLO chooses Human by name without a picker interaction or an approval prompt', async ({ page }) => {
-  await open(page);
-  await page.getByRole('switch', { name: 'YOLO mode' }).check();
-  await ask(page, 'make the human dance');
-  await expect(page.getByText('Changes applied', { exact: true })).toBeVisible();
-  expect((await scene(page)).clips![0].objectId).toBe('human-custom-id');
+test('Director chooses Human by name without a mode switch or an approval prompt', async ({ page }) => {
+  await open(page); await ask(page, 'make the human dance');
+  await expect.poll(async () => (await scene(page)).clips?.[0]?.objectId).toBe('human-custom-id');
   await expect(page.getByRole('log')).not.toContainText('Choose a character');
-  await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
-test('the picker remains the request target after the viewport selection changes', async ({ page }) => {
-  await open(page);
-  await page.getByRole('combobox', { name: 'Director target object' }).selectOption('astronaut-id');
+test('the picker remains the request target after viewport selection changes', async ({ page }) => {
+  await open(page); await page.getByRole('combobox', { name: 'Director target object' }).selectOption('astronaut-id');
   await page.evaluate(async () => { const path = '/src/core/store.ts'; (await import(path)).studio.selectObject('building-id'); });
   await ask(page, 'Make someone dance');
-  await expect(page.getByRole('region', { name: 'Director proposal' })).toContainText('Make Astronaut dance');
+  await expect.poll(async () => (await scene(page)).clips?.[0]?.objectId).toBe('astronaut-id');
 });
 
-test('a selected target keeps the current-request and approval controls reachable on mobile', async ({ page }, info) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await open(page);
+test('chat controls stay reachable on mobile after automatic application', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 }); await open(page);
   await page.getByRole('combobox', { name: 'Director target object' }).selectOption('human-custom-id');
   await ask(page, 'Make someone dance');
-  for (const control of [
-    page.getByRole('button', { name: 'Use for this request', exact: true }),
-    page.getByRole('region', { name: 'Director proposal' }).getByRole('button', { name: 'Apply', exact: true }),
-    page.getByRole('textbox', { name: 'Message director' }),
-    page.getByRole('button', { name: 'Send to director' }),
-  ]) { await control.scrollIntoViewIfNeeded(); await expect(control).toBeInViewport(); }
+  await expect(page.getByRole('log')).toContainText('Changes applied');
+  for (const control of [page.getByRole('textbox', { name: 'Message director' }), page.getByRole('button', { name: 'Send to director' })]) { await control.scrollIntoViewIfNeeded(); await expect(control).toBeInViewport(); }
   await page.screenshot({ path: info.outputPath('director-target-mobile.png') });
 });

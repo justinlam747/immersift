@@ -11,28 +11,28 @@ export interface ProjectPreview {
 }
 
 // A small first-frame snapshot keeps full animation tracks out of the project list.
-export function projectPreview(project: Project): ProjectPreview {
+export function projectPreview(project: Project, time = 0): ProjectPreview {
   return {
     ...(project.environment ? { environment: project.environment } : {}),
     ...(project.skybox ? { skybox: project.skybox } : {}),
     objects: project.objects.filter(object => !object.hidden).map(object => ({
       id: object.id, kind: object.kind, dimensions: object.dimensions, appearance: object.appearance ? skinSettings(object.appearance) : undefined, geometry: object.geometry,
       ...(object.modelAssetId ? { modelAssetId: object.modelAssetId } : {}),
-      position: sample(project, 'model', 'position', 0, object.id),
-      rotation: sample(project, 'model', 'rotation', 0, object.id),
-      scale: sample(project, 'model', 'scale', 0, object.id),
+      position: sample(project, 'model', 'position', time, object.id),
+      rotation: sample(project, 'model', 'rotation', time, object.id),
+      scale: sample(project, 'model', 'scale', time, object.id),
     })),
     poses: Object.fromEntries(project.objects.filter(object => object.kind === 'humanoid' && !object.hidden)
-      .map(object => [object.id, Object.fromEntries(BONES.map(bone => [bone.id, sample(project, bone.id, 'rotation', 0, object.id)]))])),
+      .map(object => [object.id, Object.fromEntries(BONES.map(bone => [bone.id, sample(project, bone.id, 'rotation', time, object.id)]))])),
     ...(project.camera ? { camera: {
-      position: sample(project, 'model', 'position', 0, CAMERA_ID),
-      rotation: sample(project, 'model', 'rotation', 0, CAMERA_ID),
-      ...(cameraLensAt(project, 0, CAMERA_ID) ? { lens: cameraLensAt(project, 0, CAMERA_ID) } : {}),
+      position: sample(project, 'model', 'position', time, CAMERA_ID),
+      rotation: sample(project, 'model', 'rotation', time, CAMERA_ID),
+      ...(cameraLensAt(project, time, CAMERA_ID) ? { lens: cameraLensAt(project, time, CAMERA_ID) } : {}),
     } } : {}),
     ...(project.cameras?.length ? { cameras: project.cameras.map(camera => ({ ...camera,
-      position: sample(project, 'model', 'position', 0, camera.id),
-      rotation: sample(project, 'model', 'rotation', 0, camera.id),
-      ...(cameraLensAt(project, 0, camera.id) ? { lens: cameraLensAt(project, 0, camera.id) } : {}),
+      position: sample(project, 'model', 'position', time, camera.id),
+      rotation: sample(project, 'model', 'rotation', time, camera.id),
+      ...(cameraLensAt(project, time, camera.id) ? { lens: cameraLensAt(project, time, camera.id) } : {}),
     })) } : {}),
   };
 }

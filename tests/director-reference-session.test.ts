@@ -5,7 +5,7 @@ import { DirectorSession } from '../src/core/directorSession';
 const mocks = vi.hoisted(() => ({ current: {} as any, turn: vi.fn(), upload: vi.fn(), prepare: vi.fn(), patch: vi.fn() }));
 vi.mock('../src/core/store', () => ({ studio: { get: () => mocks.current, patch: mocks.patch } }));
 vi.mock('../src/core/api', () => ({ api: { directorTurn: mocks.turn, upload: mocks.upload } }));
-vi.mock('../src/scene/directorCapture', () => ({ prepareDirectorFrame: mocks.prepare, captureDirectorFrame: () => ({ image: 'data:image/jpeg;base64,YQ==', view: { position: [0, 0, 0], rotation: [0, 0, 0], fov: 45 } }) }));
+vi.mock('../src/scene/directorCapture', () => ({ captureDirectorView: () => undefined, prepareDirectorFrame: mocks.prepare, captureDirectorFrame: () => ({ image: 'data:image/jpeg;base64,YQ==', view: { position: [0, 0, 0], rotation: [0, 0, 0], fov: 45 } }) }));
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -52,9 +52,12 @@ it('snapshots references at the spoken turn and uses the actual utterance for ge
   const voice = { send: vi.fn(), setInputLocked: vi.fn(), stop: vi.fn() };
   (s as any).voice = voice;
   await (s as any).voiceEvent({ type: 'input-start', turn: 1 });
+  const snapshot = mocks.current.project;
+  mocks.current = { ...mocks.current, project: { ...snapshot, name: 'Changed after input' } };
   s.removeReference('room-png'); await s.attachReferences([file('chair.png')]);
   await (s as any).voiceEvent({ type: 'tool', id: 'tool', name: 'director_request', turn: 1, utterance: 'Follow the reference image', args: { request: 'Invent an open workshop' } });
   expect(mocks.turn.mock.calls[0][0]).toMatchObject({ text: 'Follow the reference image', references: [{ assetId: 'room-png', label: 'room.png' }] });
+  expect(mocks.turn.mock.calls[0][0].project).toBe(snapshot);
   expect(s.get().references[0].assetId).toBe('chair-png'); s.setActive(false);
 });
 it('freezes typed voice references before the WebSocket input-start round trip', async () => {
@@ -63,8 +66,11 @@ it('freezes typed voice references before the WebSocket input-start round trip',
   (s as any).voice = voice; (s as any).update({ voice: 'listening' });
   await s.send('Follow the reference image');
   const requestId = voice.send.mock.calls.map(call => (call as any)[0]).find(message => message.type === 'text').requestId;
+  const snapshot = mocks.current.project;
+  mocks.current = { ...mocks.current, project: { ...snapshot, name: 'Changed after input' } };
   s.removeReference('room-png'); await s.attachReferences([file('chair.png')]);
   await (s as any).voiceEvent({ type: 'input-start', turn: 2, requestId });
   await (s as any).voiceEvent({ type: 'tool', id: 'tool', name: 'director_request', turn: 2, utterance: 'Follow the reference image', args: { request: 'Follow reference' } });
-  expect(mocks.turn.mock.calls[0][0].references).toEqual([{ assetId: 'room-png', label: 'room.png' }]); s.setActive(false);
+  expect(mocks.turn.mock.calls[0][0].references).toEqual([{ assetId: 'room-png', label: 'room.png' }]);
+  expect(mocks.turn.mock.calls[0][0].project).toBe(snapshot); s.setActive(false);
 });

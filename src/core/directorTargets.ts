@@ -21,7 +21,6 @@ export function directorCharacterTarget(objects: readonly CharacterTarget[], tex
 }
 
 export function directorTargetContext(input: DirectorInput): DirectorInput {
-  if (!input.yolo) return input;
   if (input.context.objectId && hasTarget(input.project, input.context.objectId)) return input;
   const text = words(input.text);
   if (!text.split(' ').some(word => humanNames.has(word)) && !input.project.objects.some(object => object.kind === 'humanoid' && ` ${text} `.includes(` ${words(object.name)} `))) return input;
@@ -44,7 +43,7 @@ export function resolveDirectorMotionTargets(input: DirectorInput, actions: Dire
     if (action.kind !== 'generate_motion') return action;
     if (action.objectId && characters.some(object => object.id === action.objectId && object.kind === 'humanoid' && !object.hidden)) return action;
     const clipTarget = action.replaceClipId ? input.project.clips?.find(clip => clip.id === action.replaceClipId)?.objectId : undefined;
-    const target = directorCharacterTarget(characters, input.text, clipTarget ?? input.context.objectId, !!input.yolo);
+    const target = directorCharacterTarget(characters, input.text, clipTarget ?? input.context.objectId, true);
     if (!target) throw new Error(characters.some(object => object.kind === 'humanoid' && !object.hidden)
       ? 'Choose a character in Target object, then use it for this request.'
       : 'This scene has no visible rigged character. Add a rigged human before generating body motion.');

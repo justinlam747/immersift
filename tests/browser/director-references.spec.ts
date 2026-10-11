@@ -15,7 +15,7 @@ test('keeps composer text when Enter is pressed during a reference upload', asyn
   await expect(page.getByLabel('Message director')).toHaveValue('Follow the reference image');
   release(); await expect(page.getByRole('button', { name: 'Remove reference room.png' })).toBeVisible();
 });
-test('uploads a reference in Director and previews an image-only environment task', async ({ page }) => {
+test('uploads a reference in Director and automatically applies an image-only environment task', async ({ page }) => {
   await page.goto('/#editor');
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
   await page.getByRole('button', { name: 'Director', exact: true }).click();
@@ -24,17 +24,10 @@ test('uploads a reference in Director and previews an image-only environment tas
   await page.getByText('Options', { exact: true }).click();
   await page.getByLabel('Director environment quality').selectOption('draft');
   await page.getByRole('button', { name: 'Send to director' }).click();
-  await expect(page.getByRole('button', { name: 'Generate set', exact: true })).toBeVisible();
-  await page.getByText('Reference environment · Follow reference image', { exact: true }).click();
-  await expect(page.getByText('Image only — no additional visual changes.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('log')).toContainText('Changes applied');
   const proposal = await page.evaluate(async () => { const sessionPath = '/src/core/directorSession.ts', storePath = '/src/core/store.ts'; const { studio } = await import(storePath); return (await import(sessionPath)).directorSession(studio.get().project.id).get().proposal; });
   expect(proposal.actions).toHaveLength(1); expect(proposal.actions[0]).toMatchObject({ quality: 'draft', prompt: '', referenceMode: 'follow' });
-  await page.getByRole('button', { name: 'Generate set', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Apply', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Preview', exact: true }).click();
-  await page.getByRole('button', { name: 'End preview', exact: true }).click();
-  await page.getByRole('button', { name: 'Apply', exact: true }).click();
-  await expect(page.getByText('Changes applied', { exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Director proposal' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Clear director chat' }).click();
   await expect(page.getByRole('button', { name: 'Remove reference room.png' })).toHaveCount(0);
   await page.setViewportSize({ width: 390, height: 844 });

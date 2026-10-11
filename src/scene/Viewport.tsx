@@ -838,6 +838,10 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       const current = studio.get();
       const lens = current.camera === 'shot' ? cameraLensAt(current.project, current.time, selectedCameraId()) : undefined;
       await environment.prepare(directorRenderer, view, lens);
+    }, () => {
+      const current = studio.get(), view = current.camera === 'shot' ? selectedCamera().camera : camera;
+      return { view: { position: view.position.toArray() as Vec3, rotation: fromQuaternion(view.quaternion), fov: view.fov },
+        lens: current.camera === 'shot' ? cameraLensAt(current.project, current.time, selectedCameraId()) : undefined };
     });
     const exportView = () => studio.get().project.camera ? undefined : JSON.stringify([...camera.position.toArray(), ...camera.quaternion.toArray(), camera.fov, camera.aspect].map(value => Number(value.toFixed(5))));
     const unregisterExport = registerGuideExporter(async options => {

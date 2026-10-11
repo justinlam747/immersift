@@ -15,8 +15,8 @@ function input(): DirectorInput {
 }
 
 describe('Director character targeting', () => {
-  it('matches Human case-insensitively to its actual ID before YOLO planning and motion approval', () => {
-    const request = { ...input(), yolo: true };
+  it('matches Human case-insensitively to its actual ID before automatic planning and motion generation', () => {
+    const request = { ...input() };
     expect(directorTargetContext(request).context.objectId).toBe('actual-human-id');
     expect(resolveDirectorMotionTargets(request, [motion, { ...motion, objectId: 'human' }])).toEqual([
       { ...motion, objectId: 'actual-human-id' }, { ...motion, objectId: 'actual-human-id' },
@@ -24,7 +24,7 @@ describe('Director character targeting', () => {
     expect(request.context.objectId).toBeNull();
   });
   it('keeps a selected prop or camera when human is mentioned in an unrelated action', () => {
-    const request = { ...input(), yolo: true };
+    const request = { ...input() };
     request.context.objectId = 'building'; request.text = 'Rename this object Human';
     expect(directorTargetContext(request).context.objectId).toBe('building');
     request.project.camera = makeCamera(); request.context.objectId = CAMERA_ID; request.text = 'Frame the human';
@@ -38,20 +38,20 @@ describe('Director character targeting', () => {
     request.project.objects[2].hidden = true;
     expect(directorCharacterTarget(request.project.objects, request.text, null, true)?.id).toBe('actor-2');
     request.project.objects[1].hidden = true;
-    expect(() => resolveDirectorMotionTargets({ ...request, yolo: true }, [motion])).toThrow('no visible rigged character');
+    expect(() => resolveDirectorMotionTargets({ ...request }, [motion])).toThrow('no visible rigged character');
   });
-  it('asks for the picker for ambiguous normal requests and resolves YOLO ties deterministically', () => {
+  it('resolves ambiguous requests deterministically without a mode switch', () => {
     const request = input(); request.text = 'Make someone dance';
-    expect(() => resolveDirectorMotionTargets(request, [motion])).toThrow('Target object');
-    expect(resolveDirectorMotionTargets({ ...request, yolo: true }, [motion])[0]).toMatchObject({ objectId: 'actual-human-id' });
+    expect(resolveDirectorMotionTargets(request, [motion])[0]).toMatchObject({ objectId: 'actual-human-id' });
+    expect(resolveDirectorMotionTargets({ ...request }, [motion])[0]).toMatchObject({ objectId: 'actual-human-id' });
     request.project.objects[2].name = 'Astronaut';
-    expect(resolveDirectorMotionTargets({ ...request, yolo: true }, [motion])[0]).toMatchObject({ objectId: 'actor-2' });
+    expect(resolveDirectorMotionTargets({ ...request }, [motion])[0]).toMatchObject({ objectId: 'actor-2' });
   });
   it('preserves explicit valid targets and characters generated earlier in a plan', () => {
     const request = input();
     const generated: DirectorAction = { kind: 'generate_character', objectId: 'new-human', name: 'Human', prompt: 'A person', position: [0, 0, 0], rotation: [0, 0, 0] };
     expect(resolveDirectorMotionTargets(request, [{ ...motion, objectId: 'actor-2' }])[0]).toMatchObject({ objectId: 'actor-2' });
     expect(resolveDirectorMotionTargets(request, [generated, { ...motion, objectId: generated.objectId }])[1]).toMatchObject({ objectId: generated.objectId });
-    expect(resolveDirectorMotionTargets({ ...request, yolo: true }, [{ kind: 'delete_object', objectId: 'actual-human-id' }, motion])[1]).toMatchObject({ objectId: 'actor-2' });
+    expect(resolveDirectorMotionTargets({ ...request }, [{ kind: 'delete_object', objectId: 'actual-human-id' }, motion])[1]).toMatchObject({ objectId: 'actor-2' });
   });
 });

@@ -24,6 +24,17 @@ describe('director commands', () => {
     expect(() => applyDirectorActions(makeProject(), [marker('humanoid', 9)])).toThrow('outside the scene');
     expect(directorActionSchema.safeParse({ kind: 'set_placement', location: { kind: 'absolute', position: [1, 2, 3] } }).success).toBe(false);
   });
+  it('keeps resolved placement and generated motion in the requested world position after target translation', () => {
+    const project = makeProject(); project.objects[0].globalPosition = [9, 0, 4];
+    const asset = waveAsset(); asset.tracks = [{ objectId: 'humanoid', target: 'model', channel: 'position', keys: [0, 2].map((time, index) => ({ id: `root${index}`, time, value: [index, 0, 0], ease: 'linear' })) }];
+    const actions: DirectorAction[] = [marker(), { kind: 'generate_motion', prompt: 'Walk', start: 0, duration: 2 }];
+    const prepared = prepareDirectorActions(project, actions, { 1: asset }, false, {}, { placements: { 0: [7, 0, 2] }, motionOffsets: { 1: [2, 0, 1] } });
+    expect(prepared.placement).toEqual([7, 0, 2]);
+    expect(sample(prepared.project, 'model', 'position', 0)).toEqual([2, 0, 1]);
+    expect(sample(prepared.project, 'model', 'position', 2)).toEqual([3, 0, 1]);
+    expect(project.objects[0].globalPosition).toEqual([9, 0, 4]);
+    expect(asset.tracks[0].keys[0].value).toEqual([0, 0, 0]);
+  });
   it('applies an approved marker without a scene undo entry and rejects failed batches atomically', () => {
     const project = makeProject(); studio.openProject(project);
     const execution: DirectorExecution = { id: 'marker', status: 'ready', animations: {}, proposal: { id: 'marker', sessionId: 'test', projectId: project.id, status: 'approved', baseSignature: sceneSignature(project), revision: 1, summary: 'Place marker', actions: [marker()] } };
@@ -32,6 +43,15 @@ describe('director commands', () => {
     execution.proposal.actions = [{ kind: 'set_placement', location: { kind: 'absolute', position: [2, 0, 3] } }, { kind: 'delete_object', objectId: 'missing' }];
     expect(() => studio.applyDirector(execution)).toThrow(); expect(studio.get().directorPlacement).toEqual([5, 0, 0]);
     studio.openProject(makeProject()); expect(studio.get().directorPlacement).toBeNull();
+  });
+  it('applies requested changes after unrelated edits and preserves those edits with undo', () => {
+    const snapshot = makeProject(); studio.openProject(snapshot);
+    const execution: DirectorExecution = { id: 'desk-request', status: 'ready', animations: {}, proposal: { id: 'desk-request', sessionId: 'test', projectId: snapshot.id, status: 'approved', baseSignature: sceneSignature(snapshot), revision: 1, summary: 'Add desk', actions: [deskAction()] } };
+    studio.addBox(); const edited = studio.get().project;
+    studio.applyDirector(execution);
+    expect(studio.get().project.objects).toHaveLength(3);
+    expect(studio.get().project.objects.slice(0, 2)).toEqual(edited.objects);
+    studio.undo(); expect(studio.get().project).toEqual(edited);
   });
   it('creates, resizes and places a desk without touching the input', () => {
     const base = makeProject();

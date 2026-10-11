@@ -1,6 +1,6 @@
 import { assetUrl } from '../core/api';
 import type { DirectorSession } from '../core/directorSession';
-import type { DirectorAction, DirectorReference } from '../core/director';
+import type { DirectorReference } from '../core/director';
 import { Paperclip, X } from 'lucide-react';
 
 export function ReferenceThumbnails({ references }: { references: DirectorReference[] }) {
@@ -14,8 +14,4 @@ export default function DirectorReferences({ session, disabled }: { session: Dir
     <div className="director-reference-strip">{state.references.map(ref => <div key={ref.assetId}><img src={assetUrl(ref.assetId)} alt={ref.label || 'Reference image'} /><button type="button" className="director-reference-remove" aria-label={`Remove reference ${ref.label}`} disabled={disabled} onClick={() => session.removeReference(ref.assetId)}><X size={12} /></button></div>)}</div>
 
   </section>;
-}
-
-export function GenerationInputs({ actions }: { actions: DirectorAction[] }) {
-  return <div className="director-generation-inputs">{actions.map((action, index) => (action.kind === 'generate_environment' || action.kind === 'generate_object') && <details key={index}><summary>{action.name} · {action.sourceAssetId ? action.kind === 'generate_environment' ? 'Follow reference image' : 'Image to mesh' : 'Text generation'}</summary>{action.sourceAssetId && <img src={assetUrl(action.sourceAssetId)} alt={`${action.name} generation reference`} />}<p>{action.prompt || 'Image only — no additional visual changes.'}</p></details>)}</div>;
 }
