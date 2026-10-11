@@ -54,3 +54,26 @@ for (const width of [1440, 390]) test(`long object names fit the keyframe ruler 
   }
   await page.screenshot({ path: `test-results/timeline-long-name-${width}.png` });
 });
+
+for (const width of [1440, 390]) test(`timeline is enabled by default and its visibility setting persists at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 900 });
+  await page.goto('/#editor');
+  const timeline = page.locator('.timeline-panel');
+  await expect(timeline).toBeVisible();
+  const bounds = await timeline.boundingBox();
+  expect(bounds!.y + bounds!.height).toBeCloseTo(900, 0);
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click();
+  const setting = page.getByRole('button', { name: 'Show timeline', exact: true });
+  await expect(setting).toHaveAttribute('aria-pressed', 'true');
+  await setting.click();
+  await expect(timeline).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator('.editor-main')).toBeVisible();
+  await expect(timeline).toHaveCount(0);
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click();
+  await expect(setting).toHaveAttribute('aria-pressed', 'false');
+  await setting.click();
+  await expect(timeline).toBeVisible();
+  await page.reload();
+  await expect(timeline).toBeVisible();
+});

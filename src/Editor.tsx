@@ -22,8 +22,13 @@ function saveFile(name: string, content: string) {
 export default function Editor({ onHome, onOutput, active = true }: { onHome: () => void; onOutput: () => void; active?: boolean }) {
   const s = useStudio();
   const [toolsHost, setToolsHost] = useState<HTMLDivElement | null>(null);
-  const [panel, setPanel] = useState<Panel>('scene');
-  useEffect(() => { if (s.project.clips?.length) setPanel('animate'); }, [s.project.clips?.length]);
+  const [panel, setPanel] = useState<Panel>(() => {
+    try { return localStorage.getItem('immersift-show-timeline') === 'false' ? 'scene' : 'animate'; }
+    catch { return 'animate'; }
+  });
+  useEffect(() => {
+    try { localStorage.setItem('immersift-show-timeline', String(panel === 'animate')); } catch { /* Keep the setting for this session when storage is unavailable. */ }
+  }, [panel]);
   const [sidePanel, setSidePanel] = useState<'objects' | 'projects' | 'director' | 'phone' | null>(null);
   const [saving, setSaving] = useState(false);
   const [naming, setNaming] = useState(false);
@@ -134,11 +139,12 @@ export default function Editor({ onHome, onOutput, active = true }: { onHome: ()
             <button onClick={() => { fileInput.current?.click(); setMenu(false); }}><FolderOpen size={16} /> Open scene</button>
             <button onClick={() => { saveFile(`${s.project.name.replace(/[^a-z0-9_-]/gi, '-') || 'scene'}.json`, JSON.stringify(s.project, null, 2)); setMenu(false); studio.patch({ status: 'Scene saved to a JSON file.' }); }}><Download size={16} /> Save scene</button>
             <div className="menu-separator" />
+            <button aria-pressed={panel === 'animate'} onClick={() => choosePanel(panel === 'animate' ? 'scene' : 'animate')}><Film size={16} />Show timeline {panel === 'animate' && <Check className="menu-check" size={14} />}</button>
             <button onClick={() => studio.patch({ showRig: !s.showRig })}><Bone size={16} /> Show skeleton {s.showRig && <Check className="menu-check" size={14} />}</button>
             <button onClick={() => studio.patch({ showGrid: !s.showGrid })}><Shapes size={16} /> Show grid {s.showGrid && <Check className="menu-check" size={14} />}</button>
             <div className="menu-separator" />
             <button disabled={!s.project.tracks.some(t => t.keys.length) && !s.project.clips?.length} onClick={() => { setMenu(false); setConfirmClear(true); }}><RotateCcw size={16} /> Clear motion</button>
-            <button disabled={!hasPrimaryCharacter(s.project)} onClick={() => { studio.remove(); setMenu(false); setPanel('scene'); }}><Trash2 size={16} /> Remove character</button>
+            <button disabled={!hasPrimaryCharacter(s.project)} onClick={() => { studio.remove(); setMenu(false); }}><Trash2 size={16} /> Remove character</button>
             <button onClick={() => { setMenu(false); setHelp(true); }}><HelpCircle size={16} /> Help & shortcuts</button>
           </div>}
         </div>
