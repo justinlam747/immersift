@@ -12,10 +12,10 @@ The interactive prototype has three pages:
    until their prerequisites are complete.
 2. **Camera** — a full-height viewfinder and a separate padded settings sidebar.
    The viewfinder and composition grid fit the space beside the sidebar. The
-   sidebar holds the phone role, grid toggle, 24/35/50 mm lens selection, depth of
-   field (aperture), exposure compensation, focus distance, motion multiplier,
-   and starting pose. Settings visually affect the sample studio and scroll
-   independently of the recording footer. Record and Pause stay pinned at the
+   sidebar starts with Motion speed, a 24–70 mm Zoom slider, Depth of field,
+   and Set starting pose. Camera settings below holds exposure, focus distance,
+   the phone role, and the grid toggle. Settings visually affect the sample studio
+   and scroll independently of the recording footer. Record and Pause stay pinned at the
    bottom; press Record again (now labeled Stop) to finish and open the review.
    Pause becomes Resume during a pause. Motion and role changes lock during a take.
 3. **Review take** — inspect the captured settings and active recording duration,

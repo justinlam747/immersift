@@ -12,8 +12,7 @@ let takeNumber = 0;
 let playback = false;
 let playhead = 0;
 let playbackStartedAt = 0;
-let lens = 35;
-const values = () => ({ lens, aperture: Number($('#aperture').value), exposure: Number($('#exposure').value), focus: Number($('#focus').value), speed: Number($('#speed').value), role: $('#role').value });
+const values = () => ({ lens: Number($('#zoom').value), aperture: Number($('#aperture').value), exposure: Number($('#exposure').value), focus: Number($('#focus').value), speed: Number($('#speed').value), role: $('#role').value });
 const timecode = seconds => {
   const tenths = Math.round(seconds * 10);
   return `${String(Math.floor(tenths / 600)).padStart(2, '0')}:${((tenths % 600) / 10).toFixed(1).padStart(4, '0')}`;
@@ -49,7 +48,7 @@ function applyCameraSettings() {
   $('#exposure-value').textContent = `${v.exposure > 0 ? '+' : ''}${v.exposure.toFixed(1)} EV`;
   $('#focus-value').textContent = `${v.focus.toFixed(1)} m`;
   $('#speed-value').textContent = `${v.speed}×`;
-  $('#lens-readout').textContent = `${v.lens} mm`;
+  $('#lens-readout').textContent = $('#zoom-value').textContent = `${v.lens} mm`;
   const scene = $('#scene');
   scene.style.setProperty('--brightness', Math.pow(2, v.exposure * .5));
   scene.style.setProperty('--zoom', v.lens / 24);
@@ -112,7 +111,7 @@ function stopRecording() {
   $('#review-shot').replaceChildren(shot);
   $('#take-title').textContent = `Take ${String(takeNumber).padStart(2,'0')} · ${take.settings.role === 'pov' ? 'Character POV' : 'Scene camera'}`;
   $('#summary-duration').textContent = `${elapsed.toFixed(1)} s`;
-  $('#summary-lens').textContent = `${lens} mm / ƒ ${take.settings.aperture.toFixed(1)}`;
+  $('#summary-lens').textContent = `${take.settings.lens} mm / ƒ ${take.settings.aperture.toFixed(1)}`;
   $('#summary-motion').textContent = `${take.settings.exposure.toFixed(1)} EV / ${take.settings.speed}×`;
   $('#keep').disabled = false;
   $('#keep').lastChild.textContent = ' Keep take';
@@ -145,20 +144,7 @@ $('#pair-form').onsubmit = event => {
 $$('[data-page]').forEach(button => { button.onclick = () => showPage(Number(button.dataset.page)); });
 $('#back-pair').onclick = () => showPage(1);
 $('#size').onchange = () => $('.phone').classList.toggle('large', $('#size').value === 'large');
-$$('[data-tool]').forEach(button => {
-  button.onclick = () => {
-    $$('[data-tool]').forEach(tab => tab.setAttribute('aria-pressed', String(tab === button)));
-    ['depth','exposure','focus'].forEach(tool => { $(`#${tool}-control`).hidden = tool !== button.dataset.tool; });
-  };
-});
-$$('[data-lens]').forEach(button => {
-  button.onclick = () => {
-    lens = Number(button.dataset.lens);
-    $$('[data-lens]').forEach(item => item.setAttribute('aria-pressed', String(item === button)));
-    applyCameraSettings();
-  };
-});
-['aperture','exposure','focus','speed'].forEach(id => { $(`#${id}`).oninput = applyCameraSettings; });
+['zoom','aperture','exposure','focus','speed'].forEach(id => { $(`#${id}`).oninput = applyCameraSettings; });
 $('#grid').onclick = () => {
   const enabled = $('#grid').getAttribute('aria-pressed') !== 'true';
   $('#grid').setAttribute('aria-pressed', String(enabled));

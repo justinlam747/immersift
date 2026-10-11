@@ -94,17 +94,11 @@ select option { background:var(--panel); color:var(--ink); }
 #timecode { font-variant-numeric:tabular-nums; }
 .pause-overlay { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); padding:10px 14px; border-radius:12px; background:var(--panel); color:var(--ink); font-size:11px; }
 .record-rail { width:280px; flex-shrink:0; min-height:0; display:flex; flex-direction:column; border-left:1px solid var(--line); background:var(--panel); }
-.rail-heading { display:flex; align-items:center; gap:8px; flex-shrink:0; padding:20px 20px 16px; }
+.rail-heading { display:flex; align-items:center; gap:8px; flex-shrink:0; padding:0; }
 .rail-heading select { flex:1; min-width:0; font-size:12px; font-weight:600; }
-.sidebar-settings { flex:1; min-height:0; overflow:auto; padding:0 20px 20px; scrollbar-width:thin; scrollbar-color:var(--line) var(--panel); }
-.camera-tools { display:flex; flex-direction:column; gap:8px; margin-bottom:18px; }
-.lens-picker,.tool-tabs { display:flex; align-items:center; gap:2px; padding:3px; border:1px solid var(--line); border-radius:11px; background:var(--panel); }
-.lens-picker button,.tool-tabs button { flex:1; min-width:0; min-height:32px; display:flex; align-items:center; justify-content:center; gap:5px; padding:5px; border:0; border-radius:8px; background:var(--panel); color:var(--muted); font-size:11px; font-weight:600; }
-.lens-picker button[aria-pressed=true],.tool-tabs button[aria-pressed=true] { color:var(--accent); }
-.lens-picker span { font-size:10px; font-weight:500; }
-.tool-tabs .icon { width:14px; height:14px; }
+.sidebar-settings { flex:1; min-height:0; overflow:auto; padding:20px; scrollbar-width:thin; scrollbar-color:var(--line) var(--panel); }
 .adjustment { display:grid; grid-template-columns:1fr auto; gap:8px; margin-bottom:18px; font-size:12px; }
-.adjustment>span { color:var(--muted); }
+.adjustment>label { color:var(--muted); }
 .adjustment output { text-align:right; font-weight:650; font-variant-numeric:tabular-nums; }
 .adjustment input { grid-column:1 / -1; grid-row:2; }
 input[type=range] { appearance:none; flex:1; width:100%; min-width:0; height:24px; margin:0; background:transparent; cursor:pointer; }
@@ -113,14 +107,17 @@ input[type=range]::-webkit-slider-thumb { appearance:none; width:15px; height:15
 input[type=range]::-moz-range-track { height:3px; border-radius:3px; background:var(--line); }
 input[type=range]::-moz-range-thumb { width:11px; height:11px; border:2px solid var(--accent); border-radius:50%; background:var(--panel); }
 input[type=range]:disabled { opacity:.34; cursor:default; }
-.speed-control { padding-top:0; }
+.speed-control { margin-bottom:18px; }
 .speed-control label { display:flex; align-items:center; gap:6px; color:var(--muted); font-size:12px; }
 .speed-control .icon { width:16px; height:16px; }
 .speed-control output { margin-left:auto; color:var(--ink); font-weight:650; font-variant-numeric:tabular-nums; }
 .speed-control input { margin-top:8px; }
 .range-captions { display:flex; justify-content:space-between; color:var(--muted); font-size:10px; }
-.origin-button { width:100%; min-height:40px; margin-top:20px; display:flex; align-items:center; justify-content:center; gap:7px; padding:8px; border:1px solid var(--line); border-radius:12px; background:var(--panel); color:var(--muted); font-size:11px; font-weight:600; }
+.origin-button { width:100%; min-height:40px; margin-top:0; display:flex; align-items:center; justify-content:center; gap:7px; padding:8px; border:1px solid var(--line); border-radius:12px; background:var(--panel); color:var(--muted); font-size:11px; font-weight:600; }
 .origin-button .icon { width:16px; height:16px; }
+.extra-settings { margin-top:18px; border:1px solid var(--line); border-radius:12px; padding:12px; }
+.extra-settings summary { cursor:pointer; color:var(--muted); font-size:11px; }
+.extra-settings[open] summary { margin-bottom:18px; }
 .recording-controls { flex-shrink:0; padding:16px 20px 12px; border-top:1px solid var(--line); background:var(--panel); }
 .transport { display:flex; gap:10px; }
 .transport button { flex:1; min-width:0; min-height:44px; display:flex; align-items:center; justify-content:center; gap:7px; padding:10px; border:1px solid var(--line); border-radius:12px; background:var(--panel); font-size:12px; font-weight:650; }

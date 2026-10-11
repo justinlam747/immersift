@@ -61,11 +61,31 @@
             <span class="pause-overlay" hidden>Take paused</span>
           </div>
         </div>
-        <aside class="record-rail" aria-label="Camera settings and recording"><div class="rail-heading"><select id="role" aria-label="Phone role"><option value="camera">Scene camera</option><option value="pov">Character POV</option></select><button id="grid" class="icon-button" aria-label="Toggle composition grid" aria-pressed="true"><svg class="icon"><use href="#i-grid"/></svg></button></div><div class="sidebar-settings">          <div class="camera-tools"><div class="lens-picker" aria-label="Focal length"><button data-lens="24" aria-pressed="false">24</button><button data-lens="35" aria-pressed="true">35<span> mm</span></button><button data-lens="50" aria-pressed="false">50</button></div><div class="tool-tabs" aria-label="Camera settings"><button data-tool="depth" aria-pressed="true"><svg class="icon"><use href="#i-aperture"/></svg> Depth</button><button data-tool="exposure" aria-pressed="false"><svg class="icon"><use href="#i-sun"/></svg> Exposure</button><button data-tool="focus" aria-pressed="false"><svg class="icon"><use href="#i-focus"/></svg> Focus</button></div></div>
-          <div class="adjustment" id="depth-control"><span>Depth of field</span><input id="aperture" type="range" min="1.4" max="16" step="0.1" value="4" aria-label="Depth of field aperture"><output id="aperture-value" for="aperture">ƒ / 4.0</output></div>
-          <div class="adjustment" id="exposure-control" hidden><span>Exposure</span><input id="exposure" type="range" min="-2" max="2" step="0.1" value="0" aria-label="Exposure compensation"><output id="exposure-value" for="exposure">0.0 EV</output></div>
-          <div class="adjustment" id="focus-control" hidden><span>Focus distance</span><input id="focus" type="range" min="0.5" max="10" step="0.1" value="3" aria-label="Focus distance"><output id="focus-value" for="focus">3.0 m</output></div>
-<div class="speed-control"><label for="speed"><svg class="icon"><use href="#i-speed"/></svg> Motion speed <output id="speed-value" for="speed">1×</output></label><input id="speed" type="range" min="0.5" max="10" step="0.5" value="1"><div class="range-captions"><span>0.5×</span><span>10×</span></div></div><button id="align" class="origin-button"><svg class="icon"><use href="#i-focus"/></svg><span>Set starting pose</span></button></div><div class="recording-controls"><div class="transport"><button id="record" class="record-button" aria-label="Record take"><span class="record-indicator"></span><span id="record-label">Record</span></button><button id="pause" disabled><svg class="icon"><use href="#i-pause"/></svg><span>Pause</span></button></div><p id="rail-note" role="status">Ready when you are.</p></div></aside>
+        <aside class="record-rail" aria-label="Camera settings and recording">
+          <div class="sidebar-settings">
+            <div class="speed-control">
+              <label for="speed"><svg class="icon"><use href="#i-speed"/></svg> Motion speed <output id="speed-value" for="speed">1×</output></label>
+              <input id="speed" type="range" min="0.5" max="10" step="0.5" value="1">
+              <div class="range-captions"><span>0.5×</span><span>10×</span></div>
+            </div>
+            <div class="adjustment" id="zoom-control">
+              <label for="zoom">Zoom</label><output id="zoom-value" for="zoom">35 mm</output>
+              <input id="zoom" type="range" min="24" max="70" step="1" value="35" aria-label="Camera zoom">
+            </div>
+            <div class="adjustment" id="depth-control">
+              <label for="aperture">Depth of field</label><output id="aperture-value" for="aperture">ƒ / 4.0</output>
+              <input id="aperture" type="range" min="1.4" max="16" step="0.1" value="4" aria-label="Depth of field aperture">
+            </div>
+            <button id="align" class="origin-button"><svg class="icon"><use href="#i-focus"/></svg><span>Set starting pose</span></button>
+            <details class="extra-settings">
+              <summary>Camera settings</summary>
+              <div class="adjustment" id="exposure-control"><label for="exposure">Exposure</label><output id="exposure-value" for="exposure">0.0 EV</output><input id="exposure" type="range" min="-2" max="2" step="0.1" value="0" aria-label="Exposure compensation"></div>
+              <div class="adjustment" id="focus-control"><label for="focus">Focus distance</label><output id="focus-value" for="focus">3.0 m</output><input id="focus" type="range" min="0.5" max="10" step="0.1" value="3" aria-label="Focus distance"></div>
+              <div class="rail-heading"><select id="role" aria-label="Phone role"><option value="camera">Scene camera</option><option value="pov">Character POV</option></select><button id="grid" class="icon-button" aria-label="Toggle composition grid" aria-pressed="true"><svg class="icon"><use href="#i-grid"/></svg></button></div>
+            </details>
+          </div>
+          <div class="recording-controls"><div class="transport"><button id="record" class="record-button" aria-label="Record take"><span class="record-indicator"></span><span id="record-label">Record</span></button><button id="pause" disabled><svg class="icon"><use href="#i-pause"/></svg><span>Pause</span></button></div><p id="rail-note" role="status">Ready when you are.</p></div>
+        </aside>
       </section>
       <section id="page-3" class="screen review-screen" tabindex="-1" aria-label="Review take" hidden>
         <header class="screen-header"><span class="wordmark">immersift</span><span class="connection"><svg class="icon"><use href="#i-check"/></svg> Take captured</span></header>
