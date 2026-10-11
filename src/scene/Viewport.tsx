@@ -8,7 +8,7 @@ import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { MousePointer2, Move, Rotate3D, Maximize, Camera, Box, Minimize2, Maximize2 } from 'lucide-react';
 import { BONES, CAMERA_ID, MAX_SCENE_CAMERAS, HUMANOID_DIMENSIONS, HUMANOID_ID, clipAt, clipSourceTime, getSceneCamera, isSceneCamera, sceneCameras, hasCharacter, hasTarget, type Project, MAX_ROTATION_PATH_POINTS, fromQuaternion, rotationPathTo, sample, toQuaternion, unwrapRotation, type Vec3 } from '../core/project';
 import { clipPreview } from '../core/clips';
-import { studio, useStudio } from '../core/store';
+import { studio, useStudioFields } from '../core/store';
 import { refineRotationPath } from '../core/rotationPath';
 import { createMannequin, type Mannequin } from './mannequin';
 import { registerGuideExporter } from './guideExport';
@@ -19,6 +19,8 @@ import { changeCameraView, registerCameraNavigation } from './cameraNavigation';
 import { phoneMappings, registerPhonePovAnchor, usePhoneMappings, type PhoneMapping } from './phoneCamera';
 import { createEnvironmentController } from './environment';
 import { createSkyboxController } from './skybox';
+import { createFrameScheduler } from './frameScheduler';
+import { createSceneSampler } from '../core/sceneSampler';
 import { createDesktopCameraDrafts } from './desktopCameraDrafts';
 
 function primaryPhoneMapping(mappings: readonly PhoneMapping[]) {
@@ -29,6 +31,7 @@ function primaryPhoneMapping(mappings: readonly PhoneMapping[]) {
 export default function Viewport({ active = true, toolsHost }: { active?: boolean; toolsHost: HTMLDivElement | null }) {
   const activeView = useRef(active);
   activeView.current = active;
+  const wakeViewport = useRef<() => void>(() => {});
   const host = useRef<HTMLDivElement>(null);
   const matchCamera = useRef<() => void>(() => {});
   const [error, setError] = useState('');
@@ -41,7 +44,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
   const resizeCameraPreview = useRef<(scale: number, resetPosition?: boolean) => void>(() => {});
   const [desktopCameraId, setDesktopCameraId] = useState<string | null>(null);
   const desktopCameraRef = useRef<string | null>(null);
-  const state = useStudio();
+  const state = useStudioFields('project', 'camera', 'phoneControl', 'selectionActive', 'objectId', 'preview', 'exporting', 'directorPicking', 'mode');
   const mappings = usePhoneMappings();
   const liveMappings = mappings.filter(mapping => mapping.controller.get().aligned);
   const primaryMapping = primaryPhoneMapping(liveMappings);
@@ -52,8 +55,11 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
   const showingPov = inPov && !desktopCamera;
   const recording = liveMappings.some(mapping => mapping.controller.get().recording);
   const monitors = state.phoneControl ? sceneCameras(state.project).filter(view => desktopCamera ? view.id !== desktopCamera.id : inPov || view.id !== phone?.targetId).slice(0, 3) : [];
+  useEffect(() => { wakeViewport.current(); }, [active]);
   useEffect(() => {
     const container = host.current!;
+    let scheduler: ReturnType<typeof createFrameScheduler> | undefined;
+    const invalidate = () => scheduler?.invalidate();
     let viewed = false;
     setLoading(true); setError('');
     let renderer: THREE.WebGLRenderer;
@@ -132,8 +138,8 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
     const groundMaterial = new THREE.MeshStandardMaterial({ color: '#e6e4df', roughness: 1 });
     const ground = new THREE.Mesh(groundGeometry, groundMaterial); ground.rotation.x = -Math.PI / 2; ground.position.y = -.015; ground.receiveShadow = true; scene.add(ground);
     const grid = new THREE.GridHelper(40, 80, '#b5b4ae', '#d1d0c9'); grid.position.y = -.009; scene.add(grid);
-    const skybox = createSkyboxController(scene, ground, setSkyboxStatus);
-    const environment = createEnvironmentController(scene, ground, setEnvironmentStatus);
+    const skybox = createSkyboxController(scene, ground, message => { setSkyboxStatus(message); invalidate(); });
+    const environment = createEnvironmentController(scene, ground, message => { setEnvironmentStatus(message); invalidate(); });
     const placement = new THREE.Mesh(new THREE.RingGeometry(.1, .15, 40), new THREE.MeshBasicMaterial({ color: '#b45122', side: THREE.DoubleSide, depthTest: false }));
     placement.rotation.x = -Math.PI / 2; placement.renderOrder = 100; placement.visible = false; scene.add(placement);
     const models = new Map<string, Mannequin>();
@@ -141,6 +147,9 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
     const failedModels = new Map<string, string | undefined>();
     const wantedModels = new Map(studio.get().project.objects.filter(object => object.kind === 'humanoid').map(object => [object.id, object.modelAssetId]));
     const props = new Map<string, ReturnType<typeof createProp>>();
+    const appearanceLoads = new WeakMap<Mannequin, string | undefined>();
+    let lastObjects: Project['objects'] | null = null;
+    let sampledProject: Project | undefined, sampleScene: ReturnType<typeof createSceneSampler>;
     function ensureModel(id: string, assetId = wantedModels.get(id)) {
       const ready = models.get(id); if (ready && ready.assetId === assetId) return Promise.resolve(ready);
       const pending = modelLoads.get(id); if (pending && pending.assetId === assetId) return pending.promise;
@@ -149,9 +158,10 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
         model.root.userData.objectId = id;
         model.meshes.forEach(mesh => { mesh.userData.objectId = id; });
         model.markers.forEach(marker => { marker.userData.objectId = id; });
-        models.set(id, model); content.add(model.root); scene.add(model.helper); lastProject = null; lastSelection = ''; sizedSelection = '';
+        models.set(id, model); content.add(model.root); scene.add(model.helper); lastProject = null; lastObjects = null; lastSelection = ''; sizedSelection = '';
         failedModels.delete(id);
         if (!failedModels.size) setError('');
+        invalidate();
         return model;
       }).catch(error => {
         if (!disposed && modelLoads.get(id)?.promise === load && wantedModels.has(id) && wantedModels.get(id) === assetId) {
@@ -163,41 +173,55 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
     }
     function syncObjects(project: Project, time: number) {
       syncCameras(project, time);
-      const currentObjects = new Map(project.objects.map(object => [object.id, object]));
-      wantedModels.clear(); project.objects.filter(object => object.kind === 'humanoid').forEach(object => wantedModels.set(object.id, object.modelAssetId));
-      for (const [id, assetId] of failedModels) if (!wantedModels.has(id) || wantedModels.get(id) !== assetId) { failedModels.delete(id); if (!failedModels.size) setError(''); }
-      for (const [id, prop] of props) if (currentObjects.get(id)?.kind !== 'box') { content.remove(prop.root); prop.dispose(); props.delete(id); }
-      for (const [id, model] of models) if (currentObjects.get(id)?.kind !== 'humanoid' || currentObjects.get(id)?.modelAssetId !== model.assetId) {
-        if (studio.get().objectId === id) transform.detach();
-        content.remove(model.root); scene.remove(model.helper); model.dispose(); models.delete(id); lastSelection = ''; sizedSelection = '';
+      if (sampledProject !== project) { sampledProject = project; sampleScene = createSceneSampler(project); }
+      const pose = sampleScene(time);
+      // Project edits replace the object list. Playback only changes time, so
+      // asset reconciliation and material updates stay outside the pose loop.
+      if (lastObjects !== project.objects) {
+        lastObjects = project.objects;
+        const currentObjects = new Map(project.objects.map(object => [object.id, object]));
+        wantedModels.clear(); project.objects.filter(object => object.kind === 'humanoid').forEach(object => wantedModels.set(object.id, object.modelAssetId));
+        for (const [id, assetId] of failedModels) if (!wantedModels.has(id) || wantedModels.get(id) !== assetId) { failedModels.delete(id); if (!failedModels.size) setError(''); }
+        for (const [id, prop] of props) if (currentObjects.get(id)?.kind !== 'box') { content.remove(prop.root); prop.dispose(); props.delete(id); }
+        for (const [id, model] of models) if (currentObjects.get(id)?.kind !== 'humanoid' || currentObjects.get(id)?.modelAssetId !== model.assetId) {
+          if (studio.get().objectId === id) transform.detach();
+          content.remove(model.root); scene.remove(model.helper); model.dispose(); models.delete(id); lastSelection = ''; sizedSelection = '';
+        }
+        for (const object of project.objects) {
+          if (object.kind === 'humanoid') {
+            const model = models.get(object.id);
+            const pending = modelLoads.get(object.id), failed = failedModels.has(object.id) && failedModels.get(object.id) === object.modelAssetId;
+            if (!model && (!pending || pending.assetId !== object.modelAssetId) && !failed) void ensureModel(object.id, object.modelAssetId).catch(() => {});
+            if (!model) continue;
+            model.root.visible = !object.hidden;
+            model.appearance.update(object.appearance);
+            if (appearanceLoads.get(model) !== object.appearance?.textureAssetId) {
+              appearanceLoads.set(model, object.appearance?.textureAssetId);
+              // Texture completion wakes an ordinary scene that has gone idle.
+              if (object.appearance?.textureAssetId) void model.appearance.ready(object.appearance).then(invalidate, invalidate);
+            }
+          } else {
+            let prop = props.get(object.id);
+            if (!prop || prop.signature !== propSignature(object)) {
+              if (prop) { content.remove(prop.root); prop.dispose(); }
+              prop = createProp(object); content.add(prop.root); props.set(object.id, prop);
+              void prop.ready.then(() => { if (!disposed && props.get(object.id) === prop) { lastProject = null; lastSelection = ''; sizedSelection = ''; invalidate(); } }).catch(() => { if (!disposed) { lastProject = null; invalidate(); } });
+              lastSelection = ''; sizedSelection = '';
+            }
+            prop.resize(object.dimensions); prop.root.visible = !object.hidden;
+          }
+        }
       }
       for (const object of project.objects) {
-        let root: THREE.Object3D | undefined;
         const model = object.kind === 'humanoid' ? models.get(object.id) : undefined;
-        if (object.kind === 'humanoid') {
-          root = model?.root;
-          const pending = modelLoads.get(object.id), failed = failedModels.has(object.id) && failedModels.get(object.id) === object.modelAssetId;
-          if (!model && (!pending || pending.assetId !== object.modelAssetId) && !failed) void ensureModel(object.id, object.modelAssetId).catch(() => {});
-        }
-        else {
-          let prop = props.get(object.id);
-          if (!prop || prop.signature !== propSignature(object)) {
-            if (prop) { content.remove(prop.root); prop.dispose(); }
-            prop = createProp(object); content.add(prop.root); props.set(object.id, prop);
-            void prop.ready.then(() => { if (!disposed && props.get(object.id) === prop) { lastProject = null; lastSelection = ''; sizedSelection = ''; } }).catch(() => { if (!disposed) lastProject = null; });
-            lastSelection = ''; sizedSelection = '';
-          }
-          prop.resize(object.dimensions); root = prop.root;
-        }
+        const root = model?.root ?? props.get(object.id)?.root;
         if (!root) continue;
-        root.visible = !object.hidden;
-        root.position.fromArray(sample(project, 'model', 'position', time, object.id));
-        root.quaternion.copy(toQuaternion(sample(project, 'model', 'rotation', time, object.id)));
-        root.scale.fromArray(sample(project, 'model', 'scale', time, object.id));
+        root.position.fromArray(pose('model', 'position', object.id));
+        root.quaternion.copy(toQuaternion(pose('model', 'rotation', object.id)));
+        root.scale.fromArray(pose('model', 'scale', object.id));
         if (object.kind === 'humanoid' && model) {
           root.scale.multiply(new THREE.Vector3(...object.dimensions.map((value, index) => value / HUMANOID_DIMENSIONS[index]) as Vec3));
-          model.appearance.update(object.appearance);
-          for (const id of model.bones.keys()) model.setJointPose(id, sample(project, id, 'rotation', time, object.id));
+          for (const id of model.bones.keys()) model.setJointPose(id, pose(id, 'rotation', object.id));
         }
       }
       const visibleProps = project.objects.filter(object => object.kind === 'box' && !object.hidden).map(object => props.get(object.id)!);
@@ -228,7 +252,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
     let sizedSelection = '', partDiameter = .3;
     let rotationPath: Vec3[] | null = null;
     let refinementBase: Vec3[] | null = null;
-    let dragging = false, disposed = false, last = performance.now(), frameRequest = -1, lastSelection = '', lastMode = '', lastSpace = '', lastTime = -1, lastProject: unknown = null;
+    let dragging = false, disposed = false, frameRequest = -1, lastSelection = '', lastMode = '', lastSpace = '', lastTime = -1, lastProject: unknown = null;
     let editSource: Project | null = null, editId: string | null = null, editView: Project | null = null;
     const unregisterNavigation = registerCameraNavigation(async (view, cameraId) => {
       if (disposed) return;
@@ -250,7 +274,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
     const modelReady = ensureModel(HUMANOID_ID).then(() => {
       if (disposed) return;
       lastTime = -1; lastProject = null; frameRequest = -1;
-      setLoading(false);
+      setLoading(false); invalidate();
     }).catch(() => {
       if (!disposed) setLoading(false);
     });
@@ -265,8 +289,10 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       if (refinementBase) rotationPath = [[...refinementBase[refinementBase.length - 1]]];
     });
     transform.addEventListener('mouseUp', () => {
-      if (dragging) { dragging = false; rotationPath = null; refinementBase = null; studio.end(); lastTime = -1; lastProject = null; }
+      if (dragging) { dragging = false; rotationPath = null; refinementBase = null; studio.end(); lastTime = -1; lastProject = null; invalidate(); }
     });
+    transform.addEventListener('change', invalidate);
+    orbit.addEventListener('change', invalidate);
     transform.addEventListener('objectChange', () => {
       if (!dragging || !transform.object) return;
       const s = studio.get(), object = transform.object, model = selectedModel();
@@ -342,12 +368,13 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       start.set(event.clientX, event.clientY);
       renderer.domElement.focus({ preventScroll: true });
       if (canPilot() && event.button === 1) {
-        event.preventDefault(); previewPanning = true; renderer.domElement.setPointerCapture(event.pointerId); return;
+        event.preventDefault(); previewPanning = true; renderer.domElement.setPointerCapture(event.pointerId); invalidate(); return;
       }
       if (canPilot() && event.button === 0 && !transform.axis) {
         holding = true; renderer.domElement.setPointerCapture(event.pointerId);
         beginPilot();
       }
+      invalidate();
     }
     function pointerMove(event: PointerEvent) {
       if (previewPanning) {
@@ -387,10 +414,11 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
         e.preventDefault(); beginPilot();
       }
       keys.add(e.code);
+      invalidate();
     }
-    function keyUp(e: KeyboardEvent) { keys.delete(e.code); if (!holding && ![...keys].some(key => movementKeys.has(key))) endPilot(); }
-    function blur() { keys.clear(); holding = false; previewPanning = false; endPilot(); if (dragging) { dragging = false; rotationPath = null; refinementBase = null; studio.end(); lastTime = -1; lastProject = null; } }
-    function visibility() { if (document.hidden) { studio.patch({ playing: false }); blur(); } }
+    function keyUp(e: KeyboardEvent) { keys.delete(e.code); if (!holding && ![...keys].some(key => movementKeys.has(key))) endPilot(); invalidate(); }
+    function blur() { keys.clear(); holding = false; previewPanning = false; endPilot(); if (dragging) { dragging = false; rotationPath = null; refinementBase = null; studio.end(); lastTime = -1; lastProject = null; } invalidate(); }
+    function visibility() { if (document.hidden) { studio.patch({ playing: false }); blur(); } refreshScheduling(); }
     renderer.domElement.addEventListener('pointerdown', pointerDown);
     renderer.domElement.addEventListener('pointermove', pointerMove);
     renderer.domElement.addEventListener('pointerup', pointerUp);
@@ -411,11 +439,13 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       previewScale = next; setFrameScale(next);
       const { width, height } = container.getBoundingClientRect();
       if (width && height) updateCameraFrame(width, height);
+      invalidate();
     }
     function moveCameraPreview(x: number, y: number) {
       previewOffsetX += x; previewOffsetY += y;
       const { width, height } = container.getBoundingClientRect();
       if (width && height) updateCameraFrame(width, height);
+      invalidate();
     }
     resizeCameraPreview.current = setPreviewScale;
     function wheel(event: WheelEvent) {
@@ -429,10 +459,11 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       if (!width || !height) return;
       camera.aspect = width / height; camera.updateProjectionMatrix(); renderer.setSize(width, height);
       updateCameraFrame(width, height);
+      invalidate();
     }
     const resize = new ResizeObserver(resizeViewport); resize.observe(container);
     let wasPhoneControlled = false, lastPhoneTargets = '';
-    renderer.setAnimationLoop(() => {
+    scheduler = createFrameScheduler(dt => {
       if (desktopProjectId !== studio.get().project.id) {
         cameraDrafts.clear(); blur(); selectDesktopCamera(null); desktopProjectId = studio.get().project.id;
       }
@@ -443,11 +474,9 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
         if (!studio.get().phoneControl && isSceneCamera(studio.get().project, desktopId)) studio.patch({ objectId: desktopId, camera: 'shot' });
       }
       if (!piloting) flushCameraDrafts();
-      if (disposed) return;
-      const now = performance.now(), dt = Math.min((now - last) / 1000, .1); last = now; studio.tick(dt);
+      if (disposed || !activeView.current || document.hidden || studio.get().exporting) return false;
+      studio.tick(dt);
       const s = studio.get();
-      if (s.exporting) return;
-      if (!activeView.current) { blur(); return; }
       viewed = true;
       const phoneReleased = wasPhoneControlled && !s.phoneControl;
       wasPhoneControlled = s.phoneControl;
@@ -529,7 +558,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
         camera.position.copy(center).add(new THREE.Vector3(3.1, 1.1, 5.2)); orbit.target.copy(center); camera.lookAt(center); frameRequest = s.frameRequest;
       }
       orbit.enabled = !s.phoneControl && !s.exporting && !dragging && !s.directorPicking && s.camera === 'orbit';
-      if (orbit.enabled) orbit.update();
+      const orbitMoving = orbit.enabled && orbit.update();
       if ([...keys].some(key => movementKeys.has(key)) && canPilot()) {
         beginPilot();
         moveCamera(selectedCamera().camera, dt);
@@ -583,7 +612,21 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
         renderFrame(selectedCamera().camera, frame);
         for (const mapping of phoneMappings.get()) if (skybox.isReady() && environment.isReady()) mapping.controller.preview(renderer.domElement, frame, width);
       } else environment.render(renderer, camera);
+      // Phone preview delivery and splat internals currently need continuous
+      // frames. Ordinary scenes settle after OrbitControls finishes damping.
+      const connectedPreview = inShot && phoneMappings.get().some(mapping => mapping.controller.get().connected);
+      return s.playing || dragging || piloting || previewPanning || orbitMoving || !!controls.length || connectedPreview || !!project.environment;
     });
+    function refreshScheduling() {
+      if (disposed) return;
+      if (!activeView.current) blur();
+      scheduler!.setEnabled(activeView.current && !document.hidden && !studio.get().exporting);
+      invalidate();
+    }
+    wakeViewport.current = refreshScheduling;
+    const unsubscribeStudio = studio.subscribe(refreshScheduling);
+    const unsubscribePhones = phoneMappings.subscribe(refreshScheduling);
+    refreshScheduling();
     let directorRenderer: THREE.WebGLRenderer | undefined;
     const directorView = new THREE.PerspectiveCamera();
     const unregisterDirector = registerDirectorCapture(() => {
@@ -606,7 +649,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
         props.forEach(prop => prop.highlight(false));
         environment.render(directorRenderer, view);
         return { image: directorRenderer.domElement.toDataURL('image/jpeg', .75), view: { position: view.position.toArray() as Vec3, rotation: fromQuaternion(view.quaternion), fov: view.fov } };
-      } finally { hidden.forEach((object, index) => { object.visible = visible[index]; }); lastProject = null; }
+      } finally { hidden.forEach((object, index) => { object.visible = visible[index]; }); lastProject = null; invalidate(); }
     }, async () => {
       const snapshot = studio.get().project;
       await environment.ready(snapshot.environment);
@@ -633,7 +676,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       // Save the phone take before applying any deferred desktop camera pose.
       phoneMappings.stopAll();
       blur(); flushCameraDrafts(); cameraDrafts.clear(); desktopCameraRef.current = null;
-      disposed = true; void environment.dispose().then(() => { directorRenderer?.dispose(); renderer.dispose(); }); skybox.dispose(); unregisterNavigation(); unregisterPov(); unregisterExport(); unregisterDirector(); placement.geometry.dispose(); placement.material.dispose(); renderer.setAnimationLoop(null); resize.disconnect(); shots.forEach(view => view.dispose()); povCameras.clear();
+      disposed = true; scheduler?.dispose(); wakeViewport.current = () => {}; unsubscribeStudio(); unsubscribePhones(); void environment.dispose().then(() => { directorRenderer?.dispose(); renderer.dispose(); }); skybox.dispose(); unregisterNavigation(); unregisterPov(); unregisterExport(); unregisterDirector(); placement.geometry.dispose(); placement.material.dispose(); resize.disconnect(); shots.forEach(view => view.dispose()); povCameras.clear();
       renderer.domElement.removeEventListener('pointerdown', pointerDown); renderer.domElement.removeEventListener('pointermove', pointerMove); renderer.domElement.removeEventListener('pointerup', pointerUp); renderer.domElement.removeEventListener('pointercancel', blur);
       renderer.domElement.removeEventListener('wheel', wheel);
       window.removeEventListener('keydown', keyDown); window.removeEventListener('keyup', keyUp); window.removeEventListener('blur', blur); document.removeEventListener('visibilitychange', visibility);

@@ -146,6 +146,11 @@ test('phone stream drives a transient camera and records an undoable, persistent
     expect(clip.tracks[0].keys.at(-1).value).not.toEqual(clip.tracks[0].keys[0].value);
     expect(recorded.project.objects).toEqual(original.objects);
     await expect.poll(() => previews).toBeGreaterThan(0);
+    const releasedPreviews = previews;
+    await page.waitForTimeout(2000);
+    // Releasing control keeps the connected phone's live view running.
+    // A dormant viewport otherwise only wakes for one-second statistics.
+    expect(previews - releasedPreviews).toBeGreaterThan(3);
     await page.getByRole('button', { name: 'Close phone mapping', exact: true }).click();
     await page.getByRole('button', { name: 'Scene menu', exact: true }).click();
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
