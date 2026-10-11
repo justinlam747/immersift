@@ -25,8 +25,8 @@ test('home creates, names, saves and reopens independent projects in a fresh bro
   expect((await request.get(`/api/projects/${first.id}`)).ok()).toBeTruthy();
   await create(page, 'Evening light');
   const second = await scene(page); expect(second.id).not.toBe(first.id); expect(second.objects).toHaveLength(1);
-  await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
   await page.getByRole('button', { name: 'Scene menu', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
   await page.getByRole('button', { name: 'Rename project' }).click();
   await page.getByRole('textbox', { name: 'Project name' }).fill('Evening light / final');
   await page.getByRole('button', { name: 'Save name' }).click();
@@ -40,8 +40,9 @@ test('home creates, names, saves and reopens independent projects in a fresh bro
     await fresh.getByRole('textbox', { name: 'Search projects' }).fill('courtyard');
     await fresh.getByRole('button', { name: 'Open project Courtyard study', exact: true }).click();
     await expect.poll(() => scene(fresh)).toEqual(first);
+    await fresh.getByRole('button', { name: 'Scene menu', exact: true }).click();
     await expect(fresh.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
-    await fresh.getByRole('button', { name: 'Scene menu', exact: true }).click(); await fresh.getByRole('button', { name: 'All projects', exact: true }).click();
+    await fresh.getByRole('button', { name: 'All projects', exact: true }).click();
     await fresh.getByRole('textbox', { name: 'Search projects' }).fill('does-not-exist');
     await expect(fresh.getByRole('heading', { name: 'No matching projects' })).toBeVisible();
     await fresh.getByRole('button', { name: 'Clear search' }).click();
@@ -66,6 +67,7 @@ test('saved motion, scene camera and old browser drafts remain recoverable', asy
   await expect(page.getByRole('navigation', { name: 'Quick access projects' })).toContainText('Recovered browser draft');
   await page.getByRole('link', { name: 'Recovered browser draft', exact: true }).click();
   await expect.poll(async () => (await scene(page)).name).toBe('Recovered browser draft');
+  await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
   await page.keyboard.press('Control+s');
   await expect.poll(async () => (await (await request.get(`/api/projects/${project.id}`)).json()).name).toBe('Recovered browser draft');
   await page.reload();
@@ -96,6 +98,7 @@ test('importing scene JSON preserves the current project before opening the impo
   await page.getByLabel('Import scene JSON').setInputFiles({ name: 'scene.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(incoming)) });
   await expect.poll(() => scene(page)).toEqual(incoming);
   expect(await (await request.get(`/api/projects/${original.id}`)).json()).toEqual(original);
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
 });
 

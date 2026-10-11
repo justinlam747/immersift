@@ -49,6 +49,7 @@ test('Space plays and pauses while animation blocks and keyframes have focus', a
   await page.goto('/#editor');
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
   await addSampleAnimation(page);
+  await page.getByRole('button', { name: 'Expand timeline', exact: true }).click();
   const block = page.getByRole('button', { name: 'Drop to floor animation block', exact: true });
   await block.focus();
   await page.keyboard.press('Space');
@@ -69,6 +70,7 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844
     await page.goto('/#editor');
     await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
     await addSampleAnimation(page);
+    await page.getByRole('button', { name: 'Expand timeline', exact: true }).click();
     await page.locator('.camera-switch').getByRole('button', { name: 'Camera view', exact: true }).click();
     await page.getByRole('button', { name: 'Drop to floor animation block', exact: true }).dblclick();
     const project = await page.evaluate(async () => { const path = '/src/core/store.ts'; return (await import(path)).studio.get().project; });
@@ -118,7 +120,6 @@ test('idle keys can be edited, retimed, undone, cleared, and restored', async ({
   await expect(page.getByRole('complementary', { name: 'Pose controls' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Demo mode' })).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: 'Project name' })).toHaveCount(0);
-  expect(await page.locator('.brand').evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
   await expect(page.locator('canvas')).toBeVisible();
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
   await expect(page.getByRole('alert')).toHaveCount(0);
@@ -170,7 +171,7 @@ test('mobile layout fits and the timeline stays usable', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/#editor');
-  await expect(page.getByText('immersift', { exact: true })).toBeVisible();
+  await expect(page).toHaveTitle('immersift');
   const mobileHeader = await page.getByRole('banner').boundingBox();
   const mobileViewport = await page.getByRole('region', { name: 'Scene editor', exact: true }).boundingBox();
   expect(mobileViewport!.y).toBeLessThan(mobileHeader!.y);

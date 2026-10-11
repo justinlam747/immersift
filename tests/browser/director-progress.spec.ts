@@ -7,16 +7,18 @@ test('Director shows elapsed planning time and clears progress after a response'
     await gate;
     await route.fulfill({ json: { message: 'Ready for another request.' } });
   });
-  await page.clock.install();
+  const now = new Date('2026-10-10T12:00:00Z');
+  // Freeze elapsed time while keeping lazy loading and progress intervals running.
+  await page.clock.setFixedTime(now);
   await page.goto('/#editor');
   await page.getByRole('button', { name: 'Director', exact: true }).click();
   await page.getByRole('textbox', { name: 'Message director' }).fill('Make a scene');
   await page.getByRole('button', { name: 'Send to director' }).click();
   const progress = page.getByRole('region', { name: 'Director progress' });
   await expect(progress).toContainText('Planning your scene');
-  await page.clock.fastForward(1000);
+  await page.clock.setFixedTime(new Date(now.getTime() + 1000));
   await expect(progress.locator('time')).toHaveText('1s elapsed');
-  await page.clock.fastForward(21000);
+  await page.clock.setFixedTime(new Date(now.getTime() + 22000));
   await expect(progress).toContainText('taking longer than usual');
   release();
   await expect(progress).toHaveCount(0);

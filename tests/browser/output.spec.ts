@@ -478,7 +478,7 @@ test('regenerate uses edited direction and references after reload and keeps the
   await expect(direction).toHaveValue(instructions);
   await expect(page.getByRole('link', { name: 'Download video', exact: true })).toHaveAttribute('href', new RegExp(original.generation.outputAssetId));
   await expect(regenerate).toBeEnabled();
-  await expect(regenerate).toContainText('$1.45 USD');
+  await expect(page.getByRole('region', { name: 'Estimated video cost' })).toContainText('$1.45 USD');
   let release!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });
   const submitted: any[] = [];

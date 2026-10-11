@@ -83,8 +83,9 @@ for (const mobile of [false, true]) test(`video timing and compact monitoring su
 for (const mobile of [false, true]) test(`character progress keeps elapsed time through stages and reload on ${mobile ? 'mobile' : 'desktop'}`, async ({ page }) => {
   if (mobile) await page.setViewportSize({ width: 390, height: 844 });
   const now = new Date('2026-10-02T12:00:00Z');
-  await page.clock.install({ time: now });
-  await page.clock.pauseAt(now);
+  // Freeze elapsed time without pausing the timers that resolve lazy editor loading.
+  await page.clock.setFixedTime(now);
+  const advanceTime = (seconds: number) => page.clock.setFixedTime(new Date(now.getTime() + seconds * 1000));
   let stage = 'generate', status = 'running';
   const createdAt = new Date(now.getTime() - 90000).toISOString();
   await page.route('**/api/character-jobs?*', route => route.fulfill({ json: [{
@@ -101,9 +102,9 @@ for (const mobile of [false, true]) test(`character progress keeps elapsed time 
   await expect(progress).toContainText('Generating with Tripo H3.1');
   await expect(progress.locator('.lucide-loader-circle')).toBeVisible();
   await expect(progress.locator('time')).toContainText('1m 30s');
-  await page.clock.fastForward(5000);
+  await advanceTime(5);
   await expect(progress.locator('time')).toContainText('1m 35s');
-  stage = 'rig'; await page.clock.fastForward(2000);
+  stage = 'rig'; await advanceTime(7);
   await expect(progress).toContainText('Rigging with Meshy');
   await expect(progress.locator('time')).toContainText('1m 37s');
   await progress.scrollIntoViewIfNeeded();
@@ -114,6 +115,6 @@ for (const mobile of [false, true]) test(`character progress keeps elapsed time 
   await page.reload(); await open();
   await expect(progress).toContainText('Rigging with Meshy');
   await expect(progress.locator('time')).not.toHaveText('0s elapsed');
-  status = 'completed'; await page.clock.fastForward(2000);
+  status = 'completed'; await advanceTime(9);
   await expect(progress).toHaveCount(0);
 });

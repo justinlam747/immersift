@@ -132,7 +132,9 @@ test('an extra-only scene can preview, pilot, edit and animate its own camera', 
     studio.openProject({ ...makeProject(), objects: [] });
     return studio.addSceneCamera('Handheld B');
   });
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Animate', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click();
   const inspector = page.getByRole('complementary', { name: 'Pose controls', exact: true });
   await expect(inspector.getByRole('heading', { name: 'Handheld B', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Scale model', exact: true })).toHaveCount(0);

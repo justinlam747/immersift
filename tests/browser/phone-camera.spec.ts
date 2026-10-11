@@ -217,8 +217,8 @@ test('limited tracking stops and saves the captured portion without reconnect ju
     await expect(page.getByRole('button', { name: 'Record camera move', exact: true })).toBeDisabled();
     await page.screenshot({ path: 'test-results/phone-camera-panel.png', fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 });
-    const brand = (await page.locator('.brand').boundingBox())!, actions = (await page.locator('.header-actions').boundingBox())!;
-    expect(brand.x + brand.width).toBeLessThanOrEqual(actions.x);
+    const tools = (await page.locator('.header-transform-tools').boundingBox())!, actions = (await page.locator('.header-actions').boundingBox())!;
+    expect(tools.x + tools.width).toBeLessThanOrEqual(actions.x);
     await page.screenshot({ path: 'test-results/phone-camera-mobile.png', fullPage: true });
   } finally { sender.close(); }
 });
