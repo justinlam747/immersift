@@ -1,18 +1,33 @@
-# Edit the iOS layout on desktop
+# Edit the iOS camera flow on desktop
 
 Run `npm run dev:web` and open <http://127.0.0.1:5173/ios-layout.html>.
-If the development server is already running, just open the URL.
-You can also open `public/ios-layout.html` directly in a browser without a server.
+If the development server is already running, just open the URL. You can also
+open `public/ios-layout.html` directly in a browser without a server.
 
-Edit `public/ios-layout.html` to change the HTML, CSS, and simulated interactions.
-Refresh the preview after saving. The toolbar switches between two landscape
-iPhone sizes, connection/recording states, and character POV. The camera options
-menu reveals debug information; the pairing, alignment, recording, pause, and
-sensitivity controls work locally with simulated data.
+The interactive prototype has three pages:
 
-The preview mirrors `CameraScreen`, `CameraPalette`, and `CameraButtonStyle` in
-`ios/CompositionCamera/CompositionCameraApp.swift`. It approximates native fonts
-and symbols using desktop system fonts and browser icons. The shot monitor is a
-placeholder; this preview does not run ARKit, scan real QR codes, or connect to
-the phone relay. Port approved layout changes back to SwiftUI and verify them
-on an iPhone. Editing HTML does not automatically change the native app.
+1. **Pair phone** — scan a simulated desktop code or enter an address and an
+   eight-digit code. Connecting enters camera mode. Later steps stay disabled
+   until their prerequisites are complete.
+2. **Camera** — a landscape viewfinder with grid, 24/35/50 mm lens selection,
+   depth of field (aperture), exposure compensation, and focus distance. These
+   settings visually affect the sample studio. The right rail holds the phone
+   role, motion multiplier, starting pose, record, pause/resume, and stop controls.
+   Motion and role changes are locked during recording. Stop opens the review.
+3. **Review take** — inspect the captured settings and active recording duration,
+   play/scrub a simulated camera move, keep a JSON summary, or try another take.
+   Paused time is excluded from the duration. Keeping a take downloads prototype
+   metadata; it does not save a native camera animation to the desktop editor.
+
+Edit `public/ios-layout.html` for markup and copy, `public/ios-layout.css` for
+layout and visual styling, and `public/ios-layout.js` for the local flow. Refresh
+after saving. The toolbar switches between 852 × 393 and 932 × 430 landscape
+phone sizes. On narrower desktop windows, the phone preview scrolls horizontally
+so its layout remains at the selected device size.
+
+This is a proposed camera interface, rather than an exact mirror of the current
+`ios/CompositionCamera/CompositionCameraApp.swift`. Pairing, tracking, recording,
+and playback are simulated. Depth, exposure, focus, and lens controls approximate
+visual effects on an SVG studio. Native support will require implementing the
+controls in SwiftUI and wiring them to the desktop scene renderer. Approved HTML
+changes must be ported back to SwiftUI and checked on a physical iPhone.

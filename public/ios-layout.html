@@ -3,158 +3,79 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>immersift · iOS layout preview</title>
-  <style>
-    /* Match CameraPalette and CameraScreen in CompositionCameraApp.swift. */
-    :root { --background:#fff; --panel:#fff; --raised:#fff; --line:#e0e0db; --text:#332d23; --muted:#756854; --accent:#b45122; }
-    * { box-sizing:border-box; }
-    body { margin:0; background:#f2f1ee; color:var(--text); font:14px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
-    button,input,select { font:inherit; color:inherit; }
-    button,select,summary { cursor:pointer; }
-    button:disabled { opacity:.4; cursor:default; }
-    button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
-    .toolbar { max-width:1100px; margin:28px auto 18px; padding:0 20px; display:flex; flex-wrap:wrap; gap:14px; align-items:center; }
-    .toolbar h1 { font-size:18px; margin:0 auto 0 0; }
-    .toolbar label { display:flex; gap:8px; align-items:center; }
-    select { padding:7px; border:1px solid var(--line); border-radius:8px; background:white; }
-    .stage { padding:20px; overflow:auto; }
-    .phone { width:852px; height:393px; margin:auto; padding:16px; background:var(--background); border-radius:28px; box-shadow:0 12px 50px #332d2312; display:flex; flex-direction:column; gap:12px; }
-    .phone.large { width:932px; height:430px; }
-    header { display:flex; align-items:center; gap:9px; }
-    .brand { font-size:20px; font-weight:600; margin-right:auto; }
-    .status { display:flex; align-items:center; gap:6px; border-radius:30px; padding:8px 12px; font-size:12px; background:var(--panel); }
-    .dot { width:6px; height:6px; border-radius:50%; background:var(--muted); }
-    .dot.active { background:var(--accent); }
-    .options { position:relative; }
-    .options summary { list-style:none; width:44px; height:36px; border-radius:12px; display:grid; place-items:center; background:var(--panel); font-size:22px; }
-    .options summary::-webkit-details-marker { display:none; }
-    .menu { position:absolute; top:40px; right:0; width:190px; z-index:2; background:white; border:1px solid var(--line); border-radius:12px; padding:10px; box-shadow:0 6px 20px #0002; }
-    .menu button { width:100%; text-align:left; background:white; border:0; padding:9px 0; }
-    .content { display:flex; align-items:center; gap:16px; flex:1; min-height:0; }
-    .monitor { position:relative; flex:1; aspect-ratio:16/9; border:1px solid var(--line); border-radius:22px; background:var(--raised); display:grid; place-items:center; overflow:hidden; }
-    .empty { text-align:center; }
-    .empty svg { width:36px; height:36px; stroke:var(--muted); fill:none; stroke-width:1.4; }
-    .empty p { font-size:17px; font-weight:600; margin:12px 16px; }
-    .virtual { width:100%; height:100%; background:linear-gradient(#eeebe4 60%,#d8d4c9 60%); display:grid; place-items:center; }
-    .virtual span { color:var(--muted); font-size:12px; background:#fffc; border-radius:20px; padding:8px 12px; }
-    .paused { position:absolute; background:#fffffff0; border-radius:30px; padding:12px; font-size:12px; font-weight:600; }
-    aside { width:248px; flex-shrink:0; max-height:100%; overflow:auto; padding:16px; border:1px solid var(--line); border-radius:22px; background:var(--panel); }
-    .stack { display:flex; flex-direction:column; gap:14px; }
-    h2 { font-size:17px; margin:0; font-weight:600; }
-    .action { width:100%; min-height:42px; border:0; border-radius:14px; background:var(--raised); font-weight:600; }
-    .record { min-height:50px; background:var(--accent); color:var(--panel); }
-    p { margin:0; }
-    .caption { font-size:12px; color:var(--muted); line-height:1.4; }
-    .small { font-size:11px; }
-    .manual { display:flex; flex-direction:column; gap:12px; padding-top:12px; }
-    input[type=text] { min-width:0; width:100%; padding:8px; border:1px solid var(--line); border-radius:6px; }
-    .movement { display:flex; justify-content:space-between; }
-    input[type=range] { width:100%; accent-color:var(--text); }
-    .debug { border-top:1px solid var(--line); padding-top:12px; }
-    .debug strong { font-size:11px; letter-spacing:2px; }
-    .debug pre { font-size:11px; white-space:pre-wrap; }
-    [hidden] { display:none !important; }
-    .note { max-width:852px; margin:16px auto; padding:0 20px; color:var(--muted); line-height:1.6; }
-    dialog { border:1px solid var(--line); border-radius:22px; max-width:400px; padding:24px; }
-    dialog::backdrop { background:#0005; }
-    dialog p { margin:14px 0; }
-  </style>
+  <title>immersift · Camera flow</title>
+  <link rel="stylesheet" href="ios-layout.css">
+  <script src="ios-layout.js" defer></script>
 </head>
 <body>
-  <div class="toolbar">
-    <h1>iOS layout preview</h1>
-    <label>Screen <select id="size"><option value="">852 × 393</option><option value="large">932 × 430</option></select></label>
-    <label>State <select id="state"><option value="disconnected">Disconnected</option><option value="ready">Ready to align</option><option value="live">Live camera</option><option value="recording">Recording</option><option value="paused">Paused</option><option value="take-paused">Take paused</option></select></label>
-    <label><input id="pov" type="checkbox"> Character POV</label>
-  </div>
-  <div class="stage">
-    <main class="phone" aria-label="iPhone landscape preview">
-      <header>
-        <span class="brand">immersift</span>
-        <span class="status" role="status"><i class="dot"></i><span id="status"></span></span>
-        <details class="options"><summary aria-label="Camera options">···</summary><div class="menu">
-          <label><input id="debug" type="checkbox"> Debug information</label>
-          <button id="editing">Return to editing</button><button id="disconnect">Disconnect</button>
-        </div></details>
-      </header>
-      <div class="content">
-        <section class="monitor" aria-label="Camera monitor">
-          <div class="empty"><svg viewBox="0 0 36 36" aria-hidden="true"><path d="M5 11h18v15H5z M23 16l8-5v15l-8-5 M3 3l30 30"/></svg><p>Camera is disconnected</p></div>
-          <div class="virtual" hidden><span>Virtual shot preview · simulated</span></div>
-          <span class="paused" hidden>Ⅱ Paused</span>
-        </section>
-        <aside><div class="stack">
-          <h2 id="heading"></h2>
-          <div id="pairing" class="stack">
-            <button class="action" id="scan">▣ Scan pairing code</button>
-            <p class="caption">Open Phone mapping → Pair iPhone on your computer, then scan its QR code.</p>
-            <details><summary>Enter manually</summary><div class="manual">
-              <input type="text" aria-label="Computer address:port" placeholder="Computer address:port">
-              <input type="text" aria-label="8-digit pairing code" placeholder="8-digit pairing code" inputmode="numeric" maxlength="8">
-              <button class="action" id="connect">Connect</button>
-            </div></details>
-          </div>
-          <div id="controls" class="stack" hidden>
-            <button class="action" id="align">Set starting pose</button>
-            <div><div class="movement"><span>Movement</span><b id="scale">1×</b></div>
-              <input id="sensitivity" aria-label="Movement sensitivity" type="range" min="1" max="10" step="0.5" value="1">
-              <p id="sensitivity-note" class="caption small"></p>
+  <svg class="icon-library" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-camera" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"/><circle cx="12" cy="13" r="3"/></symbol>
+    <symbol id="i-qr" viewBox="0 0 24 24"><path d="M4 8V4h4m8 0h4v4m0 8v4h-4M8 20H4v-4M8 8h2v2H8zm6 0h2v2h-2zM8 14h2v2H8zm6 0h2v2h-2z"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="m10 13 4-4m-6 6-1 1a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0m2 3 1-1a4 4 0 0 1 6 6l-4 4a4 4 0 0 1-6 0"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18m6-18v18M3 9h18M3 15h18"/></symbol>
+    <symbol id="i-aperture" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m14 3 3 9m3-7-6 7m7 3H11m6 5-5-8m-4 8 4-8M3 14h9M4 7l8 5"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
+    <symbol id="i-focus" viewBox="0 0 24 24"><path d="M4 8V4h4m8 0h4v4m0 8v4h-4M8 20H4v-4"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="m8 5 11 7-11 7z"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1"/></symbol>
+    <symbol id="i-speed" viewBox="0 0 24 24"><path d="M4 17a9 9 0 1 1 16 0M12 13l4-5"/><circle cx="12" cy="13" r="1"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
+  </svg>
+  <header class="page-header">
+    <div><a class="wordmark" href="ios-layout.html">immersift<span> / camera</span></a><p>A phone in your hand. A camera in your scene.</p></div>
+    <span class="prototype-tag">Interactive layout prototype</span>
+  </header>
+  <nav class="flow" aria-label="Camera flow">
+    <button data-page="1" aria-current="step"><span class="step-number">1</span><span>Pair phone<small>Connect to your desktop</small></span></button>
+    <span class="flow-line"></span>
+    <button data-page="2" disabled><span class="step-number">2</span><span>Camera<small>Frame, tune & record</small></span></button>
+    <span class="flow-line"></span>
+    <button data-page="3" disabled><span class="step-number">3</span><span>Review take<small>Keep it or try again</small></span></button>
+  </nav>
+  <div class="device-toolbar"><span id="page-description">Start with a simple connection.</span><label>Preview size <select id="size"><option value="standard">852 × 393</option><option value="large">932 × 430</option></select></label></div>
+  <div class="device-stage">
+    <main class="phone" aria-label="Landscape iPhone prototype">
+      <section id="page-1" class="screen pairing-screen" tabindex="-1" aria-label="Pair phone">
+        <header class="screen-header"><span class="wordmark">immersift</span><span class="connection neutral"><i></i> Not connected</span></header>
+        <div class="pairing-content">
+          <div class="pairing-art"><div class="desktop-outline"><svg class="icon"><use href="#i-camera"/></svg><span>YOUR SCENE</span></div><div class="connection-path">· · · · ·</div><div class="phone-outline"><svg class="icon"><use href="#i-qr"/></svg></div><span class="art-label">Desktop meets phone.</span></div>
+          <div class="pairing-copy"><span class="eyebrow">LET’S CONNECT</span><h1>Your next shot<br>starts here.</h1><p>Open <b>Phone mapping → Pair iPhone</b> on your computer, then scan the pairing code.</p><button id="scan" class="button primary"><svg class="icon"><use href="#i-qr"/></svg> Scan pairing code <svg class="icon"><use href="#i-arrow"/></svg></button><button id="manual" class="text-button">Enter code manually</button><span class="pairing-footnote">Same Wi-Fi. One shared scene.</span></div>
+        </div>
+      </section>
+      <section id="page-2" class="screen camera-screen" tabindex="-1" aria-label="Camera" hidden>
+        <div class="camera-main">
+          <header class="camera-header"><button id="back-pair" class="icon-button" aria-label="Back to pairing"><svg class="icon"><use href="#i-back"/></svg></button><span class="wordmark">immersift</span><span class="connection"><i></i> Connected</span><button id="grid" class="icon-button" aria-label="Toggle composition grid" aria-pressed="true"><svg class="icon"><use href="#i-grid"/></svg></button></header>
+          <div id="viewfinder" class="viewfinder">
+            <div class="scene" id="scene">
+              <svg viewBox="0 0 720 405" role="img" aria-label="Sample virtual studio with a mannequin, orange sphere and sunlit wall" preserveAspectRatio="xMidYMid slice">
+                <defs><linearGradient id="wall" x2="0" y2="1"><stop stop-color="#c8c0af"/><stop offset="1" stop-color="#e8e1d2"/></linearGradient><linearGradient id="floor" x2="0" y2="1"><stop stop-color="#b3a999"/><stop offset="1" stop-color="#ded3be"/></linearGradient><linearGradient id="body"><stop stop-color="#7c6c55"/><stop offset=".5" stop-color="#d8c9ae"/><stop offset="1" stop-color="#a18e70"/></linearGradient><radialGradient id="sphere" cx=".3" cy=".25"><stop stop-color="#e9a46e"/><stop offset=".55" stop-color="#b75b2c"/><stop offset="1" stop-color="#713c25"/></radialGradient><filter id="shadow"><feGaussianBlur stdDeviation="8"/></filter></defs>
+                <g id="scene-background"><path fill="url(#wall)" d="M0 0h720v280H0z"/><path fill="url(#floor)" d="M0 280h720v125H0z"/><path fill="#a39780" d="M0 0h120v280H0z"/><path fill="#f5ecd3" opacity=".65" d="m450 0 185 0-178 280H280z"/><path fill="#fff3cc" opacity=".35" d="m280 280 177 0 150 125H413z"/><path stroke="#ac9d87" stroke-width="2" d="M120 0v280m0 0L0 405m120-125h600"/><path stroke="#c7bda9" d="m520 280 170 125M260 280l-10 125M0 335h720"/><path fill="#91856e" d="M582 150h6v130h-6z"/><path fill="#a49a80" d="M563 140h46v12h-46z"/><path fill="#b1a48b" d="M548 280h80v45h-80z"/><path fill="#d3c4aa" d="m548 280 20-12h80l-20 12z"/><path fill="#86765c" d="m628 280 20-12v45l-20 12z"/></g>
+                <g id="scene-subject"><ellipse cx="336" cy="334" rx="73" ry="12" fill="#524631" opacity=".3" filter="url(#shadow)"/><ellipse cx="495" cy="334" rx="57" ry="10" fill="#524631" opacity=".3" filter="url(#shadow)"/><circle cx="490" cy="294" r="40" fill="url(#sphere)"/><g fill="url(#body)" stroke="#8f7d62" stroke-width="1"><ellipse cx="330" cy="115" rx="20" ry="25"/><rect x="322" y="138" width="16" height="13" rx="6"/><path d="M305 155q25-13 50 0l-6 58h-38z"/><ellipse cx="330" cy="221" rx="20" ry="14"/><path d="m307 158-10 8-9 43 10 4 13-38zm47 0 10 8 9 43-10 4-13-38z"/><circle cx="293" cy="215" r="7"/><circle cx="368" cy="215" r="7"/><path d="m287 219 1 42 10 0 2-42zm74 0 2 42h10l1-42z"/><ellipse cx="293" cy="267" rx="6" ry="9"/><ellipse cx="368" cy="267" rx="6" ry="9"/><path d="m313 230-5 43 15 1 6-44zm20 0 6 44 15-1-6-43z"/><circle cx="316" cy="279" r="8"/><circle cx="347" cy="279" r="8"/><path d="m309 287-3 39h14l4-39zm31 0 4 39h14l-4-39z"/><path d="M306 325h14l2 9h-25q-2-7 9-9zm38 0h14q12 2 12 9h-27z"/></g></g>
+              </svg>
             </div>
-            <button class="action record" id="record">⊙ Record</button>
-            <button class="action" id="pause">Ⅱ Pause</button>
+            <div class="grid-overlay" aria-hidden="true"></div><div class="focus-target" aria-hidden="true"></div>
+            <div class="viewfinder-top"><span>CAM A <span class="subtle">/ Studio scene</span></span><span id="take-status"><i></i> LIVE</span></div>
+            <div class="viewfinder-bottom"><span id="lens-readout">35 mm</span><span>16:9 <span class="subtle">·</span> 30 fps</span><span id="timecode">00:00.0</span></div>
+            <span class="pause-overlay" hidden>Take paused</span>
           </div>
-          <p id="message" class="caption"></p>
-          <div class="debug" hidden><strong>DEBUG</strong><p class="caption">Tracking normal · simulated</p><pre>x 0.00  y 0.00  z 0.00</pre></div>
-        </div></aside>
-      </div>
+          <div class="camera-tools"><div class="lens-picker" aria-label="Focal length"><button data-lens="24" aria-pressed="false">24</button><button data-lens="35" aria-pressed="true">35<span> mm</span></button><button data-lens="50" aria-pressed="false">50</button></div><div class="tool-tabs" aria-label="Camera settings"><button data-tool="depth" aria-pressed="true"><svg class="icon"><use href="#i-aperture"/></svg> Depth</button><button data-tool="exposure" aria-pressed="false"><svg class="icon"><use href="#i-sun"/></svg> Exposure</button><button data-tool="focus" aria-pressed="false"><svg class="icon"><use href="#i-focus"/></svg> Focus</button></div></div>
+          <div class="adjustment" id="depth-control"><span>Depth of field</span><input id="aperture" type="range" min="1.4" max="16" step="0.1" value="4" aria-label="Depth of field aperture"><output id="aperture-value" for="aperture">ƒ / 4.0</output></div>
+          <div class="adjustment" id="exposure-control" hidden><span>Exposure</span><input id="exposure" type="range" min="-2" max="2" step="0.1" value="0" aria-label="Exposure compensation"><output id="exposure-value" for="exposure">0.0 EV</output></div>
+          <div class="adjustment" id="focus-control" hidden><span>Focus distance</span><input id="focus" type="range" min="0.5" max="10" step="0.1" value="3" aria-label="Focus distance"><output id="focus-value" for="focus">3.0 m</output></div>
+        </div>
+        <aside class="record-rail"><div class="rail-heading"><span class="eyebrow">PHONE CONTROL</span><select id="role" aria-label="Phone role"><option value="camera">Scene camera</option><option value="pov">Character POV</option></select></div><div class="speed-control"><label for="speed"><svg class="icon"><use href="#i-speed"/></svg> Motion speed <output id="speed-value" for="speed">1×</output></label><input id="speed" type="range" min="0.5" max="10" step="0.5" value="1"><div class="range-captions"><span>0.5×</span><span>10×</span></div></div><button id="align" class="origin-button"><svg class="icon"><use href="#i-focus"/></svg><span>Set starting pose</span></button><div class="record-cluster"><button id="record" class="record-button" aria-label="Record take"><span></span></button><span id="record-label">Record take</span></div><div class="transport"><button id="pause" disabled><svg class="icon"><use href="#i-pause"/></svg><span>Pause</span></button><button id="stop" disabled><svg class="icon"><use href="#i-stop"/></svg><span>Stop</span></button></div><p id="rail-note" role="status">Ready when you are.</p></aside>
+      </section>
+      <section id="page-3" class="screen review-screen" tabindex="-1" aria-label="Review take" hidden>
+        <header class="screen-header"><span class="wordmark">immersift</span><span class="connection"><svg class="icon"><use href="#i-check"/></svg> Take captured</span></header>
+        <div class="review-content"><div class="review-preview"><div id="review-shot"></div><button id="play" class="review-play" aria-label="Play take preview"><svg class="icon"><use href="#i-play"/></svg></button><div class="review-scrub"><input id="scrub" type="range" min="0" max="100" value="0" aria-label="Preview playhead"><span id="review-time">00:00.0</span></div></div><div class="review-copy"><span class="eyebrow">THAT’S A TAKE</span><h1>Keep this one?</h1><p id="take-title">Take 01 · Scene camera</p><dl><div><dt>Duration</dt><dd id="summary-duration"></dd></div><div><dt>Lens / aperture</dt><dd id="summary-lens"></dd></div><div><dt>Exposure / motion</dt><dd id="summary-motion"></dd></div></dl><button id="keep" class="button primary"><svg class="icon"><use href="#i-check"/></svg> Keep take</button><button id="retake" class="text-button">Try another take <svg class="icon"><use href="#i-arrow"/></svg></button><p id="save-status" role="status"></p></div></div>
+      </section>
     </main>
   </div>
-  <p class="note">Editable HTML counterpart of <code>ios/CompositionCamera/CompositionCameraApp.swift</code>. Change this file to experiment with layout, colors, and copy. States and controls are simulated; HTML edits must be ported to SwiftUI to update the native app.</p>
-  <dialog><h2>Scan pairing code</h2><p class="caption">Scanner preview only. Choose Connect to simulate pairing without a camera or server.</p><button class="action" id="scan-connect">Connect</button><button class="action" id="cancel">Cancel</button></dialog>
-  <script>
-    const $ = selector => document.querySelector(selector);
-    const state = $('#state');
-    const setState = value => { state.value = value; render(); };
-    function render() {
-      const active = state.value !== 'disconnected';
-      const recording = ['recording', 'take-paused'].includes(state.value);
-      const paused = ['paused', 'take-paused'].includes(state.value);
-      const aligned = active && state.value !== 'ready';
-      const pov = $('#pov').checked;
-      $('.phone').className = 'phone ' + $('#size').value;
-      $('#status').textContent = !active ? 'Not connected' : paused ? recording ? 'Take paused' : pov ? 'Character paused' : 'Camera paused' : recording ? 'Recording' : aligned ? pov ? 'Character POV' : 'Live camera' : 'Ready';
-      $('.dot').classList.toggle('active', (recording || aligned) && !paused);
-      $('#heading').textContent = !active ? 'Connect your camera' : pov ? 'Perform your character' : 'Frame your shot';
-      $('#pairing').hidden = active;
-      $('#controls').hidden = !active;
-      $('.empty').hidden = active;
-      $('.virtual').hidden = !active;
-      $('.paused').hidden = !paused;
-      $('#editing').hidden = $('#disconnect').hidden = !active;
-      $('#align').disabled = recording;
-      $('#sensitivity').disabled = recording;
-      const scale = Number($('#sensitivity').value);
-      $('#scale').textContent = scale + '×';
-      $('#sensitivity-note').textContent = recording ? 'Finish the take to change sensitivity.' : `10 cm on your phone = ${10 * scale} cm in the scene.`;
-      $('#record').textContent = recording ? '■ Stop & save' : '⊙ Record';
-      $('#record').disabled = !aligned || paused && !recording;
-      $('#pause').textContent = paused ? '▶ Resume' : 'Ⅱ Pause';
-      $('#pause').disabled = !aligned;
-      $('#message').textContent = !active ? 'Open Phone camera in the desktop editor and choose Pair iPhone.' : paused ? 'Reposition your phone, then resume. Your pose stays here.' : recording ? 'Recording movement. Stop to save it.' : !aligned ? 'Set your starting pose to begin.' : pov ? 'The phone is your eyes. Look and walk to perform.' : 'Move to frame your shot. Record when ready.';
-      $('.debug').hidden = !$('#debug').checked;
-    }
-    ['#state','#size','#pov','#debug'].forEach(id => $(id).addEventListener('change', render));
-    $('#sensitivity').addEventListener('input', render);
-    $('#connect').onclick = () => setState('ready');
-    $('#align').onclick = () => setState('live');
-    $('#record').onclick = () => setState(['recording','take-paused'].includes(state.value) ? 'live' : 'recording');
-    $('#pause').onclick = () => setState(({live:'paused',recording:'take-paused',paused:'live','take-paused':'recording'})[state.value] || state.value);
-    $('#disconnect').onclick = () => setState('disconnected');
-    $('#editing').onclick = () => setState('live');
-    $('#scan').onclick = () => $('dialog').showModal();
-    $('#cancel').onclick = () => $('dialog').close();
-    $('#scan-connect').onclick = () => { $('dialog').close(); setState('ready'); };
-    render();
-  </script>
+  <footer class="prototype-note"><span><i></i> Local design sandbox</span><p>Pairing, tracking and takes are simulated. Lens controls affect the sample scene; native camera support will need implementation in SwiftUI and the renderer.</p></footer>
+  <dialog id="pair-dialog" aria-labelledby="dialog-title"><form id="pair-form"><button type="button" id="close-dialog" class="dialog-close icon-button" aria-label="Close pairing">×</button><span class="eyebrow">PAIR YOUR PHONE</span><h2 id="dialog-title">Scan desktop code</h2><div id="scanner"><div class="scan-corners"><svg class="icon"><use href="#i-qr"/></svg></div><p>Point at the QR in Phone mapping.</p><span class="simulation-label">Scanner simulation</span></div><div id="manual-fields" hidden><label>Computer address<input id="address" placeholder="192.168.1.10:3001" autocomplete="off"></label><label>Pairing code<input id="code" placeholder="8-digit code" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="off"></label></div><p class="dialog-hint">This preview connects to a sample studio, without a phone or server.</p><button class="button primary" type="submit">Connect to studio <svg class="icon"><use href="#i-arrow"/></svg></button></form></dialog>
 </body>
 </html>
