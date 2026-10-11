@@ -2,6 +2,8 @@ import { expect, test, type Page } from '@playwright/test';
 import { once } from 'node:events';
 import { WebSocket } from 'ws';
 import { CAMERA_ID, type Track } from '../../src/core/project';
+import { Euler, Quaternion } from 'three';
+import { gazeAngles } from '../../src/core/phoneLook';
 
 async function scene(page: Page) {
   return page.evaluate(async () => { const path = '/src/core/store.ts'; return (await import(path)).studio.get(); });
@@ -69,6 +71,30 @@ const gazeForward = ([x, y, z, w]: number[]) => {
 };
 const headingTravel = (from: number[], to: number[], forward: number[]) =>
   ((to[0] - from[0]) * forward[0] + (to[2] - from[2]) * forward[2]) / horizontalDistance(from, to);
+
+test('horizontal assist holds level pans and can be switched off without a jump', async ({ page }) => {
+  const sender = await pairPov(page);
+  const assist = page.getByRole('combobox', { name: 'Horizontal assist', exact: true });
+  const orientation = async () => gazeAngles(new Quaternion(...(await phoneInfo(page)).view!.quaternion));
+  const turn = (yaw: number, pitch: number) => new Quaternion().setFromEuler(new Euler(pitch * Math.PI / 180, yaw * Math.PI / 180, 0, 'YXZ')).toArray();
+  try {
+    await expect(assist).toHaveValue('on');
+    await sender.control('align');
+    const initial = await orientation();
+    sender.pose([0, 0, 0], turn(20, 4));
+    await expect.poll(async () => Math.abs((await orientation()).heading - initial.heading)).toBeGreaterThan(.2);
+    await expect.poll(async () => (await orientation()).pitch).toBeCloseTo(initial.pitch, 5);
+    const held = await orientation();
+    await assist.selectOption('off');
+    await expect.poll(async () => (await orientation()).pitch).toBeCloseTo(held.pitch, 5);
+    sender.pose([0, 0, 0], turn(25, 8));
+    await expect.poll(async () => Math.abs((await orientation()).pitch - held.pitch)).toBeGreaterThan(.02);
+    await sender.control('record');
+    await expect(assist).toBeDisabled();
+    await sender.control('stop');
+    await expect(assist).toBeEnabled();
+  } finally { sender.close(); }
+});
 
 test('horizontal POV travel plays a regular walk at the calibrated floor height and settles when movement stops', async ({ page }) => {
   const sender = await pairPov(page);

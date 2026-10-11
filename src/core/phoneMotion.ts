@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { CAMERA_ID, fromQuaternion, toQuaternion, uid, unwrapRotation, type AnimationAsset, type ShotCamera, type Vec3 } from './project';
 import { validateAnimation } from './clips';
 import { translationScaleSchema, type PhonePose } from './phoneProtocol';
+import { createHorizontalLookAssist } from './phoneLook';
 
 export interface MotionSample { time: number; position: Vec3; quaternion: [number, number, number, number] }
 export function interpolateMotionSample(a: MotionSample, b: MotionSample, time: number): MotionSample {
@@ -10,14 +11,19 @@ export function interpolateMotionSample(a: MotionSample, b: MotionSample, time: 
   return { time, position: new Vector3(...a.position).lerp(new Vector3(...b.position), alpha).toArray() as Vec3,
     quaternion: new Quaternion(...a.quaternion).slerp(new Quaternion(...b.quaternion), alpha).toArray() };
 }
-export function alignPhone(origin: PhonePose, camera: ShotCamera, translationScale = 1) {
+export function alignPhone(origin: PhonePose, camera: ShotCamera, translationScale = 1, horizontalAssist = false) {
   // Scale only displacement from the origin, never absolute position or rotation.
   if (!translationScaleSchema.safeParse(translationScale).success) throw new Error('Movement sensitivity must be between 0.5× and 10×.');
   const rotation = toQuaternion(camera.rotation).multiply(new Quaternion(...origin.quaternion).normalize().invert());
-  return (pose: PhonePose): MotionSample => ({ time: pose.time,
-    position: new Vector3(...pose.position).sub(new Vector3(...origin.position)).multiplyScalar(translationScale).applyQuaternion(rotation).add(new Vector3(...camera.position)).toArray() as Vec3,
-    quaternion: rotation.clone().multiply(new Quaternion(...pose.quaternion).normalize()).toArray(),
-  });
+  const assist = horizontalAssist ? createHorizontalLookAssist() : undefined;
+  assist?.(toQuaternion(camera.rotation), origin.time);
+  return (pose: PhonePose): MotionSample => {
+    const orientation = rotation.clone().multiply(new Quaternion(...pose.quaternion).normalize());
+    return { time: pose.time,
+      position: new Vector3(...pose.position).sub(new Vector3(...origin.position)).multiplyScalar(translationScale).applyQuaternion(rotation).add(new Vector3(...camera.position)).toArray() as Vec3,
+      quaternion: (assist?.(orientation, pose.time) ?? orientation).toArray(),
+    };
+  };
 }
 
 export const cameraRecordingSchema = z.object({

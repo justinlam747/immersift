@@ -1,4 +1,5 @@
 import { Quaternion, Vector3 } from 'three';
+import { createHorizontalLookAssist, gazeAngles, type GazeAngles } from './phoneLook';
 import { validateAnimation } from './clips';
 import { cameraTake, defaultCameraRecording, interpolateMotionSample, type CameraRecording, type MotionSample } from './phoneMotion';
 import { translationScaleSchema, type PhonePose } from './phoneProtocol';
@@ -52,44 +53,14 @@ export function interpolatePovSample(a: PovSample, b: PovSample, time: number): 
 // The humanoid faces +Z; ARKit and Three.js cameras look along -Z.
 const cameraBasis = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI);
 
-interface GazeAngles { heading: number; pitch: number; roll: number }
-function angleDifference(value: number, reference: number): number {
-  return Math.atan2(Math.sin(value - reference), Math.cos(value - reference));
-}
-function gazeAngles(rotation: Quaternion, previous?: GazeAngles, preservedHeading?: number): GazeAngles {
-  const forward = new Vector3(0, 0, -1).applyQuaternion(rotation);
-  const horizontal = Math.hypot(forward.x, forward.z), pitch = Math.atan2(forward.y, horizontal);
-  const yaw = horizontal < 1e-6 ? previous?.heading ?? preservedHeading ?? 0 : Math.atan2(-forward.x, -forward.z);
-  const remainder = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -pitch)
-    .multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -yaw)).multiply(rotation);
-  const roll = Math.atan2(2 * remainder.z * remainder.w, remainder.w * remainder.w - remainder.z * remainder.z);
-  let selected: GazeAngles = { heading: yaw, pitch, roll };
-  if (horizontal >= 1e-6) {
-    // Equivalent YXZ angles distinguish looking past vertical from turning.
-    // Pitch/roll continuity chooses the hemisphere without suppressing real yaw.
-    const alternate: GazeAngles = { heading: yaw + Math.PI, pitch: Math.PI - pitch, roll: roll + Math.PI };
-    if (previous) {
-      const score = (angles: GazeAngles) => angleDifference(angles.pitch, previous.pitch) ** 2 + angleDifference(angles.roll, previous.roll) ** 2;
-      const primaryScore = score(selected), alternateScore = score(alternate);
-      if (alternateScore < primaryScore - 1e-10 || (Math.abs(alternateScore - primaryScore) < 1e-10
-        && Math.abs(angleDifference(alternate.heading, previous.heading)) < Math.abs(angleDifference(selected.heading, previous.heading)))) selected = alternate;
-    } else if (preservedHeading !== undefined
-      && Math.abs(angleDifference(alternate.heading, preservedHeading)) < Math.abs(angleDifference(selected.heading, preservedHeading))) selected = alternate;
-  }
-  const referenceHeading = previous?.heading ?? preservedHeading;
-  return {
-    heading: referenceHeading === undefined ? selected.heading : referenceHeading + angleDifference(selected.heading, referenceHeading),
-    pitch: previous ? previous.pitch + angleDifference(selected.pitch, previous.pitch) : selected.pitch,
-    roll: previous ? previous.roll + angleDifference(selected.roll, previous.roll) : selected.roll,
-  };
-}
-
-export function alignPhonePov(origin: PhonePose, anchor: PovAnchor, translationScale = 1): (pose: PhonePose) => PovSample | null {
+export function alignPhonePov(origin: PhonePose, anchor: PovAnchor, translationScale = 1, horizontalAssist = false): (pose: PhonePose) => PovSample | null {
   if (origin.tracking !== 'normal') throw new Error('Wait for normal tracking before aligning POV.');
   if (!translationScaleSchema.safeParse(translationScale).success) throw new Error('Movement sensitivity must be between 0.5× and 10×.');
   const body = toQuaternion(anchor.rotation);
   const parent = toQuaternion(anchor.parentRotation ?? [0, 0, 0]);
   const initialView = body.clone().multiply(parent).multiply(toQuaternion(anchor.headRotation ?? [0, 0, 0])).multiply(cameraBasis);
+  const assist = horizontalAssist ? createHorizontalLookAssist() : undefined;
+  assist?.(initialView, origin.time);
   const phone = new Quaternion(...origin.quaternion).normalize();
   const gazeAlignment = initialView.clone().multiply(phone.clone().invert());
   const position = new Vector3(...anchor.position);
@@ -108,7 +79,8 @@ export function alignPhonePov(origin: PhonePose, anchor: PovAnchor, translationS
     if (pose.tracking !== 'normal') return null;
     const phoneRotation = new Quaternion(...pose.quaternion).normalize();
     const phoneAngles = gazeAngles(phoneRotation, previousPhoneAngles);
-    const viewQuaternion = gazeAlignment.clone().multiply(phoneRotation).normalize();
+    const rawView = gazeAlignment.clone().multiply(phoneRotation).normalize();
+    const viewQuaternion = assist?.(rawView, pose.time) ?? rawView;
     const viewAngles = gazeAngles(viewQuaternion, previousViewAngles), viewHeading = viewAngles.heading;
     const dt = pose.time - previousTime;
     let travelDirection: 1 | -1 = 1;

@@ -78,6 +78,12 @@ function PhoneControls({ controller, enabled }: { controller: PhoneCameraControl
       {pov && !characters.length && <p className="inline-error">Add a character to use POV.</p>}
     </section>
     {pov && <LocomotionControls controller={controller} phone={phone} />}
+    <section className="phone-recording-settings" aria-label="Phone look settings">
+      <label className="field-label"><span>Horizontal assist</span><PhoneSelect aria-label="Horizontal assist" value={phone.horizontalAssist ? 'on' : 'off'} disabled={phone.recording} onChange={event => controller.setHorizontalAssist(event.target.value === 'on')}>
+        <option value="on">On</option><option value="off">Off</option>
+      </PhoneSelect></label>
+      <p className="small-copy">Keep left/right pans level. Tilt farther for diagonal looks.</p>
+    </section>
     <section className="phone-recording-settings phone-preview-settings" aria-label="Phone preview settings">
       <label className="field-label"><span>Preview</span><PhoneSelect aria-label="Preview mode" value={phone.preview.mode} onChange={event => void controller.configurePreview(event.target.value as 'jpeg' | 'webrtc')}>
         <option value="jpeg">JPEG</option><option value="webrtc">WebRTC</option>

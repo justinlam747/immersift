@@ -5,6 +5,8 @@ import { createPhoneCamera, phoneMappings, registerPhonePovAnchor, type PhoneCam
 import type { PovAnchor } from '../src/core/phonePov';
 import { registerCameraNavigation } from '../src/scene/cameraNavigation';
 import { defaultCameraLens } from '../src/core/cameraOptics';
+import { Euler, Quaternion } from 'three';
+import { gazeAngles } from '../src/core/phoneLook';
 
 class FakeEvents {
   static instances = new Map<string, FakeEvents>();
@@ -45,6 +47,24 @@ afterEach(() => {
 });
 
 describe('phone mappings', () => {
+  it('enables assistance per phone, changes it without a pose jump, and locks it during recording', async () => {
+    const phone = controller(), other = controller(); await pair(phone); await phone.align();
+    expect(phone.get().horizontalAssist).toBe(true);
+    const sendTurn = (seq: number, yaw: number, pitch: number) => events(phone).send({ type: 'pose', version: 1, seq, time: seq / 10, tracking: 'normal', position: [0, 0, 0],
+      quaternion: new Quaternion().setFromEuler(new Euler(pitch * Math.PI / 180, yaw * Math.PI / 180, 0, 'YXZ')).toArray() });
+    sendTurn(2, 20, 4);
+    expect(gazeAngles(new Quaternion(...phone.pose()!.quaternion)).pitch).toBeCloseTo(0);
+    const held = phone.pose()!;
+    expect(phone.setHorizontalAssist(false)).toBe(true);
+    sendTurn(3, 20, 4);
+    expect(new Quaternion(...phone.pose()!.quaternion).angleTo(new Quaternion(...held.quaternion))).toBeLessThan(1e-7);
+    expect(phone.get().horizontalAssist).toBe(false); expect(other.get().horizontalAssist).toBe(true);
+    sendTurn(4, 25, 6);
+    expect(Math.abs(gazeAngles(new Quaternion(...phone.pose()!.quaternion)).pitch)).toBeGreaterThan(.01);
+    phone.record();
+    expect(phone.setHorizontalAssist(true)).toBe(false);
+    expect(phone.get().horizontalAssist).toBe(false);
+  });
   it.each(['review-keep', 'review-retake'] as const)('reserves a saved camera target through paused and playing review until %s', async releaseAction => {
     const owner = controller(), waiting = controller();
     await pair(owner); await pair(waiting); await owner.align(); owner.record();

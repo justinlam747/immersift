@@ -14,7 +14,7 @@ export interface PhoneCameraState {
   mode: 'camera' | 'pov' | 'secondary'; targetId: string | null;
   pairing: PhonePairing | null; connected: boolean; tracking: 'waiting' | PhonePose['tracking'];
   aligned: boolean; recording: boolean; elapsed: number; message: string;
-  paused: boolean; translationScale: number;
+  paused: boolean; translationScale: number; horizontalAssist: boolean;
   preview: PreviewState;
   recordingOptions: CameraRecording;
   lens: CameraLens; lensAvailable: boolean; cameraName: string;
@@ -32,6 +32,7 @@ export interface PhoneCameraController {
   configureRecording(options: CameraRecording): boolean;
   positionDiagnostics(): { received: number[] | null; mapped: number[] | null };
   setTranslationScale(value: number): void;
+  setHorizontalAssist(value: boolean): boolean;
   setLocomotion(value: LocomotionSettings): boolean;
   setLocomotionTest(value: Partial<PhoneCameraState['locomotionTest']>): void;
   testPose(deltaSeconds: number): { objectId: string; joints: Record<string, Vec3>; hipsOffset: Vec3 } | undefined;
@@ -64,7 +65,7 @@ export function registerPhonePovAnchor(handler: NonNullable<typeof povAnchor>) {
   return () => { if (povAnchor === handler) povAnchor = undefined; };
 }
 export function createPhoneCamera(id: string = uid()): PhoneCameraController {
-  let state: PhoneCameraState = { mode: 'camera', targetId: CAMERA_ID, pairing: null, connected: false, tracking: 'waiting', aligned: false, recording: false, paused: false, translationScale: 5, elapsed: 0, message: '', preview: initialPreviewState, recordingOptions: defaultCameraRecording,
+  let state: PhoneCameraState = { mode: 'camera', targetId: CAMERA_ID, pairing: null, connected: false, tracking: 'waiting', aligned: false, recording: false, paused: false, translationScale: 5, horizontalAssist: true, elapsed: 0, message: '', preview: initialPreviewState, recordingOptions: defaultCameraRecording,
     lens: { ...defaultCameraLens }, lensAvailable: false, cameraName: 'Camera', lastTake: null, reviewPlaying: false, reviewTime: 0,
     locomotion: structuredClone(defaultLocomotionSettings), locomotionTest: { enabled: false, speed: 1.1, direction: 1, mode: 'auto' } };
   const listeners = new Set<() => void>();
@@ -166,9 +167,9 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
       anchor = { ...anchor, position: livePov.position, rotation: fromQuaternion(new Quaternion(...livePov.quaternion)), headRotation: livePov.headRotation,
         parentRotation: fromQuaternion(parent),
         bodyHeadingOffset: livePov.bodyHeadingOffset, viewHeading: livePov.viewHeading, phoneAngles: livePov.phoneAngles };
-      mapPov = alignPhonePov(latest, anchor, translationScale);
+      mapPov = alignPhonePov(latest, anchor, translationScale, state.horizontalAssist);
       walk?.rebase({ ...livePov, time: latest.time });
-    } else mapPose = alignPhone(latest, { position: live.position, rotation: fromQuaternion(new Quaternion(...live.quaternion)) }, translationScale);
+    } else mapPose = alignPhone(latest, { position: live.position, rotation: fromQuaternion(new Quaternion(...live.quaternion)) }, translationScale, state.horizontalAssist);
   }
   function applyPovPose(pose: PhonePose) {
     const mapped = mapPov?.(pose);
@@ -357,6 +358,13 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
       }
       update({ translationScale: value }); sendState();
     },
+    setHorizontalAssist(value: boolean) {
+      if (take) return false;
+      if (value === state.horizontalAssist) return true;
+      update({ horizontalAssist: value });
+      if (live && latest && !state.paused && latest.tracking === 'normal' && performance.now() - receivedAt <= 500) rebase(state.translationScale);
+      return true;
+    },
     pause() {
       if (!state.aligned || state.paused || !live || !latest || latest.tracking !== 'normal' || performance.now() - receivedAt > 500) return;
       if (take) take.pauseAt = latest.time;
@@ -425,7 +433,7 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
         povModelScale = sample(s.project, 'model', 'scale', s.time, targetId!);
         walk = createPovWalk(povJoints, povScale, state.locomotion);
         mapPose = undefined;
-        mapPov = alignPhonePov(latest, anchor, state.translationScale);
+        mapPov = alignPhonePov(latest, anchor, state.translationScale, state.horizontalAssist);
         applyPovPose(latest);
         if (!live) return;
       } else {
@@ -435,7 +443,7 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
           catch (error) { update({ message: (error as Error).message }); sendState(); return; }
         }
         mapPov = undefined; livePov = undefined; walk = undefined;
-        mapPose = alignPhone(latest, { position: sample(s.project, 'model', 'position', s.time, targetId), rotation: sample(s.project, 'model', 'rotation', s.time, targetId) }, state.translationScale);
+        mapPose = alignPhone(latest, { position: sample(s.project, 'model', 'position', s.time, targetId), rotation: sample(s.project, 'model', 'rotation', s.time, targetId) }, state.translationScale, state.horizontalAssist);
         live = mapPose(latest);
       }
       update({ aligned: true, paused: false, elapsed: 0, message: mode === 'pov' ? 'Character POV is live.' : 'Camera is live.' });
