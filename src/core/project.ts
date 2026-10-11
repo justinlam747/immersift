@@ -165,7 +165,15 @@ export function sampleTrack(track: Track | undefined, time: number, fallback: Ve
   if (time <= keys[0].time) return [...keys[0].value];
   const last = keys[keys.length - 1];
   if (time >= last.time) return [...last.value];
-  const next = keys.findIndex(k => k.time > time);
+  // Keys are sorted when authored or imported. Find the first key after the
+  // playhead without scanning every preceding key on each animation frame.
+  let low = 1, high = keys.length - 1;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (keys[middle].time <= time) low = middle + 1;
+    else high = middle;
+  }
+  const next = low;
   const a = keys[next - 1], b = keys[next];
   let t = (time - a.time) / (b.time - a.time);
   t = easeProgress(a.ease, t, a.easePower);
