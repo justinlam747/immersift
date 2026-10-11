@@ -14,7 +14,7 @@ async function pair(page: Page) {
   await page.getByRole('button', { name: 'Phone mapping', exact: true }).click();
   await page.getByRole('button', { name: 'Pair iPhone', exact: true }).click();
   const code = await page.locator('.phone-pairing strong').innerText();
-  const phone = new WebSocket(`ws://127.0.0.1:3004/phone?code=${code}`); await once(phone, 'open');
+  const phone = new WebSocket(`ws://127.0.0.1:${process.env.TEST_PHONE_PORT || 3004}/phone?code=${code}`); await once(phone, 'open');
   let sequence = 0, tracking = 'normal';
   let position: number[] | undefined, quaternion = [0, 0, 0, 1];
   const timer = setInterval(() => {

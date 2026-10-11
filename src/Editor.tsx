@@ -162,13 +162,13 @@ export default function Editor({ onHome, onOutput, onOutputClose, outputOpen = f
       }} />
     </header>
     <div className={`workspace ${sidePanel || outputOpen ? 'with-panel' : ''}`} inert={saving}>
-    <main inert={s.phoneControl} className={`editor-main panel-${panel}${s.selectionActive && selectedObject && !s.playing && !s.preview ? ' has-selection' : ''}`}>
+    <main className={`editor-main panel-${panel}${s.selectionActive && selectedObject && !s.playing && !s.preview ? ' has-selection' : ''}`}>
       <div className="stage-area" ref={setFloatingHost}><Viewport active={active} toolsHost={toolsHost} />
         {s.preview && <div className="preview-banner">Suggestion preview · not applied</div>}
-        {s.selectionActive && selectedObject && s.objectId !== CAMERA_ID && !s.playing && !s.preview && <Inspector onClose={() => studio.patch({ selectionActive: false })} />}
+        {!s.phoneControl && s.selectionActive && selectedObject && s.objectId !== CAMERA_ID && !s.playing && !s.preview && <Inspector onClose={() => studio.patch({ selectionActive: false })} />}
         {notice && <div className="notice"><Check size={15} /><span>{notice}</span><button aria-label="Dismiss notification" onClick={() => setNotice('')}><X size={14} /></button></div>}
       </div>
-      {panel === 'animate' && <TimelinePanel />}
+      {panel === 'animate' && <div inert={s.phoneControl} className="phone-timeline-lock"><TimelinePanel /></div>}
     </main>
     {sidePanel === 'objects' && <ObjectsPanel onClose={() => setSidePanel(null)} />}
     {sidePanel === 'phone' && <PhoneCameraPanel onClose={() => setSidePanel(null)} />}

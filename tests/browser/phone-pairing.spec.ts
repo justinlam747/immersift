@@ -37,10 +37,10 @@ test('scannable local QR pairs through the existing relay and renewal revokes th
   await expect(page.locator('.phone-pairing strong')).not.toHaveText(first.code);
   const next = await readQR(page);
   expect(next.code).not.toBe(first.code);
-  const rejected = new WebSocket(`ws://127.0.0.1:3004/phone?code=${first.code}`);
+  const rejected = new WebSocket(`ws://127.0.0.1:${process.env.TEST_PHONE_PORT || 3004}/phone?code=${first.code}`);
   expect((await new Promise<Error>(resolve => rejected.once('error', resolve))).message).toContain('403');
   // The test relay binds to loopback; hardware uses the address decoded above.
-  const sender = new WebSocket(`ws://127.0.0.1:3004/phone?code=${next.code}`);
+  const sender = new WebSocket(`ws://127.0.0.1:${process.env.TEST_PHONE_PORT || 3004}/phone?code=${next.code}`);
   try {
     await once(sender, 'open');
     await expect(page.getByText('iPhone paired. Camera images stay on your phone.')).toBeVisible();

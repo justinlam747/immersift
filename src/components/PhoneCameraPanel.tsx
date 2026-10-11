@@ -76,10 +76,11 @@ function PhoneControls({ controller, enabled, debug }: { controller: PhoneCamera
       </select></label>}
       {!modeLocked && <p className="small-copy">{pov ? 'Look to turn the head. Walk to move the character.' : phone.mode === 'secondary' ? 'Control an additional camera independently.' : 'Move your phone to frame the scene.'}</p>}
       {pov && !characters.length && <p className="inline-error">Add a character to use POV.</p>}
-      {!studio.phoneControl && <button className="button secondary" disabled={studio.exporting || !!studio.preview || cameras.length >= MAX_SCENE_CAMERAS} onClick={() => {
+      {(!studio.phoneControl || pov) && <button className="button secondary" disabled={studio.exporting || !!studio.preview || cameras.length >= MAX_SCENE_CAMERAS || phoneMappings.get().some(mapping => mapping.controller.get().recording)} onClick={() => {
         try { const id = commands.addSceneCamera(); if (!pov) controller.setMode('secondary', id); }
         catch (reason) { commands.patch({ status: (reason as Error).message }); }
       }}><Camera size={15} />Add scene camera</button>}
+      {pov && <p className="small-copy">Use Camera view on the desktop to position a scene camera with your keyboard and mouse. Your phone keeps its character view.</p>}
     </section>
     {!phone.pairing ? <button className="button primary" disabled={!enabled} onClick={() => void controller.pair()}>Pair iPhone</button> : <>
       <PhonePairingCard pairing={phone.pairing} connected={phone.connected} onRenew={() => void controller.pair()} />

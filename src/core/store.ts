@@ -390,14 +390,16 @@ export const studio = {
     if (!state.project.cameras?.some(camera => camera.id === id)) throw new Error('Select an added camera to rename.');
     commit(validateProject({ ...state.project, cameras: state.project.cameras.map(camera => camera.id === id ? { ...camera, name: name.trim().slice(0, 120) } : camera) }), 'Camera renamed.');
   },
-  cameraPose: (pose: ShotCamera, objectId = CAMERA_ID) => {
+  cameraPose: (pose: ShotCamera, objectId = CAMERA_ID, sceneTime?: number) => {
     if (state.exporting || state.playing || state.preview || !isSceneCamera(state.project, objectId)) return;
-    const clip = clipAt(state.project, state.time, objectId);
-    if (clip && state.time > clip.start + clip.duration) { emit({ status: 'Open the camera block to edit its motion.' }); return; }
+    const at = sceneTime === undefined ? state.time : snapTime(sceneTime, state.project.duration);
+    const clip = clipAt(state.project, at, objectId);
+    if (clip && at > clip.start + clip.duration) { emit({ status: 'Open the camera block to edit its motion.' }); return; }
     let project = clip ? clipProject(state.project, clip) : { ...state.project, velocities: undefined };
     const baselineClip = transaction?.clips?.find(value => value.id === clip?.id);
     const baseline = transaction ? baselineClip ? clipProject(transaction, baselineClip) : transaction : undefined;
-    const { time, selected } = poseTime(clip, objectId, 'model');
+    const { time, selected } = sceneTime === undefined ? poseTime(clip, objectId, 'model')
+      : { time: clip ? clipSourceTime(clip, at) : motionTime(state.project, at, objectId), selected: undefined };
     for (const channel of ['position', 'rotation'] as const) {
       project = editTransformKey(project, { objectId, target: 'model', channel, time,
         value: pose[channel], gestureStart: baseline });
