@@ -33,7 +33,7 @@ export default function PhoneCameraPanel({ onClose }: { onClose: () => void }) {
       <DropdownMenu label="Phone camera options" className="phone-options" items={mappings.length > 1 && mapping ? [{ label: 'Remove phone', onSelect: () => phoneMappings.remove(mapping.id) }] : []}><MoreHorizontal size={19} /></DropdownMenu>
       <button className="icon-button" aria-label="Close phone mapping" onClick={onClose}><X size={19} /></button></div></div>
     <div className="phone-mapping-picker">
-      <label className="field-label"><span className="sr-only">Phone</span><PhoneSelect aria-label="Mapped phone" title={mapping?.name} value={mapping?.id ?? ''} onChange={event => setSelected(event.target.value)}>
+      <label className="field-label"><span>Phone</span><PhoneSelect aria-label="Mapped phone" title={mapping?.name} value={mapping?.id ?? ''} onChange={event => setSelected(event.target.value)}>
         {mappings.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
       </PhoneSelect></label>
       <button className="button secondary" aria-label="Add phone" title="Add phone" disabled={!enabled || mappings.length >= MAX_PAIRED_PHONES} onClick={() => { const added = phoneMappings.add(); if (added) { setSelected(added.id); void added.controller.pair(); } }}><Plus size={17} /></button>
