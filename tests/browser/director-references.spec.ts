@@ -1,6 +1,31 @@
 import { test, expect } from '@playwright/test';
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=', 'base64');
+
+test('drops images into the Director conversation and composer', async ({ page }) => {
+  await page.goto('/#editor');
+  await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
+  await page.getByRole('button', { name: 'Director', exact: true }).click();
+  for (const [selector, name] of [['.director-messages', 'chat.png'], ['.director-composer textarea', 'composer.png']]) {
+    const dataTransfer = await page.evaluateHandle(({ bytes, name }) => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([new Uint8Array(bytes)], name, { type: 'image/png' }));
+      return transfer;
+    }, { bytes: Array.from(png), name });
+    await page.locator(selector).dispatchEvent('dragenter', { dataTransfer });
+    await expect(page.getByText('Drop images to attach')).toBeVisible();
+    await page.locator(selector).dispatchEvent('drop', { dataTransfer });
+    await expect(page.getByText('Drop images to attach')).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Director references' }).getByRole('img', { name })).toBeVisible();
+    // The same image bytes deduplicate to one asset; remove it before testing the next drop target.
+    if (name === 'chat.png') await page.getByRole('button', { name: 'Remove reference chat.png' }).click({ force: true });
+    await dataTransfer.dispose();
+  }
+  await page.getByLabel('Message director').focus();
+  await expect(page.getByLabel('Message director')).toHaveCSS('outline-style', 'none');
+  await page.getByRole('button', { name: 'Clear director chat' }).focus();
+  await expect(page.getByRole('button', { name: 'Clear director chat' })).toHaveCSS('outline-style', 'none');
+});
 test('keeps composer text when Enter is pressed during a reference upload', async ({ page }) => {
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });

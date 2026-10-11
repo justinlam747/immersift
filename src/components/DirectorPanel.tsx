@@ -12,6 +12,8 @@ export default function DirectorPanel({ open, active, onOpen, onClose }: { open:
   const editor = useStudioFields('project', 'directorPicking', 'exporting', 'phoneControl', 'directorPlacement'), session = useMemo(() => directorSession(editor.project.id), [editor.project.id]);
   const state = useDirector(session), [text, setText] = useState(''), [capabilities, setCapabilities] = useState<Capabilities | null>(null);
   const messages = useRef<HTMLDivElement>(null), input = useRef<HTMLTextAreaElement>(null);
+  const [draggingImages, setDraggingImages] = useState(false);
+  const dragDepth = useRef(0);
   useEffect(() => {
     const update = () => session.setActive(active && !document.hidden);
     update(); document.addEventListener('visibilitychange', update);
@@ -35,7 +37,27 @@ export default function DirectorPanel({ open, active, onOpen, onClose }: { open:
   }
   if (!active) return null;
   if (!open) return voiceOn ? <div className="director-dock" role="region" aria-label="Director voice controls"><button onClick={onOpen}><span className={`director-voice-dot ${state.voice}`} /><Mic size={16} /><span>Director · {state.voice}</span></button><button aria-label={micOn ? 'Mute director microphone' : 'Unmute director microphone'} aria-pressed={micOn} onClick={session.toggleMicrophone}>{micOn ? <Mic size={17} /> : <MicOff size={17} />}</button><button aria-label="Stop director voice" onClick={session.stopVoice}><X size={17} /></button></div> : null;
-  return <aside className="assistant-panel director-panel" aria-label="Director">
+  return <aside className={`assistant-panel director-panel${draggingImages ? ' is-dragging-images' : ''}`} aria-label="Director"
+    onDragEnter={event => {
+      if (!event.dataTransfer.types.includes('Files')) return;
+      event.preventDefault(); dragDepth.current += 1;
+      if (!state.busy && !state.uploading && !speechLocked && state.references.length < 4) setDraggingImages(true);
+    }}
+    onDragOver={event => {
+      if (!event.dataTransfer.types.includes('Files')) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = state.busy || state.uploading || speechLocked || state.references.length >= 4 ? 'none' : 'copy';
+    }}
+    onDragLeave={() => { dragDepth.current = Math.max(0, dragDepth.current - 1); if (!dragDepth.current) setDraggingImages(false); }}
+    onDrop={event => {
+      if (!event.dataTransfer.types.includes('Files')) return;
+      event.preventDefault(); dragDepth.current = 0; setDraggingImages(false);
+      if (!state.busy && !state.uploading && !speechLocked && state.references.length < 4) {
+        const images = Array.from(event.dataTransfer.files).filter(file => ['image/png', 'image/jpeg', 'image/webp'].includes(file.type));
+        if (images.length) void session.attachReferences(images);
+      }
+    }}>
+    {draggingImages && <div className="director-drop-hint">Drop images to attach</div>}
     <div className="panel-heading"><div><span className="eyebrow"><Sparkles size={12} />Gemini</span><h2>Director</h2></div><div className="director-heading-actions"><button className="icon-button" aria-label="Clear director chat" title="Clear conversation and pending request" disabled={state.busy || (!state.references.length && !state.messages.length && !state.proposal && !execution && !state.error && !voiceOn)} onClick={() => { setText(''); session.clear(); input.current?.focus(); }}><Trash2 size={16} /></button><button className="icon-button" aria-label="Minimize director" onClick={onClose}><Minus size={18} /></button><button className="icon-button" aria-label="Close director" onClick={() => { session.stopVoice(); studio.patch({ preview: null, directorPicking: false }); onClose(); }}><X size={19} /></button></div></div>
     <div className="director-messages" ref={messages} role="log" aria-label="Director conversation" aria-live="polite">
       {!state.messages.length && <div className="director-welcome"><h3>What are we making?</h3><p>Describe a change and I’ll apply it directly.</p><div className="director-examples">{[{ label: 'Add a prop', prompt: 'Add a desk here' }, { label: 'Animate', prompt: 'Make the character wave' }, { label: 'Find a shot', prompt: 'Frame the character with the camera' }].map(({ label, prompt }) => <button key={prompt} onClick={() => { setText(prompt); input.current?.focus(); }}>{label}</button>)}</div></div>}

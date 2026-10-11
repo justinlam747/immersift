@@ -1,4 +1,5 @@
 .assistant-panel.director-panel { display: flex; flex-direction: column; overflow: hidden; padding: 60px 18px 12px; gap: 0; }
+.director-drop-hint { position: absolute; inset: 0; z-index: 10; display: grid; place-items: center; background: var(--panel); color: var(--accent); opacity: .94; pointer-events: none; font-size: 14px; }
 .director-references { flex: 0 0 auto; display: grid; gap: 8px; margin-bottom: 12px; min-width: 0; }
 .director-attach { display: inline-flex; align-items: center; gap: 6px; justify-self: start; min-height: 32px; font-size: 11px; color: var(--muted); cursor: pointer; }
 .director-attach > svg, .director-mic > svg { width: 16px; height: 16px; flex-shrink: 0; }
