@@ -260,7 +260,7 @@ try {
   }
   await mkdir(path.dirname(output), { recursive: true });
   await writeFile(output, JSON.stringify({ measuredAt: new Date().toISOString(), browser: browser.version(), mode: 'production', sampleMs, repetitions, viewport: [1440, 1000], deviceScaleFactor: 1,
-    limitations: ['Gaussian fixture contains 357 synthetic splats; it does not measure dense real-world environments.', 'Phone input is a local 30 Hz WebSocket sender with JPEG previews; it does not measure physical iPhone tracking, Wi-Fi, decoding or motion-to-photon latency.'], results }, null, 2));
+    limitations: ['Gaussian fixture contains 357 synthetic splats; it does not measure dense real-world environments.', 'Phone input is a local WebSocket sender targeting 30 Hz (actual sentPoseHz is recorded) with JPEG previews; it does not measure physical iPhone tracking, Wi-Fi, decoding or motion-to-photon latency.'], results }, null, 2));
   console.log(`Performance report: ${path.resolve(output)}`);
 } catch (error) {
   benchmarkFailed = true; console.error(error); process.exitCode = 1;

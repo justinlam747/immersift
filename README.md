@@ -104,7 +104,17 @@ Tests cover migration/full-turn paths, independent tracks, atomic proposals, fil
 
 `npm run test:performance` builds the production app and measures 1, 8, and 24 animated humanoids through idle, playback, scrubbing, and sustained orbit movement, with three repetitions. It also checks a synthetic 357-splat environment and local phone JPEG previews before alignment, while aligned, and after returning to editing. The benchmark starts isolated mock servers on available ports, preserves saved projects, removes its temporary data, and writes `test-results-performance/report.json`.
 
-Add `-- --quick` for one shorter run; `-- --ordinary-only` or `-- --special-only` restrict the scenarios. `PERF_OUTPUT` changes the report path; `PLAYWRIGHT_CHANNEL` selects an installed browser. Compare reports on the same hardware without other browser tests running. Reports distinguish browser animation callbacks from viewport frames that submit GPU draws, including a viewport's zero frame rate while idle. Phone and Gaussian scenes retain continuous rendering. These synthetic fixtures check scheduling and relay behavior; dense real environments, physical iPhone tracking, Wi-Fi, decoding, and motion-to-photon latency need separate measurements.
+Add `-- --quick` for one shorter run; `-- --ordinary-only` or `-- --special-only` restrict the scenarios. `PERF_OUTPUT` changes the report path; `PERF_DIST_DIR` selects an existing production build for baseline comparisons; `PLAYWRIGHT_CHANNEL` selects an installed browser. Compare reports on the same hardware without other browser tests running. Reports distinguish browser animation callbacks from viewport frames that submit GPU draws, including a viewport's zero frame rate while idle. Phone and Gaussian scenes retain continuous rendering. These synthetic fixtures check scheduling and relay behavior; dense real environments, physical iPhone tracking, Wi-Fi, decoding, and motion-to-photon latency need separate measurements.
+
+Local production comparison on 2026-10-10: headless Edge 155.0.4283.45, 1440×1000, device scale 1, three four-second samples per case after warmup, with the baseline and updated runs performed sequentially. The baseline uses the production build from `a0ee6d1`. Cold Home JavaScript transfer fell from 1,274,161 to 271,704 bytes (78.7% smaller), including response headers; editor and Gaussian chunks load on demand.
+
+| Animated humanoids | Idle busy before | Idle busy after | Playback busy before | Playback busy after |
+|---|---:|---:|---:|---:|
+| 1 | 20.9% | 3.6% | 96.7% | 23.0% |
+| 8 | 40.9% | 3.9% | 99.6% | 24.8% |
+| 24 | 88.1% | 3.7% | 99.7% | 35.5% |
+
+These medians measure browser main-thread task occupancy using CDP, including the benchmark probe. All nine ordinary idle samples had zero viewport draw calls; playback submitted about 60 viewport frames per second. The synthetic Gaussian retained that cadence, and phone previews received 5.98–5.99 JPEG frames per second across alignment modes. The phone sender targets 30 Hz; its measured input rate was 22.46–22.98 Hz on this run. Raw local reports are `test-results-performance/baseline-final.json` (36 samples) and `test-results-performance/after-final.json` (51 samples).
 
 The browser suite exercises prompt → spawn → animate → actual browser guide export → mocked Seedance → MP4 download, plus save/reopen, undo, key deletion, saved scale, and mobile layout. Paid Gemini/Seedance end-to-end acceptance is **pending**, as requested; no live success is claimed.
 
