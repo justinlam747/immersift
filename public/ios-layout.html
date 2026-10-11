@@ -105,8 +105,16 @@
         </aside>
       </section>
       <section id="page-3" class="screen review-screen" tabindex="-1" aria-label="Review take" hidden>
-        <header class="screen-header"><span class="wordmark">immersift</span><span class="connection"><svg class="icon"><use href="#i-check"/></svg> Take captured</span></header>
-        <div class="review-content"><div class="review-preview"><div id="review-shot"></div><button id="play" class="review-play" aria-label="Play take preview"><svg class="icon"><use href="#i-play"/></svg></button><div class="review-scrub"><input id="scrub" type="range" min="0" max="100" value="0" aria-label="Preview playhead"><span id="review-time">00:00.0</span></div></div><div class="review-copy"><h1>Review take</h1><p id="take-title">Take 01 · Scene camera</p><dl><div><dt>Duration</dt><dd id="summary-duration"></dd></div><div><dt>Lens / aperture</dt><dd id="summary-lens"></dd></div><div><dt>Exposure / motion</dt><dd id="summary-motion"></dd></div></dl><button id="keep" class="button primary"><svg class="icon"><use href="#i-check"/></svg> Keep take</button><button id="retake" class="text-button">Try another take <svg class="icon"><use href="#i-arrow"/></svg></button><p id="save-status" role="status"></p></div></div>
+        <div class="review-preview">
+          <div id="review-shot"></div>
+          <button id="play" class="review-play" aria-label="Play take preview"><svg class="icon"><use href="#i-play"/></svg></button>
+          <div class="review-scrub"><input id="scrub" type="range" min="0" max="100" value="0" aria-label="Preview playhead"><span id="review-time">00:00.0</span></div>
+        </div>
+        <aside class="review-copy" aria-label="Take details and actions">
+          <header class="review-heading"><span class="wordmark">immersift</span><span class="connection"><svg class="icon"><use href="#i-check"/></svg> Take captured</span></header>
+          <div class="review-details"><h1>Review take</h1><p id="take-title">Take 01 · Scene camera</p><dl><div><dt>Duration</dt><dd id="summary-duration"></dd></div><div><dt>Lens / aperture</dt><dd id="summary-lens"></dd></div><div><dt>Exposure / motion</dt><dd id="summary-motion"></dd></div></dl></div>
+          <div class="review-actions"><button id="keep" class="button primary"><svg class="icon"><use href="#i-check"/></svg> Keep take</button><button id="retake" class="text-button">Try another take <svg class="icon"><use href="#i-arrow"/></svg></button><p id="save-status" role="status"></p></div>
+        </aside>
       </section>
     </main>
   </div>

@@ -19,7 +19,8 @@ The interactive prototype has three pages:
    and scroll independently of the recording footer. Record and Pause stay pinned at the
    bottom; press Record again (now labeled Stop) to finish and open the review.
    Pause becomes Resume during a pause. Motion and role changes lock during a take.
-3. **Review take** — inspect the captured settings and active recording duration,
+3. **Review take** — a full-height take preview sits beside a white details sidebar.
+   Inspect the captured settings and active recording duration in borderless rows,
    play/scrub a simulated camera move, keep a JSON summary, or try another take.
    Paused time is excluded from the duration. Keeping a take downloads prototype
    metadata; it does not save a native camera animation to the desktop editor.
