@@ -1,0 +1,40 @@
+{
+  "asOf": "2026-10-12",
+  "sources": {
+    "yc": "https://www.ycombinator.com/blog/how-to-design-a-better-pitch-deck/",
+    "seed": "https://www.ycombinator.com/library/2u-how-to-build-your-seed-round-pitch-deck",
+    "apply": "https://www.ycombinator.com/apply",
+    "faq": "https://www.ycombinator.com/faq",
+    "runway": "https://runway.com/pricing",
+    "funding": "https://runway.com/news/runway-series-e-funding",
+    "luma": "https://lumalabs.ai/learning-hub/ray3-modify-user-guide",
+    "lumaPrice": "https://lumalabs.ai/learning-hub/payments-subscriptions",
+    "adobe": "https://www.adobe.com/products/firefly/plans.html",
+    "flow": "https://blogs.autodesk.com/media-and-entertainment/2026/09/28/autodesk-flow-studio-pricing-and-subscription-guide/",
+    "glif": "https://twosmallfish.vc/announcing-our-investment-in-glif-claude-code-for-ai-creatives",
+    "glifPrice": "https://glif.app/pricing",
+    "iab": "https://www.iab.com/news/u-s-digital-video-ad-spend-to-surpass-80b-in-2026/",
+    "bls": "https://www.bls.gov/ooh/media-and-communication/film-and-video-editors-and-camera-operators.htm",
+    "world": "https://www.worldlabs.ai/blog/funding-2026",
+    "creators": "https://www.goldmansachs.com/insights/articles/the-creator-economy-could-approach-half-a-trillion-dollars-by-2027",
+    "blender": "https://docs.blender.org/manual/en/latest/render/cameras.html",
+    "unreal": "https://dev.epicgames.com/documentation/en-us/unreal-engine/cinematic-cameras-in-unreal-engine"
+  },
+  "assumptions": {
+    "priceUSDPerMonth": 20,
+    "scenarioSubscribers": [
+      10000,
+      100000,
+      1000000
+    ],
+    "acquisitionPilotTarget": 20
+  },
+  "unverified": [
+    "consumer TAM",
+    "traction",
+    "likeness insertion",
+    "physical phone acceptance",
+    "founder name and portfolio",
+    "generation margins"
+  ]
+}
