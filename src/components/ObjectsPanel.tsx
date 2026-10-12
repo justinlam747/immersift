@@ -9,6 +9,7 @@ import ObjectGenerationPanel from './ObjectGenerationPanel';
 import CharacterGenerationPanel from './CharacterGenerationPanel';
 import ObjectModelPreview from './ObjectModelPreview';
 import ObjectFields from './ObjectFields';
+import { skinColors, skinSettings } from '../core/humanoidAppearance';
 import './objects.css';
 
 const sections = { scene: 'Scene objects', object: 'Generate object', character: 'Generate character', library: 'Saved objects', environment: 'Environment' };
@@ -27,6 +28,8 @@ export default function ObjectsPanel({ onClose }: { onClose: () => void }) {
   const object = objects.find(item => item.id === s.objectId), camera = getSceneCamera(s.project, s.objectId);
   const saved = library.find(item => item.id === savedId) ?? library[0];
   const blocked = s.exporting || s.phoneControl || !!s.preview;
+  const skin = object?.kind === 'humanoid' ? skinSettings(object.appearance) : null;
+  const colors = skin ? skinColors(skin) : null;
   const full = s.project.objects.length >= 32;
   const previewModel = section === 'scene' ? object : section === 'library' ? saved?.object : undefined;
   const environmentPreview = (s.preview ?? s.project).environment;
@@ -67,6 +70,10 @@ export default function ObjectsPanel({ onClose }: { onClose: () => void }) {
         {(object || camera) && <fieldset className="objects-edit" disabled={blocked}>
           <div className="objects-selection-meta"><span>{camera ? 'Camera' : object?.kind === 'humanoid' ? 'Character' : 'Object'}</span><span>{animated ? 'Animated' : 'Static'}</span></div>
           {object && <ObjectFields object={object} onChange={studio.object} />}
+          {skin && colors && <div className="humanoid-color-fields">
+            <label className="field-label">Body color<input type="color" aria-label="Humanoid body color" value={colors.body} onChange={event => studio.object({ appearance: { ...skin, bodyColor: event.target.value } })} /></label>
+            <label className="field-label">Accent color<input type="color" aria-label="Humanoid accent color" value={colors.accent} onChange={event => studio.object({ appearance: { ...skin, accentColor: event.target.value } })} /></label>
+          </div>}
           <div className="objects-edit-actions"><button className="button secondary" onClick={edit}><Move3D size={14} />Edit transforms</button><button className="icon-button danger-text" aria-label={camera ? 'Remove camera' : 'Remove object'} title="Remove from scene · Undo available" onClick={() => studio.removeObject(s.objectId)}><Trash2 size={16} /></button></div>
           {object && <button className="objects-save" disabled={saving} onClick={() => void save()}><Save size={13} />{saving ? 'Saving...' : 'Save to library'}</button>}
         </fieldset>}

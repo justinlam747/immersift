@@ -15,6 +15,21 @@ async function applyTexture(page: Page) {
   await page.evaluate(async id => { const path = '/src/core/store.ts'; const { studio } = await import(path); studio.object({ appearance: { preset: 'graphite', bodyColor: '#ffffff', accentColor: '#33bb77', textureAssetId: id } }); }, asset.id);
 }
 
+test('Objects panel edits humanoid colors while preserving its texture', async ({ page }) => {
+  await open(page);
+  await applyTexture(page);
+  const before = (await project(page)).objects[0].appearance;
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click();
+  await page.getByRole('button', { name: 'Objects', exact: true }).click();
+  const panel = page.getByRole('complementary', { name: 'Scene objects' });
+  await panel.getByLabel('Humanoid body color').fill('#cc5522');
+  await panel.getByLabel('Humanoid accent color').fill('#335544');
+  expect((await project(page)).objects[0].appearance).toEqual({ ...before, bodyColor: '#cc5522', accentColor: '#335544' });
+  await panel.getByLabel('New object type').selectOption('box');
+  await panel.getByRole('button', { name: 'Add box', exact: true }).click();
+  await expect(panel.getByLabel('Humanoid body color')).toHaveCount(0);
+});
+
 test('the compact inspector preserves saved character appearance through reload and reuse', async ({ page }) => {
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   await open(page);
