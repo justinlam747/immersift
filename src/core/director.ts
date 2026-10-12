@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { environmentRequestSchema, environmentSchema, type Environment } from './environment';
+import { MAX_ENVIRONMENT_REFERENCES, environmentRequestSchema, environmentSchema, type Environment } from './environment';
 import { Vector3 } from 'three';
 import { BONES, CAMERA_ID, HUMANOID_ID, HUMANOID_DIMENSIONS, clipAt, clipSourceTime, getSceneCamera, isSceneCamera, sceneCameras, motionTime, fromQuaternion, toQuaternion, unwrapRotation, makeCamera, relativePosition, sample, uid, validateProject, type AnimationAsset, type Project, type Vec3 } from './project';
 import { applyProposal, objectFromSpec, objectSpecSchema, sceneSignature } from './proposals';
@@ -41,7 +41,7 @@ export type DirectorResponse = z.infer<typeof directorResponseSchema>;
 export type DirectorResponseSource = 'live';
 export const directorReferenceSchema = z.object({ assetId: id, label: z.string().trim().min(1).max(120) }).strict();
 export type DirectorReference = z.infer<typeof directorReferenceSchema>;
-export const directorMessageSchema = z.object({ role: z.enum(['user', 'assistant']), text: z.string().max(4000), references: z.array(directorReferenceSchema).max(4).optional() }).strict();
+export const directorMessageSchema = z.object({ role: z.enum(['user', 'assistant']), text: z.string().max(4000), references: z.array(directorReferenceSchema).max(MAX_ENVIRONMENT_REFERENCES).optional() }).strict();
 export type DirectorMessage = z.infer<typeof directorMessageSchema>;
 export const directorContextSchema = z.object({
   objectId: id.nullable(), clipId: id.nullable(), time,
@@ -51,7 +51,7 @@ export const directorContextSchema = z.object({
 export type DirectorContext = z.infer<typeof directorContextSchema>;
 export const directorInputSchema = z.object({ sessionId: id, project: z.unknown(), context: directorContextSchema,
   executionId: id.optional(),
-  references: z.array(directorReferenceSchema).max(4).optional(), environmentQuality: z.enum(['standard', 'draft']).optional(),
+  references: z.array(directorReferenceSchema).max(MAX_ENVIRONMENT_REFERENCES).optional(), environmentQuality: z.enum(['standard', 'draft']).optional(),
   messages: z.array(directorMessageSchema).max(30), text: z.string().trim().min(1).max(4000),
   image: z.string().max(1_400_000).regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/).optional(),
 }).strict();

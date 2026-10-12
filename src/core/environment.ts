@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 export const MAX_ENVIRONMENT_SPLATS = 2_000_000;
+export const MAX_ENVIRONMENT_REFERENCES = 8;
 export const MAX_ENVIRONMENT_MESH_BYTES = 250_000_000;
 export const ENVIRONMENT_MESH_COST = { credits: 3500, usd: 2.80 };
 
@@ -9,7 +10,7 @@ const vector = z.tuple([z.number().finite().min(-10000).max(10000), z.number().f
 export const environmentRequestSchema = z.object({
   name: z.string().trim().min(1).max(120), prompt: z.string().trim().max(4000),
   sourceAssetId: id.optional(), quality: z.enum(['standard', 'draft']).default('standard'),
-  sourceAssetIds: z.array(id).min(1).max(4).refine(ids => new Set(ids).size === ids.length, 'Choose each reference image once.').optional(),
+  sourceAssetIds: z.array(id).min(1).max(MAX_ENVIRONMENT_REFERENCES).refine(ids => new Set(ids).size === ids.length, 'Choose each reference image once.').optional(),
   referenceMode: z.literal('follow').optional(),
 }).strict();
 export const environmentSchema = z.object({
@@ -29,7 +30,7 @@ export function environmentSourceIds(input: Pick<EnvironmentRequest, 'sourceAsse
 export function validateEnvironmentInput(input: EnvironmentRequest) {
   if (input.sourceAssetId && input.sourceAssetIds) throw new Error('Choose a single reference or a reference image list, not both.');
   const sources = environmentSourceIds(input);
-  if (input.sourceAssetIds && (!sources.length || sources.length > 4 || new Set(sources).size !== sources.length)) throw new Error('Choose one to four distinct reference images.');
+  if (input.sourceAssetIds && (!sources.length || sources.length > MAX_ENVIRONMENT_REFERENCES || new Set(sources).size !== sources.length)) throw new Error('Choose one to eight distinct reference images.');
   if (!sources.length && (!input.prompt.trim() || input.referenceMode === 'follow')) throw new Error('Choose a reference image or describe the environment.');
 }
 export interface EnvironmentJob extends EnvironmentRequest {

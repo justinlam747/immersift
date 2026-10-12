@@ -7,7 +7,8 @@ import { FileStore } from '../server/storage';
 import { liveProviders } from '../server/providers';
 import { worldProvider, Environments } from '../server/environments';
 import { makeProject } from '../src/core/project';
-import type { DirectorAction, DirectorInput } from '../src/core/director';
+import { directorInputSchema, type DirectorAction, type DirectorInput } from '../src/core/director';
+import { environmentRequestSchema, validateEnvironmentInput } from '../src/core/environment';
 import { referencePng, mockProviders } from './fixtures/providers';
 import { mockWorlds } from './fixtures/environment';
 import { Director } from '../server/director';
@@ -20,6 +21,32 @@ const input = (): DirectorInput => ({ sessionId: 'session', project: makeProject
 const environment: DirectorAction = { kind: 'generate_environment', name: 'Workshop', prompt: 'Invented bright room without furniture', quality: 'standard' };
 
 describe('Director reference routing', () => {
+  it('accepts eight references in requests, history and environment sources, and rejects nine', () => {
+    const references = Array.from({ length: 8 }, (_, i) => ({ assetId: `view-${i}`, label: `View ${i}` }));
+    const request = { ...input(), references, messages: [{ role: 'user', text: 'Follow the reference images', references }] };
+    expect(directorInputSchema.safeParse(request).success).toBe(true);
+    const ninth = [...references, { assetId: 'extra', label: 'Extra' }];
+    expect(directorInputSchema.safeParse({ ...request, references: ninth }).success).toBe(false);
+    expect(directorInputSchema.safeParse({ ...request, messages: [{ ...request.messages[0], references: ninth }] }).success).toBe(false);
+    const action = routeDirectorReferences({ ...request, text: 'Follow the reference images' } as DirectorInput, [environment])[0];
+    expect(action).toMatchObject({ sourceAssetIds: references.map(ref => ref.assetId) });
+    const { kind: _kind, ...sources } = action as Extract<DirectorAction, { kind: 'generate_environment' }>;
+    expect(environmentRequestSchema.safeParse(sources).success).toBe(true);
+    expect(() => validateEnvironmentInput(sources)).not.toThrow();
+    const excess = { ...sources, sourceAssetIds: ninth.map(ref => ref.assetId) };
+    expect(environmentRequestSchema.safeParse(excess).success).toBe(false);
+    expect(() => validateEnvironmentInput(excess)).toThrow('eight');
+  });
+  it('sends all eight selected images to World Labs in one request', async () => {
+    const fs = await store(), pixels = Array.from({ length: 8 }, (_, i) => Buffer.concat([referencePng, Buffer.from(`view-${i}`)]));
+    const assets = await Promise.all(pixels.map(bytes => fs.asset(bytes, 'image/png', 'reference')));
+    vi.stubEnv('WORLDLABS_API_KEY', 'test');
+    const fetch = vi.fn(async () => Response.json({ operation_id: 'operation' })); vi.stubGlobal('fetch', fetch);
+    await worldProvider(fs).submit({ name: 'Room', prompt: '', quality: 'standard', sourceAssetIds: assets.map(asset => asset.id), referenceMode: 'follow' });
+    expect(fetch).toHaveBeenCalledOnce();
+    const body = JSON.parse((fetch.mock.calls as unknown as [string, RequestInit][])[0][1].body as string);
+    expect(body.world_prompt).toEqual({ type: 'multi-image', multi_image_prompt: pixels.map(bytes => ({ content: { source: 'data_base64', data_base64: bytes.toString('base64'), extension: 'png' } })) });
+  });
   it('binds an omitted reference, discards invented text and unrequested scene edits', () => {
     expect(routeDirectorReferences({ ...input(), environmentQuality: 'draft' }, [environment, { kind: 'camera_pose', position: [0, 2, 4], rotation: [0, 0, 0] }])).toEqual([{ ...environment, prompt: '', sourceAssetId: 'reference', referenceMode: 'follow', quality: 'draft' }]);
   });

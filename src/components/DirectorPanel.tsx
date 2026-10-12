@@ -4,7 +4,7 @@ import { studio, useStudioFields } from '../core/store';
 import { directorSession, useDirector } from '../core/directorSession';
 import { api, type Capabilities } from '../core/api';
 import { hasTarget, sceneCameras } from '../core/project';
-import { environmentCost } from '../core/environment';
+import { MAX_ENVIRONMENT_REFERENCES, environmentCost } from '../core/environment';
 import DirectorReferences, { ReferenceThumbnails } from './DirectorReferences';
 import './director.css';
 
@@ -41,18 +41,18 @@ export default function DirectorPanel({ open, active, onOpen, onClose }: { open:
     onDragEnter={event => {
       if (!event.dataTransfer.types.includes('Files')) return;
       event.preventDefault(); dragDepth.current += 1;
-      if (!state.busy && !state.uploading && !speechLocked && state.references.length < 4) setDraggingImages(true);
+      if (!state.busy && !state.uploading && !speechLocked && state.references.length < MAX_ENVIRONMENT_REFERENCES) setDraggingImages(true);
     }}
     onDragOver={event => {
       if (!event.dataTransfer.types.includes('Files')) return;
       event.preventDefault();
-      event.dataTransfer.dropEffect = state.busy || state.uploading || speechLocked || state.references.length >= 4 ? 'none' : 'copy';
+      event.dataTransfer.dropEffect = state.busy || state.uploading || speechLocked || state.references.length >= MAX_ENVIRONMENT_REFERENCES ? 'none' : 'copy';
     }}
     onDragLeave={() => { dragDepth.current = Math.max(0, dragDepth.current - 1); if (!dragDepth.current) setDraggingImages(false); }}
     onDrop={event => {
       if (!event.dataTransfer.types.includes('Files')) return;
       event.preventDefault(); dragDepth.current = 0; setDraggingImages(false);
-      if (!state.busy && !state.uploading && !speechLocked && state.references.length < 4) {
+      if (!state.busy && !state.uploading && !speechLocked && state.references.length < MAX_ENVIRONMENT_REFERENCES) {
         const images = Array.from(event.dataTransfer.files).filter(file => ['image/png', 'image/jpeg', 'image/webp'].includes(file.type));
         if (images.length) void session.attachReferences(images);
       }

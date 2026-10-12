@@ -33,7 +33,7 @@ describe('filming environments', () => {
   it('bounds multi-image requests, preserves legacy single-image requests and estimates their cost', () => {
     expect(environmentRequestSchema.parse({ ...input, sourceAssetId: 'front' }).sourceAssetId).toBe('front');
     expect(environmentRequestSchema.parse({ ...input, sourceAssetIds: ['front', 'back', 'left', 'right'] }).sourceAssetIds).toHaveLength(4);
-    for (const sourceAssetIds of [[], ['front', 'front'], ['a', 'b', 'c', 'd', 'e']]) expect(() => environmentRequestSchema.parse({ ...input, sourceAssetIds })).toThrow();
+    for (const sourceAssetIds of [[], ['front', 'front'], Array.from({ length: 9 }, (_, i) => `view-${i}`)]) expect(() => environmentRequestSchema.parse({ ...input, sourceAssetIds })).toThrow();
     expect(() => validateEnvironmentInput({ ...input, sourceAssetId: 'front', sourceAssetIds: ['back'] })).toThrow('not both');
     expect(environmentCost('standard', 2)).toMatchObject({ credits: 1600, usd: 1.28 });
     expect(environmentCost('draft', 4)).toMatchObject({ credits: 250, usd: .2 });

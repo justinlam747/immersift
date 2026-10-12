@@ -18,11 +18,12 @@ afterEach(() => vi.unstubAllGlobals());
 const file = (name = 'room.png') => new File(['image'], name, { type: 'image/png' });
 function session() { const s = new DirectorSession(mocks.current.project.id); s.setActive(true); return s; }
 
-it('retains labeled references across turns, records submitted inputs, and clears them with chat', async () => {
+it('retains submitted reference labels in history and clears attachments after sending', async () => {
   const s = session(); await s.attachReferences([file()]); s.labelReference('room-png', 'Workshop');
   await s.send('Follow the reference image');
   expect(mocks.turn.mock.calls[0][0].references).toEqual([{ assetId: 'room-png', label: 'Workshop' }]);
-  s.labelReference('room-png', 'Updated'); await s.send('Make the walls red');
+  expect(s.get().references).toEqual([]);
+  await s.attachReferences([file()]); s.labelReference('room-png', 'Updated'); await s.send('Make the walls red');
   expect(s.get().messages[0].references?.[0].label).toBe('Workshop');
   expect(mocks.turn.mock.calls[1][0].references[0].label).toBe('Updated');
   s.clear(); expect(s.get().references).toEqual([]); expect(s.get().messages).toEqual([]); s.setActive(false);
@@ -39,8 +40,19 @@ it('deduplicates content-addressed uploads while preserving the original label',
 it('rejects unsupported files and over-limit selections without uploading', async () => {
   const s = session(); await s.attachReferences([new File(['x'], 'movie.mp4', { type: 'video/mp4' })]);
   expect(s.get().error).toContain('PNG'); expect(mocks.upload).not.toHaveBeenCalled();
-  await s.attachReferences(Array.from({ length: 5 }, (_, index) => file(`room${index}.png`)));
-  expect(s.get().error).toContain('four'); expect(mocks.upload).not.toHaveBeenCalled(); s.setActive(false);
+  await s.attachReferences(Array.from({ length: 9 }, (_, index) => file(`room${index}.png`)));
+  expect(s.get().error).toContain('eight'); expect(mocks.upload).not.toHaveBeenCalled(); s.setActive(false);
+});
+it('attaches eight references across batches, preserves them in history and rejects a ninth', async () => {
+  const s = session(), files = Array.from({ length: 8 }, (_, index) => file(`room${index}.png`));
+  await s.attachReferences(files.slice(0, 4)); await s.attachReferences(files.slice(4));
+  expect(s.get().references).toHaveLength(8); expect(mocks.upload).toHaveBeenCalledTimes(8);
+  await s.attachReferences([file('extra.png')]);
+  expect(s.get().error).toContain('eight'); expect(mocks.upload).toHaveBeenCalledTimes(8);
+  await s.send('Follow the reference images'); await s.send('Make the walls red');
+  expect(mocks.turn.mock.calls[0][0].references).toHaveLength(8);
+  expect(mocks.turn.mock.calls[1][0].messages.find((message: { role: string }) => message.role === 'user').references).toHaveLength(8);
+  s.setActive(false);
 });
 it('does not attach an upload that finishes after clearing or leaving a project', async () => {
   let resolve!: (value: unknown) => void; mocks.upload.mockImplementation(() => new Promise(r => { resolve = r; }));

@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { z } from 'zod';
 import { api } from './api';
+import { MAX_ENVIRONMENT_REFERENCES } from './environment';
 import { studio } from './store';
 import { hasTarget, uid } from './project';
 import { directorSceneContext, explicitDirectorDecision, type DirectorReference, type DirectorContext, type DirectorExecution, type DirectorMessage, type DirectorProposal, type DirectorTurn } from './director';
@@ -85,7 +86,7 @@ export class DirectorSession {
     this.update({ uploading: true, error: '' });
     try {
       this.current();
-      if (this.state.references.length + files.length > 4) throw new Error('Attach up to four reference images.');
+      if (this.state.references.length + files.length > MAX_ENVIRONMENT_REFERENCES) throw new Error('Attach up to eight reference images.');
       if (files.some(file => !['image/png', 'image/jpeg', 'image/webp'].includes(file.type))) throw new Error('Choose PNG, JPEG or WebP images.');
       if (Object.values(this.state.referenceBytes).reduce((sum, size) => sum + size, 0) + files.reduce((sum, file) => sum + file.size, 0) > 30_000_000) throw new Error('Reference images must total under 30 MB.');
       const assets = await Promise.all(files.map(file => api.upload(file, 'reference')));
