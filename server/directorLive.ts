@@ -153,6 +153,9 @@ export function attachDirectorLive(server: Server, options: { key?: string; conn
             if (content.interrupted) { assistantText = ''; assistantTurn = undefined; discardReply(); send({ type: 'interrupted' }); }
             if (content.turnComplete) {
               if (assistantTurn !== undefined) { reply({ type: 'turn-complete', turn: assistantTurn, text: assistantText }); if (replyAllowed) lastReplyTurn = Math.max(lastReplyTurn, assistantTurn); }
+              else if (turn > lastReplyTurn && userText.trim() && !pending.size && !data.toolCall?.functionCalls?.length) {
+                send({ type: 'turn-complete', turn, text: 'I couldn’t produce a response. Please try again.' }); lastReplyTurn = turn;
+              }
               assistantText = ''; assistantTurn = undefined;
             }
           }

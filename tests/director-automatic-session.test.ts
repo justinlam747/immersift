@@ -61,5 +61,84 @@ it('recovers polling failures in chat without requiring approval again', async (
   mocks.execution.mockRejectedValueOnce(new Error('Status unavailable')).mockResolvedValue(ready(plan));
   const s = session(); await s.send('Frame the scene'); await vi.advanceTimersByTimeAsync(1200);
   expect(s.get().messages.some(message => message.text === 'Status unavailable')).toBe(true);
+  expect(s.get().messages.find(message => message.text === 'Status unavailable')?.elapsedMs).toBe(1200);
   await vi.advanceTimersByTimeAsync(4200); expect(mocks.apply).toHaveBeenCalledOnce(); s.setActive(false);
+});
+
+it('shows live planning, then freezes the response duration without sending progress metadata to the provider', async () => {
+  let release!: (value: { message: string }) => void;
+  mocks.turn.mockImplementation(() => new Promise(resolve => { release = resolve; }));
+  const s = session(), request = s.send('What should we film?');
+  await vi.advanceTimersByTimeAsync(2500);
+  expect(s.get().messages.at(-1)).toMatchObject({ pending: true, stage: 'Planning' });
+  expect(mocks.turn.mock.calls[0][0].messages).toEqual([{ role: 'user', text: 'What should we film?' }]);
+  release({ message: 'A close-up of the character.' }); await request;
+  expect(s.get().messages.at(-1)).toMatchObject({ text: 'A close-up of the character.', stage: 'Responded', elapsedMs: 2500 });
+  expect(s.get().messages.some(message => message.pending)).toBe(false);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(s.get().messages.at(-1)?.elapsedMs).toBe(2500); s.setActive(false);
+});
+
+it('responds to empty results, repeated failures and interrupted queries', async () => {
+  const s = session();
+  mocks.turn.mockResolvedValueOnce({ message: '   ' }).mockRejectedValue(new Error('Provider unavailable'));
+  await s.send('First query');
+  expect(s.get().messages.at(-1)?.text).toContain('Please try again');
+  await s.send('Second query'); await s.send('Third query');
+  expect(s.get().messages.filter(message => message.text === 'Provider unavailable')).toHaveLength(2);
+  let release!: (value: { message: string }) => void;
+  mocks.turn.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+  const request = s.send('Fourth query');
+  await vi.advanceTimersByTimeAsync(1000); s.setActive(false);
+  release({ message: 'Too late' }); await request;
+  expect(s.get().messages.at(-1)).toMatchObject({ stage: 'Stopped' });
+  expect(s.get().messages.at(-1)?.text).toContain('Request stopped');
+});
+
+it('responds when asked for an unchanged execution status and tracks generation through completion', async () => {
+  const plan = proposal([{ kind: 'generate_object', objectId: 'chair', name: 'Chair', prompt: 'A chair', dimensions: [1, 1, 1], position: [0, 0, 0], rotation: [0, 0, 0] }]);
+  const running: DirectorExecution = { ...ready(plan), status: 'running', preparation: { actionIndex: 0, stage: 'object-concept' } };
+  mocks.turn.mockResolvedValue({ message: plan.summary, proposal: plan });
+  mocks.decision.mockResolvedValue(running); mocks.execution.mockResolvedValue(running);
+  const s = session(); await s.send('Generate a chair');
+  const startedAt = s.get().messages.at(-1)?.startedAt;
+  expect(s.get().messages.at(-1)).toMatchObject({ working: true, stage: 'Generating the object image' });
+  await vi.advanceTimersByTimeAsync(1200); await s.send('status');
+  expect(s.get().messages.at(-1)?.text).toContain('Still preparing');
+  mocks.execution.mockResolvedValue({ ...running, preparation: { actionIndex: 0, stage: 'object-mesh' } });
+  await vi.advanceTimersByTimeAsync(1200);
+  expect(s.get().messages.find(message => message.stage === 'Generating the object image')).toMatchObject({ working: false, elapsedMs: 2400 });
+  expect(s.get().messages.at(-1)).toMatchObject({ working: true, stage: 'Building the 3D object', startedAt });
+  mocks.execution.mockResolvedValue(ready(plan)); await vi.advanceTimersByTimeAsync(1200);
+  expect(s.get().messages.at(-1)).toMatchObject({ stage: 'Complete', elapsedMs: 3600 });
+  expect(s.get().messages.some(message => message.working)).toBe(false); s.setActive(false);
+});
+
+it('locks status queries and restores live progress on retry', async () => {
+  const plan = proposal([{ kind: 'camera_pose', position: [0, 2, 5], rotation: [0, 0, 0] }]);
+  const running: DirectorExecution = { ...ready(plan), status: 'running' };
+  mocks.turn.mockResolvedValue({ message: plan.summary, proposal: plan }); mocks.decision.mockResolvedValue(running);
+  const s = session(); await s.send('Frame the scene');
+  let release!: (value: DirectorExecution) => void;
+  mocks.execution.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+  const status = s.send('status'); expect(s.get().busy).toBe(true);
+  await s.send('A competing query'); expect(mocks.turn).toHaveBeenCalledOnce();
+  release({ ...running, status: 'failed', error: 'Generation failed' }); await status;
+  expect(s.get().messages.at(-1)?.text).toContain('failed');
+  await s.send('retry');
+  expect(s.get().messages.some(message => message.working)).toBe(true);
+  expect(s.get().messages.find(message => message.working)?.startedAt).toBe(Date.now());
+  s.setActive(false);
+});
+
+it('includes voice thinking and planning in the completed execution duration', async () => {
+  const plan = proposal([{ kind: 'camera_pose', position: [0, 2, 5], rotation: [0, 0, 0] }]);
+  mocks.turn.mockResolvedValue({ message: plan.summary, proposal: plan }); mocks.decision.mockResolvedValue(ready(plan));
+  const s = session(), voice = { send: vi.fn(() => true), setInputLocked: vi.fn(), stop: vi.fn() };
+  (s as any).voice = voice;
+  await (s as any).voiceEvent({ type: 'input-start', turn: 1 });
+  await vi.advanceTimersByTimeAsync(2100);
+  await (s as any).voiceEvent({ type: 'tool', id: 'tool', name: 'director_request', turn: 1, utterance: 'Frame the scene', args: { request: 'Frame the scene' } });
+  expect(s.get().messages.find(message => message.stage === 'Complete')?.elapsedMs).toBe(2100);
+  s.setActive(false);
 });

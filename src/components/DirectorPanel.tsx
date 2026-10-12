@@ -5,7 +5,8 @@ import { directorSession, useDirector } from '../core/directorSession';
 import { api, type Capabilities } from '../core/api';
 import { hasTarget, sceneCameras } from '../core/project';
 import { MAX_ENVIRONMENT_REFERENCES, environmentCost } from '../core/environment';
-import DirectorReferences, { ReferenceThumbnails } from './DirectorReferences';
+import DirectorReferences from './DirectorReferences';
+import DirectorMessage from './DirectorMessage';
 import './director.css';
 
 export default function DirectorPanel({ open, active, onOpen, onClose }: { open: boolean; active: boolean; onOpen: () => void; onClose: () => void }) {
@@ -61,7 +62,7 @@ export default function DirectorPanel({ open, active, onOpen, onClose }: { open:
     <div className="panel-heading"><div><span className="eyebrow"><Sparkles size={12} />Gemini</span><h2>Director</h2></div><div className="director-heading-actions"><button className="icon-button" aria-label="Clear director chat" title="Clear conversation and pending request" disabled={state.busy || (!state.references.length && !state.messages.length && !state.proposal && !execution && !state.error && !voiceOn)} onClick={() => { setText(''); session.clear(); input.current?.focus(); }}><Trash2 size={16} /></button><button className="icon-button" aria-label="Minimize director" onClick={onClose}><Minus size={18} /></button><button className="icon-button" aria-label="Close director" onClick={() => { session.stopVoice(); studio.patch({ preview: null, directorPicking: false }); onClose(); }}><X size={19} /></button></div></div>
     <div className="director-messages" ref={messages} role="log" aria-label="Director conversation" aria-live="polite">
       {!state.messages.length && <div className="director-welcome"><h3>What are we making?</h3><p>Describe a change and I’ll apply it directly.</p><div className="director-examples">{[{ label: 'Add a prop', prompt: 'Add a desk here' }, { label: 'Animate', prompt: 'Make the character wave' }, { label: 'Find a shot', prompt: 'Frame the character with the camera' }].map(({ label, prompt }) => <button key={prompt} onClick={() => { setText(prompt); input.current?.focus(); }}>{label}</button>)}</div></div>}
-      {state.messages.map(message => <div key={message.id} className={`director-message ${message.role}`}><span>{message.role === 'assistant' ? 'Director' : 'You'}</span><p>{message.text}</p>{!!message.references?.length && <ReferenceThumbnails references={message.references} />}</div>)}
+      {state.messages.map(message => <DirectorMessage key={message.id} message={message} />)}
       {state.voice === 'speaking' && <div className="director-thinking" role="status"><Play size={15} /> Director is speaking...</div>}
     </div>
     {capabilities && !capabilities.director && <p className="director-config" role="status">{'Director needs a Gemini connection. Set GEMINI_API_KEY on the local server, then restart it.'}</p>}

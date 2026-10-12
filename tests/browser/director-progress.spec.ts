@@ -8,10 +8,35 @@ test('Director reports planning and the response inside chat', async ({ page }) 
   await page.getByRole('textbox', { name: 'Message director' }).fill('Make a scene');
   await page.getByRole('button', { name: 'Send to director' }).click();
   await expect(page.getByRole('log')).toContainText('Planning your scene');
+  const thinking = page.locator('.director-message.is-working');
+  await expect(thinking).toContainText('Thinking');
+  await expect(thinking.locator('.director-shine')).toHaveCSS('animation-name', 'director-shine');
+  const clock = thinking.getByLabel('Response elapsed time');
+  await expect.poll(async () => Number((await clock.textContent())?.replace('s', ''))).toBeGreaterThan(0);
   await expect(page.getByRole('region', { name: 'Director progress' })).toHaveCount(0);
   release(); await expect(page.getByRole('log')).toContainText('Ready for another request.');
   await expect(page.getByRole('log')).not.toContainText('Planning your scene');
+  const reply = page.locator('.director-message.assistant').filter({ hasText: 'Ready for another request.' });
+  await expect(reply).toContainText('Responded');
+  const elapsed = await reply.getByLabel('Response elapsed time').textContent();
+  await page.waitForTimeout(250);
+  await expect(reply.getByLabel('Response elapsed time')).toHaveText(elapsed!);
+  await expect(page.locator('.director-shine')).toHaveCount(0);
   await expect(page.getByRole('log')).toHaveCSS('scrollbar-width', 'none');
+});
+
+test('Director keeps progress readable when motion is reduced', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/director/turns', async route => { await gate; await route.fulfill({ json: { message: 'Ready.' } }); });
+  await page.goto('/#editor'); await page.getByRole('button', { name: 'Director', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Message director' }).fill('Make a scene');
+  await page.getByRole('button', { name: 'Send to director' }).click();
+  await expect(page.locator('.director-shine')).toContainText('Planning');
+  await expect(page.locator('.director-shine')).toHaveCSS('animation-name', 'none');
+  await expect(page.locator('.director-shine')).not.toHaveCSS('color', 'rgba(0, 0, 0, 0)');
+  release(); await expect(page.getByRole('log')).toContainText('Ready.');
 });
 
 test('Director follows real preparation stages and reports lost progress updates', async ({ page }) => {

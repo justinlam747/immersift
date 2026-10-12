@@ -86,3 +86,37 @@ it('freezes typed voice references before the WebSocket input-start round trip',
   expect(mocks.turn.mock.calls[0][0].references).toEqual([{ assetId: 'room-png', label: 'room.png' }]);
   expect(mocks.turn.mock.calls[0][0].project).toBe(snapshot); s.setActive(false);
 });
+
+it('times typed voice queries and responds to empty or stopped turns', async () => {
+  vi.useFakeTimers();
+  try {
+    const s = session(), voice = { send: vi.fn(() => true), setInputLocked: vi.fn(), stop: vi.fn() };
+    (s as any).voice = voice; (s as any).update({ voice: 'listening' });
+    await s.send('What should we film?');
+    expect(s.get().messages.at(-1)).toMatchObject({ pending: true, stage: 'Thinking' });
+    const requestId = voice.send.mock.calls.map(call => (call as any)[0]).find(message => message.type === 'text').requestId;
+    await vi.advanceTimersByTimeAsync(500);
+    await (s as any).voiceEvent({ type: 'input-start', turn: 1, requestId });
+    await vi.advanceTimersByTimeAsync(1000);
+    await (s as any).voiceEvent({ type: 'transcript', role: 'assistant', text: 'Film a close-up.', turn: 1 });
+    await (s as any).voiceEvent({ type: 'turn-complete', text: 'Film a close-up.', turn: 1 });
+    expect(s.get().messages.at(-1)).toMatchObject({ text: 'Film a close-up.', stage: 'Responded', elapsedMs: 1500 });
+    expect(s.get().messages.some(message => message.pending)).toBe(false);
+    await (s as any).voiceEvent({ type: 'input-start', turn: 2 });
+    await (s as any).voiceEvent({ type: 'transcript', role: 'user', text: 'Suggest another shot', turn: 2 });
+    expect(s.get().messages.slice(-2).map(message => message.role)).toEqual(['user', 'assistant']);
+    await (s as any).voiceEvent({ type: 'turn-complete', text: '', turn: 2 });
+    expect(s.get().messages.at(-1)?.text).toContain('Please try again');
+    await (s as any).voiceEvent({ type: 'input-start', turn: 3 });
+    await (s as any).voiceEvent({ type: 'reconnecting' });
+    expect(s.get().messages.at(-1)).toMatchObject({ pending: false, stage: 'Reconnecting' });
+    await (s as any).voiceEvent({ type: 'input-start', turn: 4 });
+    await (s as any).voiceEvent({ type: 'input-start', turn: 5 });
+    expect(s.get().messages.filter(message => message.pending)).toHaveLength(1);
+    await (s as any).voiceEvent({ type: 'interrupted' });
+    expect(s.get().messages.at(-1)).toMatchObject({ pending: false, stage: 'Interrupted' });
+    await (s as any).voiceEvent({ type: 'input-start', turn: 6 });
+    s.stopVoice(); expect(s.get().messages.at(-1)).toMatchObject({ pending: false, stage: 'Stopped' });
+    s.setActive(false);
+  } finally { vi.useRealTimers(); }
+});

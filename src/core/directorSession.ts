@@ -8,7 +8,7 @@ import { directorSceneContext, explicitDirectorDecision, type DirectorReference,
 import { captureDirectorFrame, captureDirectorView, renderDirectorSnapshot, prepareDirectorFrame, type DirectorFrame, type DirectorCaptureView } from '../scene/directorCapture';
 import { DirectorVoice, type VoiceEvent, type VoiceStatus } from './directorVoice';
 
-interface ChatMessage extends DirectorMessage { id: string; pending?: boolean }
+export interface ChatMessage extends DirectorMessage { id: string; pending?: boolean; working?: boolean; stage?: string; startedAt?: number; elapsedMs?: number; queryId?: string }
 interface RequestScene { project: ReturnType<typeof studio.get>['project']; context: DirectorContext; frame?: DirectorFrame; camera?: DirectorCaptureView }
 interface ReferenceSelection { references: DirectorReference[]; environmentQuality: 'standard' | 'draft' }
 interface DirectorState extends ReferenceSelection { uploading: boolean; referenceBytes: Record<string, number>; messages: ChatMessage[]; proposal: DirectorProposal | null; execution: DirectorExecution | null; busy: boolean; error: string; voice: VoiceStatus; microphoneMuted: boolean; targetObjectId: string | null }
@@ -17,12 +17,17 @@ export class DirectorSession {
   readonly id: string;
   private state: DirectorState = { references: [], environmentQuality: 'standard', uploading: false, referenceBytes: {}, messages: [], proposal: null, execution: null, busy: false, error: '', voice: 'off', microphoneMuted: false, targetObjectId: null };
   private lastRequest?: string;
+  private requestStartedAt?: number;
+  private requestMessageId?: string;
+  private executionStarts = new Map<string, number>();
   private requestProject?: ReturnType<typeof studio.get>['project'];
   private referenceEpoch = 0;
   private voiceScenes = new Map<number, RequestScene>();
   private typedVoiceScenes = new Map<string, RequestScene>();
   private voiceReferences = new Map<number, ReferenceSelection>();
   private typedVoiceReferences = new Map<string, ReferenceSelection>();
+  private voiceStarts = new Map<number, number>();
+  private typedVoiceStarts = new Map<string, number>();
   private listeners = new Set<() => void>();
   private voice?: DirectorVoice;
   private voiceEpoch = 0;
@@ -51,22 +56,32 @@ export class DirectorSession {
   }
   get = () => this.state;
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
-  private update(patch: Partial<DirectorState>) {
+  private update(patch: Partial<DirectorState>, queryId: string | null = this.requestMessageId ?? null) {
     if (Object.entries(patch).every(([key, value]) => this.state[key as keyof DirectorState] === value)) return;
     const messages: ChatMessage[] = [];
-    if (patch.error && patch.error !== this.state.error) messages.push({ id: uid(), role: 'assistant', text: patch.error });
+    if (patch.error && patch.error !== this.state.error) messages.push(this.response(patch.error, 'Error', (queryId ? this.requestStartedAt : undefined) ?? [...this.state.messages].reverse().find(message => message.pending || message.working)?.startedAt ?? (this.state.execution ? this.executionStarts.get(this.state.execution.id) : undefined), queryId));
     const execution = patch.execution;
-    if (execution?.status === 'running' && (execution.id !== this.state.execution?.id || execution.preparation?.stage !== this.state.execution?.preparation?.stage || execution.preparation?.actionIndex !== this.state.execution?.preparation?.actionIndex)) {
+    const previous = this.state.execution;
+    const executionChanged = 'execution' in patch && (execution?.id !== previous?.id || execution?.status !== previous?.status || execution?.preparation?.stage !== previous?.preparation?.stage || execution?.preparation?.actionIndex !== previous?.preparation?.actionIndex);
+    let history = patch.messages ?? this.state.messages;
+    if ('execution' in patch) {
+      if (executionChanged) history = history.map(message => message.working ? { ...message, working: false, elapsedMs: Date.now() - (message.startedAt ?? Date.now()) } : message);
+      if (execution && !this.executionStarts.has(execution.id)) {
+        this.executionStarts.clear(); this.executionStarts.set(execution.id, this.requestStartedAt ?? Date.now());
+      }
+    }
+    if (execution?.status === 'running' && executionChanged) {
       const labels = { environment: 'Generating the filming environment', 'object-concept': 'Generating the object image', 'object-mesh': 'Building the 3D object', character: 'Generating the character', optimize: 'Optimizing the character mesh', rig: 'Rigging the character', motion: 'Generating the performance' };
       const label = execution.preparation ? labels[execution.preparation.stage] : 'Preparing your changes';
-      messages.push({ id: uid(), role: 'assistant', text: `${label}. You can keep editing while I work.` });
+      messages.push({ ...this.response(`${label}. You can keep editing while I work.`, label, this.executionStarts.get(execution.id), null), working: true });
     }
-    this.state = { ...this.state, ...patch, ...(messages.length ? { messages: [...this.state.messages, ...messages].slice(-100) } : {}) };
+    this.state = { ...this.state, ...patch, messages: messages.length || history.length > 100 ? [...history, ...messages].slice(-100) : history };
     this.voice?.setInputLocked(this.state.busy || this.state.uploading || this.state.voice === 'speaking');
     this.listeners.forEach(listener => listener());
   }
-  private message(role: DirectorMessage['role'], text: string, references?: DirectorReference[]) { this.update({ messages: [...this.state.messages, { id: uid(), role, text, ...(references?.length ? { references } : {}) }].slice(-100) }); }
-  private reply(text: string) { this.message('assistant', text); }
+  private response(text: string, stage = 'Responded', startedAt = this.requestStartedAt, queryId: string | null = this.requestMessageId ?? null): ChatMessage { return { id: uid(), role: 'assistant', text, stage, ...(queryId ? { queryId } : {}), ...(startedAt !== undefined ? { startedAt, elapsedMs: Math.max(0, Date.now() - startedAt) } : {}) }; }
+  private message(role: DirectorMessage['role'], text: string, references?: DirectorReference[]) { this.update({ messages: [...this.state.messages, { ...(role === 'assistant' ? this.response(text) : { id: uid(), role, text }), ...(references?.length ? { references } : {}) }].slice(-100) }); }
+  private reply(text: string, stage = 'Responded', startedAt = this.requestStartedAt) { this.update({ messages: [...this.state.messages, this.response(text, stage, startedAt)].slice(-100) }); }
   setTarget = (targetObjectId: string | null) => { this.update({ targetObjectId }); this.voiceUpdate(); };
   private referenceSelection(): ReferenceSelection { return { references: this.state.references.map(ref => ({ ...ref, label: ref.label.trim() || 'Reference' })), environmentQuality: this.state.environmentQuality }; }
   private history() { return this.state.messages.filter(message => !message.pending).slice(-30).map(({ role, text, references }) => ({ role, text: text.slice(0, 4000), ...(references?.length ? { references } : {}) })); }
@@ -111,7 +126,7 @@ export class DirectorSession {
     }
     this.stopVoice(); this.abort?.abort(); this.abort = undefined; clearTimeout(this.poll); this.poll = undefined;
     this.requestRevision++; this.voiceInputRevision++; this.autoApply = false; this.pendingTool = undefined;
-    this.lastRequest = undefined; this.requestProject = undefined; this.referenceEpoch++; this.voiceReferences.clear(); this.typedVoiceReferences.clear(); this.voiceScenes.clear(); this.typedVoiceScenes.clear();
+    this.lastRequest = undefined; this.requestStartedAt = undefined; this.requestMessageId = undefined; this.executionStarts.clear(); this.requestProject = undefined; this.referenceEpoch++; this.voiceReferences.clear(); this.typedVoiceReferences.clear(); this.voiceScenes.clear(); this.typedVoiceScenes.clear();
     this.cancelledTools.clear(); this.voiceApprovals.clear();
     try { localStorage.removeItem(RECOVERY); } catch { /* Recovery storage is optional. */ }
     studio.patch({ preview: null, directorPreviewPlacement: null, directorPicking: false });
@@ -164,38 +179,55 @@ export class DirectorSession {
     if (this.state.voice !== 'off') {
       this.voiceInputRevision++;
       const requestId = uid(); this.typedVoiceReferences.set(requestId, this.referenceSelection()); this.typedVoiceScenes.set(requestId, this.sceneSnapshot());
-      if (this.typedVoiceReferences.size > 32) { const oldest = this.typedVoiceReferences.keys().next().value!; this.typedVoiceReferences.delete(oldest); this.typedVoiceScenes.delete(oldest); }
-      if (!this.voice?.send({ type: 'text', text: clean, requestId })) { this.typedVoiceReferences.delete(requestId); this.typedVoiceScenes.delete(requestId); this.update({ error: 'Voice is connecting. Wait a moment, or stop voice to type.' }); }
-      else { this.message('user', clean, this.referenceSelection().references); this.update({ references: [], referenceBytes: {} }); this.voiceUpdate(); }
+      this.typedVoiceStarts.set(requestId, Date.now());
+      if (this.typedVoiceReferences.size > 32) { const oldest = this.typedVoiceReferences.keys().next().value!; this.typedVoiceReferences.delete(oldest); this.typedVoiceScenes.delete(oldest); this.typedVoiceStarts.delete(oldest); }
+      if (!this.voice?.send({ type: 'text', text: clean, requestId })) { this.typedVoiceReferences.delete(requestId); this.typedVoiceScenes.delete(requestId); this.typedVoiceStarts.delete(requestId); this.update({ error: 'Voice is connecting. Wait a moment, or stop voice to type.' }); }
+      else { this.message('user', clean, this.referenceSelection().references); this.update({ references: [], referenceBytes: {}, messages: [...this.state.messages, { id: `voice-wait-${requestId}`, role: 'assistant', text: 'Thinking…', stage: 'Thinking', startedAt: this.typedVoiceStarts.get(requestId), pending: true }] }); this.voiceUpdate(); }
       return;
     }
     const selection = this.referenceSelection();
     this.message('user', clean, selection.references);
-    this.update({ references: [], referenceBytes: {} });
-    const decision = explicitDirectorDecision(clean);
-    if (decision && this.state.proposal) { await this.decide(decision); return; }
-    if (/^(retry|try again|check progress|status)$/i.test(clean) && this.state.execution) {
-      if (this.state.execution.status === 'failed') await this.decide('approve');
-      else await this.checkProgress();
-      return;
+    this.update({ references: [], referenceBytes: {}, error: '' });
+    this.requestStartedAt = Date.now();
+    const userId = this.state.messages.at(-1)!.id;
+    this.requestMessageId = userId;
+    try {
+      const decision = explicitDirectorDecision(clean);
+      if (decision && this.state.proposal) { await this.decide(decision); return; }
+      if (/^(retry|try again|check progress|status)$/i.test(clean) && this.state.execution) {
+        if (this.state.execution.status === 'failed') await this.decide('approve');
+        else {
+          const pendingId = uid();
+          this.update({ busy: true, messages: [...this.state.messages, { id: pendingId, role: 'assistant', text: 'Checking your progress…', stage: 'Checking progress', pending: true, startedAt: this.requestStartedAt }] });
+          try { await this.checkProgress(); }
+          finally { this.update({ busy: false, messages: this.state.messages.filter(message => message.id !== pendingId) }); this.watch(); }
+          const execution = this.state.execution;
+          if (execution && !this.state.messages.some(message => message.queryId === userId && !message.pending)) this.reply(this.state.error || (execution.status === 'running' ? 'Still preparing your changes. The current stage is shown above.' : `Your request is ${execution.status}.`), this.state.error ? 'Error' : execution.status === 'running' ? 'Checking progress' : 'Responded');
+        }
+        return;
+      }
+      await this.plan(clean, () => true, selection);
+    } catch (error) { this.update({ error: (error as Error).message || 'Director could not complete this request. Please try again.' }); }
+    finally {
+      if (this.state.messages.some(message => message.id === userId) && !this.state.messages.some(message => message.queryId === userId && !message.pending)) this.reply('Request stopped before I could finish. Please try again.', 'Stopped');
+      this.requestStartedAt = undefined; this.requestMessageId = undefined;
     }
-    await this.plan(clean, () => true, selection);
   }
-  private async plan(text: string, stillAuthorized: () => boolean = () => true, selection = this.referenceSelection(), snapshot = this.sceneSnapshot()): Promise<DirectorTurn> {
-    const result = await this.requestPlan(text, selection, snapshot);
+  private async plan(text: string, stillAuthorized: () => boolean = () => true, selection = this.referenceSelection(), snapshot = this.sceneSnapshot(), startedAt = this.requestStartedAt ?? Date.now()): Promise<DirectorTurn> {
+    const result = await this.requestPlan(text, selection, snapshot, startedAt);
     if (result.proposal && stillAuthorized()) {
       if (!this.voice) this.reply(result.message);
-      await this.decide('approve', stillAuthorized, true);
+      await this.decide('approve', stillAuthorized, true, startedAt);
       return { ...result, message: this.state.error || (this.state.execution?.status === 'applied' ? 'Done.' : 'On it.'), proposal: this.state.proposal ?? result.proposal };
     }
     return result;
   }
-  private async requestPlan(text: string, selection: ReferenceSelection, snapshot: RequestScene): Promise<DirectorTurn> {
+  private async requestPlan(text: string, selection: ReferenceSelection, snapshot: RequestScene, startedAt: number): Promise<DirectorTurn> {
     if (this.state.busy) throw new Error('Wait for the current director response before sending another request.');
     this.requestRevision++;
     this.lastRequest = text;
     const pendingId = uid();
-    this.update({ busy: true, error: '', messages: [...this.state.messages, { id: pendingId, role: 'assistant' as const, text: 'Planning your scene…', pending: true }].slice(-100) });
+    this.update({ busy: true, error: '', messages: [...this.state.messages, { id: pendingId, role: 'assistant' as const, text: 'Reading your scene…', stage: 'Reading scene', startedAt, pending: true }].slice(-100) });
     const controller = new AbortController(); this.abort = controller;
     try {
       if (!snapshot.frame) {
@@ -204,7 +236,9 @@ export class DirectorSession {
       }
       const request = this.input(text, selection, snapshot);
       if (controller.signal.aborted || studio.get().project.id !== this.projectId) return { message: 'Request stopped.' };
-      const result = await api.directorTurn(request, controller.signal);
+      this.update({ messages: this.state.messages.map(message => message.id === pendingId ? { ...message, text: 'Thinking… Planning your scene…', stage: 'Planning' } : message) });
+      const turn = await api.directorTurn(request, controller.signal);
+      const result = { ...turn, message: turn.message.trim() || turn.proposal?.summary || 'I couldn’t produce a response. Please try again.' };
       if (controller.signal.aborted || !this.active || studio.get().project.id !== this.projectId) return { message: 'Request stopped.' };
       if (result.proposal) { this.requestProject = request.project; studio.patch({ preview: null }); this.update({ proposal: result.proposal, execution: null }); }
       else if (this.state.execution && ['applied', 'cancelled'].includes(this.state.execution.status)) this.update({ proposal: null, execution: null });
@@ -224,11 +258,12 @@ export class DirectorSession {
       else localStorage.setItem(RECOVERY, JSON.stringify({ projectId: this.projectId, sessionId: this.id, executionId: result.id }));
     } catch { /* Project persistence still works independently. */ }
   }
-  async decide(decision: 'approve' | 'cancel', stillAuthorized: () => boolean = () => true, quiet = false) {
+  async decide(decision: 'approve' | 'cancel', stillAuthorized: () => boolean = () => true, quiet = false, startedAt = this.requestStartedAt ?? Date.now()) {
     const proposal = this.state.proposal; if (!proposal || this.state.busy) return;
     if (!stillAuthorized()) return;
     this.requestRevision++;
-    this.update({ busy: true, error: '' });
+    const pendingId = uid();
+    this.update({ busy: true, error: '', messages: [...this.state.messages, { id: pendingId, role: 'assistant', text: decision === 'cancel' ? 'Cancelling the remaining changes…' : 'Starting your changes…', stage: decision === 'cancel' ? 'Cancelling' : 'Starting', startedAt, pending: true }] });
     try {
       const project = decision === 'approve' ? this.requestProject ?? this.current().project : this.current().project;
       let result = await api.directorDecision(proposal, decision, project);
@@ -237,15 +272,16 @@ export class DirectorSession {
         result = await api.directorDecision(result.proposal, 'cancel', project);
       }
       this.autoApply = decision === 'approve' && stillAuthorized() && result.status !== 'cancelled'; this.remember(result);
+      if (decision === 'approve' && (result.id !== this.state.execution?.id || this.state.execution?.status === 'failed')) { this.executionStarts.clear(); this.executionStarts.set(result.id, startedAt); }
       this.update({ proposal: result.proposal, execution: result });
       if (result.status === 'cancelled') { studio.clearDirectorStage(); studio.patch({ preview: null }); }
       if (!quiet && !this.voice) {
-        if (result.status === 'cancelled') { const reply = 'Cancelled the remaining changes.'; this.reply(reply); }
-        else this.reply(result.status === 'running' ? 'Preparing your changes. You can keep editing.' : 'Your changes are ready.');
+        if (result.status === 'cancelled') { const reply = 'Cancelled the remaining changes.'; this.reply(reply, 'Cancelled'); }
+        else this.reply(result.status === 'running' ? 'Preparing your changes. You can keep editing.' : result.status === 'failed' ? result.error || 'Preparation failed. Retry or revise the request.' : 'Your changes are ready.', result.status === 'failed' ? 'Error' : 'Responded');
       }
       this.voiceUpdate();
     } catch (error) { this.autoApply = false; this.update({ error: (error as Error).message }); }
-    finally { this.update({ busy: false }); this.watch(); }
+    finally { this.update({ busy: false, messages: this.state.messages.filter(message => message.id !== pendingId) }); this.watch(); }
   }
   private watch() {
     clearTimeout(this.poll);
@@ -255,7 +291,7 @@ export class DirectorSession {
       this.poll = setTimeout(() => { void api.directorExecution(execution.id).then(result => {
         if (this.state.execution !== execution || !this.active) return;
         this.update({ execution: result, proposal: result.proposal }); this.remember(result); this.watch();
-      }).catch(error => { if (this.state.execution !== execution || !this.active) return; this.update({ error: error.message }); this.poll = setTimeout(() => this.watch(), 3000); }); }, 1200);
+      }).catch(error => { if (this.state.execution !== execution || !this.active) return; this.update({ error: error.message }, null); this.poll = setTimeout(() => this.watch(), 3000); }); }, 1200);
     } else if (execution.status === 'ready') {
       if (!this.autoApply || execution.proposal.status !== 'approved' || this.applied.has(execution.id)) return;
       if (studio.get().project.id !== this.projectId) return;
@@ -264,11 +300,11 @@ export class DirectorSession {
         studio.applyDirector(execution); this.applied.add(execution.id); this.autoApply = false;
         const applied: DirectorExecution = { ...execution, status: 'applied', proposal: { ...execution.proposal, status: 'applied' } };
         this.update({ execution: applied, proposal: applied.proposal }); this.remember(applied);
-        this.reply(execution.proposal.actions.every(action => action.kind === 'set_placement') ? 'Marker placed.' : 'Changes applied. You can undo them from the editor.');
+        this.reply(execution.proposal.actions.every(action => action.kind === 'set_placement') ? 'Marker placed.' : 'Changes applied. You can undo them from the editor.', 'Complete', this.executionStarts.get(execution.id));
         this.voiceUpdate(true);
         void api.directorDecision(execution.proposal, 'applied', studio.get().project).catch(() => { /* Local recovery is cleared before acknowledging application. */ });
       } catch (error) { this.autoApply = false; this.update({ error: (error as Error).message }); }
-    } else if (execution.status === 'failed') { this.autoApply = false; this.update({ error: execution.error ?? 'Preparation failed. Retry or revise the request.' }); this.voiceUpdate(); }
+    } else if (execution.status === 'failed') { this.autoApply = false; this.update({ error: execution.error ?? 'Preparation failed. Retry or revise the request.' }, null); this.voiceUpdate(); }
   }
   async startVoice() {
     if (this.state.voice !== 'off') return;
@@ -276,7 +312,7 @@ export class DirectorSession {
       await prepareDirectorFrame();
       if (!this.active || studio.get().project.id !== this.projectId) return;
       const frame = captureDirectorFrame(); this.update({ error: '' }); this.cancelledTools.clear(); this.voiceApprovals.clear(); const epoch = ++this.voiceEpoch;
-      const voice = new DirectorVoice(event => { if (epoch === this.voiceEpoch) void this.voiceEvent(event).catch(error => this.update({ error: error.message })); }, status => { if (epoch === this.voiceEpoch) { if (status === 'off') this.voice = undefined; this.update({ voice: status }); } }, error => { this.update({ error }); });
+      const voice = new DirectorVoice(event => { if (epoch === this.voiceEpoch) void this.voiceEvent(event).catch(error => this.update({ error: error.message })); }, status => { if (epoch === this.voiceEpoch) { if (status === 'off') { this.voice = undefined; this.stopVoice(); } else this.update({ voice: status }); } }, error => { this.update({ error }); });
       this.voice = voice;
       voice.setInputLocked(this.state.busy);
       this.update({ microphoneMuted: false });
@@ -288,25 +324,50 @@ export class DirectorSession {
     const microphoneMuted = !this.state.microphoneMuted;
     this.voice.setMicrophoneMuted(microphoneMuted); this.update({ microphoneMuted });
   };
-  stopVoice = () => { this.voice?.stop(); this.voice = undefined; this.voiceEpoch++; this.voiceScenes.clear(); this.typedVoiceScenes.clear(); this.voiceReferences.clear(); this.typedVoiceReferences.clear(); this.update({ voice: 'off', microphoneMuted: false }); };
+  private finishVoicePending(text: string, stage: string, messages = this.state.messages): ChatMessage[] {
+    return messages.map(message => message.pending && message.id.startsWith('voice-') ? { ...message, text, pending: false, stage, elapsedMs: Math.max(0, Date.now() - (message.startedAt ?? Date.now())) } : message);
+  }
+  stopVoice = () => {
+    this.voice?.stop(); this.voice = undefined; this.voiceEpoch++; this.voiceScenes.clear(); this.typedVoiceScenes.clear(); this.voiceReferences.clear(); this.typedVoiceReferences.clear(); this.voiceStarts.clear(); this.typedVoiceStarts.clear();
+    this.update({ voice: 'off', microphoneMuted: false, messages: this.finishVoicePending('Voice stopped before I could finish this response. Please try again.', 'Stopped') });
+  };
   private async voiceEvent(event: VoiceEvent) {
     if (event.type === 'speech-start') { this.voiceUpdate(true); return; }
     if (event.type === 'input-start' && typeof event.turn === 'number' && Number.isInteger(event.turn)) {
       const proposal = this.state.proposal;
       const typedSelection = typeof event.requestId === 'string' ? this.typedVoiceReferences.get(event.requestId) : undefined;
       const typedScene = typeof event.requestId === 'string' ? this.typedVoiceScenes.get(event.requestId) : undefined;
+      const startedAt = (typeof event.requestId === 'string' ? this.typedVoiceStarts.get(event.requestId) : undefined) ?? Date.now();
+      this.voiceStarts.set(event.turn, startedAt);
+      if (this.voiceStarts.size > 32) this.voiceStarts.delete(this.voiceStarts.keys().next().value!);
+      const id = `voice-${this.voiceEpoch}-assistant-${event.turn}`;
+      this.update({ messages: [...this.finishVoicePending('This response was interrupted by a newer request.', 'Interrupted', this.state.messages.filter(message => message.id !== `voice-wait-${event.requestId}` && message.id !== id)), { id, role: 'assistant', text: 'Thinking…', stage: 'Thinking', startedAt, pending: true }] });
       this.voiceScenes.set(event.turn, typedScene ?? this.sceneSnapshot());
       this.voiceReferences.set(event.turn, typedSelection ?? this.referenceSelection());
-      if (typeof event.requestId === 'string') { this.typedVoiceReferences.delete(event.requestId); this.typedVoiceScenes.delete(event.requestId); }
+      if (typeof event.requestId === 'string') { this.typedVoiceReferences.delete(event.requestId); this.typedVoiceScenes.delete(event.requestId); this.typedVoiceStarts.delete(event.requestId); }
       if (this.voiceReferences.size > 32) { const oldest = this.voiceReferences.keys().next().value!; this.voiceReferences.delete(oldest); this.voiceScenes.delete(oldest); }
       this.voiceApprovals.set(event.turn, { proposalId: proposal?.id, revision: proposal?.revision, consumed: false });
       if (this.voiceApprovals.size > 32) this.voiceApprovals.delete(this.voiceApprovals.keys().next().value!);
       return;
     }
-    if (event.type === 'reconnecting') return;
+    if (event.type === 'reconnecting' || event.type === 'interrupted') {
+      this.update({ messages: this.finishVoicePending(event.type === 'reconnecting' ? 'Voice is reconnecting. Please repeat this request when it is ready.' : 'This voice response was interrupted. Please try again.', event.type === 'reconnecting' ? 'Reconnecting' : 'Interrupted') }); return;
+    }
+    if (event.type === 'turn-complete' && typeof event.turn === 'number') {
+      const id = `voice-${this.voiceEpoch}-assistant-${event.turn}`, startedAt = this.voiceStarts.get(event.turn);
+      const existing = this.state.messages.find(message => message.id === id);
+      const text = typeof event.text === 'string' && event.text.trim() ? event.text : existing && !existing.pending ? existing.text : 'I couldn’t produce a response. Please try again.';
+      const message = { ...this.response(text, 'Responded', startedAt), id };
+      this.update({ messages: existing ? this.state.messages.map(m => m.id === id ? message : m) : [...this.state.messages, message] });
+      return;
+    }
     if (event.type === 'transcript' && (event.role === 'user' || event.role === 'assistant') && typeof event.text === 'string') {
       const id = `voice-${this.voiceEpoch}-${event.role}-${event.turn}`;
-      const message: ChatMessage = { id, role: event.role, text: event.text, ...(event.role === 'user' ? { references: (typeof event.turn === 'number' ? this.voiceReferences.get(event.turn) : undefined)?.references ?? this.referenceSelection().references } : {}) };
+      const message: ChatMessage = { ...(event.role === 'assistant' ? this.response(event.text, 'Responding', typeof event.turn === 'number' ? this.voiceStarts.get(event.turn) : undefined) : { role: event.role, text: event.text }), id, ...(event.role === 'user' ? { references: (typeof event.turn === 'number' ? this.voiceReferences.get(event.turn) : undefined)?.references ?? this.referenceSelection().references } : {}) };
+      const pending = event.role === 'user' && this.state.messages.find(m => m.id === `voice-${this.voiceEpoch}-assistant-${event.turn}` && m.pending);
+      if (pending && !this.state.messages.some(m => m.id === id)) {
+        this.update({ messages: [...this.state.messages.filter(m => m !== pending), message, pending] }); return;
+      }
       this.update({ messages: this.state.messages.some(m => m.id === id) ? this.state.messages.map(m => m.id === id ? message : m) : [...this.state.messages, message].slice(-100) }); return;
     }
     if (event.type === 'tool-cancelled' && typeof event.id === 'string') {
@@ -323,14 +384,14 @@ export class DirectorSession {
       if (event.name === 'director_request') {
         const args = z.object({ request: z.string().trim().min(1).max(4000) }).parse(event.args);
         const selection = typeof event.turn === 'number' ? this.voiceReferences.get(event.turn) : undefined;
-        result = await this.plan(typeof event.utterance === 'string' && event.utterance.trim() ? event.utterance : args.request, authorized, selection ?? this.referenceSelection(), typeof event.turn === 'number' ? this.voiceScenes.get(event.turn) ?? this.sceneSnapshot() : this.sceneSnapshot());
+        result = await this.plan(typeof event.utterance === 'string' && event.utterance.trim() ? event.utterance : args.request, authorized, selection ?? this.referenceSelection(), typeof event.turn === 'number' ? this.voiceScenes.get(event.turn) ?? this.sceneSnapshot() : this.sceneSnapshot(), typeof event.turn === 'number' ? this.voiceStarts.get(event.turn) : undefined);
       } else if (event.name === 'director_decision') {
         const args = z.object({ decision: z.enum(['approve', 'cancel']), proposalId: z.string(), revision: z.number().int() }).parse(event.args);
         const proposal = this.state.proposal;
         const approval = typeof event.turn === 'number' ? this.voiceApprovals.get(event.turn) : undefined;
         if (explicitDirectorDecision(String(event.utterance ?? '')) !== args.decision || !proposal || args.proposalId !== proposal.id || args.revision !== proposal.revision || !approval || approval.consumed || approval.proposalId !== args.proposalId || approval.revision !== args.revision) throw new Error('Ask for a clear yes or cancel for the current proposal. No change was authorized.');
         approval.consumed = true;
-        await this.decide(args.decision, authorized);
+        await this.decide(args.decision, authorized, false, typeof event.turn === 'number' ? this.voiceStarts.get(event.turn) : undefined);
         result = { source: proposal.source, status: this.state.execution?.status, proposal: this.state.proposal, error: this.state.error || undefined };
       } else if (event.name === 'director_status') result = this.voiceContext();
       else throw new Error('Unsupported director tool.');

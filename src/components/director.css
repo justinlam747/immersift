@@ -45,6 +45,12 @@
 .director-message > span { font-size: 10px; font-weight: 700; color: var(--muted); }
 .director-message p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 5px 0 0; font-size: 12px; line-height: 1.7; color: var(--text); }
 .director-message.user { margin-left: 22px; padding: 10px 13px; background: var(--raised); border-radius: 12px 12px 2px 12px; }
+.director-response-meta { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-top: 8px; color: var(--muted); font-size: 10px; }
+.director-response-meta time { flex-shrink: 0; font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: no-preference) {
+  .director-message p.director-shine { background: linear-gradient(110deg, var(--muted) 35%, var(--text) 50%, var(--muted) 65%); background-size: 250% 100%; background-clip: text; -webkit-background-clip: text; color: transparent; animation: director-shine 2s linear infinite; }
+  @keyframes director-shine { from { background-position: 150% 0; } to { background-position: -50% 0; } }
+}
 .director-thinking { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 11px; }
 .director-composer { flex: 0 0 auto; background: var(--bg); border: 1px solid var(--line); border-radius: 16px; padding: 20px; }
 .director-composer:focus-within { border-color: var(--faint); }

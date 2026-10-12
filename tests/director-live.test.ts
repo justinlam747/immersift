@@ -21,6 +21,16 @@ describe('director voice relay', () => {
     await vi.waitFor(() => expect(incoming.some(message => message.type === 'ready')).toBe(true));
     return { client, incoming, remoteMessages, remote: () => remote };
   }
+  it('completes a user query with a visible fallback when Gemini returns no output', async () => {
+    const relay = await setup();
+    relay.client.send(JSON.stringify({ type: 'text', text: 'Suggest a shot' }));
+    await vi.waitFor(() => expect(relay.incoming.some(message => message.type === 'input-start')).toBe(true));
+    relay.remote().send(JSON.stringify({ serverContent: { turnComplete: true } }));
+    await vi.waitFor(() => expect(relay.incoming).toContainEqual({ type: 'turn-complete', turn: 1, text: 'I couldn’t produce a response. Please try again.' }));
+    relay.remote().send(JSON.stringify({ serverContent: { turnComplete: true } }));
+    await new Promise(resolve => setTimeout(resolve, 80));
+    expect(relay.incoming.filter(message => message.type === 'turn-complete')).toHaveLength(1);
+  });
   it('forwards microphone PCM and every native Gemini audio part with transcripts', async () => {
     const relay = await setup(); relay.client.send(Buffer.from([0, 0, 1, 0]));
     await vi.waitFor(() => expect(relay.remoteMessages.some(message => message.realtimeInput?.audio?.data === 'AAABAA==')).toBe(true));
