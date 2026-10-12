@@ -6,123 +6,159 @@ async function bounds(locator: Locator) {
   return box!;
 }
 
+async function metrics(page: Page) {
+  return page.locator('.phone').evaluate(element => {
+    const style = getComputedStyle(element);
+    const scale = element.getBoundingClientRect().width / (element as HTMLElement).offsetWidth;
+    return {
+      scale,
+      leading: parseFloat(style.getPropertyValue('--safe-leading')) * scale,
+      trailing: parseFloat(style.getPropertyValue('--safe-trailing')) * scale,
+      bottom: parseFloat(style.getPropertyValue('--safe-bottom')) * scale,
+    };
+  });
+}
+
 async function expectPairingLayout(page: Page) {
   const screen = await bounds(page.locator('#page-1'));
   const camera = await bounds(page.locator('.pairing-camera'));
-  const insets = await page.locator('.phone').evaluate(element => {
-    const style = getComputedStyle(element);
-    return {
-      leading: parseFloat(style.getPropertyValue('--safe-leading')),
-      trailing: parseFloat(style.getPropertyValue('--safe-trailing')),
-    };
-  });
-  const usableWidth = screen.width - insets.leading - insets.trailing;
-  // A 76px minimum rail can reduce the camera fraction slightly at smaller sizes.
-  expect((camera.width - insets.leading) / usableWidth).toBeGreaterThanOrEqual(.89);
-  expect((camera.width - insets.leading) / usableWidth).toBeLessThanOrEqual(.901);
+  const sidebar = await bounds(page.locator('.pairing-content'));
+  const safe = await metrics(page);
   expect(camera.height).toBeCloseTo(screen.height, 1);
-  for (const selector of ['.pairing-content .wordmark', '#scan', '#manual']) {
+  expect(camera.x + camera.width).toBeCloseTo(sidebar.x, 1);
+  expect(sidebar.width).toBeCloseTo(280 * safe.scale + safe.trailing, 1);
+  for (const selector of ['.pairing-content .wordmark', '.pairing-instruction', '#manual']) {
     const control = await bounds(page.locator(selector));
-    expect(control.x).toBeGreaterThanOrEqual(camera.x + camera.width + 7.5);
-    expect(control.x + control.width).toBeLessThanOrEqual(screen.x + screen.width - insets.trailing - 7.5);
+    expect(control.x).toBeGreaterThanOrEqual(sidebar.x + 23 * safe.scale);
+    expect(control.x + control.width).toBeLessThanOrEqual(screen.x + screen.width - safe.trailing - 23 * safe.scale);
   }
-  expect((await bounds(page.locator('#scan'))).height).toBeGreaterThanOrEqual(44);
-  expect((await bounds(page.locator('#manual'))).height).toBeGreaterThanOrEqual(44);
+  expect((await bounds(page.locator('#manual'))).height).toBeCloseTo(44 * safe.scale, 1);
+  await expect(page.getByRole('button', { name: 'Scan code', exact: true })).toHaveCount(0);
+  await expect(page.locator('.scanner-caption')).toHaveText('Scanning…');
 }
 
 async function expectCameraLayout(page: Page) {
   const screen = await bounds(page.locator('#page-2'));
   const camera = await bounds(page.locator('.camera-main'));
-  const viewfinder = await bounds(page.locator('#viewfinder'));
-  const grid = await bounds(page.locator('.grid-overlay'));
   const rail = await bounds(page.locator('.record-rail'));
+  const safe = await metrics(page);
   expect(camera.y).toBeCloseTo(screen.y, 1);
   expect(camera.height).toBeCloseTo(screen.height, 1);
-  expect(viewfinder).toEqual(camera);
-  expect(grid.width / grid.height).toBeCloseTo(16 / 9, 3);
-  expect(grid.x).toBeGreaterThanOrEqual(camera.x);
-  expect(grid.x + grid.width).toBeLessThanOrEqual(rail.x + .5);
+  expect(await bounds(page.locator('#viewfinder'))).toEqual(camera);
+  expect(await bounds(page.locator('.grid-overlay'))).toEqual(camera);
   expect(camera.x + camera.width).toBeCloseTo(rail.x, 1);
-
-  const safe = await page.locator('.phone').evaluate(element => {
-    const style = getComputedStyle(element);
-    return {
-      leading: parseFloat(style.getPropertyValue('--safe-leading')),
-      trailing: parseFloat(style.getPropertyValue('--safe-trailing')),
-      bottom: parseFloat(style.getPropertyValue('--safe-bottom')),
-    };
-  });
+  expect(rail.width).toBeCloseTo(280 * safe.scale + safe.trailing, 1);
   const back = await bounds(page.getByRole('button', { name: 'Back to pairing' }));
-  expect(back.x - screen.x).toBeCloseTo(safe.leading + 16, 1);
+  expect(back.x - screen.x).toBeCloseTo(safe.leading + 16 * safe.scale, 1);
   const label = await bounds(page.locator('.viewfinder-top'));
   expect(label.y + label.height / 2).toBeCloseTo(back.y + back.height / 2, 1);
   const bottom = await bounds(page.locator('.viewfinder-bottom'));
-  expect(screen.y + screen.height - bottom.y - bottom.height).toBeCloseTo(safe.bottom + 16, 1);
-  for (const selector of ['#speed', '#zoom', '#aperture', '#record', '#pause']) {
+  expect(screen.y + screen.height - bottom.y - bottom.height).toBeCloseTo(safe.bottom + 16 * safe.scale, 1);
+  for (const selector of ['#speed', '#turn-response', '#zoom', '#aperture', '#record', '#pause']) {
     const control = await bounds(page.locator(selector));
-    expect(control.x).toBeGreaterThanOrEqual(rail.x + 19);
-    expect(control.x + control.width).toBeLessThanOrEqual(screen.x + screen.width - safe.trailing - 19);
+    expect(control.x).toBeGreaterThanOrEqual(rail.x + 19 * safe.scale);
+    expect(control.x + control.width).toBeLessThanOrEqual(screen.x + screen.width - safe.trailing - 19 * safe.scale);
   }
-
-  // Check the mapped source corners: changing the pane aspect must preserve the complete shot.
-  await expect(page.locator('#scene svg')).toHaveAttribute('preserveAspectRatio', 'xMidYMid meet');
+  // Aspect fill reaches every pane edge; the source and full export stay 16:9.
+  await expect(page.locator('#scene svg')).toHaveAttribute('preserveAspectRatio', 'xMidYMid slice');
   const source = await page.locator('#scene svg').evaluate(element => {
-    const svg = element as SVGSVGElement;
-    const matrix = svg.getScreenCTM()!;
+    const matrix = (element as SVGSVGElement).getScreenCTM()!;
     const first = new DOMPoint(0, 0).matrixTransform(matrix);
     const last = new DOMPoint(720, 405).matrixTransform(matrix);
     return { left: first.x, top: first.y, right: last.x, bottom: last.y };
   });
-  expect(source.left).toBeGreaterThanOrEqual(camera.x - .5);
-  expect(source.right).toBeLessThanOrEqual(camera.x + camera.width + .5);
-  expect(source.top).toBeGreaterThanOrEqual(camera.y - .5);
-  expect(source.bottom).toBeLessThanOrEqual(camera.y + camera.height + .5);
+  expect(source.left).toBeLessThanOrEqual(camera.x + .5);
+  expect(source.right).toBeGreaterThanOrEqual(camera.x + camera.width - .5);
+  expect(source.top).toBeLessThanOrEqual(camera.y + .5);
+  expect(source.bottom).toBeGreaterThanOrEqual(camera.y + camera.height - .5);
   expect((source.right - source.left) / (source.bottom - source.top)).toBeCloseTo(16 / 9, 3);
-  expect(grid.x).toBeCloseTo(source.left, 1);
-  expect(grid.y).toBeCloseTo(source.top, 1);
-  expect(grid.width).toBeCloseTo(source.right - source.left, 1);
-  expect(grid.height).toBeCloseTo(source.bottom - source.top, 1);
+}
+
+const pair = (page: Page) => page.getByRole('button', { name: 'Pair with sample studio' }).click();
+async function setRange(page: Page, id: string, value: string) {
+  await page.locator(`#${id}`).evaluate((element, next) => {
+    (element as HTMLInputElement).value = next;
+    element.dispatchEvent(new Event('input', { bubbles: true }));
+  }, value);
 }
 
 for (const size of ['standard', 'large', 'extra-large']) {
-  test(`landscape ${size} pairing and camera preserve the frame inside safe controls`, async ({ page }) => {
+  test(`landscape ${size} scans on load and fills the camera height with a stable sidebar`, async ({ page }) => {
     await page.goto('/ios-layout.html');
     await page.getByLabel('Preview size').selectOption(size);
     await expectPairingLayout(page);
-    await page.getByRole('button', { name: 'Scan code', exact: true }).click();
+    const railWidth = (await bounds(page.locator('.pairing-content'))).width;
+    if (size === 'extra-large') await page.locator('.phone').screenshot({ path: 'test-results/ios-pairing-auto-scan.png' });
+    await pair(page);
     await expectCameraLayout(page);
+    expect((await bounds(page.locator('.record-rail'))).width).toBeCloseTo(railWidth, 1);
     if (size === 'extra-large') await page.locator('.phone').screenshot({ path: 'test-results/ios-camera-safe-area.png' });
   });
 }
 
-test('a wider camera pane keeps the grid matched to the complete 16:9 shot', async ({ page }) => {
-  await page.setViewportSize({ width: 1800, height: 1000 });
+test('the selected phone scales into a narrow desktop panel without hiding the sidebar', async ({ page }) => {
+  await page.setViewportSize({ width: 550, height: 800 });
   await page.goto('/ios-layout.html');
-  await page.locator('.phone').evaluate(element => { (element as HTMLElement).style.width = '1440px'; });
-  await page.getByRole('button', { name: 'Scan code', exact: true }).click();
+  await page.getByLabel('Preview size').selectOption('extra-large');
+  await expectPairingLayout(page);
+  await pair(page);
   await expectCameraLayout(page);
+  const phone = await bounds(page.locator('.phone'));
+  expect(phone.width).toBeCloseTo(494, 1);
+  expect(phone.x + phone.width).toBeLessThanOrEqual(550);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(550);
 });
 
-test('recording footer stays pinned during settings scrolling and review keeps safe padding', async ({ page }) => {
+test('minimizing preserves settings and leaves recording transport usable in the safe area', async ({ page }) => {
   await page.goto('/ios-layout.html');
-  await page.getByRole('button', { name: 'Scan code', exact: true }).click();
-  const footer = await bounds(page.locator('.recording-controls'));
-  await page.getByText('Camera settings', { exact: true }).click();
-  await page.locator('.sidebar-settings').evaluate(element => { element.scrollTop = element.scrollHeight; });
-  await expect(page.getByRole('button', { name: 'Toggle composition grid' })).toBeInViewport();
-  expect(await bounds(page.locator('.recording-controls'))).toEqual(footer);
-  await expect(page.locator('#pause')).toBeDisabled();
+  const railWidth = (await bounds(page.locator('.pairing-content'))).width;
+  await page.getByRole('button', { name: 'Minimize sidebar' }).click();
+  await expect(page.locator('.pairing-content')).toBeHidden();
+  expect((await bounds(page.locator('.pairing-camera'))).width).toBeCloseTo((await bounds(page.locator('#page-1'))).width, 1);
+  await pair(page);
+  await page.getByRole('button', { name: 'Restore sidebar' }).click();
+  await setRange(page, 'turn-response', '0.35');
+  await expect(page.locator('#turn-response-value')).toHaveText('35%');
   await page.getByRole('button', { name: 'Record take', exact: true }).click();
+  await page.getByRole('button', { name: 'Minimize sidebar' }).click();
+  await expect(page.locator('.record-rail')).toBeHidden();
+  expect(await bounds(page.locator('.camera-main'))).toEqual(await bounds(page.locator('#page-2')));
+  const screen = await bounds(page.locator('#page-2'));
+  const transport = await bounds(page.locator('.recording-controls'));
+  const safe = await metrics(page);
+  expect(screen.x + screen.width - transport.x - transport.width).toBeCloseTo(safe.trailing + 16, 1);
+  expect(screen.y + screen.height - transport.y - transport.height).toBeCloseTo(safe.bottom + 16, 1);
   await page.locator('#pause').click();
   await expect(page.locator('#take-status')).toHaveText('PAUSED');
   await page.getByRole('button', { name: 'Stop take', exact: true }).click();
   await expect(page.locator('#page-3')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Keep take' })).toBeVisible();
+  expect((await bounds(page.locator('.review-copy'))).width).toBeCloseTo(railWidth, 1);
+  await page.getByRole('button', { name: 'Minimize sidebar' }).click();
+  await expect(page.locator('.review-copy')).toBeHidden();
+  await page.getByRole('button', { name: 'Restore sidebar' }).click();
+  expect((await bounds(page.locator('.review-copy'))).width).toBeCloseTo(railWidth, 1);
+  await page.getByRole('button', { name: 'Try another take' }).click();
+  await expect(page.locator('#turn-response')).toHaveValue('0.35');
+  expect((await bounds(page.locator('.record-rail'))).width).toBeCloseTo(railWidth, 1);
+});
+
+test('recording footer stays pinned and review fills the height with safe playback controls', async ({ page }) => {
+  await page.goto('/ios-layout.html');
+  await pair(page);
+  const footer = await bounds(page.locator('.recording-controls'));
+  await page.getByText('Camera settings', { exact: true }).click();
+  await page.locator('.sidebar-settings').evaluate(element => { element.scrollTop = element.scrollHeight; });
+  expect(await bounds(page.locator('.recording-controls'))).toEqual(footer);
+  await expect(page.locator('#pause')).toBeDisabled();
+  await page.getByRole('button', { name: 'Record take', exact: true }).click();
+  await page.getByRole('button', { name: 'Stop take', exact: true }).click();
   const screen = await bounds(page.locator('#page-3'));
   const preview = await bounds(page.locator('.review-preview'));
   const sidebar = await bounds(page.locator('.review-copy'));
   expect(preview.height).toBeCloseTo(screen.height, 1);
   expect(preview.x + preview.width).toBeCloseTo(sidebar.x, 1);
-  await expect(page.locator('#review-shot svg')).toHaveAttribute('preserveAspectRatio', 'xMidYMid meet');
+  await expect(page.locator('#review-shot svg')).toHaveAttribute('preserveAspectRatio', 'xMidYMid slice');
   const scrub = await bounds(page.locator('.review-scrub'));
   expect(scrub.x - screen.x).toBeCloseTo(78, 1);
   expect(screen.y + screen.height - scrub.y - scrub.height).toBeCloseTo(33, 1);
@@ -130,13 +166,52 @@ test('recording footer stays pinned during settings scrolling and review keeps s
   expect(screen.x + screen.width - keep.x - keep.width).toBeCloseTo(82, 1);
 });
 
+test('capture settings lock during a take while preview quality remains adjustable', async ({ page }) => {
+  await page.goto('/ios-layout.html');
+  await pair(page);
+  await page.getByText('Camera settings', { exact: true }).click();
+  await page.getByLabel('Phone role').selectOption('pov');
+  await page.getByText('POV settings', { exact: true }).click();
+  await page.getByLabel('Hand tracking').check();
+  await page.getByLabel('Tracked hand').selectOption('Right');
+  await page.getByText('Recording settings', { exact: true }).click();
+  await page.getByLabel('Save key every').selectOption('5');
+  await page.getByLabel('Interpolation').selectOption('smooth');
+  await page.getByText('Preview settings', { exact: true }).click();
+  await page.getByRole('combobox', { name: 'Frame rate', exact: true }).selectOption('60');
+  await expect(page.locator('#fps-readout')).toHaveText('60 fps');
+  await page.getByRole('button', { name: 'Record take', exact: true }).click();
+  for (const id of ['speed','turn-response','zoom','aperture','exposure','focus','role','horizontal-assist','key-interval','interpolation','hand-tracking','tracked-hand','idle-threshold','jog-threshold']) {
+    await expect(page.locator(`#${id}`)).toBeDisabled();
+  }
+  await expect(page.getByLabel('Preview quality')).toBeEnabled();
+  await page.getByLabel('Preview quality').selectOption('high');
+  await page.getByRole('combobox', { name: 'Preview', exact: true }).selectOption('jpeg');
+  await expect(page.locator('#preview-fps-control')).toBeHidden();
+  await expect(page.locator('#fps-readout')).toHaveText('6 fps');
+  await page.getByRole('button', { name: 'Stop take', exact: true }).click();
+  await page.getByRole('button', { name: 'Try another take' }).click();
+  await expect(page.locator('#turn-response')).toBeEnabled();
+  await expect(page.getByLabel('Save key every')).toHaveValue('5');
+  await expect(page.getByLabel('Tracked hand')).toHaveValue('Right');
+});
+
+test('manual pairing remains available beside the active scanner', async ({ page }) => {
+  await page.goto('/ios-layout.html');
+  await page.getByRole('button', { name: 'Enter manually' }).click();
+  await page.getByLabel('Computer address').fill('192.168.1.10:3001');
+  await page.getByLabel('Pairing code', { exact: true }).fill('12345678');
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await expect(page.locator('#page-2')).toBeVisible();
+});
+
 test.describe('landscape touch browser', () => {
   test.use({ viewport: { width: 956, height: 440 }, isMobile: true, hasTouch: true });
 
-  test('fills the phone viewport while preserving the physical safe-area padding', async ({ page }) => {
+  test('fills the phone viewport and keeps controls inside notch and home-indicator padding', async ({ page }) => {
     await page.goto('/ios-layout.html');
     await expect(page.locator('meta[name=viewport]')).toHaveAttribute('content', /viewport-fit=cover/);
-    // Chromium desktop has zero hardware insets; supply the notch/home-indicator fixture.
+    // Chromium has zero hardware insets; supply the physical safe-area fixture.
     await page.locator('.phone').evaluate(element => {
       const phone = element as HTMLElement;
       phone.style.setProperty('--safe-leading', '62px');
@@ -145,7 +220,7 @@ test.describe('landscape touch browser', () => {
     });
     expect(await bounds(page.locator('.phone'))).toEqual({ x: 0, y: 0, width: 956, height: 440 });
     await expectPairingLayout(page);
-    await page.getByRole('button', { name: 'Scan code', exact: true }).click();
+    await pair(page);
     await expectCameraLayout(page);
     expect(await page.evaluate(() => ({ width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight }))).toEqual({ width: 956, height: 440 });
   });

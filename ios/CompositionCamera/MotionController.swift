@@ -38,6 +38,42 @@ struct CameraTake: Decodable, Equatable {
     }
 }
 
+struct CameraRecordingSettings: Decodable {
+    let intervalFrames: Int
+    let ease: String
+    var isValid: Bool { (1...30).contains(intervalFrames) && ["linear", "smooth", "ease-in", "ease-out"].contains(ease) }
+}
+
+struct CameraPreviewSettings: Decodable {
+    let mode: String
+    let quality: String
+    let fps: Int
+    var isValid: Bool { ["webrtc", "jpeg"].contains(mode) && ["low", "standard", "high"].contains(quality) && [30, 60].contains(fps) }
+}
+
+struct CameraLocomotionPlayback: Decodable, Equatable {
+    var idle = 1.0
+    var walk = 1.0
+    var jog = 1.0
+    var run = 1.0
+    var isValid: Bool { [idle, walk, jog, run].allSatisfy { $0.isFinite && (0.25...2).contains($0) } }
+}
+
+struct CameraLocomotionSettings: Decodable, Equatable {
+    var idleThreshold = 0.08
+    var jogThreshold = 1.8
+    var runThreshold = 3.3
+    var stride = 0.85
+    var playback = CameraLocomotionPlayback()
+    var isValid: Bool {
+        idleThreshold.isFinite && (0.03...0.5).contains(idleThreshold)
+            && jogThreshold.isFinite && (0.3...4).contains(jogThreshold)
+            && runThreshold.isFinite && (0.6...8).contains(runThreshold)
+            && stride.isFinite && (0.4...1.4).contains(stride) && playback.isValid
+            && idleThreshold + 0.1 < jogThreshold && jogThreshold + 0.2 < runThreshold
+    }
+}
+
 // ARSession delegates run on the main queue; network completions return there explicitly.
 final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKNavigationDelegate {
     @Published private(set) var active = false
@@ -51,6 +87,14 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
     @Published private(set) var povMode = false
     @Published private(set) var translationScale = 5.0
     @Published private(set) var rotationResponse = 0.7
+    @Published private(set) var horizontalAssist = true
+    @Published private(set) var recordingIntervalFrames = 1
+    @Published private(set) var recordingEase = "linear"
+    @Published private(set) var previewMode = "webrtc"
+    @Published private(set) var previewQuality = "standard"
+    @Published private(set) var previewFPS = 60
+    @Published private(set) var trackedHand = "Left"
+    @Published private(set) var locomotion = CameraLocomotionSettings()
     @Published private(set) var focalLength = 35.0
     @Published private(set) var aperture = 4.0
     @Published private(set) var exposure = 0.0
@@ -97,6 +141,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
     private var filteredOrientation: simd_quatf?
     private var orientationTime: TimeInterval?
     private var settingsUpdate: DispatchWorkItem?
+    private var pendingSettings: [String: Any] = [:]
     private var lensUpdate: DispatchWorkItem?
     private var settingsRevision = 0
     private var lensRevision = 0
@@ -249,7 +294,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
 
     private func applyState(_ event: [String: Any]) {
         povMode = event["mode"] as? String == "pov"
-        let enableHands = povMode && (event["handTracking"] as? Bool ?? false)
+        let enableHands = povMode && (pendingSettings["handTracking"] as? Bool ?? event["handTracking"] as? Bool ?? false)
         if handTrackingEnabled != enableHands {
             handTrackingEnabled = enableHands; handTracker.reset()
             handTrackingStatus = enableHands ? "Waiting for hand detection" : "Hand tracking off"
@@ -259,6 +304,17 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
         paused = event["paused"] as? Bool ?? false
         if let scale = event["translationScale"] as? Double, scale.isFinite,
            (0.5...10).contains(scale), settingsUpdate == nil { translationScale = scale }
+        if settingsUpdate == nil {
+            if let value = event["horizontalAssist"] as? Bool { horizontalAssist = value }
+            if let value = event["trackedHand"] as? String, ["Left", "Right"].contains(value) { trackedHand = value }
+            if let settings = decode(CameraRecordingSettings.self, from: event["recordingOptions"]), settings.isValid {
+                recordingIntervalFrames = settings.intervalFrames; recordingEase = settings.ease
+            }
+            if let settings = decode(CameraPreviewSettings.self, from: event["preview"]), settings.isValid {
+                previewMode = settings.mode; previewQuality = settings.quality; previewFPS = settings.fps
+            }
+            if let settings = decode(CameraLocomotionSettings.self, from: event["locomotion"]), settings.isValid { locomotion = settings }
+        }
         if let value = event["elapsed"] as? Double, value.isFinite, (0...10).contains(value) { elapsed = value }
         if let name = event["cameraName"] as? String, !name.isEmpty { cameraName = String(name.prefix(120)) }
         let lens = decode(CameraLensSettings.self, from: event["lens"])
@@ -295,7 +351,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
         if settingsUpdate != nil {
             settingsRevision += 1
             settingsUpdate?.cancel(); settingsUpdate = nil
-            send(["type": "settings", "translationScale": translationScale], through: task)
+            sendPendingSettings(through: task)
         }
         if lensUpdate != nil {
             lensRevision += 1
@@ -313,6 +369,24 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
     func setTranslationScale(_ value: Double) {
         guard value.isFinite, connectionReady, !recording else { return }
         translationScale = min(10, max(0.5, value))
+        queueSettings(["translationScale": translationScale])
+    }
+
+    private func sendPendingSettings(through task: URLSessionWebSocketTask) {
+        guard !pendingSettings.isEmpty else { return }
+        var payload = pendingSettings
+        pendingSettings.removeAll()
+        payload["type"] = "settings"
+        send(payload, through: task)
+    }
+
+    private func queueSettings(_ values: [String: Any]) {
+        guard connectionReady else { return }
+        for (key, value) in values {
+            if let patch = value as? [String: Any], let previous = pendingSettings[key] as? [String: Any] {
+                pendingSettings[key] = previous.merging(patch) { _, newest in newest }
+            } else { pendingSettings[key] = value }
+        }
         settingsUpdate?.cancel()
         settingsRevision += 1
         let attempt = generation
@@ -321,10 +395,77 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
             guard let self, self.generation == attempt, self.settingsRevision == revision else { return }
             self.settingsUpdate = nil
             guard self.connectionReady, let task = self.socket else { return }
-            self.send(["type": "settings", "translationScale": self.translationScale], through: task)
+            self.sendPendingSettings(through: task)
         }
         settingsUpdate = update
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: update)
+    }
+
+    func setHorizontalAssist(_ value: Bool) {
+        guard connectionReady, !recording else { return }
+        horizontalAssist = value; queueSettings(["horizontalAssist": value])
+    }
+
+    func setRecordingIntervalFrames(_ value: Int) {
+        guard connectionReady, !recording, (1...30).contains(value) else { return }
+        recordingIntervalFrames = value; queueSettings(["recordingOptions": ["intervalFrames": value]])
+    }
+
+    func setRecordingEase(_ value: String) {
+        guard connectionReady, !recording, ["linear", "smooth", "ease-in", "ease-out"].contains(value) else { return }
+        recordingEase = value; queueSettings(["recordingOptions": ["ease": value]])
+    }
+
+    func setPreviewMode(_ value: String) {
+        guard connectionReady, ["webrtc", "jpeg"].contains(value) else { return }
+        previewMode = value; queueSettings(["preview": ["mode": value]])
+    }
+
+    func setPreviewQuality(_ value: String) {
+        guard connectionReady, ["low", "standard", "high"].contains(value) else { return }
+        previewQuality = value; queueSettings(["preview": ["quality": value]])
+    }
+
+    func setPreviewFPS(_ value: Int) {
+        guard connectionReady, [30, 60].contains(value) else { return }
+        previewFPS = value; queueSettings(["preview": ["fps": value]])
+    }
+
+    func setHandTrackingEnabled(_ value: Bool) {
+        guard connectionReady, povMode, !recording else { return }
+        handTrackingEnabled = value; handTracker.reset()
+        handTrackingStatus = value ? "Waiting for hand detection" : "Hand tracking off"
+        queueSettings(["handTracking": value])
+    }
+
+    func setTrackedHand(_ value: String) {
+        guard connectionReady, povMode, !recording, ["Left", "Right"].contains(value) else { return }
+        trackedHand = value; handTracker.reset(); queueSettings(["trackedHand": value])
+    }
+
+    func setLocomotionValue(_ value: Double, at key: WritableKeyPath<CameraLocomotionSettings, Double>) {
+        guard connectionReady, povMode, !recording, value.isFinite else { return }
+        var settings = locomotion; settings[keyPath: key] = value
+        guard settings.isValid else { return }
+        locomotion = settings; queueLocomotion()
+    }
+
+    func setLocomotionPlayback(_ value: Double, mode: String) {
+        guard connectionReady, povMode, !recording, value.isFinite, (0.25...2).contains(value) else { return }
+        switch mode {
+        case "idle": locomotion.playback.idle = value
+        case "walk": locomotion.playback.walk = value
+        case "jog": locomotion.playback.jog = value
+        case "run": locomotion.playback.run = value
+        default: return
+        }
+        queueLocomotion()
+    }
+
+    private func queueLocomotion() {
+        queueSettings(["locomotion": ["idleThreshold": locomotion.idleThreshold, "jogThreshold": locomotion.jogThreshold,
+            "runThreshold": locomotion.runThreshold, "stride": locomotion.stride,
+            "playback": ["idle": locomotion.playback.idle, "walk": locomotion.playback.walk, "jog": locomotion.playback.jog, "run": locomotion.playback.run]]])
     }
 
     func setRotationResponse(_ value: Double) {
@@ -489,6 +630,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
     func disconnect(message: String = "Disconnected. Pair again when ready.") {
         generation += 1
         settingsUpdate?.cancel(); settingsUpdate = nil
+        pendingSettings.removeAll()
         lensUpdate?.cancel(); lensUpdate = nil
         receiverDownload?.cancel(); receiverDownload = nil
         webView.stopLoading()

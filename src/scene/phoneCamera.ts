@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from 'react';
 import { Quaternion, Vector3 } from 'three';
 import { sampleHumanoidPose, CAMERA_ID, HUMANOID_DIMENSIONS, fromQuaternion, getSceneCamera, isSceneCamera, relativePosition, sample, toQuaternion, uid, type AnimationClip, type Project, type Vec3 } from '../core/project';
-import { MAX_PAIRED_PHONES, phonePoseSchema, translationScaleSchema, type PhoneEvent, type PhonePairing, type PhonePose, type PhoneTake } from '../core/phoneProtocol';
+import { MAX_PAIRED_PHONES, phonePoseSchema, phoneSettingsMessageSchema, translationScaleSchema, type PhoneEvent, type PhonePairing, type PhonePose, type PhoneTake } from '../core/phoneProtocol';
+import { phonePreviewSettingsSchema } from '../core/phoneSettings';
 import { cameraLensSchema, defaultCameraLens, sameCameraLens, type CameraLens } from '../core/cameraOptics';
 import { alignPhone, cameraTake, cameraRecordingSchema, defaultCameraRecording, interpolateMotionSample, type CameraRecording, type MotionSample } from '../core/phoneMotion';
 import { alignPhonePov, interpolatePovSample, povTake, type PovAnchor, type PovSample } from '../core/phonePov';
@@ -100,18 +101,25 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
   let povHipsOffset: Vec3 = [0, 0, 0], testHipsOffset: Vec3 = [0, 0, 0];
   let take: { project: Project; objectId: string; start: number; limit: number; samples: MotionSample[]; povSamples: PovSample[]; pausedSeconds: number; pauseAt?: number; options: CameraRecording; lens: CameraLens; translationScale: number; eyeOffset?: Vec3 } | undefined;
   let review: { clip: AnimationClip; projectId: string; previousLoop: boolean; observed?: AnimationClip; eyeOffset?: Vec3 } | undefined;
-  const preview = typeof document === 'undefined' ? undefined : new PhonePreview(value => update({ preview: value }));
-  let stateSending = false, stateDirty = false, lastProgressSent = 0;
+  const preview = typeof document === 'undefined' ? undefined : new PhonePreview(value => {
+    const changed = value.mode !== state.preview.mode || value.quality !== state.preview.quality || value.fps !== state.preview.fps;
+    update({ preview: value }); if (changed) sendState();
+  });
+  let stateSending = false, stateDirty = false, lastProgressSent = 0, settingsDepth = 0;
   let deletion: Promise<unknown> = Promise.resolve();
   function update(patch: Partial<PhoneCameraState>) { state = { ...state, ...patch }; listeners.forEach(listener => listener()); }
   function sendState() {
+    // Remote settings acknowledge the complete packet after its setters finish.
+    if (settingsDepth) return;
     stateDirty = true;
     if (stateSending) return;
     const id = state.pairing?.id;
     if (!id) { stateDirty = false; return; }
     stateDirty = false; stateSending = true;
     const body = JSON.stringify({ aligned: state.aligned, recording: state.recording, paused: state.paused, translationScale: state.translationScale, mode: state.mode,
-      handTracking: state.handTracking, lens: state.lens, lensAvailable: state.lensAvailable, elapsed: state.elapsed, cameraName: state.cameraName,
+      handTracking: state.handTracking, trackedHand: state.trackedHand, horizontalAssist: state.horizontalAssist, recordingOptions: state.recordingOptions,
+      preview: { mode: state.preview.mode, quality: state.preview.quality, fps: state.preview.fps }, locomotion: state.locomotion,
+      lens: state.lens, lensAvailable: state.lensAvailable, elapsed: state.elapsed, cameraName: state.cameraName,
       lastTake: state.lastTake, reviewPlaying: state.reviewPlaying, reviewTime: state.reviewTime, message: state.message.slice(0, 500) });
     void fetch(`/api/phone/${id}/state`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: AbortSignal.timeout(2000) })
       .catch(() => {}).finally(() => {
@@ -244,8 +252,26 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
       return;
     }
     if (event.type === 'settings') {
-      if (event.translationScale !== undefined) controller.setTranslationScale(event.translationScale);
-      if (event.lens !== undefined) controller.setLens(event.lens);
+      const parsed = phoneSettingsMessageSchema.safeParse(event);
+      if (!parsed.success) { sendState(); return; }
+      const settings = parsed.data;
+      settingsDepth++;
+      try {
+        if (settings.translationScale !== undefined) controller.setTranslationScale(settings.translationScale);
+        if (settings.horizontalAssist !== undefined) controller.setHorizontalAssist(settings.horizontalAssist);
+        if (settings.recordingOptions !== undefined) controller.configureRecording({ ...state.recordingOptions, ...settings.recordingOptions });
+        if (settings.preview !== undefined) {
+          const value = { ...state.preview, ...settings.preview };
+          void controller.configurePreview(value.mode, value.fps, value.quality);
+        }
+        if (settings.handTracking !== undefined) controller.setHandTracking(settings.handTracking);
+        if (settings.trackedHand !== undefined) controller.setTrackedHand(settings.trackedHand);
+        if (settings.locomotion !== undefined) controller.setLocomotion({ ...state.locomotion, ...settings.locomotion,
+          playback: { ...state.locomotion.playback, ...settings.locomotion.playback } });
+        if (settings.lens !== undefined) controller.setLens(settings.lens);
+      } finally {
+        settingsDepth--; sendState();
+      }
       return;
     }
     if (event.type === 'control') {
@@ -313,18 +339,18 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
     },
     configureRecording(options: CameraRecording) {
       const parsed = cameraRecordingSchema.safeParse(options);
-      if (!parsed.success || take) return false;
-      update({ recordingOptions: parsed.data });
+      if (!parsed.success || take) { sendState(); return false; }
+      update({ recordingOptions: parsed.data }); sendState();
       return true;
     },
     setHandTracking(enabled) {
-      if (take || typeof enabled !== 'boolean') return;
+      if (take || typeof enabled !== 'boolean') { sendState(); return; }
       clearHands(); update({ handTracking: enabled }); sendState();
     },
     setTrackedHand(side) {
-      if (take || !handSides.includes(side)) return false;
-      if (state.trackedHand === side) return true;
-      clearHands(); update({ trackedHand: side }); return true;
+      if (take || !handSides.includes(side)) { sendState(); return false; }
+      if (state.trackedHand === side) { sendState(); return true; }
+      clearHands(); update({ trackedHand: side }); sendState(); return true;
     },
     startHandCalibration(side, restDistance, reachDistance) {
       if (take || state.mode !== 'pov' || !state.handTracking || !state.aligned || !state.connected || state.paused || state.tracking !== 'normal') return false;
@@ -343,9 +369,9 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
     },
     setLocomotion(value) {
       const parsed = locomotionSettingsSchema.safeParse(value);
-      if (!parsed.success || take) return false;
+      if (!parsed.success || take) { sendState(); return false; }
       walk?.configure(parsed.data); testWalk?.configure(parsed.data);
-      update({ locomotion: parsed.data }); return true;
+      update({ locomotion: parsed.data }); sendState(); return true;
     },
     setLocomotionTest(value) {
       const next = { ...state.locomotionTest, ...value };
@@ -426,11 +452,11 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
       update({ translationScale: value }); sendState();
     },
     setHorizontalAssist(value: boolean) {
-      if (take) return false;
-      if (value === state.horizontalAssist) return true;
+      if (take || typeof value !== 'boolean') { sendState(); return false; }
+      if (value === state.horizontalAssist) { sendState(); return true; }
       update({ horizontalAssist: value });
       if (live && latest && !state.paused && latest.tracking === 'normal' && performance.now() - receivedAt <= 500) rebase(state.translationScale);
-      return true;
+      sendState(); return true;
     },
     pause() {
       if (!state.aligned || state.paused || !live || !latest || latest.tracking !== 'normal' || performance.now() - receivedAt > 500) return;
@@ -548,7 +574,12 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
     },
     previewDue: () => state.connected && !!preview?.captureDue(),
     dispose() { controller.disconnect(); unsubscribeStudio(); controllers.delete(controller); listeners.clear(); },
-    configurePreview: (mode: PreviewState['mode'], fps?: 30 | 60, quality?: PreviewState['quality']) => preview?.configure(mode, fps, quality),
+    configurePreview(mode: PreviewState['mode'], fps = state.preview.fps, quality = state.preview.quality) {
+      const parsed = phonePreviewSettingsSchema.safeParse({ mode, fps, quality });
+      if (!parsed.success) { sendState(); return undefined; }
+      if (preview) return preview.configure(mode, fps, quality);
+      update({ preview: { ...state.preview, ...parsed.data } }); sendState(); return undefined;
+    },
   };
   function cameraState(mode = state.mode, targetId = state.targetId) {
     const s = studio.get(), camera = mode === 'pov' || !targetId ? undefined : getSceneCamera(s.project, targetId);

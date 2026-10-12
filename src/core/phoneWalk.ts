@@ -1,21 +1,13 @@
 import { Quaternion } from 'three';
-import { z } from 'zod';
 import { BONES, fromQuaternion, toQuaternion, unwrapRotation, type Vec3 } from './project';
 import type { MotionSample } from './phoneMotion';
 import library from './locomotionClips.json';
+import { locomotionSettingsSchema, type LocomotionSettings } from './phoneSettings';
+export { locomotionSettingsSchema, type LocomotionSettings } from './phoneSettings';
 
 export const locomotionModes = ['idle', 'walk', 'jog', 'run'] as const;
 export type LocomotionMode = typeof locomotionModes[number];
 export type LocomotionOverride = 'auto' | LocomotionMode;
-const multiplier = z.number().finite().min(.25).max(2);
-export const locomotionSettingsSchema = z.object({
-  idleThreshold: z.number().finite().min(.03).max(.5),
-  jogThreshold: z.number().finite().min(.3).max(4),
-  runThreshold: z.number().finite().min(.6).max(8),
-  stride: z.number().finite().min(.4).max(1.4),
-  playback: z.object({ idle: multiplier, walk: multiplier, jog: multiplier, run: multiplier }),
-}).refine(value => value.idleThreshold + .1 < value.jogThreshold && value.jogThreshold + .2 < value.runThreshold);
-export type LocomotionSettings = z.infer<typeof locomotionSettingsSchema>;
 export const defaultLocomotionSettings: LocomotionSettings = {
   idleThreshold: .08, jogThreshold: 1.8, runThreshold: 3.3, stride: .85,
   playback: { idle: 1, walk: 1, jog: 1, run: 1 },

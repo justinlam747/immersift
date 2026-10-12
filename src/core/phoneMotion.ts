@@ -1,9 +1,10 @@
 import { Quaternion, Vector3 } from 'three';
-import { z } from 'zod';
 import { CAMERA_ID, fromQuaternion, toQuaternion, uid, unwrapRotation, type AnimationAsset, type ShotCamera, type Vec3 } from './project';
 import { validateAnimation } from './clips';
 import { translationScaleSchema, type PhonePose } from './phoneProtocol';
 import { createHorizontalLookAssist } from './phoneLook';
+import { cameraRecordingSchema, type CameraRecording } from './phoneSettings';
+export { cameraRecordingSchema, type CameraRecording } from './phoneSettings';
 
 export interface MotionSample { time: number; position: Vec3; quaternion: [number, number, number, number] }
 export function interpolateMotionSample(a: MotionSample, b: MotionSample, time: number): MotionSample {
@@ -26,11 +27,6 @@ export function alignPhone(origin: PhonePose, camera: ShotCamera, translationSca
   };
 }
 
-export const cameraRecordingSchema = z.object({
-  intervalFrames: z.number().int().min(1).max(30),
-  ease: z.enum(['linear', 'smooth', 'ease-in', 'ease-out']),
-}).strict();
-export type CameraRecording = z.infer<typeof cameraRecordingSchema>;
 export const defaultCameraRecording: CameraRecording = { intervalFrames: 1, ease: 'linear' };
 
 export function cameraTake(samples: MotionSample[], options: CameraRecording = defaultCameraRecording): AnimationAsset {

@@ -7,10 +7,11 @@ phone bridge, ARKit tracking, and desktop-rendered scene preview.
 
 ## Pair
 
-The QR scanner fills 90% of the usable landscape width. A narrow white rail
-holds immersift, Scan code, and Enter manually, clear of the device's unsafe
-edges. Scan code requests camera permission, then scans the desktop
-Phone mapping QR. The scanner releases the camera before ARKit starts. Manual
+The QR camera starts scanning on arrival and fills the available height. The
+white sidebar has the same 280-point usable width as Camera and Review, plus
+the device's trailing safe inset. It holds immersift, scanning status, and
+Enter manually. First use requests camera permission automatically. The scanner
+reads the desktop Phone mapping QR and releases the camera before ARKit starts. Manual
 entry accepts the computer address and eight-digit pairing code. Camera mode
 opens after the desktop confirms pairing, and connection errors remain visible.
 
@@ -18,10 +19,15 @@ opens after the desktop confirms pairing, and connection errors remain visible.
 
 The camera pane fills the height beside a separate 280-point white sidebar. Back, the
 camera name, and LIVE/REC/PAUSED share one row. The composition grid stays within
-the preview and is toggled under Camera settings. The receiver fits the complete
-16:9 shot inside the full-height pane without cropping. A neutral matte fills
-any space above and below the image when the sidebar makes the pane narrower.
-Live and recorded previews retain the same framing as exported frames.
+the preview and is toggled under Camera settings. Both live and recorded images
+fill the full-height pane with a centered aspect-fill crop. The displayed grid
+follows that visible viewport. Captured clips and exports retain their original
+16:9 framing; changing the pane size only changes the phone's view of it.
+
+Minimize sidebar expands the scanner, camera, or review preview to the screen.
+Show sidebar restores its original width. In camera mode, Record and Pause
+remain pinned above the home indicator when the sidebar is minimized. A new
+take opens Review with its details sidebar restored.
 
 Safe-area insets are measured before expanding the camera surface to the full
 screen. Headers, bottom readouts, review scrubbing, sidebar settings, and fixed
@@ -29,7 +35,7 @@ recording/review actions add their normal padding inside those insets. WebKit
 does not apply a second automatic content inset. Insets come from the device
 rather than a hardcoded phone model. The app retains its landscape orientation.
 
-Controls are Motion speed (0.5–10× translation gain), Zoom (24–70 mm equivalent),
+Controls are Motion speed (0.5–10× translation gain), Turn response (10–100%), Zoom (24–70 mm equivalent),
 Depth of field (ƒ/1.4–16), and Set starting pose. Exposure (−2–2 EV), focus
 distance (0.5–10 m), grid, and debug information live in Camera settings.
 Zoom, aperture, exposure, and focus are saved on the selected scene camera,
@@ -39,6 +45,18 @@ Mesh depth of field uses a depth-buffer approximation with a bounded blur radius
 Gaussian splats use the splat renderer's lens model.
 These lens controls are unavailable in character POV and lock during recording.
 Motion speed scales translation, rather than playback speed or rotation.
+Turn response uses the app's existing quaternion smoothing: lower values soften
+hand shake, higher values follow turns faster. It is stored locally on the phone.
+
+Camera settings includes horizontal assist. Recording exposes key spacing
+(1–30 frames) and linear, smooth, ease-in, or ease-out interpolation. Preview
+exposes WebRTC/JPEG transport, low/standard/high quality, and WebRTC 30/60 fps.
+Character POV adds hand tracking and left/right hand selection, plus stride,
+idle/jog/run speed thresholds, and idle/walk/jog/run playback multipliers.
+The phone sends validated partial settings updates to the desktop and reads
+back the confirmed state. Walking thresholds must stay ordered with the same
+gaps as the desktop controls. Capture and motion settings lock during recording;
+preview controls remain editable. Hand calibration still uses the desktop flow.
 
 Record and Pause remain at the bottom while settings scroll. Record becomes
 Stop during a take; pressing it again finishes capture. Pause becomes Resume.

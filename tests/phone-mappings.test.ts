@@ -7,6 +7,7 @@ import { registerCameraNavigation } from '../src/scene/cameraNavigation';
 import { defaultCameraLens } from '../src/core/cameraOptics';
 import { Euler, Quaternion } from 'three';
 import { gazeAngles } from '../src/core/phoneLook';
+import { phoneStateSchema } from '../src/core/phoneProtocol';
 
 class FakeEvents {
   static instances = new Map<string, FakeEvents>();
@@ -47,6 +48,90 @@ afterEach(() => {
 });
 
 describe('phone mappings', () => {
+  it('acknowledges each remote settings packet once with its complete result, including no-op and rejected changes', async () => {
+    const sent: Record<string, unknown>[] = [], pending: ((response: Response) => void)[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith('/state')) {
+        sent.push(JSON.parse(init.body as string));
+        return new Promise<Response>(resolve => pending.push(resolve));
+      }
+      return url === '/api/phone/session' ? Response.json({ id: 'settings-session', code: '12345678', addresses: ['192.168.1.2:3003'], expiresAt: Date.now() + 600000 })
+        : new Response(null, { status: 204 });
+    }));
+    const settle = async () => {
+      while (pending.length) {
+        pending.shift()!(new Response(null, { status: 204 }));
+        await new Promise<void>(resolve => setTimeout(resolve, 0));
+      }
+    };
+    const phone = controller(); await pair(phone); await phone.align(); await settle(); sent.length = 0;
+    events(phone).send({ type: 'settings', translationScale: 2, horizontalAssist: false, recordingOptions: { intervalFrames: 6, ease: 'smooth' },
+      preview: { quality: 'high', fps: 30 }, handTracking: true, trackedHand: 'Right', locomotion: { stride: 1.1 },
+      lens: { ...defaultCameraLens, focalLength: 70 } });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ translationScale: 2, horizontalAssist: false, recordingOptions: { intervalFrames: 6, ease: 'smooth' },
+      preview: { quality: 'high', fps: 30 }, handTracking: true, trackedHand: 'Right', locomotion: { stride: 1.1 },
+      lens: { focalLength: 70 } });
+    await settle(); expect(sent).toHaveLength(1);
+    for (const settings of [{ horizontalAssist: false }, { translationScale: 11 }, { locomotion: { idleThreshold: .5, jogThreshold: .3 } }]) {
+      sent.length = 0;
+      events(phone).send({ type: 'settings', ...settings });
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).toMatchObject({ translationScale: 2, horizontalAssist: false, locomotion: { idleThreshold: .08, jogThreshold: 1.8 } });
+      await settle(); expect(sent).toHaveLength(1);
+    }
+    phone.record(); await settle(); sent.length = 0;
+    events(phone).send({ type: 'settings', horizontalAssist: true, recordingOptions: { intervalFrames: 30 }, preview: { quality: 'low' } });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ recording: true, horizontalAssist: false, recordingOptions: { intervalFrames: 6 }, preview: { quality: 'low' } });
+    await settle(); expect(sent).toHaveLength(1);
+    sent.length = 0;
+    events(phone).send({ type: 'settings', preview: { fps: 60 } });
+    events(phone).send({ type: 'settings', handTracking: false, preview: { quality: 'high' } });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ handTracking: true, preview: { quality: 'low', fps: 60 } });
+    await settle(); expect(sent).toHaveLength(2);
+    expect(sent[1]).toMatchObject({ handTracking: true, preview: { quality: 'high', fps: 60 } });
+  });
+  it('applies partial phone settings, rebases movement and echoes the complete settings back', async () => {
+    const phone = controller(); await pair(phone); await phone.align(); pose(phone, 2, [.1, 0, -.1]);
+    const held = phone.pose()!;
+    events(phone).send({ type: 'settings', translationScale: .8, horizontalAssist: false,
+      recordingOptions: { intervalFrames: 6 }, preview: { mode: 'jpeg', quality: 'high', fps: 30 },
+      handTracking: true, trackedHand: 'Right', locomotion: { stride: .9, playback: { walk: 1.2 } } });
+    pose(phone, 3, [.1, 0, -.1]);
+    expect(phone.pose()!.position).toEqual(held.position);
+    expect(phone.get()).toMatchObject({ translationScale: .8, horizontalAssist: false, recordingOptions: { intervalFrames: 6, ease: 'linear' },
+      preview: { mode: 'jpeg', quality: 'high', fps: 30 }, handTracking: true, trackedHand: 'Right',
+      locomotion: { stride: .9, playback: { walk: 1.2, jog: 1, idle: 1, run: 1 } } });
+    events(phone).send({ type: 'settings', recordingOptions: { ease: 'smooth' }, locomotion: { playback: { run: 1.5 } } });
+    expect(phone.get()).toMatchObject({ recordingOptions: { intervalFrames: 6, ease: 'smooth' }, locomotion: { playback: { walk: 1.2, run: 1.5 } } });
+    await vi.waitFor(() => {
+      const states = vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('/state'));
+      const value = JSON.parse(states.at(-1)![1]!.body as string);
+      expect(phoneStateSchema.safeParse(value).success).toBe(true);
+      expect(value).toMatchObject({ horizontalAssist: false, trackedHand: 'Right', recordingOptions: { intervalFrames: 6, ease: 'smooth' },
+        preview: { mode: 'jpeg', quality: 'high', fps: 30 }, locomotion: { playback: { run: 1.5 } } });
+    });
+  });
+  it('locks capture settings during recording while allowing preview changes and rejects invalid merged walking ranges', async () => {
+    const phone = controller(); await pair(phone); await phone.align();
+    events(phone).send({ type: 'settings', recordingOptions: { intervalFrames: 3, ease: 'ease-out' } });
+    phone.record(); expect(phone.get().recording).toBe(true);
+    events(phone).send({ type: 'settings', translationScale: 10, horizontalAssist: false, handTracking: true, trackedHand: 'Right',
+      recordingOptions: { intervalFrames: 30, ease: 'smooth' }, locomotion: { stride: 1.2 }, preview: { quality: 'low', fps: 30 } });
+    expect(phone.get()).toMatchObject({ translationScale: 5, horizontalAssist: true, handTracking: false, trackedHand: 'Left',
+      recordingOptions: { intervalFrames: 3, ease: 'ease-out' }, locomotion: { stride: .85 }, preview: { quality: 'low', fps: 30 } });
+    for (let seq = 2; seq <= 5; seq++) pose(phone, seq, [0, 0, -seq / 10]);
+    phone.stop();
+    const cameraTrack = studio.get().project.clips![0].tracks.find(track => track.channel === 'position')!;
+    expect(cameraTrack.keys.every(key => key.ease === 'ease-out')).toBe(true);
+    expect(cameraTrack.keys).toHaveLength(5);
+    events(phone).send({ type: 'settings', locomotion: { idleThreshold: .5, jogThreshold: .3 } });
+    expect(phone.get().locomotion.idleThreshold).toBe(.08);
+    events(phone).send({ type: 'settings', preview: { quality: 'high', unknown: true } });
+    expect(phone.get().preview.quality).toBe('low');
+  });
   it('routes only the free left hand to arm control when the detector reports both hands', async () => {
     unregisterAnchor = registerPhonePovAnchor(async () => anchor);
     const phone = controller(); phone.setMode('pov', HUMANOID_ID); await pair(phone); await phone.align(); phone.setHandTracking(true);

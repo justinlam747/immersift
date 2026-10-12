@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { cameraLensSchema } from './cameraOptics';
-import { phoneHandsSchema } from './phoneHands';
+import { handSides, phoneHandsSchema } from './phoneHands';
+import { cameraRecordingPatchSchema, cameraRecordingSchema, locomotionPatchSchema, locomotionSettingsSchema, phonePreviewPatchSchema, phonePreviewSettingsSchema } from './phoneSettings';
 
 export const MAX_PAIRED_PHONES = 8;
 
@@ -12,6 +13,8 @@ export const phoneTakeSchema = z.object({ id: takeId, duration: z.number().finit
 export const phoneStateSchema = z.object({ aligned: z.boolean(), recording: z.boolean(),
   mode: z.enum(['camera', 'pov', 'secondary']).optional(),
   handTracking: z.boolean().optional(),
+  trackedHand: z.enum(handSides).optional(), horizontalAssist: z.boolean().optional(),
+  recordingOptions: cameraRecordingSchema.optional(), preview: phonePreviewSettingsSchema.optional(), locomotion: locomotionSettingsSchema.optional(),
   paused: z.boolean().optional(), translationScale: translationScaleSchema.optional(),
   lens: cameraLensSchema.optional(), lensAvailable: z.boolean().optional(),
   elapsed: z.number().finite().min(0).max(10).optional(), cameraName: z.string().max(120).optional(),
@@ -35,8 +38,9 @@ export const phoneSignalSchema = z.union([
   z.object({ ...signalBase, kind: z.literal('answer'), sdp: z.string().min(1).max(64_000) }).strict(),
   z.object({ ...signalBase, kind: z.literal('candidate'), candidate }).strict(),
 ]);
-export const previewConfigSchema = z.object({ type: z.literal('preview-config'), version: z.literal(1), streamId,
-  mode: z.enum(['jpeg', 'webrtc']), fps: z.union([z.literal(30), z.literal(60)]) }).strict();
+export const previewConfigSchema = phonePreviewSettingsSchema.pick({ mode: true, fps: true }).extend({
+  type: z.literal('preview-config'), version: z.literal(1), streamId,
+}).strict();
 export const desktopSignalSchema = z.union([
   previewConfigSchema,
   z.object({ type: z.literal('render-stats'), version: z.literal(1), streamId,
@@ -51,11 +55,15 @@ export const phoneDiagnosticsSchema = z.object({ type: z.literal('diagnostics'),
   jitterMs: milliseconds.nullable(), rttMs: milliseconds.nullable(), path: z.string().max(240),
   samples: z.array(milliseconds).max(20), timedOut: z.number().int().min(0).max(20), status: z.string().max(240),
 }).strict();
+export const phoneSettingsMessageSchema = z.object({
+  type: z.literal('settings'), translationScale: translationScaleSchema.optional(), lens: cameraLensSchema.optional(),
+  horizontalAssist: z.boolean().optional(), recordingOptions: cameraRecordingPatchSchema.optional(), preview: phonePreviewPatchSchema.optional(),
+  handTracking: z.boolean().optional(), trackedHand: z.enum(handSides).optional(), locomotion: locomotionPatchSchema.optional(),
+}).strict().refine(value => Object.entries(value).some(([key, setting]) => key !== 'type' && setting !== undefined), 'Settings must include a value');
 export const phoneMessageSchema = z.union([phonePoseSchema, phoneHandsSchema, phoneSignalSchema, phoneDiagnosticsSchema,
   z.object({ type: z.literal('preview-ready'), version: z.literal(1) }).strict(),
   z.object({ type: z.literal('pulse'), version: z.literal(1), streamId, id: z.number().int().min(0).max(65535) }).strict(),
-  z.object({ type: z.literal('settings'), translationScale: translationScaleSchema.optional(), lens: cameraLensSchema.optional() })
-    .strict().refine(value => value.translationScale !== undefined || value.lens !== undefined, 'Settings must include a value'),
+  phoneSettingsMessageSchema,
   z.object({ type: z.literal('control'), action: z.enum(['align', 'record', 'stop', 'pause', 'resume']) }).strict(),
   z.object({ type: z.literal('control'), action: z.enum(['review-play', 'review-pause', 'review-keep', 'review-retake']), takeId }).strict(),
   z.object({ type: z.literal('control'), action: z.literal('review-seek'), takeId,

@@ -12,7 +12,18 @@ let takeNumber = 0;
 let playback = false;
 let playhead = 0;
 let playbackStartedAt = 0;
-const values = () => ({ lens: Number($('#zoom').value), aperture: Number($('#aperture').value), exposure: Number($('#exposure').value), focus: Number($('#focus').value), speed: Number($('#speed').value), role: $('#role').value });
+let sidebarMinimized = false;
+let recordedSettings = null;
+const locomotionFields = ['idle-threshold', 'jog-threshold', 'run-threshold', 'stride', 'idle-speed', 'walk-speed', 'jog-speed', 'run-speed'];
+const values = () => ({
+  lens: Number($('#zoom').value), aperture: Number($('#aperture').value), exposure: Number($('#exposure').value),
+  focus: Number($('#focus').value), speed: Number($('#speed').value), turnResponse: Number($('#turn-response').value),
+  role: $('#role').value, horizontalAssist: $('#horizontal-assist').value === 'on',
+  recordingIntervalFrames: Number($('#key-interval').value), recordingEase: $('#interpolation').value,
+  previewMode: $('#preview-mode').value, previewQuality: $('#preview-quality').value, previewFPS: Number($('#preview-fps').value),
+  handTracking: $('#hand-tracking').checked, trackedHand: $('#tracked-hand').value,
+  locomotion: Object.fromEntries(locomotionFields.map(id => [id, Number($(`#${id}`).value)])),
+});
 const timecode = seconds => {
   const tenths = Math.round(seconds * 10);
   return `${String(Math.floor(tenths / 600)).padStart(2, '0')}:${((tenths % 600) / 10).toFixed(1).padStart(4, '0')}`;
@@ -38,18 +49,44 @@ function connectPreview() {
   $('#pair-dialog').close();
   showPage(2);
 }
+function syncSidebar() {
+  $('.phone').classList.toggle('sidebar-minimized', sidebarMinimized);
+  ['.pairing-content', '.record-rail', '.review-copy'].forEach(selector => { $(selector).hidden = sidebarMinimized; });
+  const toggle = $('#sidebar-toggle');
+  toggle.setAttribute('aria-label', sidebarMinimized ? 'Restore sidebar' : 'Minimize sidebar');
+  toggle.setAttribute('aria-expanded', String(!sidebarMinimized));
+  const transport = $('.recording-controls');
+  transport.classList.toggle('compact', sidebarMinimized);
+  (sidebarMinimized ? $('.camera-main') : $('.record-rail')).append(transport);
+}
+function fitDevice() {
+  const dimensions = { standard: [852, 393], large: [932, 430], 'extra-large': [956, 440] }[$('#size').value];
+  const stage = $('.device-stage');
+  const style = getComputedStyle(stage);
+  const available = stage.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  const scale = Math.min(1, available / dimensions[0]);
+  $('.device-fit').style.width = `${dimensions[0] * scale}px`;
+  $('.device-fit').style.height = `${dimensions[1] * scale}px`;
+  $('.phone').style.transform = `scale(${scale})`;
+}
 function applyCameraSettings() {
   const v = values();
   $('#aperture-value').textContent = `ƒ / ${v.aperture.toFixed(1)}`;
   $('#exposure-value').textContent = `${v.exposure > 0 ? '+' : ''}${v.exposure.toFixed(1)} EV`;
   $('#focus-value').textContent = `${v.focus.toFixed(1)} m`;
   $('#speed-value').textContent = `${v.speed}×`;
+  $('#turn-response-value').textContent = `${Math.round(v.turnResponse * 100)}%`;
   $('#lens-readout').textContent = $('#zoom-value').textContent = `${v.lens} mm`;
   const scene = $('#scene');
   scene.style.setProperty('--brightness', Math.pow(2, v.exposure * .5));
   scene.style.setProperty('--zoom', v.lens / 35);
   scene.style.setProperty('--background-blur', `${Math.max(0, (16 - v.aperture) / 3 * (1 - Math.min(v.focus / 10, 1)))}px`);
   scene.style.setProperty('--subject-blur', `${Math.abs(v.focus - 3) / v.aperture * 1.5}px`);
+  $('#pov-settings').hidden = v.role !== 'pov';
+  $('#tracked-hand-control').hidden = !v.handTracking;
+  $('#preview-fps-control').hidden = v.previewMode !== 'webrtc';
+  $('#fps-readout').textContent = `${v.previewMode === 'webrtc' ? v.previewFPS : 6} fps`;
+  locomotionFields.forEach(id => { $(`#${id}-value`).textContent = `${Number($(`#${id}`).value).toFixed(2)}${id.endsWith('-speed') || id === 'stride' ? '×' : ''}`; });
 }
 function renderTransport() {
   $('#timecode').textContent = timecode(currentDuration());
@@ -63,7 +100,7 @@ function renderTransport() {
   $('#take-status').classList.toggle('recording', recording);
   $('#take-status').replaceChildren();
   $('#take-status').append(document.createElement('i'), document.createTextNode(recording ? paused ? 'PAUSED' : 'REC' : 'LIVE'));
-  ['#speed','#align','#role','#back-pair'].forEach(selector => { $(selector).disabled = recording; });
+  ['speed','turn-response','zoom','aperture','exposure','focus','align','role','back-pair','horizontal-assist','key-interval','interpolation','hand-tracking','tracked-hand', ...locomotionFields].forEach(id => { $(`#${id}`).disabled = recording; });
   $$('[data-page]').forEach(button => { button.disabled = !canOpenPage(Number(button.dataset.page)); });
   $('#rail-note').textContent = recording ? paused ? 'Reposition, then resume.' : 'Move your phone to frame the shot.' : 'Ready when you are.';
 }
@@ -73,6 +110,7 @@ function startRecording() {
   paused = false;
   elapsed = 0;
   startedAt = performance.now();
+  recordedSettings = values();
   renderTransport();
 }
 function pauseRecording() {
@@ -88,7 +126,7 @@ function stopRecording() {
   recording = false;
   paused = false;
   takeNumber++;
-  take = { number: takeNumber, duration: elapsed, settings: values() };
+  take = { number: takeNumber, duration: elapsed, settings: recordedSettings };
   // Snapshot the visual and settings when the take ends; playback is a simulated camera move.
   const shot = $('#scene').cloneNode(true);
   shot.removeAttribute('id');
@@ -115,6 +153,8 @@ function stopRecording() {
   playhead = 0;
   updatePlayhead();
   renderTransport();
+  sidebarMinimized = false;
+  syncSidebar();
   showPage(3);
 }
 function stopPlayback() {
@@ -128,7 +168,8 @@ function updatePlayhead() {
   const scene = $('#review-shot .scene');
   if (scene && take) scene.querySelector('svg').style.transform = `scale(${take.settings.lens / 35 * (1 + .04 * (take.duration ? playhead / take.duration : 0))})`;
 }
-$('#scan').onclick = connectPreview;
+$('#sample-qr').onclick = connectPreview;
+$('#sidebar-toggle').onclick = () => { sidebarMinimized = !sidebarMinimized; syncSidebar(); };
 $('#manual').onclick = () => $('#pair-dialog').showModal();
 $('#close-dialog').onclick = () => $('#pair-dialog').close();
 $('#pair-form').onsubmit = event => {
@@ -137,8 +178,18 @@ $('#pair-form').onsubmit = event => {
 };
 $$('[data-page]').forEach(button => { button.onclick = () => showPage(Number(button.dataset.page)); });
 $('#back-pair').onclick = () => showPage(1);
-$('#size').onchange = () => { $('.phone').dataset.size = $('#size').value; };
-['zoom','aperture','exposure','focus','speed'].forEach(id => { $(`#${id}`).oninput = applyCameraSettings; });
+$('#size').onchange = () => { $('.phone').dataset.size = $('#size').value; fitDevice(); };
+['zoom','aperture','exposure','focus','speed','turn-response','role','horizontal-assist','key-interval','interpolation','preview-mode','preview-quality','preview-fps','hand-tracking','tracked-hand', ...locomotionFields].forEach(id => { $(`#${id}`).oninput = applyCameraSettings; });
+['idle-threshold','jog-threshold','run-threshold'].forEach(id => {
+  $(`#${id}`).oninput = () => {
+    // Keep the simulated locomotion thresholds ordered, as the native settings require.
+    const idle = Number($('#idle-threshold').value);
+    const jog = Math.max(Number($('#jog-threshold').value), idle + .2);
+    $('#jog-threshold').value = String(jog);
+    $('#run-threshold').value = String(Math.max(Number($('#run-threshold').value), jog + .3));
+    applyCameraSettings();
+  };
+});
 $('#grid').onclick = () => {
   const enabled = $('#grid').getAttribute('aria-pressed') !== 'true';
   $('#grid').setAttribute('aria-pressed', String(enabled));
@@ -187,4 +238,7 @@ setInterval(() => {
 }, 100);
 applyCameraSettings();
 renderTransport();
+syncSidebar();
+new ResizeObserver(fitDevice).observe($('.device-stage'));
+fitDevice();
 showPage(1);

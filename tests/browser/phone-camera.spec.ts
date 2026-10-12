@@ -236,8 +236,7 @@ test('leaving during a take immediately persists the captured motion', async ({ 
   } finally { sender.close(); }
 });
 
-test('shows every edge of the camera shot in a full-height narrow phone pane', async ({ page }) => {
-  await page.setViewportSize({ width: 640, height: 440 });
+test('fills narrow and expanded phone panes without letterboxing the camera', async ({ page }) => {
   await page.goto('/phone-receiver.html');
   await page.evaluate(async () => {
     await window.receiver.accept({ type: 'preview-config', version: 1, mode: 'jpeg', fps: 30, streamId: crypto.randomUUID() });
@@ -251,18 +250,25 @@ test('shows every edge of the camera shot in a full-height narrow phone pane', a
     await window.receiver.accept({ type: 'jpeg', data: canvas.toDataURL('image/jpeg', 1).split(',')[1] });
   });
   await expect(page.locator('#jpeg')).toBeVisible();
-  expect(await page.locator('#jpeg').boundingBox()).toMatchObject({ x: 0, y: 0, width: 640, height: 440 });
-  const screenshot = (await page.screenshot()).toString('base64');
-  const edges = await page.evaluate(async data => {
-    const image = new Image(); image.src = `data:image/png;base64,${data}`; await image.decode();
-    const canvas = document.createElement('canvas'); canvas.width = image.width; canvas.height = image.height;
-    const context = canvas.getContext('2d')!; context.drawImage(image, 0, 0);
-    return [[6, 220], [634, 220], [320, 46], [320, 394]].map(([x, y]) => [...context.getImageData(x, y, 1, 1).data].slice(0, 3));
-  }, screenshot);
-  for (const [index, expected] of [[255, 0, 0], [0, 0, 255], [0, 255, 0], [255, 0, 255]].entries()) {
-    for (let channel = 0; channel < 3; channel++) expect(Math.abs(edges[index][channel] - expected[channel])).toBeLessThan(8);
+  for (const width of [640, 956]) {
+    await page.setViewportSize({ width, height: 440 });
+    await expect(page.locator('#jpeg')).toHaveCSS('object-fit', 'cover');
+    expect(await page.locator('#jpeg').boundingBox()).toMatchObject({ x: 0, y: 0, width, height: 440 });
+    const screenshot = (await page.screenshot()).toString('base64');
+    const edges = await page.evaluate(async data => {
+      const image = new Image(); image.src = `data:image/png;base64,${data}`; await image.decode();
+      const canvas = document.createElement('canvas'); canvas.width = image.width; canvas.height = image.height;
+      const context = canvas.getContext('2d')!; context.drawImage(image, 0, 0);
+      return [[6, 220], [image.width - 6, 220], [image.width / 2, 6], [image.width / 2, 434]].map(([x, y]) => [...context.getImageData(x, y, 1, 1).data].slice(0, 3));
+    }, screenshot);
+    const colors = width === 640
+      ? [[255, 255, 255], [255, 255, 255], [0, 255, 0], [255, 0, 255]]
+      : [[255, 0, 0], [0, 0, 255], [255, 255, 255], [255, 255, 255]];
+    for (const [index, expected] of colors.entries()) {
+      for (let channel = 0; channel < 3; channel++) expect(Math.abs(edges[index][channel] - expected[channel])).toBeLessThan(8);
+    }
   }
-  await expect(page.locator('#video')).toHaveCSS('object-fit', 'contain');
+  await expect(page.locator('#video')).toHaveCSS('object-fit', 'cover');
 });
 
 test('centers the disconnected placeholder until decoded frames arrive and restores it when the stream stops', async ({ page }) => {
