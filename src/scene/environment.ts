@@ -44,7 +44,7 @@ export function createEnvironmentController(scene: THREE.Scene, ground: THREE.Ob
     if (disposed) return;
     settings = next;
     const meshMode = next?.renderMode === 'mesh';
-    const nextKey = next ? `${meshMode ? `mesh:${next.meshAssetId ?? ''}` : `splat:${next.assetId}`}:${next.colliderAssetId ?? ''}` : '';
+    const nextKey = next ? `${meshMode ? `mesh:${next.meshAssetId ?? ''}` : `splat:${next.assetId}:${next.format ?? 'spz'}`}:${next.colliderAssetId ?? ''}` : '';
     if (key === nextKey) { transform(); return; }
     key = nextKey; const token = ++epoch; clear(); error = ''; report('');
     if (!next) { pending = Promise.resolve(); return; }
@@ -63,7 +63,8 @@ export function createEnvironmentController(scene: THREE.Scene, ground: THREE.Ob
         if (disposed || token !== epoch) return;
         sparkLibrary = library;
         const { SplatMesh, SplatFileType } = library;
-        const mesh = new SplatMesh({ url: assetUrl(next.assetId), fileType: SplatFileType.SPZ, maxSplats: MAX_ENVIRONMENT_SPLATS, lod: false });
+        const fileType = next.format === 'ply' ? SplatFileType.PLY : next.format === 'splat' ? SplatFileType.SPLAT : SplatFileType.SPZ;
+        const mesh = new SplatMesh({ url: assetUrl(next.assetId), fileType, maxSplats: MAX_ENVIRONMENT_SPLATS, lod: false });
         try { await mesh.initialized; } catch (reason) { mesh.dispose(); throw reason; }
         if (disposed || token !== epoch) { mesh.dispose(); return; }
         splats = mesh; root.add(mesh);

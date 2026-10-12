@@ -3,6 +3,7 @@ import { z } from 'zod';
 export const MAX_ENVIRONMENT_SPLATS = 2_000_000;
 export const MAX_ENVIRONMENT_REFERENCES = 8;
 export const MAX_ENVIRONMENT_MESH_BYTES = 250_000_000;
+export const MAX_ENVIRONMENT_IMPORT_BYTES = 512_000_000;
 export const ENVIRONMENT_MESH_COST = { credits: 3500, usd: 2.80 };
 
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/);
@@ -15,13 +16,16 @@ export const environmentRequestSchema = z.object({
 }).strict();
 export const environmentSchema = z.object({
   assetId: id, colliderAssetId: id.optional(), thumbnailAssetId: id.optional(), meshAssetId: id.optional(),
+  format: z.enum(['spz', 'ply', 'splat']).optional(),
   renderMode: z.enum(['splat', 'mesh']).optional(),
   name: z.string().min(1).max(120), position: vector, rotation: vector,
   scale: z.number().finite().min(.001).max(1000),
   metricScale: z.number().finite().positive().max(1000).default(1), groundOffset: z.number().finite().min(-10000).max(10000).default(0),
   bounds: z.object({ min: vector, max: vector }).optional(),
-  provenance: environmentRequestSchema.extend({ worldId: id, model: z.string().max(100) }),
-}).strict().refine(environment => environment.renderMode !== 'mesh' || !!environment.meshAssetId, 'Generate an environment mesh before switching to mesh view.');
+  provenance: environmentRequestSchema.extend({ worldId: id.optional(), model: z.string().max(100), source: z.enum(['worldlabs', 'imported']).optional(), filename: z.string().min(1).max(255).optional() }),
+}).strict()
+  .refine(environment => environment.provenance.source === 'imported' || !!environment.provenance.worldId, 'Generated environments must include their World Labs world ID.')
+  .refine(environment => environment.renderMode !== 'mesh' || !!environment.meshAssetId, 'Generate an environment mesh before switching to mesh view.');
 export type Environment = z.infer<typeof environmentSchema>;
 export type EnvironmentRequest = z.infer<typeof environmentRequestSchema>;
 export function environmentSourceIds(input: Pick<EnvironmentRequest, 'sourceAssetId' | 'sourceAssetIds'>): string[] {

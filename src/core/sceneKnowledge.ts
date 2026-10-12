@@ -50,8 +50,8 @@ export function seedSceneKnowledge(environment?: Environment, projectId?: string
   knowledge.quality = environment.provenance.quality;
   knowledge.sources = environmentSourceIds(environment.provenance).map((assetId, index) => ({ id: crypto.randomUUID(), assetId, label: `Scene reference ${index + 1}`, kind: 'image', role: 'composition', enabled: true }));
   knowledge.anchorSourceId = knowledge.sources[0]?.id;
-  if (projectId) {
-    const { worldId, model: _model, ...provenance } = environment.provenance;
+  if (projectId && environment.provenance.worldId && environment.provenance.source !== 'imported') {
+    const { worldId, model: _model, source: _source, filename: _filename, ...provenance } = environment.provenance;
     const request = environmentRequestSchema.parse(provenance);
     knowledge.run = { id: worldId, request, signature: sceneKnowledgeSignature(knowledge), applied: true,
       job: { ...request, id: worldId, projectId, status: 'completed', createdAt: '', environment: structuredClone(environment) } };

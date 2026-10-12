@@ -19,6 +19,13 @@ function knowledge(): SceneKnowledge {
   ] };
 }
 describe('scene knowledge contracts', () => {
+  it('does not invent a completed World Labs request when opening an imported environment', () => {
+    const environment = environmentSchema.parse({ assetId: 'imported-ply', format: 'ply', name: 'Imported café', position: [0, 0, 0], rotation: [0, 0, 0], scale: 1,
+      provenance: { name: 'Imported café', prompt: '', quality: 'standard', source: 'imported', model: 'worldlabs-import', filename: 'cafe.ply' } });
+    const scene = seedSceneKnowledge(environment, 'project');
+    expect(scene.run).toBeUndefined(); expect(scene.sources).toEqual([]);
+    expect(sceneKnowledgeSchema.parse(scene)).toEqual(scene);
+  });
   it('keeps product/style inputs semantic and sends only selected composition views in anchor order', () => {
     const scene = knowledge();
     expect(sceneConditioningIds(scene)).toEqual(['back-image', 'front-image', 'frame-a']);

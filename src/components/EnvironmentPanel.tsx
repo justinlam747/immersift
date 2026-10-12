@@ -4,6 +4,7 @@ import { ENVIRONMENT_MESH_COST, type Environment, type EnvironmentMeshJob } from
 import { directorSession, useDirector } from '../core/directorSession';
 import { saveCurrentProject } from '../core/projectSession';
 import { studio, useStudioFields } from '../core/store';
+import EnvironmentImport from './EnvironmentImport';
 
 export default function EnvironmentPanel() {
   const editor = useStudioFields('project', 'preview', 'exporting', 'phoneControl'), projectId = editor.project.id;
@@ -13,7 +14,7 @@ export default function EnvironmentPanel() {
   const environment = staging ? editor.preview!.environment : editor.project.environment;
   const proposal = state.proposal?.actions.some(action => action.kind === 'generate_environment') && !['applied', 'cancelled'].includes(state.proposal.status) ? state.proposal : undefined;
   const blocked = busy || state.busy || editor.exporting || editor.phoneControl;
-  const worldId = staging ? undefined : environment?.provenance.worldId, environmentAssetId = environment?.assetId;
+  const worldId = staging || environment?.provenance.source === 'imported' ? undefined : environment?.provenance.worldId, environmentAssetId = environment?.assetId;
   const meshScope = `${projectId}:${worldId}:${environmentAssetId}`;
   const latestScope = useRef(meshScope); latestScope.current = meshScope;
   const mounted = useRef(true);
@@ -64,13 +65,18 @@ export default function EnvironmentPanel() {
     try { if (staging) studio.updateDirectorStage({ environment: { ...environment, ...values } }); else studio.setEnvironment({ ...environment, ...values }); } catch (reason) { setError((reason as Error).message); }
   }
   return <section className="panel-section environment-panel" aria-label="Filming sets">
+    <EnvironmentImport projectId={projectId} session={session} disabled={blocked || !!editor.preview || state.uploading || state.execution?.status === 'running'} />
     {!environment && <p className="panel-copy">Create an environment in Director.</p>}
     {environment && <fieldset disabled={blocked || !!editor.preview && !staging} className="skybox-controls environment-current"><h3>{environment.name}</h3>
       <details className="environment-adjustments"><summary>Edit transforms</summary><div className="skybox-controls">
       {(['position', 'rotation'] as const).map(field => <div key={field} className="environment-transform">{(['X', 'Y', 'Z'] as const).map((axis, i) => <label key={axis}>{field === 'position' ? 'Position' : 'Rotation'} {axis}<input aria-label={`Environment ${field} ${axis}`} type="number" step={field === 'position' ? '.1' : '1'} value={environment[field][i]} onChange={event => { const value = event.target.valueAsNumber; if (Number.isFinite(value)) { const vector = [...environment[field]] as Environment['position']; vector[i] = value; update({ [field]: vector }); } }} /></label>)}</div>)}
       <label>Scale<input aria-label="Environment scale" type="number" min=".001" max="1000" step=".1" value={environment.scale} onChange={event => { const scale = event.target.valueAsNumber; if (Number.isFinite(scale) && scale >= .001 && scale <= 1000) update({ scale }); }} /></label>
+      {environment.provenance.source === 'imported' && <>
+        <label>Metric scale<input aria-label="Environment metric scale" type="number" min=".001" max="1000" step=".1" value={environment.metricScale} onChange={event => { const metricScale = event.target.valueAsNumber; if (Number.isFinite(metricScale) && metricScale > 0 && metricScale <= 1000) update({ metricScale }); }} /></label>
+        <label>Ground offset<input aria-label="Environment ground offset" type="number" min="-10000" max="10000" step=".1" value={environment.groundOffset} onChange={event => { const groundOffset = event.target.valueAsNumber; if (Number.isFinite(groundOffset) && Math.abs(groundOffset) <= 10000) update({ groundOffset }); }} /></label>
+      </>}
       </div></details>
-      {!staging && <div className="skybox-controls environment-mesh"><h4>Textured mesh</h4>
+      {!staging && (worldId || environment.meshAssetId) && <div className="skybox-controls environment-mesh"><h4>Textured mesh</h4>
         {environment.meshAssetId ? <>
           <label className="field-label">Environment view<select aria-label="Environment view" value={environment.renderMode ?? 'splat'} onChange={event => { update({ renderMode: event.target.value as Environment['renderMode'] }); void saveCurrentProject().catch(reason => { if (mounted.current && latestScope.current === meshScope) setError(reason.message); }); }}><option value="splat">Gaussian splat</option><option value="mesh">Textured mesh</option></select></label>
           <a className="button secondary download-link" style={{ color: 'inherit' }} href={assetUrl(environment.meshAssetId, true)} download>Download mesh GLB</a>

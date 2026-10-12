@@ -19,9 +19,33 @@ class Mesh extends THREE.Group {
   dispose = vi.fn();
   constructor(options: unknown) { super(); meshes.push(this); meshOptions.push(options); }
 }
-const library = { SplatMesh: Mesh, SplatFileType: { SPZ: 'spz' } } as unknown as Awaited<ReturnType<typeof loadSpark>>;
+const library = { SplatMesh: Mesh, SplatFileType: { SPZ: 'spz', PLY: 'ply', SPLAT: 'splat' } } as unknown as Awaited<ReturnType<typeof loadSpark>>;
 
 beforeEach(() => { vi.mocked(loadSpark).mockReset(); initialization = Promise.resolve(); meshes = []; meshOptions = []; });
+
+it.each(['spz', 'ply', 'splat'] as const)('loads imported %s environments in the Marble coordinate frame', async format => {
+  vi.mocked(loadSpark).mockResolvedValue(library);
+  const scene = new THREE.Scene(), controller = createEnvironmentController(scene, new THREE.Group());
+  const imported = environmentSchema.parse({ ...settings, format, metricScale: 2, groundOffset: 3,
+    provenance: { name: 'Imported room', prompt: '', quality: 'standard', source: 'imported', model: 'worldlabs-import', filename: `room.${format}` } });
+  await controller.ready(imported);
+  expect(meshOptions[0]).toMatchObject({ fileType: format, maxSplats: 2_000_000 });
+  expect(meshes[0].rotation.x).toBe(Math.PI); expect(meshes[0].scale.x).toBe(2); expect(meshes[0].position.y).toBe(3);
+  expect(controller.isReady()).toBe(true);
+  await controller.dispose(); expect((meshes[0] as Mesh).dispose).toHaveBeenCalledOnce();
+});
+
+it('reloads the decoder when the saved format changes while preserving transform-only updates', async () => {
+  vi.mocked(loadSpark).mockResolvedValue(library);
+  const controller = createEnvironmentController(new THREE.Scene(), new THREE.Group());
+  await controller.ready({ ...settings, format: 'ply' });
+  await controller.ready({ ...settings, format: 'ply', scale: 2 });
+  expect(meshes).toHaveLength(1); expect(meshOptions[0]).toMatchObject({ fileType: 'ply' });
+  await controller.ready({ ...settings, format: 'splat', scale: 2 });
+  expect((meshes[0] as Mesh).dispose).toHaveBeenCalledOnce();
+  expect(meshOptions[1]).toMatchObject({ fileType: 'splat' });
+  await controller.dispose();
+});
 
 it('does not download Spark for ordinary scenes or thumbnails', async () => {
   const scene = new THREE.Scene(), controller = createEnvironmentController(scene, new THREE.Group());

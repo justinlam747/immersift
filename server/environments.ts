@@ -79,6 +79,7 @@ export function inspectSpz(bytes: Buffer) {
   if (data.length < 16 || data.readUInt32LE(0) !== 0x5053474e || ![2, 3, 4].includes(data.readUInt32LE(4)) ||
     data.readUInt32LE(8) < 1) throw new Error('Invalid or oversized environment splat asset.');
   if (data.readUInt32LE(8) > MAX_ENVIRONMENT_SPLATS) throw new AppError(502, 'ENVIRONMENT_SPLAT_LIMIT', 'Environment exceeds the 2 million splat limit.');
+  return data;
 }
 
 export class Environments {

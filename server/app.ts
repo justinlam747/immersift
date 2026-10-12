@@ -1,5 +1,6 @@
 import { Environments, worldProvider, type WorldProvider } from './environments';
 import { EnvironmentMeshes } from './environmentMeshes';
+import { importEnvironment } from './environmentImports';
 import { staticSet, type SavedSet } from '../src/core/sets';
 import { saveHumanoidTexture } from './humanoidTexture';
 import { skinSettings } from '../src/core/humanoidAppearance';
@@ -25,7 +26,7 @@ import type { PhoneRelay } from './phoneRelay';
 import { promptTargetSchema } from '../src/core/outputPrompts';
 import { Director } from './director';
 import { DirectorAssets } from './directorAssets';
-import { environmentRequestSchema, validateEnvironmentInput } from '../src/core/environment';
+import { MAX_ENVIRONMENT_IMPORT_BYTES, environmentRequestSchema, validateEnvironmentInput } from '../src/core/environment';
 import { sceneKnowledgeSchema } from '../src/core/sceneKnowledge';
 import { analyzeSceneKnowledge, saveSceneVideo } from './sceneKnowledge';
 
@@ -53,6 +54,13 @@ export async function createApp(options: { dataDir?: string; providers?: (store:
   });
   app.get('/api/phone', (_req, res) => res.json({ enabled: !!options.phone }));
   options.phone?.routes(app);
+  app.post('/api/environment-imports', (req, _res, next) => {
+    if (Number(req.get('content-length')) > MAX_ENVIRONMENT_IMPORT_BYTES) return next(new AppError(413, 'TOO_LARGE', 'Environment imports must be 512 MB or smaller.'));
+    next();
+  }, express.raw({ type: 'application/octet-stream', limit: MAX_ENVIRONMENT_IMPORT_BYTES }), async (req, res) => {
+    if (!Buffer.isBuffer(req.body)) throw new AppError(400, 'INVALID_ENVIRONMENT_IMPORT', 'Upload an SPZ, Gaussian PLY or .splat file as binary data.');
+    res.status(201).json(await importEnvironment(store, req.body, req.query.filename));
+  });
   app.post('/api/scene-knowledge/video', express.raw({ type: ['video/*', 'application/octet-stream'], limit: '50mb' }), async (req, res) => {
     if (!Buffer.isBuffer(req.body)) throw new AppError(400, 'INVALID_SCENE_VIDEO', 'Upload an MP4, MOV or WebM scene video.');
     res.status(201).json(await saveSceneVideo(store, req.body));
@@ -67,7 +75,8 @@ export async function createApp(options: { dataDir?: string; providers?: (store:
   });
   app.get('/api/assets/:id/file', async (req, res) => {
     const asset = await store.requireAsset(req.params.id);
-    const extension = asset.mimeType === 'model/gltf-binary' ? 'glb' : asset.mimeType.split('/')[1].replace('jpeg', 'jpg');
+    const extension = ({ 'model/gltf-binary': 'glb', 'application/x-spz': 'spz', 'application/x-ply': 'ply', 'application/x-splat': 'splat' } as Record<string, string>)[asset.mimeType]
+      ?? asset.mimeType.split('/')[1].replace('jpeg', 'jpg');
     res.setHeader('Content-Type', asset.mimeType); res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
     res.setHeader('Content-Disposition', `${req.query.download === '1' ? 'attachment' : 'inline'}; filename="${asset.role}-${asset.id.slice(0, 10)}.${extension}"`);
     res.sendFile(store.file('assets', asset.id, 'bin'));

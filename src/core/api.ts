@@ -2,7 +2,7 @@ import type { SavedSet } from './sets';
 import type { VideoResolution, VideoModelId, VideoCostEstimate } from './videoModels';
 import type { ObjectJob, ObjectJobInput } from './objectGeneration';
 import type { CharacterJob, CharacterJobInput } from './characterGeneration';
-import type { EnvironmentMeshJob, EnvironmentJob, EnvironmentRequest } from './environment';
+import type { Environment, EnvironmentMeshJob, EnvironmentJob, EnvironmentRequest } from './environment';
 import type { SceneKnowledge, SceneFact, SceneVideoUpload } from './sceneKnowledge';
 import type { PromptTarget, RefinedPrompt } from './outputPrompts';
 import type { AnimationAsset, ImageRequest, Project, SceneObject } from './project';
@@ -40,6 +40,7 @@ function saveProject(project: Project) {
 export const api = {
   analyzeSceneKnowledge: (knowledge: SceneKnowledge, signal?: AbortSignal) => request<SceneFact[]>('/scene-knowledge/analyze', { ...json({ knowledge }), signal }),
   uploadSceneVideo: (file: Blob) => request<SceneVideoUpload>('/scene-knowledge/video', { method: 'POST', headers: { 'Content-Type': file.type || 'application/octet-stream' }, body: file }),
+  importEnvironment: (file: File, signal?: AbortSignal) => request<Environment>(`/environment-imports?filename=${encodeURIComponent(file.name)}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file, signal }),
   createEnvironmentJob: (id: string, projectId: string, input: EnvironmentRequest) => request<EnvironmentJob>('/environment-jobs', json({ id, projectId, ...input })),
   environmentJob: (id: string, signal?: AbortSignal) => request<EnvironmentJob>(`/environment-jobs/${encodeURIComponent(id)}`, { signal }),
   sets: () => request<SavedSet[]>('/sets'),

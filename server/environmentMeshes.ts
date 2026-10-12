@@ -26,6 +26,7 @@ export class EnvironmentMeshes {
     const environment = project.environment;
     if (!environment) throw new AppError(400, 'NO_ENVIRONMENT', 'Create a Marble environment before generating its mesh.');
     const id = environment.provenance.worldId;
+    if (!id || environment.provenance.source === 'imported') throw new AppError(400, 'IMPORTED_ENVIRONMENT', 'Mesh generation requires an environment generated through the World Labs API.');
     return this.exclusive(id, async () => {
       await this.store.references(project);
       let job: StoredMeshJob;

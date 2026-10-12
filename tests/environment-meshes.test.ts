@@ -30,6 +30,15 @@ function ready(): WorldMeshOperation { return { operation_id: 'mesh-operation', 
 afterEach(async () => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true }))); });
 
 describe('Marble environment meshes', () => {
+  it('rejects offline imports before starting a paid Marble mesh export', async () => {
+    const { project, provider, service } = await setup();
+    const imported = environmentSchema.parse({ ...project.environment, format: 'ply',
+      provenance: { name: 'Imported room', prompt: '', quality: 'standard', source: 'imported', model: 'worldlabs-import' } });
+    await expect(service.create({ ...project, environment: imported })).rejects.toMatchObject({ code: 'IMPORTED_ENVIRONMENT' });
+    await expect(service.create({ ...project, environment: { ...imported, provenance: { ...imported.provenance, worldId: 'not-a-provider-world' } } })).rejects.toMatchObject({ code: 'IMPORTED_ENVIRONMENT' });
+    expect(provider.exportMesh).not.toHaveBeenCalled();
+    expect(() => environmentSchema.parse({ ...project.environment, provenance: { ...project.environment.provenance, worldId: undefined } })).toThrow('World Labs world ID');
+  });
   it('shares a single export across concurrent requests and shots, and persists the downloaded GLB', async () => {
     const { service, store, project, provider } = await setup();
     const [a, b] = await Promise.all([service.create(project), service.create({ ...project, id: 'another-shot' })]);
