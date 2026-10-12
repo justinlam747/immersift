@@ -123,10 +123,6 @@ kbd { font: inherit; font-size: 11px; padding: 3px 6px; border: 1px solid var(--
 .axis-input input { width: 100%; font-size: 11px; color: var(--text); font-variant-numeric: tabular-nums; }
 .axis-input small { font-size: 10px; color: var(--faint); }
 .axis-x { color: var(--red); }.axis-y { color: var(--mint); }.axis-z { color: var(--blue); }
-.pose-time { display: flex; justify-content: space-between; align-items: center; margin-top: 15px; gap: 10px; }
-.pose-time label { display: flex; align-items: center; font-size: 10px; color: var(--muted); gap: 4px; }
-.pose-time input { width: 43px; border-bottom: 1px solid var(--line); padding: 7px 2px; text-align: center; font-size: 11px; font-variant-numeric: tabular-nums; }
-.save-key { padding: 10px 12px; font-size: 11px; }
 .notice { position: absolute; z-index: 7; bottom: calc(var(--timeline-overlay-height, 0px) + 78px); left: 50%; transform: translateX(-50%); width: max-content; max-width: min(480px, calc(100% - 48px)); display: flex; align-items: center; gap: 9px; padding: 12px 14px; border: 1px solid var(--line); background: var(--panel); border-radius: 14px; box-shadow: 0 5px 25px oklch(25% .01 90 / .08); font-size: 11px; line-height: 1.6; }
 .notice > svg { color: var(--mint); }
 .notice button { display: grid; place-items: center; padding: 4px; margin-left: 3px; color: var(--muted); }
@@ -276,9 +272,6 @@ kbd { font: inherit; font-size: 11px; padding: 3px 6px; border: 1px solid var(--
   .transform-row { margin-bottom: 9px; }
   .axis-input { padding: 10px; }
   .axis-input input { font-size: 12px; }
-  .pose-time { margin-top: 11px; }
-  .pose-time label { font-size: 11px; }
-  .pose-time input { width: 52px; font-size: 12px; }
   .transform-tabs button { min-height: 30px; }
   .notice { max-width: calc(100% - 40px); bottom: calc(var(--timeline-overlay-height, 0px) + 66px); font-size: 10px; padding: 9px 11px; }
   .has-selection .notice { top: 112px; }
@@ -290,7 +283,6 @@ kbd { font: inherit; font-size: 11px; padding: 3px 6px; border: 1px solid var(--
   .app-shell { min-height: 500px; }
   .inspector { padding-top: 8px; padding-bottom: 8px; }
   .axis-input { padding-top: 7px; padding-bottom: 7px; }
-  .pose-time { margin-top: 7px; }
   .timeline-lane { height: 27px; }
   .keyframe { height: 26px; top: 0; }
 }
@@ -342,19 +334,14 @@ summary { font-size: 11px; color: var(--muted); cursor: pointer; padding: 6px 0;
 .inline-error { padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--red); font-size: 11px; line-height: 1.7; overflow-wrap: anywhere; }
 .preview-banner { position: absolute; top: 24px; left: 50%; transform: translateX(-50%); font-size: 11px; color: var(--accent); background: var(--accent-soft); border-radius: 10px; padding: 10px 14px; pointer-events: none; white-space: nowrap; }
 .object-details { margin-top: 10px; border-top: 1px solid var(--line); }
-.humanoid-appearance { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
-.humanoid-appearance summary { cursor: pointer; font-size: 12px; font-weight: 650; }
-.humanoid-appearance fieldset { border: 0; padding: 12px 0 0; margin: 0; min-width: 0; display: grid; gap: 12px; }
-.humanoid-appearance fieldset:disabled { opacity: .65; }
-.humanoid-appearance .panel-copy { margin: 0; font-size: 11px; }
-.humanoid-appearance a { color: var(--text); text-decoration: underline; }
-.skin-colors { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.skin-colors label { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 11px; }
-.skin-colors input { width: 36px; height: 30px; padding: 3px; cursor: pointer; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); }
-.skin-texture { display: flex; align-items: center; gap: 12px; }
-.skin-texture img { width: 52px; height: 52px; border: 1px solid var(--line); border-radius: 8px; object-fit: cover; }
-.object-details[open] { display: flex; flex-direction: column; gap: 12px; }
-.object-details .field-label, .object-details .dimension-fields, .object-details .reference-strip, .object-details .upload-label, .object-details .panel-actions { margin-top: 12px; }
+.object-details[open] { display: flex; flex-direction: column; gap: 8px; }
+.inspector .object-details .field-label { display: grid; grid-template-columns: 38px minmax(0, 1fr); align-items: center; gap: 8px; }
+.inspector .object-details .field-label input { min-height: 32px; padding: 5px 8px; border-radius: 8px; line-height: 1.4; }
+.inspector .object-details .dimension-fields label { position: relative; display: grid; gap: 4px; }
+.inspector .object-details .dimension-fields input { width: 100%; min-width: 0; height: 32px; padding: 5px 20px 5px 8px; }
+.inspector .object-details .dimension-fields small { position: absolute; right: 8px; bottom: 9px; pointer-events: none; }
+.inspector .object-details .panel-actions { margin: 0; }
+.inspector .object-details .panel-actions .button { min-height: 32px; padding: 6px 10px; border-radius: 8px; font-size: 11px; }
 .inspector { max-height: calc(100% - var(--timeline-overlay-height, 0px) - 100px); overflow-y: auto; }
 .danger-text { color: var(--red); }
 .reference-strip { display: flex; gap: 8px; flex-wrap: wrap; }
