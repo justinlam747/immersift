@@ -26,7 +26,7 @@ Each capture requires a confident, fully visible palm, stable image position/siz
 
 An outward-moving hand near an image edge can extrapolate for at most 250 ms with decaying velocity. Interior occlusion holds rather than extrapolates. After 850 ms without a confident observation, the arm blends back toward the underlying pose, reaching rest by 1.3 seconds. Reacquisition smoothly corrects the estimate. A missing detector also expires the held pose. Pause freezes the live pose; resume resets prediction history. Realignment, disconnect and role/target changes clear tracking state. During a take, hand tracking cannot be toggled.
 
-The diagnostic panel shows phone image coordinates on a neutral background. It does not overlay the landmarks onto the virtual camera image, whose field of view can differ, and it does not stream the actual phone image. Finger articulation and measured absolute depth are future work.
+The diagnostic panel shows phone image coordinates on a neutral background. It does not overlay the landmarks onto the virtual camera image, whose field of view can differ, and it does not stream the actual phone image. The engine derives bounded flexion for all three joints of each finger and a palm frame from the 21 landmarks. Finger curls and wrist orientation are smoothed, held through short occlusions, and blended back to the authored pose as tracking expires. The bundled humanoid and compatible DEF/Mixamo finger chains follow these poses; missing or incomplete finger chains remain unchanged. Finger and wrist rotations are saved in POV takes and replay after reloading the scene. This animates a grip but does not attach or pick up scene objects. Measured absolute depth is future work.
 
 ## Verification
 

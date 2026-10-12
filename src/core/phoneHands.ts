@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { Quaternion, Vector3 } from 'three';
 import type { Vec3 } from './project';
+import { FINGERS } from './fingerRig';
+import { handArticulation, type HandArticulation } from './handPose';
 
 export const handSides = ['Left', 'Right'] as const;
 export type HandSide = typeof handSides[number];
@@ -20,12 +22,13 @@ export type PhoneHands = z.infer<typeof phoneHandsSchema>;
 export type HandPhase = 'resting' | 'visible' | 'predicting' | 'holding' | 'returning';
 export interface HandSnapshot {
   side: HandSide; phase: HandPhase; weight: number; target: Vec3; screen: [number, number]; velocity: [number, number];
-  landmarks: Vec3[]; confidence: number;
+  landmarks: Vec3[]; confidence: number; articulation?: HandArticulation;
 }
 interface Observation {
   point: Vector3; velocity: Vector3; screenVelocity: [number, number]; packet: PhoneHands;
   landmarks: Vec3[]; confidence: number; seenAt: number; present: boolean; predicts: boolean;
   filtered: Vector3; weight: number; sampledAt: number;
+  articulation?: HandArticulation; filteredArticulation?: HandArticulation;
 }
 export const ASSUMED_HAND_DEPTH = .45;
 export function handCameraPoint(screen: [number, number], intrinsics: PhoneHands['intrinsics'], distance = ASSUMED_HAND_DEPTH): Vector3 {
@@ -36,6 +39,16 @@ function projectPoint(point: Vector3, camera: Pick<PhoneHands, 'cameraPosition' 
   const local = point.clone().sub(new Vector3(...camera.cameraPosition)).applyQuaternion(new Quaternion(...camera.cameraQuaternion).invert());
   const [fx, fy, cx, cy] = camera.intrinsics, depth = Math.max(.05, -local.z);
   return [cx + local.x / depth * fx, cy - local.y / depth * fy];
+}
+function smoothArticulation(target: HandArticulation, previous: HandArticulation | undefined, alpha: number): HandArticulation {
+  const curls = {} as HandArticulation['curls'];
+  for (const finger of FINGERS) curls[finger] = target.curls[finger].map((value, joint) => {
+    const before = previous?.curls[finger][joint] ?? value;
+    return before + (value - before) * alpha;
+  }) as [number, number, number];
+  const palmQuaternion = target.palmQuaternion ? new Quaternion(...(previous?.palmQuaternion ?? target.palmQuaternion))
+    .slerp(new Quaternion(...target.palmQuaternion), alpha).normalize().toArray() as HandArticulation['palmQuaternion'] : undefined;
+  return { curls, palmQuaternion };
 }
 
 /** Prediction is bounded to 250 ms; holds expire even when the detector stops sending. */
@@ -51,6 +64,9 @@ export function createHandPredictor(distance?: (packet: PhoneHands, side: HandSi
       for (const hand of packet.hands) {
         if (hand.confidence < .65) continue;
         const wrist = hand.landmarks[0], previous = observations.get(hand.side);
+        const articulation = handArticulation(hand.landmarks, packet.intrinsics, hand.side);
+        if (articulation?.palmQuaternion) articulation.palmQuaternion = new Quaternion(...packet.cameraQuaternion)
+          .multiply(new Quaternion(...articulation.palmQuaternion)).normalize().toArray() as HandArticulation['palmQuaternion'];
         const position = handCameraPoint([wrist[0], wrist[1]], packet.intrinsics, distance?.(packet, hand.side))
           .applyQuaternion(new Quaternion(...packet.cameraQuaternion)).add(new Vector3(...packet.cameraPosition));
         const dt = previous ? packet.time - previous.packet.time : 0;
@@ -65,7 +81,8 @@ export function createHandPredictor(distance?: (packet: PhoneHands, side: HandSi
           || wrist[1] < .12 && screenVelocity[1] < -.1 || wrist[1] > .88 && screenVelocity[1] > .1;
         observations.set(hand.side, { point: position, velocity, screenVelocity, packet, landmarks: hand.landmarks, confidence: hand.confidence,
           seenAt: now, present: true, predicts: outward && velocity.length() > .08,
-          filtered: previous?.filtered ?? position.clone(), weight: previous?.weight ?? 0, sampledAt: previous?.sampledAt ?? now - 1 / 30 });
+          filtered: previous?.filtered ?? position.clone(), weight: previous?.weight ?? 0, sampledAt: previous?.sampledAt ?? now - 1 / 30,
+          articulation, filteredArticulation: previous?.filteredArticulation });
       }
       return true;
     },
@@ -80,6 +97,8 @@ export function createHandPredictor(distance?: (packet: PhoneHands, side: HandSi
         if (!visible && observation.predicts) target.addScaledVector(observation.velocity, (1 - Math.exp(-8 * Math.min(age, .25))) / 8);
         const dt = Math.max(0, Math.min(.1, now - observation.sampledAt)); observation.sampledAt = now;
         observation.filtered.lerp(target, 1 - Math.exp(-dt / .07));
+        observation.filteredArticulation = observation.articulation
+          ? smoothArticulation(observation.articulation, observation.filteredArticulation, 1 - Math.exp(-dt / .06)) : undefined;
         const fade = Math.max(0, Math.min(1, (1.3 - age) / .45));
         const desiredWeight = phase === 'resting' ? 0 : phase === 'returning' ? fade * fade * (3 - 2 * fade) : 1;
         observation.weight = phase === 'returning' || phase === 'resting' ? Math.min(observation.weight, desiredWeight)
@@ -88,7 +107,8 @@ export function createHandPredictor(distance?: (packet: PhoneHands, side: HandSi
         const screen = projectPoint(observation.filtered, frame);
         return { side, phase, weight: observation.weight, target: observation.filtered.toArray() as Vec3, screen,
           velocity: visible || phase === 'predicting' ? observation.screenVelocity : [0, 0],
-          landmarks: visible ? observation.landmarks : [], confidence: observation.confidence } as HandSnapshot;
+          landmarks: visible ? observation.landmarks : [], confidence: observation.confidence,
+          articulation: observation.filteredArticulation } as HandSnapshot;
       });
     },
   };

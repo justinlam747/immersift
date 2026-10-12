@@ -6,6 +6,8 @@ import { createJointAdapter } from './rigAdapter';
 import { createSelectionHighlighter } from './selectionHighlight';
 import { createHumanoidAppearance } from './humanoidAppearance';
 import { CHARACTER_BONES, mapCharacterBones } from '../core/characterRig';
+import { FINGERS, FINGER_JOINTS, mapFingerBones } from '../core/fingerRig';
+import { createHandRetargeter } from './handRetarget';
 import { disposeModel, loadModel } from './modelAsset';
 
 let sourceAsset: Promise<THREE.Group> | undefined;
@@ -31,15 +33,17 @@ export async function createMannequin(assetId?: string) {
 }
 
 // Keep the original skinned geometry and full skeleton. The editor maps only its
-// 17 major controls; fingers, shoulders and additional spine bones are preserved.
+// 17 major controls, with optional finger adapters for phone tracking. Selection
+// remains on the major controls; all other source bones are preserved.
 export function buildMannequin(asset: THREE.Group, custom?: { assetId: string; reference: THREE.Group }) {
   const root = new THREE.Group(); root.name = 'model'; root.add(asset);
   const meshes: THREE.SkinnedMesh[] = [];
   const renderMeshes: THREE.Mesh[] = [];
   const sourceBones = new Map<string, THREE.Bone>();
+  const sourceBoneEntries: { name: string; value: THREE.Bone }[] = [];
   asset.traverse(object => {
     if (object instanceof THREE.Mesh) renderMeshes.push(object);
-    if (object instanceof THREE.Bone) sourceBones.set(object.name, object);
+    if (object instanceof THREE.Bone) { sourceBones.set(object.name, object); sourceBoneEntries.push({ name: object.name, value: object }); }
     if (object instanceof THREE.SkinnedMesh) { object.castShadow = true; object.receiveShadow = true; object.frustumCulled = false; meshes.push(object); }
   });
   if (!meshes.length) throw new Error('The humanoid asset does not contain a skinned mesh.');
@@ -50,6 +54,19 @@ export function buildMannequin(asset: THREE.Group, custom?: { assetId: string; r
     const bone = sourceBones.get(originalName) ?? sourceBones.get(THREE.PropertyBinding.sanitizeNodeName(originalName));
     if (!bone) throw new Error(`The humanoid asset is missing ${definition.name}.`);
     bones.set(definition.id, bone);
+  }
+  const fingerBones = mapFingerBones(sourceBoneEntries);
+  const descendsFrom = (bone: THREE.Bone, ancestor: THREE.Bone) => {
+    let parent = bone.parent;
+    while (parent) { if (parent === ancestor) return true; parent = parent.parent; }
+    return false;
+  };
+  for (const side of ['L', 'R'] as const) for (const finger of FINGERS) {
+    const joints = FINGER_JOINTS.filter(joint => joint.side === side && joint.finger === finger);
+    const chain = joints.map(joint => fingerBones.get(joint.id));
+    if (chain.some(bone => !bone)) continue;
+    if (!descendsFrom(chain[0]!, bones.get(`hand.${side}`)!) || !descendsFrom(chain[1]!, chain[0]!) || !descendsFrom(chain[2]!, chain[1]!)) continue;
+    joints.forEach((joint, index) => bones.set(joint.id, chain[index]!));
   }
   asset.updateMatrixWorld(true);
   if (custom) {
@@ -89,13 +106,18 @@ export function buildMannequin(asset: THREE.Group, custom?: { assetId: string; r
   asset.position.set(-center.x * normalization, -bounds.min.y * normalization, -center.z * normalization);
   root.updateMatrixWorld(true);
   const adapters = new Map(BONES.map(def => [def.id, createJointAdapter(bones.get(def.id)!, def.rest)]));
+  for (const joint of FINGER_JOINTS) {
+    const bone = bones.get(joint.id);
+    if (bone) adapters.set(joint.id, createJointAdapter(bone, [0, 0, 0]));
+  }
   const hips = bones.get('hips')!, hipsRest = hips.position.clone();
   const hipsFrame = new THREE.Matrix4(), offset = new THREE.Vector3(), origin = new THREE.Vector3();
-  const reverseBones = new Map([...bones].map(([id, bone]) => [bone, id]));
+  const reverseBones = new Map(BONES.map(def => [bones.get(def.id)!, def.id]));
   const markers = new Map<string, THREE.Mesh>();
   const markerGeometry = new THREE.OctahedronGeometry(.02 / normalization);
   const markerMaterial = new THREE.MeshBasicMaterial({ color: '#b45122', depthTest: false });
-  for (const [id, bone] of bones) {
+  for (const { id } of BONES) {
+    const bone = bones.get(id)!;
     const marker = new THREE.Mesh(markerGeometry, markerMaterial);
     marker.renderOrder = 5; marker.userData.boneId = id; bone.add(marker); markers.set(id, marker);
   }
@@ -113,6 +135,7 @@ export function buildMannequin(asset: THREE.Group, custom?: { assetId: string; r
   if (custom) for (const mesh of renderMeshes) for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) for (const value of Object.values(material)) if (value instanceof THREE.Texture) ownedTextures.add(value);
   return {
     root, bones, meshes, markers, helper, assetId: custom?.assetId,
+    handRetarget: createHandRetargeter(bones),
     appearance,
     highlightJoint: createSelectionHighlighter(meshes, majorJoint),
     getPartBounds(id: string, target = new THREE.Box3()) {

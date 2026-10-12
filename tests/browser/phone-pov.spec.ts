@@ -1,9 +1,25 @@
 import { expect, test, type Page } from '@playwright/test';
 import { once } from 'node:events';
 import { WebSocket } from 'ws';
-import { CAMERA_ID, type Track } from '../../src/core/project';
-import { Euler, Quaternion } from 'three';
+import { CAMERA_ID, type Track, type Vec3 } from '../../src/core/project';
+import { Euler, Quaternion, Vector3 } from 'three';
 import { gazeAngles } from '../../src/core/phoneLook';
+import { FINGERS, type FingerName } from '../../src/core/fingerRig';
+
+function fingerLandmarks(curls: Partial<Record<FingerName, Vec3>> = {}, rotation = new Quaternion()): Vec3[] {
+  const roots: Record<FingerName, Vec3> = { thumb: [.04, .025, 0], index: [.035, .08, 0], middle: [0, .085, 0], ring: [-.025, .075, 0], pinky: [-.045, .065, 0] };
+  const points = Array.from({ length: 21 }, () => new Vector3());
+  FINGERS.forEach((finger, order) => {
+    const root = 1 + order * 4, direction = new Vector3(...roots[finger]).normalize();
+    const axis = new Vector3(-direction.y, direction.x, 0).normalize();
+    points[root].set(...roots[finger]);
+    for (let joint = 0; joint < 3; joint++) {
+      direction.applyAxisAngle(axis, curls[finger]?.[joint] ?? 0);
+      points[root + joint + 1].copy(points[root + joint]).addScaledVector(direction, .025 - joint * .004);
+    }
+  });
+  return points.map(point => { point.applyQuaternion(rotation); return [.5 + point.x, .7 - point.y, -point.z]; });
+}
 
 async function scene(page: Page) {
   return page.evaluate(async () => { const path = '/src/core/store.ts'; return (await import(path)).studio.get(); });
@@ -58,6 +74,12 @@ async function pairPov(page: Page, prepare?: () => Promise<void>, targetId = 'hu
       handData = y === null ? [] : [hand(y, side, span)];
     },
     bothHands: (leftY: number, rightY: number, span?: number) => { handData = [hand(leftY, 'Left', span), hand(rightY, 'Right', span)]; },
+    fingerPose: (curls: Partial<Record<FingerName, Vec3>> = {}, rotation = new Quaternion()) => {
+      handData = [
+        { side: 'Left', confidence: .95, landmarks: fingerLandmarks(curls, rotation) },
+        { side: 'Right', confidence: .95, landmarks: fingerLandmarks(curls, rotation) },
+      ];
+    },
     pose: (next: number[], rotation = [0, 0, 0, 1]) => { position = next; quaternion = rotation; },
     move: (next: number[]) => { velocity = next; },
     tracking: (value: string) => { tracking = value; },
@@ -561,6 +583,91 @@ test('POV follows only the selected free hand, clears the previous side, and loc
     expect((await phoneInfo(page)).state.handCalibration.profiles.Right?.reachDistance).toBe(.65);
     expect((await phoneInfo(page)).state.handCalibration.profiles.Left).toBeUndefined();
     expect((await hands())[0].weight).toBe(0);
+  } finally { sender.close(); }
+});
+
+test('POV maps independent fingers and palm rotation onto the loaded hand and replays the recorded grip', async ({ page }) => {
+  const sender = await pairPov(page);
+  const handState = () => page.evaluate(async () => {
+    const path = '/src/scene/phoneCamera.ts'; return (await import(path)).phoneCamera.handDebug().hands;
+  });
+  const curl = async (finger: FingerName, segment: number) => (await handState())[0].articulation?.curls[finger][segment];
+  try {
+    await page.getByRole('checkbox', { name: 'Hand tracking', exact: true }).check();
+    await sender.control('align');
+    sender.fingerPose();
+    await expect.poll(async () => (await handState())[0].weight).toBeGreaterThan(.99);
+    await expect.poll(() => curl('index', 1)).toBeCloseTo(0, 2);
+    const open = (await phoneInfo(page)).pov!.joints;
+    expect(open['finger.index.2.L']).toBeDefined();
+    const rightTargets = Object.keys(open).filter(target => target.endsWith('.R') && (target.startsWith('finger.') || target === 'hand.R'));
+    expect(rightTargets).toHaveLength(16);
+
+    await sender.control('record');
+    await page.waitForTimeout(150);
+    sender.fingerPose({ index: [.6, 1, .8] });
+    await expect.poll(() => curl('index', 1)).toBeCloseTo(1, 2);
+    await expect.poll(async () => distance((await phoneInfo(page)).pov!.joints['finger.index.2.L'], open['finger.index.2.L'])).toBeGreaterThan(40);
+    const pointing = (await phoneInfo(page)).pov!.joints;
+    for (const finger of ['middle', 'ring', 'pinky', 'thumb']) {
+      expect(distance(pointing[`finger.${finger}.2.L`], open[`finger.${finger}.2.L`])).toBeLessThan(1);
+    }
+
+    sender.fingerPose({ thumb: [.45, .6, .5] });
+    await expect.poll(() => curl('thumb', 1)).toBeCloseTo(.6, 2);
+    await expect.poll(() => curl('index', 1)).toBeCloseTo(0, 2);
+    const thumbOnly = (await phoneInfo(page)).pov!.joints;
+    expect(distance(thumbOnly['finger.thumb.2.L'], open['finger.thumb.2.L'])).toBeGreaterThan(20);
+    for (const finger of ['index', 'middle', 'ring', 'pinky']) {
+      expect(distance(thumbOnly[`finger.${finger}.2.L`], open[`finger.${finger}.2.L`])).toBeLessThan(1);
+    }
+
+    const grip: Record<FingerName, Vec3> = { thumb: [.45, .6, .5], index: [.6, 1, .8], middle: [.6, 1, .8], ring: [.6, 1, .8], pinky: [.6, 1, .8] };
+    sender.fingerPose(grip);
+    await expect.poll(() => curl('index', 1)).toBeCloseTo(1, 2);
+    const closed = (await phoneInfo(page)).pov!.joints;
+    for (const finger of FINGERS) expect(distance(closed[`finger.${finger}.2.L`], open[`finger.${finger}.2.L`])).toBeGreaterThan(20);
+    for (const target of rightTargets) expect(closed[target]).toEqual(open[target]);
+    expect((await handState())[1]).toMatchObject({ side: 'Right', weight: 0 });
+    expect((await handState())[1].articulation).toBeUndefined();
+
+    sender.fingerPose(grip, new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), .6));
+    await expect.poll(async () => distance((await phoneInfo(page)).pov!.joints['hand.L'], closed['hand.L'])).toBeGreaterThan(20);
+    await expect.poll(() => curl('thumb', 1)).toBeCloseTo(.6, 2);
+    await expect.poll(() => curl('index', 1)).toBeCloseTo(1, 2);
+    const rotated = (await phoneInfo(page)).pov!.joints;
+    for (const target of rightTargets) expect(rotated[target]).toEqual(open[target]);
+
+    sender.fingerPose();
+    await expect.poll(() => curl('index', 1)).toBeCloseTo(0, 2);
+    await expect.poll(async () => distance((await phoneInfo(page)).pov!.joints['finger.index.2.L'], open['finger.index.2.L'])).toBeLessThan(1);
+    await expect.poll(async () => distance((await phoneInfo(page)).pov!.joints['finger.thumb.2.L'], open['finger.thumb.2.L'])).toBeLessThan(1);
+    await sender.control('stop');
+    const project = (await scene(page)).project, clip = project.clips!.at(-1)!;
+    const fingers = clip.tracks.filter((track: Track) => track.target.startsWith('finger.'));
+    expect(fingers).toHaveLength(30);
+    for (const target of ['finger.index.2.L', 'finger.thumb.2.L', 'hand.L']) {
+      const track: Track = clip.tracks.find((entry: Track) => entry.target === target)!;
+      expect(track.channel).toBe('rotation');
+      expect(track.keys.some(key => distance(key.value, track.keys[0].value) > 20)).toBe(true);
+    }
+    for (const target of rightTargets) {
+      const track: Track = clip.tracks.find((entry: Track) => entry.target === target)!;
+      expect(track.keys.every(key => distance(key.value, open[target]) < 1e-7)).toBe(true);
+    }
+    const replay = await page.evaluate(async () => {
+      const storePath = '/src/core/store.ts', projectPath = '/src/core/project.ts';
+      const { studio } = await import(storePath), { parseProject, sample } = await import(projectPath);
+      const project = studio.get().project, restored = parseProject(JSON.stringify(project)), clip = project.clips!.at(-1)!;
+      return clip.tracks.filter((track: Track) => track.target.startsWith('finger.') || track.target === 'hand.L').flatMap((track: Track) =>
+        track.keys.map(key => ({ value: key.value, live: sample(project, track.target, track.channel, clip.start + key.time, clip.objectId),
+          restored: sample(restored, track.target, track.channel, clip.start + key.time, clip.objectId) })));
+    });
+    expect(replay.length).toBeGreaterThan(90);
+    for (const key of replay) for (let axis = 0; axis < 3; axis++) {
+      expect(key.live[axis]).toBeCloseTo(key.value[axis], 6);
+      expect(key.restored[axis]).toBeCloseTo(key.value[axis], 6);
+    }
   } finally { sender.close(); }
 });
 

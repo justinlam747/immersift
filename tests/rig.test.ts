@@ -6,6 +6,7 @@ import { BONES, defaultValue, makeProject, sample, toQuaternion } from '../src/c
 import { createJointAdapter } from '../src/scene/rigAdapter';
 import { buildMannequin } from '../src/scene/mannequin';
 import { gizmoSizeForPart } from '../src/scene/gizmoSize';
+import { FINGER_JOINTS } from '../src/core/fingerRig';
 
 describe('imported humanoid', () => {
   it('applies additive pelvis offsets in model coordinates and restores the neutral rig', async () => {
@@ -28,7 +29,17 @@ describe('imported humanoid', () => {
     const gltf = await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
     expect(gltf.animations).toHaveLength(0);
     const model = buildMannequin(gltf.scene);
-    expect(model.bones.size).toBe(BONES.length);
+    expect(model.bones.size).toBe(BONES.length + FINGER_JOINTS.length);
+    expect(model.markers.size).toBe(BONES.length);
+    for (const joint of FINGER_JOINTS) {
+      expect(model.bones.has(joint.id)).toBe(true);
+      expect(toQuaternion(model.readJointPose(joint.id)).angleTo(new Quaternion())).toBeLessThan(.00001);
+      const neutral = model.bones.get(joint.id)!.quaternion.clone().normalize();
+      model.setJointPose(joint.id, [25, -15, 10]);
+      expect(toQuaternion(model.readJointPose(joint.id)).angleTo(toQuaternion([25, -15, 10]))).toBeLessThan(.00001);
+      model.setJointPose(joint.id, [0, 0, 0]);
+      expect(model.bones.get(joint.id)!.quaternion.angleTo(neutral)).toBeLessThan(.00001);
+    }
     expect(model.meshes.length).toBeGreaterThan(0);
     expect(model.meshes[0].skeleton.bones.length).toBeGreaterThan(BONES.length);
     model.highlightJoint('head');

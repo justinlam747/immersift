@@ -1,4 +1,4 @@
-import { BONES, CAMERA_ID, cameraLensAt, sample, uid, validateProject, type Project } from './project';
+import { sampleHumanoidPose, CAMERA_ID, cameraLensAt, sample, uid, validateProject, type Project } from './project';
 export interface SavedSet { id: string; name: string; createdAt: string; project: Project }
 
 export function staticSet(project: Project, name: string): Project {
@@ -6,7 +6,7 @@ export function staticSet(project: Project, name: string): Project {
     environment: project.environment ? structuredClone(project.environment) : undefined,
     skybox: project.skybox ? structuredClone(project.skybox) : undefined,
     objects: project.objects.map(object => ({ ...structuredClone(object), id: uid(),
-      ...(object.kind === 'humanoid' ? { pose: Object.fromEntries(BONES.map(bone => [bone.id, sample(project, bone.id, 'rotation', 0, object.id)])) } : {}),
+      ...(object.kind === 'humanoid' ? { pose: sampleHumanoidPose(project, 0, object.id) } : {}),
       globalPosition: undefined, position: sample(project, 'model', 'position', 0, object.id), rotation: sample(project, 'model', 'rotation', 0, object.id), scale: sample(project, 'model', 'scale', 0, object.id) })),
     tracks: [], ...(project.camera ? { camera: { position: sample(project, 'model', 'position', 0, CAMERA_ID), rotation: sample(project, 'model', 'rotation', 0, CAMERA_ID),
       ...(cameraLensAt(project, 0, CAMERA_ID) ? { lens: cameraLensAt(project, 0, CAMERA_ID) } : {}) } } : {}),

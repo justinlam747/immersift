@@ -42,6 +42,15 @@ export function applyHandIk(model: Mannequin, performance: PovSample & { scale: 
       model.setJointPose(id, joints[id]);
     }
     model.root.updateMatrixWorld(true);
+    if (target.articulation) {
+      const changed = model.handRetarget.apply(side, target.articulation);
+      const solved = changed.map(id => [id, model.readJointPose(id)] as const);
+      for (const [id, rotation] of solved) {
+        joints[id] = fromQuaternion(toQuaternion(joints[id] ?? [0, 0, 0]).slerp(toQuaternion(rotation), target.weight));
+        model.setJointPose(id, joints[id]);
+      }
+      model.root.updateMatrixWorld(true);
+    }
   }
   return joints;
 }

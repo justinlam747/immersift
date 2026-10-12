@@ -7,6 +7,7 @@ import { validateVelocityKeys, velocitySceneTime, velocityTime, type VelocityKey
 import { validateValueHandles, valueProgress, type Axis, type ValueHandles } from './valueGraph';
 import { propGeometrySchema, type PropGeometry } from './propGeometry';
 import { cameraLensSchema, defaultCameraLens, type CameraLens } from './cameraOptics';
+import { FINGER_JOINTS } from './fingerRig';
 
 export type Vec3 = [number, number, number];
 export type Channel = 'position' | 'rotation' | 'scale';
@@ -194,6 +195,10 @@ export function easeProgress(ease: Ease, t: number, power = 2) {
   const exponent = Math.max(.25, Math.min(4, Number.isFinite(power) ? power : 2));
   return ease === 'smooth' ? t * t * (3 - 2 * t) : ease === 'ease-in' ? t ** exponent : ease === 'ease-out' ? 1 - (1 - t) ** exponent : t;
 }
+/** Sample the complete character pose while keeping the editor's major controls separate. */
+export function sampleHumanoidPose(project: Project, time: number, objectId = HUMANOID_ID): Record<string, Vec3> {
+  return Object.fromEntries([...BONES, ...FINGER_JOINTS].map(bone => [bone.id, sample(project, bone.id, 'rotation', time, objectId)]));
+}
 export function sample(project: Project, target: string, channel: Channel, time: number, objectId = HUMANOID_ID): Vec3 {
   const object = project.objects.find(o => o.id === objectId);
   const cameraValue = target === 'model' && channel !== 'scale' ? getSceneCamera(project, objectId)?.[channel] : undefined;
@@ -309,6 +314,7 @@ export const validId = (id: unknown): id is string => typeof id === 'string' && 
 export const validVec = (v: unknown, min = -10000, max = 10000): v is Vec3 => Array.isArray(v) && v.length === 3 && v.every(n => typeof n === 'number' && Number.isFinite(n) && n >= min && n <= max);
 export function validateProject(input: unknown): Project {
   const p = structuredClone(input) as Project;
+  const known = new Set([...BONES, ...FINGER_JOINTS].map(joint => joint.id));
   if (!p || p.version !== 2 || !validId(p.id) || p.rig !== 'take-one-mannequin-v1' || p.fps !== 30 || typeof p.name !== 'string' || p.name.length > 120 ||
     !Number.isFinite(p.duration) || p.duration < 2 || p.duration > 10 ||
     !Array.isArray(p.objects) || p.objects.length > 32 || !Array.isArray(p.tracks) || p.tracks.length > 115 + MAX_SCENE_CAMERAS * 2) throw new Error('This file is not a compatible composition scene.');
@@ -324,7 +330,7 @@ export function validateProject(input: unknown): Project {
   const objects = new Map<string, SceneObject>();
   for (const o of p.objects) {
     if (o?.appearance !== undefined) o.appearance = humanoidAppearanceSchema.parse(o.appearance);
-    if (o?.pose !== undefined && (o.kind !== 'humanoid' || !o.pose || Array.isArray(o.pose) || typeof o.pose !== 'object' || !Object.entries(o.pose).every(([id, value]) => BONES.some(bone => bone.id === id) && validVec(value)))) throw new Error('Invalid static character pose.');
+    if (o?.pose !== undefined && (o.kind !== 'humanoid' || !o.pose || Array.isArray(o.pose) || typeof o.pose !== 'object' || !Object.entries(o.pose).every(([id, value]) => known.has(id) && validVec(value)))) throw new Error('Invalid static character pose.');
     if (o?.geometry !== undefined && (o.kind !== 'box' || !propGeometrySchema.safeParse(o.geometry).success)) throw new Error('Invalid prop geometry.');
     if (o?.modelAssetId !== undefined && (!validId(o.modelAssetId) || o.geometry !== undefined)) throw new Error('Invalid object model.');
     if (!o || !validId(o.id) || o.id === CAMERA_ID || objects.has(o.id) || !['humanoid', 'box'].includes(o.kind) ||
@@ -364,7 +370,7 @@ export function validateProject(input: unknown): Project {
     (p.generation.excludedReferenceAssetIds !== undefined && (!Array.isArray(p.generation.excludedReferenceAssetIds) || p.generation.excludedReferenceAssetIds.length > 288 || !p.generation.excludedReferenceAssetIds.every(validId))) ||
     (p.generation.imagePairs !== undefined && (!p.generation.imagePairs || typeof p.generation.imagePairs !== 'object' || Array.isArray(p.generation.imagePairs) || !Object.entries(p.generation.imagePairs).every(([first, last]) => validId(first) && validId(last) && first !== last && generationImages.has(first) && generationImages.has(last) && !!p.generation!.imageSources?.[first] && p.generation!.imageSources[first] === p.generation!.imageSources[last] && !p.generation!.imagePairs![last]))) ||
     (p.generation.instructions !== undefined && (typeof p.generation.instructions !== 'string' || p.generation.instructions.length > 4000)))) throw new Error('Invalid generation assets.');
-  const known = new Set(BONES.map(b => b.id)), seenTracks = new Set<string>(), seenKeys = new Set<string>();
+  const seenTracks = new Set<string>(), seenKeys = new Set<string>();
   if (p.velocities !== undefined) {
     if (!Array.isArray(p.velocities) || p.velocities.length > 32 + MAX_SCENE_CAMERAS) throw new Error('Invalid velocity tracks.');
     const ids = new Set<string>();

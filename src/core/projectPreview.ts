@@ -1,5 +1,5 @@
 import { skinSettings } from './humanoidAppearance';
-import { BONES, CAMERA_ID, cameraLensAt, sample, type Project, type SceneObject, type SceneCamera, type ShotCamera, type Vec3 } from './project';
+import { sampleHumanoidPose, CAMERA_ID, cameraLensAt, sample, type Project, type SceneObject, type SceneCamera, type ShotCamera, type Vec3 } from './project';
 
 export interface ProjectPreview {
   environment?: Project['environment'];
@@ -23,7 +23,7 @@ export function projectPreview(project: Project, time = 0): ProjectPreview {
       scale: sample(project, 'model', 'scale', time, object.id),
     })),
     poses: Object.fromEntries(project.objects.filter(object => object.kind === 'humanoid' && !object.hidden)
-      .map(object => [object.id, Object.fromEntries(BONES.map(bone => [bone.id, sample(project, bone.id, 'rotation', time, object.id)]))])),
+      .map(object => [object.id, sampleHumanoidPose(project, time, object.id)])),
     ...(project.camera ? { camera: {
       position: sample(project, 'model', 'position', time, CAMERA_ID),
       rotation: sample(project, 'model', 'rotation', time, CAMERA_ID),

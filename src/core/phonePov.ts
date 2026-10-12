@@ -4,6 +4,7 @@ import { validateAnimation } from './clips';
 import { cameraTake, defaultCameraRecording, interpolateMotionSample, type CameraRecording, type MotionSample } from './phoneMotion';
 import { translationScaleSchema, type PhonePose } from './phoneProtocol';
 import { BONES, HUMANOID_ID, fromQuaternion, toQuaternion, uid, type AnimationAsset, type Vec3 } from './project';
+import { FINGER_JOINTS } from './fingerRig';
 
 export interface PovAnchor {
   position: Vec3;
@@ -42,9 +43,13 @@ export function interpolatePovSample(a: PovSample, b: PovSample, time: number): 
   const root = interpolateMotionSample(a, b, time);
   const head = interpolateMotionSample({ ...a, quaternion: a.headQuaternion }, { ...b, quaternion: b.headQuaternion }, time);
   const alpha = Math.max(0, Math.min(1, (time - a.time) / (b.time - a.time)));
-  const joints = a.joints && b.joints ? Object.fromEntries(Object.entries(b.joints).map(([id, rotation]) => [id,
+  let joints = a.joints && b.joints ? Object.fromEntries(Object.entries(b.joints).map(([id, rotation]) => [id,
     fromQuaternion(toQuaternion(a.joints![id] ?? rotation).slerp(toQuaternion(rotation), alpha)),
   ])) : b.joints ?? a.joints;
+  const fingers = FINGER_JOINTS.filter(joint => Boolean(a.joints?.[joint.id]) !== Boolean(b.joints?.[joint.id]));
+  if (fingers.length) joints = { ...joints, ...Object.fromEntries(fingers.map(joint => [joint.id,
+    fromQuaternion(toQuaternion(a.joints?.[joint.id] ?? [0, 0, 0]).slerp(toQuaternion(b.joints?.[joint.id] ?? [0, 0, 0]), alpha)),
+  ])) };
   const hipsOffset = b.hipsOffset?.map((value, axis) => (a.hipsOffset?.[axis] ?? 0) + (value - (a.hipsOffset?.[axis] ?? 0)) * alpha) as Vec3 | undefined;
   return { ...b, ...root, headQuaternion: head.quaternion, headRotation: fromQuaternion(new Quaternion(...head.quaternion)), joints, hipsOffset,
     view: interpolateMotionSample({ ...a.view, time: a.time }, { ...b.view, time: b.time }, time) };
@@ -120,8 +125,11 @@ export function povTake(samples: PovSample[], options: CameraRecording = default
   const body = cameraTake(samples, options);
   const pelvis = samples.some(sample => sample.hipsOffset) ? cameraTake(samples.map(sample => ({ time: sample.time, position: sample.hipsOffset ?? [0, 0, 0], quaternion: [0, 0, 0, 1] })), options) : undefined;
   const head = cameraTake(samples.map(sample => ({ time: sample.time, position: [0, 0, 0], quaternion: sample.headQuaternion })), options);
-  const joints = BONES.filter(bone => bone.id !== 'head' && samples.some(sample => sample.joints?.[bone.id])).map(bone => {
-    const rotations = samples.map(sample => sample.joints?.[bone.id]);
+  const joints = [...BONES, ...FINGER_JOINTS].filter(bone => bone.id !== 'head' && samples.some(sample => sample.joints?.[bone.id])).map(bone => {
+    // Optional finger tracking can arrive after recording begins. Its missing
+    // samples use the neutral pose; major body joints must remain complete.
+    const optional = FINGER_JOINTS.some(joint => joint.id === bone.id);
+    const rotations = samples.map(sample => sample.joints?.[bone.id] ?? (optional ? [0, 0, 0] as Vec3 : undefined));
     if (rotations.some(rotation => !rotation)) throw new Error('Incomplete POV joint samples. Start a new take.');
     const first = rotations[0]!;
     if (rotations.every(rotation => rotation!.every((value, axis) => Math.abs(value - first[axis]) < 1e-7))) {

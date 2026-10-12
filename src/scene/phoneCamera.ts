@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { Quaternion, Vector3 } from 'three';
-import { BONES, CAMERA_ID, HUMANOID_DIMENSIONS, fromQuaternion, getSceneCamera, isSceneCamera, relativePosition, sample, toQuaternion, uid, type AnimationClip, type Project, type Vec3 } from '../core/project';
+import { sampleHumanoidPose, CAMERA_ID, HUMANOID_DIMENSIONS, fromQuaternion, getSceneCamera, isSceneCamera, relativePosition, sample, toQuaternion, uid, type AnimationClip, type Project, type Vec3 } from '../core/project';
 import { MAX_PAIRED_PHONES, phonePoseSchema, translationScaleSchema, type PhoneEvent, type PhonePairing, type PhonePose, type PhoneTake } from '../core/phoneProtocol';
 import { cameraLensSchema, defaultCameraLens, sameCameraLens, type CameraLens } from '../core/cameraOptics';
 import { alignPhone, cameraTake, cameraRecordingSchema, defaultCameraRecording, interpolateMotionSample, type CameraRecording, type MotionSample } from '../core/phoneMotion';
@@ -202,7 +202,11 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
           const mapping = new Quaternion(...livePov.view.quaternion).multiply(new Quaternion(...(latest.rawQuaternion ?? latest.quaternion)).invert());
           const origin = new Vector3(...livePov.view.position), scale = Math.max(.05, (povScale[0] + povScale[1] + povScale[2]) / 3);
           const mappedTargets = targets.map(target => ({ ...target, target: new Vector3(...target.target).sub(new Vector3(...latest!.position))
-            .applyQuaternion(mapping).multiplyScalar(scale).add(origin).toArray() as Vec3 }));
+            .applyQuaternion(mapping).multiplyScalar(scale).add(origin).toArray() as Vec3,
+            ...(target.articulation ? { articulation: { ...target.articulation,
+              ...(target.articulation.palmQuaternion ? { palmQuaternion: mapping.clone().multiply(new Quaternion(...target.articulation.palmQuaternion)).normalize().toArray() } : {}),
+            } } : {}),
+          }));
           livePov.joints = handPose(state.targetId, { ...livePov, scale: povScale }, mappedTargets);
         }
       }
@@ -353,7 +357,7 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
         const s = studio.get(), object = s.project.objects.find(object => object.id === state.targetId && object.kind === 'humanoid' && !object.hidden);
         if (!object || targetUnavailable(object.id)) return;
         const scale = sample(s.project, 'model', 'scale', s.time, object.id).map((value, axis) => value * object.dimensions[axis] / HUMANOID_DIMENSIONS[axis]) as Vec3;
-        testWalk = createPovWalk(Object.fromEntries(BONES.map(bone => [bone.id, sample(s.project, bone.id, 'rotation', s.time, object.id)])), scale, state.locomotion);
+        testWalk = createPovWalk(sampleHumanoidPose(s.project, s.time, object.id), scale, state.locomotion);
         testHipsOffset = sample(s.project, 'hips', 'position', s.time, object.id);
         testProject = s.project.id;
       }
@@ -491,7 +495,7 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
       if (mode === 'pov') {
         if (!preparedAnchor || !s.project.objects.some(object => object.id === targetId && object.kind === 'humanoid' && !object.hidden)) return;
         clearHands(); anchor = preparedAnchor;
-        povJoints = Object.fromEntries(BONES.map(bone => [bone.id, sample(s.project, bone.id, 'rotation', s.time, targetId!)]));
+        povJoints = sampleHumanoidPose(s.project, s.time, targetId!);
         povHipsOffset = sample(s.project, 'hips', 'position', s.time, targetId!);
         povScale = anchor.scale ?? [1, 1, 1];
         povModelScale = sample(s.project, 'model', 'scale', s.time, targetId!);
