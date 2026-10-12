@@ -112,10 +112,8 @@ kbd { font: inherit; font-size: 11px; padding: 3px 6px; border: 1px solid var(--
 .inspector-heading .center-object { width: auto; gap: 5px; padding: 0 7px; font-size: 11px; }
 .joint-select-label { display: block; margin-bottom: 13px; }
 .joint-select-label select { width: 100%; padding: 12px 14px; border: 1px solid var(--line); background: var(--bg); border-radius: 11px; font-size: 12px; min-height: 46px; }
-.transform-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 12px; }
-.transform-tabs { display: flex; gap: 3px; }
-.transform-tabs button { color: var(--muted); font-size: 11px; font-weight: 600; padding: 6px 9px; border-radius: 8px; min-height: 32px; }
-.transform-tabs .selected { color: var(--text); background: var(--raised); }
+.transform-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 12px; font-size: 10px; color: var(--muted); }
+.transform-row .space-select { margin-left: auto; }
 .space-select { color: var(--muted); font-size: 10px; padding: 10px 12px; min-height: 38px; }
 .axis-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
 .axis-input { display: flex; align-items: center; gap: 4px; padding: 13px 10px; border: 1px solid var(--line); border-radius: 11px; background: var(--bg); min-width: 0; }
@@ -272,7 +270,6 @@ kbd { font: inherit; font-size: 11px; padding: 3px 6px; border: 1px solid var(--
   .transform-row { margin-bottom: 9px; }
   .axis-input { padding: 10px; }
   .axis-input input { font-size: 12px; }
-  .transform-tabs button { min-height: 30px; }
   .notice { max-width: calc(100% - 40px); bottom: calc(var(--timeline-overlay-height, 0px) + 66px); font-size: 10px; padding: 9px 11px; }
   .has-selection .notice { top: 112px; }
 }
@@ -305,9 +302,6 @@ kbd { font: inherit; font-size: 11px; padding: 3px 6px; border: 1px solid var(--
 .panel-tabs button { flex: 1; min-height: 38px; border-radius: 9px; font-size: 11px; }
 .panel-tabs button[aria-selected=true] { background: var(--accent); color: var(--panel); }
 .field-label { display: flex; flex-direction: column; gap: 8px; font-size: 11px; color: var(--muted); }
-.position-edit-scope { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; font-size: 10px; color: var(--muted); }
-.position-edit-scope button { min-height: 32px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 12px; color: var(--text); background: var(--panel); font-size: 10px; }
-.position-edit-scope button:hover { background: var(--raised); }
 .field-label input, .field-label select, .field-label textarea { width: 100%; border: 1px solid var(--line); background: var(--bg); padding: 12px; border-radius: 12px; color: var(--text); font-size: 12px; line-height: 1.7; }
 textarea { resize: vertical; min-height: 85px; }
 textarea:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
@@ -333,7 +327,7 @@ textarea:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 summary { font-size: 11px; color: var(--muted); cursor: pointer; padding: 6px 0; }
 .inline-error { padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--red); font-size: 11px; line-height: 1.7; overflow-wrap: anywhere; }
 .preview-banner { position: absolute; top: 24px; left: 50%; transform: translateX(-50%); font-size: 11px; color: var(--accent); background: var(--accent-soft); border-radius: 10px; padding: 10px 14px; pointer-events: none; white-space: nowrap; }
-.object-details { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.object-details { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; padding-top: 10px; }
 .object-details h3 { font-size: 11px; font-weight: 500; color: var(--muted); }
 .inspector .object-details .field-label { display: grid; grid-template-columns: 38px minmax(0, 1fr); align-items: center; gap: 8px; }
 .inspector .object-details .field-label input { min-height: 40px; padding: 10px 12px; border-radius: 8px; line-height: 1.4; }

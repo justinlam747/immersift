@@ -14,6 +14,12 @@ for (const mobile of [false, true]) test(`whole-character position shifts all fr
   await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Objects', exact: true }).click();
   await page.getByRole('button', { name: 'Edit transforms', exact: true }).click();
   const inspector = page.getByRole('complementary', { name: 'Pose controls' });
+  await expect(inspector.getByRole('button', { name: /^(Move|Rotate|Scale|Edit position keys)$/ })).toHaveCount(0);
+  await expect(inspector.getByLabel('Selected joint')).toHaveValue('model');
+  await expect(inspector.getByLabel('Selected joint').locator('option:checked')).toHaveText('World');
+  await inspector.getByLabel('Transform coordinate space').selectOption('local');
+  await expect(inspector.getByLabel('Transform coordinate space')).toHaveValue('local');
+  await inspector.getByLabel('Transform coordinate space').selectOption('world');
   await expect(inspector.getByText('Global position', { exact: true })).toBeVisible();
   const x = inspector.getByRole('spinbutton', { name: 'position X', exact: true });
   await x.fill('4'); await x.press('Enter');
@@ -22,7 +28,7 @@ for (const mobile of [false, true]) test(`whole-character position shifts all fr
     return { project: structuredClone(studio.get().project), positions: [0, 2, 5].map(time => sample(studio.get().project, 'model', 'position', time)) };
   });
   const moved = await read(); expect(moved.project.clips).toEqual(original.clips); expect(moved.positions).toEqual([[5, 0, 0], [7, 0, 0], [10, 0, 0]]);
-  await inspector.getByRole('button', { name: 'Edit position keys' }).click();
+  await page.evaluate(async () => { const path = '/src/core/store.ts'; (await import(path)).studio.patch({ positionMode: 'keyframe', selectedKey: null }); });
   await expect(x).toHaveValue('3.00');
   await x.fill('4'); await x.press('Enter');
   const keyed = await read(); expect(keyed.project.objects[0].globalPosition).toEqual([4, 0, 0]); expect(keyed.positions).toEqual([[5, 0, 0], [8, 0, 0], [10, 0, 0]]);

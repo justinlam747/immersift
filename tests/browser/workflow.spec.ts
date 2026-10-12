@@ -17,13 +17,13 @@ test('multiple objects edit and animate independently, survive save/reopen, and 
   await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Objects', exact: true }).click();
   await page.getByRole('button', { name: 'Add box', exact: true }).click(); await page.getByRole('button', { name: 'Add box', exact: true }).click();
   await page.getByLabel('Selected object', { exact: true }).selectOption({ label: 'Box 1' }); await page.getByRole('button', { name: 'Edit transforms', exact: true }).click();
-  await page.getByRole('button', { name: 'Edit position keys', exact: true }).click();
+  await page.evaluate(async () => { const path = '/src/core/store.ts'; (await import(path)).studio.patch({ positionMode: 'keyframe', selectedKey: null }); });
   const x = page.getByRole('spinbutton', { name: 'position X', exact: true }); await x.fill('0'); await x.press('Enter');
   if (await page.getByRole('button', { name: 'Expand timeline', exact: true }).isVisible()) await page.getByRole('button', { name: 'Expand timeline', exact: true }).click();
   await page.getByRole('slider', { name: 'Timeline playhead', exact: true }).fill('5'); await x.fill('3'); await x.press('Enter');
   await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Objects', exact: true }).click(); await page.getByLabel('Selected object', { exact: true }).selectOption({ label: 'Box 2' }); await page.getByRole('button', { name: 'Edit transforms', exact: true }).click();
   await expect(x).toHaveValue('2.75');
-  await page.getByRole('button', { name: 'Rotate', exact: true }).click();
+  await page.getByRole('button', { name: 'Rotate selection', exact: true }).click();
   const rotation = page.getByRole('spinbutton', { name: 'rotation Y', exact: true }); await rotation.fill('90'); await rotation.press('Enter');
   await expect(page.locator('.object-details')).toBeVisible();
   const width = page.getByRole('spinbutton', { name: 'Width', exact: true }); await width.fill('2'); await width.press('Tab');
@@ -39,7 +39,7 @@ test('multiple objects edit and animate independently, survive save/reopen, and 
 
 test('Delete removes only the selected key; saved scaled objects spawn at the same size with no motion', async ({ page }) => {
   await ready(page); await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Objects', exact: true }).click(); await page.getByRole('button', { name: 'Add box', exact: true }).click();
-  await page.getByLabel('Selected object', { exact: true }).selectOption({ label: 'Box 1' }); await page.getByRole('button', { name: 'Edit transforms', exact: true }).click(); await page.getByRole('button', { name: 'Scale', exact: true }).click();
+  await page.getByLabel('Selected object', { exact: true }).selectOption({ label: 'Box 1' }); await page.getByRole('button', { name: 'Edit transforms', exact: true }).click(); await page.getByRole('button', { name: 'Scale model', exact: true }).click();
   const scale = page.getByRole('spinbutton', { name: 'scale X', exact: true }); await scale.fill('2'); await scale.press('Enter');
   await expect(page.locator('.object-details')).toBeVisible(); await page.getByRole('button', { name: 'Save object', exact: true }).click();
   await expect(page.locator('.status-message')).toContainText('Object saved');
