@@ -5,7 +5,7 @@ import { registerDirectorCapture } from './directorCapture';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
-import { MousePointer2, Move, Rotate3D, Maximize, Camera, Box, Minimize2, Maximize2 } from 'lucide-react';
+import { MousePointer2, Move, Rotate3D, Maximize, Camera, Box, Network, Sparkles, Minimize2, Maximize2 } from 'lucide-react';
 import { BONES, CAMERA_ID, MAX_SCENE_CAMERAS, HUMANOID_DIMENSIONS, HUMANOID_ID, cameraLensAt, clipAt, clipSourceTime, getSceneCamera, isSceneCamera, sceneCameras, hasCharacter, hasTarget, type Project, MAX_ROTATION_PATH_POINTS, fromQuaternion, rotationPathTo, sample, toQuaternion, unwrapRotation, type Vec3 } from '../core/project';
 import { clipPreview } from '../core/clips';
 import { studio, useStudioFields } from '../core/store';
@@ -32,10 +32,10 @@ import { applyCameraLens, createCameraOpticsRenderer } from './cameraOptics';
 import { samplePhoneReviewCamera } from './phoneReviewCamera';
 import { createViewportShading, type RenderMode } from './renderMode';
 
-const RENDER_MODES: { mode: RenderMode; label: string; description: string }[] = [
-  { mode: 'solid', label: 'Solid', description: 'Neutral shaded surfaces' },
-  { mode: 'wireframe', label: 'Wireframe', description: 'Triangle edges' },
-  { mode: 'rendered', label: 'Rendered', description: 'Scene materials and lighting' },
+const RENDER_MODES: { mode: RenderMode; label: string; description: string; icon: typeof Box }[] = [
+  { icon: Box, mode: 'solid', label: 'Solid', description: 'Neutral shaded surfaces' },
+  { icon: Network, mode: 'wireframe', label: 'Wireframe', description: 'Triangle edges' },
+  { icon: Sparkles, mode: 'rendered', label: 'Rendered', description: 'Scene materials and lighting' },
 ];
 
 function primaryPhoneMapping(mappings: readonly PhoneMapping[]) {
@@ -896,11 +896,6 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
     };
   }, []);
   return <section className={`viewport${(desktopCamera || state.camera === 'shot') && !showingPov ? ' shot-active' : ''}${inPov ? ' pov-active' : ''}${desktopCamera ? ' split-active' : ''}`} style={{ '--pov-width': `${splitRatio * 100}%` } as CSSProperties} aria-label="Scene editor" aria-busy={loading && !error} data-render-mode={renderMode}>
-    <div className="viewport-shading" role="group" aria-label="Rendering mode">
-      {RENDER_MODES.map(option => <button key={option.mode} aria-pressed={renderMode === option.mode} title={option.description} disabled={loading || !!error || state.exporting} onClick={() => {
-        renderModeRef.current = option.mode; setRenderMode(option.mode); wakeViewport.current();
-      }}>{option.label}</button>)}
-    </div>
     {renderMode !== 'rendered' && state.project.environment && !state.project.environment.colliderAssetId && state.project.environment.renderMode !== 'mesh' && <p className="viewport-shading-note">Environment has no mesh; its background stays rendered.</p>}
     <div ref={host} className="canvas-host"><div className="shot-frame" hidden={(!desktopCamera && state.camera !== 'shot') || showingPov} aria-label="Camera frame"><span>{desktopCamera?.name ?? getSceneCamera(state.project, state.objectId)?.name ?? 'Camera'} · 16:9 · {Math.round(frameScale * 100)}%</span></div></div>
     {showingPov && <div className="pov-view-label">Character POV{phone?.paused ? ' · Paused' : ''}</div>}
@@ -922,6 +917,12 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       <button title="Move model (G)" aria-label="Move model" className={state.mode === 'translate' ? 'active' : ''} onClick={() => studio.setMode('translate')}><Move size={18} /></button>
       <button title="Rotate selected joint or model (R)" aria-label="Rotate selection" className={state.mode === 'rotate' ? 'active' : ''} onClick={() => studio.setMode('rotate')}><Rotate3D size={19} /></button>
       {!isSceneCamera(state.project, state.objectId) && <button title="Scale model (S)" aria-label="Scale model" className={state.mode === 'scale' ? 'active' : ''} onClick={() => studio.setMode('scale')}><Maximize size={17} /></button>}
+      <span className="viewport-tools-divider" aria-hidden="true" />
+    <div className="viewport-shading" role="group" aria-label="Rendering mode">
+      {RENDER_MODES.map(option => <button key={option.mode} aria-label={option.label} aria-pressed={renderMode === option.mode} title={option.description} disabled={loading || !!error || state.exporting} onClick={() => {
+        renderModeRef.current = option.mode; setRenderMode(option.mode); wakeViewport.current();
+      }}><option.icon size={18} /></button>)}
+    </div>
     </div>, toolsHost)}
     {!state.project.objects.some(o => !o.hidden) && <div className="empty-scene"><Box size={30} /><h2>Add a character</h2><button className="button primary" disabled={state.phoneControl} onClick={studio.add}>Add sample mannequin</button></div>}
     {!state.phoneControl && isSceneCamera(state.project, state.objectId) && state.selectionActive && state.camera === 'orbit' && <button className="button secondary camera-match" onClick={() => matchCamera.current()}>Set camera from this view</button>}
