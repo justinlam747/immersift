@@ -7,18 +7,27 @@ phone bridge, ARKit tracking, and desktop-rendered scene preview.
 
 ## Pair
 
-The left half holds the QR scanner and the right half holds immersift, Scan code,
-and Enter manually. Scan code requests camera permission, then scans the desktop
+The QR scanner fills 90% of the usable landscape width. A narrow white rail
+holds immersift, Scan code, and Enter manually, clear of the device's unsafe
+edges. Scan code requests camera permission, then scans the desktop
 Phone mapping QR. The scanner releases the camera before ARKit starts. Manual
 entry accepts the computer address and eight-digit pairing code. Camera mode
 opens after the desktop confirms pairing, and connection errors remain visible.
 
 ## Camera
 
-The shot fills the height beside a separate 280-point white sidebar. Back, the
+The camera pane fills the height beside a separate 280-point white sidebar. Back, the
 camera name, and LIVE/REC/PAUSED share one row. The composition grid stays within
-the preview and is toggled under Camera settings. The receiver crops the 16:9
-source to fill the phone pane; exported frames retain the complete 16:9 shot.
+the preview and is toggled under Camera settings. The receiver fits the complete
+16:9 shot inside the full-height pane without cropping. A neutral matte fills
+any space above and below the image when the sidebar makes the pane narrower.
+Live and recorded previews retain the same framing as exported frames.
+
+Safe-area insets are measured before expanding the camera surface to the full
+screen. Headers, bottom readouts, review scrubbing, sidebar settings, and fixed
+recording/review actions add their normal padding inside those insets. WebKit
+does not apply a second automatic content inset. Insets come from the device
+rather than a hardcoded phone model. The app retains its landscape orientation.
 
 Controls are Motion speed (0.5–10× translation gain), Zoom (24–70 mm equivalent),
 Depth of field (ƒ/1.4–16), and Set starting pose. Exposure (−2–2 EV), focus

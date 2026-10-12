@@ -77,6 +77,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
         view.navigationDelegate = self
         view.isOpaque = false; view.backgroundColor = .white
         view.scrollView.isScrollEnabled = false
+        view.scrollView.contentInsetAdjustmentBehavior = .never
         return view
     }()
 

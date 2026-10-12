@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>immersift · Camera flow</title>
   <link rel="stylesheet" href="ios-layout.css">
   <script src="ios-layout.js" defer></script>
@@ -35,7 +35,7 @@
     <span class="flow-line"></span>
     <button data-page="3" disabled><span class="step-number">3</span><span>Review</span></button>
   </nav>
-  <div class="device-toolbar"><span id="page-description" class="sr-only">Start with a simple connection.</span><label>Preview size <select id="size"><option value="standard">852 × 393</option><option value="large">932 × 430</option></select></label></div>
+  <div class="device-toolbar"><span id="page-description" class="sr-only">Start with a simple connection.</span><label>Preview size <select id="size"><option value="standard">852 × 393</option><option value="large">932 × 430</option><option value="extra-large">956 × 440</option></select></label></div>
   <div class="device-stage">
     <main class="phone" aria-label="Landscape iPhone prototype">
       <section id="page-1" class="screen pairing-screen" tabindex="-1" aria-label="Pair phone">
@@ -58,7 +58,7 @@
         </div>
         <div class="pairing-content">
           <span class="wordmark">immersift</span>
-          <div class="pairing-actions"><button id="scan" class="button primary"><svg class="icon" aria-hidden="true"><use href="#i-qr"/></svg> Scan code</button><button id="manual" class="text-button">Enter manually</button></div>
+          <div class="pairing-actions"><button id="scan" class="button primary"><svg class="icon" aria-hidden="true"><use href="#i-qr"/></svg><span>Scan code</span></button><button id="manual" class="text-button"><span>Enter<br>manually</span></button></div>
         </div>
       </section>
       <section id="page-2" class="screen camera-screen" tabindex="-1" aria-label="Camera" hidden>
@@ -66,7 +66,7 @@
           <header class="camera-header"><button id="back-pair" class="icon-button" aria-label="Back to pairing"><svg class="icon"><use href="#i-back"/></svg></button></header>
           <div id="viewfinder" class="viewfinder">
             <div class="scene" id="scene">
-              <svg viewBox="0 0 720 405" role="img" aria-label="Sample virtual studio with a mannequin, orange sphere and sunlit wall" preserveAspectRatio="xMidYMid slice">
+              <svg viewBox="0 0 720 405" role="img" aria-label="Sample virtual studio with a mannequin, orange sphere and sunlit wall" preserveAspectRatio="xMidYMid meet">
                 <defs><linearGradient id="wall" x2="0" y2="1"><stop stop-color="#c8c0af"/><stop offset="1" stop-color="#e8e1d2"/></linearGradient><linearGradient id="floor" x2="0" y2="1"><stop stop-color="#b3a999"/><stop offset="1" stop-color="#ded3be"/></linearGradient><linearGradient id="body"><stop stop-color="#7c6c55"/><stop offset=".5" stop-color="#d8c9ae"/><stop offset="1" stop-color="#a18e70"/></linearGradient><radialGradient id="sphere" cx=".3" cy=".25"><stop stop-color="#e9a46e"/><stop offset=".55" stop-color="#b75b2c"/><stop offset="1" stop-color="#713c25"/></radialGradient><filter id="shadow"><feGaussianBlur stdDeviation="8"/></filter></defs>
                 <g id="scene-background"><path fill="url(#wall)" d="M0 0h720v280H0z"/><path fill="url(#floor)" d="M0 280h720v125H0z"/><path fill="#a39780" d="M0 0h120v280H0z"/><path fill="#f5ecd3" opacity=".65" d="m450 0 185 0-178 280H280z"/><path fill="#fff3cc" opacity=".35" d="m280 280 177 0 150 125H413z"/><path stroke="#ac9d87" stroke-width="2" d="M120 0v280m0 0L0 405m120-125h600"/><path stroke="#c7bda9" d="m520 280 170 125M260 280l-10 125M0 335h720"/><path fill="#91856e" d="M582 150h6v130h-6z"/><path fill="#a49a80" d="M563 140h46v12h-46z"/><path fill="#b1a48b" d="M548 280h80v45h-80z"/><path fill="#d3c4aa" d="m548 280 20-12h80l-20 12z"/><path fill="#86765c" d="m628 280 20-12v45l-20 12z"/></g>
                 <g id="scene-subject"><ellipse cx="336" cy="334" rx="73" ry="12" fill="#524631" opacity=".3" filter="url(#shadow)"/><ellipse cx="495" cy="334" rx="57" ry="10" fill="#524631" opacity=".3" filter="url(#shadow)"/><circle cx="490" cy="294" r="40" fill="url(#sphere)"/><g fill="url(#body)" stroke="#8f7d62" stroke-width="1"><ellipse cx="330" cy="115" rx="20" ry="25"/><rect x="322" y="138" width="16" height="13" rx="6"/><path d="M305 155q25-13 50 0l-6 58h-38z"/><ellipse cx="330" cy="221" rx="20" ry="14"/><path d="m307 158-10 8-9 43 10 4 13-38zm47 0 10 8 9 43-10 4-13-38z"/><circle cx="293" cy="215" r="7"/><circle cx="368" cy="215" r="7"/><path d="m287 219 1 42 10 0 2-42zm74 0 2 42h10l1-42z"/><ellipse cx="293" cy="267" rx="6" ry="9"/><ellipse cx="368" cy="267" rx="6" ry="9"/><path d="m313 230-5 43 15 1 6-44zm20 0 6 44 15-1-6-43z"/><circle cx="316" cy="279" r="8"/><circle cx="347" cy="279" r="8"/><path d="m309 287-3 39h14l4-39zm31 0 4 39h14l-4-39z"/><path d="M306 325h14l2 9h-25q-2-7 9-9zm38 0h14q12 2 12 9h-27z"/></g></g>

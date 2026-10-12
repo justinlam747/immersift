@@ -47,7 +47,7 @@ function applyCameraSettings() {
   $('#lens-readout').textContent = $('#zoom-value').textContent = `${v.lens} mm`;
   const scene = $('#scene');
   scene.style.setProperty('--brightness', Math.pow(2, v.exposure * .5));
-  scene.style.setProperty('--zoom', v.lens / 24);
+  scene.style.setProperty('--zoom', v.lens / 35);
   scene.style.setProperty('--background-blur', `${Math.max(0, (16 - v.aperture) / 3 * (1 - Math.min(v.focus / 10, 1)))}px`);
   scene.style.setProperty('--subject-blur', `${Math.abs(v.focus - 3) / v.aperture * 1.5}px`);
 }
@@ -126,7 +126,7 @@ function updatePlayhead() {
   $('#scrub').value = take?.duration ? playhead / take.duration * 100 : 0;
   $('#review-time').textContent = timecode(playhead);
   const scene = $('#review-shot .scene');
-  if (scene && take) scene.querySelector('svg').style.transform = `scale(${take.settings.lens / 24 * (1 + .04 * (take.duration ? playhead / take.duration : 0))})`;
+  if (scene && take) scene.querySelector('svg').style.transform = `scale(${take.settings.lens / 35 * (1 + .04 * (take.duration ? playhead / take.duration : 0))})`;
 }
 $('#scan').onclick = connectPreview;
 $('#manual').onclick = () => $('#pair-dialog').showModal();
@@ -137,7 +137,7 @@ $('#pair-form').onsubmit = event => {
 };
 $$('[data-page]').forEach(button => { button.onclick = () => showPage(Number(button.dataset.page)); });
 $('#back-pair').onclick = () => showPage(1);
-$('#size').onchange = () => $('.phone').classList.toggle('large', $('#size').value === 'large');
+$('#size').onchange = () => { $('.phone').dataset.size = $('#size').value; };
 ['zoom','aperture','exposure','focus','speed'].forEach(id => { $(`#${id}`).oninput = applyCameraSettings; });
 $('#grid').onclick = () => {
   const enabled = $('#grid').getAttribute('aria-pressed') !== 'true';

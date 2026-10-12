@@ -37,30 +37,34 @@ private struct CameraScreen: View {
     private enum ManualField: Hashable { case address, code }
 
     var body: some View {
-        GeometryReader { geometry in
-            if controller.connectionReady {
-                HStack(spacing: 0) {
-                    CameraMonitor(controller: controller, gridVisible: gridVisible, safeArea: geometry.safeAreaInsets)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    if let take = controller.completedTake {
-                        ReviewSidebar(controller: controller, take: take)
-                            .padding(.trailing, geometry.safeAreaInsets.trailing)
-                            .frame(width: 280 + geometry.safeAreaInsets.trailing)
-                    } else {
-                        CameraSidebar(controller: controller, gridVisible: $gridVisible)
-                            .padding(.trailing, geometry.safeAreaInsets.trailing)
-                            .frame(width: 280 + geometry.safeAreaInsets.trailing)
+        // Read device insets before expanding the visual surface to the screen edges.
+        GeometryReader { safeGeometry in
+            GeometryReader { geometry in
+                if controller.connectionReady {
+                    HStack(spacing: 0) {
+                        CameraMonitor(controller: controller, gridVisible: gridVisible, safeArea: safeGeometry.safeAreaInsets)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        Group {
+                            if let take = controller.completedTake {
+                                ReviewSidebar(controller: controller, take: take)
+                            } else {
+                                CameraSidebar(controller: controller, gridVisible: $gridVisible)
+                            }
+                        }
+                        .padding(.top, safeGeometry.safeAreaInsets.top)
+                        .padding(.bottom, safeGeometry.safeAreaInsets.bottom)
+                        .padding(.trailing, safeGeometry.safeAreaInsets.trailing)
+                        .frame(width: 280 + safeGeometry.safeAreaInsets.trailing)
                     }
+                } else {
+                    pairingScreen(size: geometry.size, safeArea: safeGeometry.safeAreaInsets)
                 }
-            } else {
-                pairingScreen
-            }
+            }.ignoresSafeArea(.container)
         }
-        .ignoresSafeArea(.container)
         .foregroundStyle(CameraPalette.text)
         .font(CameraFont.body(12))
         .tint(CameraPalette.accent)
-        .background(CameraPalette.background)
+        .background(CameraPalette.background.ignoresSafeArea())
         .sheet(isPresented: $manualPairing, onDismiss: connectManualPairing) { manualSheet }
         .onChange(of: phase) { _, value in
             if value == .background {
@@ -73,8 +77,10 @@ private struct CameraScreen: View {
         }
     }
 
-    private var pairingScreen: some View {
-        HStack(spacing: 0) {
+    private func pairingScreen(size: CGSize, safeArea: EdgeInsets) -> some View {
+        let usableWidth = max(0, size.width - safeArea.leading - safeArea.trailing)
+        let controlsWidth = max(76, usableWidth * 0.1)
+        return HStack(spacing: 0) {
             ZStack {
                 CameraPalette.preview
                 if scanning {
@@ -90,34 +96,46 @@ private struct CameraScreen: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            VStack(spacing: 28) {
-                Text("immersift").font(CameraFont.body(28, weight: .bold)).foregroundStyle(CameraPalette.accent)
-                VStack(spacing: 6) {
-                    Button(action: scanPairingCode) {
-                        Label(scanning ? "Scanning…" : controller.connecting ? "Connecting…" : "Scan code", systemImage: "qrcode.viewfinder")
+            ScrollView {
+                VStack(spacing: 20) {
+                    Text("immersift").font(CameraFont.body(12, weight: .bold)).foregroundStyle(CameraPalette.accent)
+                    VStack(spacing: 6) {
+                        Button(action: scanPairingCode) {
+                            VStack(spacing: 6) {
+                                Image(systemName: "qrcode.viewfinder").font(.system(size: 18))
+                                Text(scanning ? "Scanning…" : controller.connecting ? "Connecting…" : "Scan code")
+                                    .multilineTextAlignment(.center)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }.padding(.vertical, 8)
+                        }
+                        .buttonStyle(CameraButtonStyle(primary: true))
+                        .disabled(scanning || scanRequestPending || controller.connecting)
+                        Button("Enter manually") {
+                            scanRequestID += 1; scanRequestPending = false
+                            pendingScanStart = false
+                            pendingPairing = nil; scanning = false; manualPairing = true
+                        }
+                        .buttonStyle(CameraTextButtonStyle())
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .disabled(controller.connecting)
+                        if scanning {
+                            Button("Cancel scan") { pendingPairing = nil; scanning = false }
+                                .buttonStyle(CameraTextButtonStyle())
+                        }
                     }
-                    .buttonStyle(CameraButtonStyle(primary: true))
-                    .disabled(scanning || scanRequestPending || controller.connecting)
-                    Button("Enter manually") {
-                        scanRequestID += 1; scanRequestPending = false
-                        pendingScanStart = false
-                        pendingPairing = nil; scanning = false; manualPairing = true
+                    if !scanMessage.isEmpty {
+                        Text(scanMessage).font(CameraFont.body(11)).foregroundStyle(CameraPalette.muted).multilineTextAlignment(.center)
+                    } else if controller.connecting || controller.message != "Open Phone camera in the desktop editor and choose Pair iPhone." {
+                        Text(controller.message).font(CameraFont.body(11)).foregroundStyle(CameraPalette.muted).multilineTextAlignment(.center)
                     }
-                    .buttonStyle(CameraTextButtonStyle())
-                    .disabled(controller.connecting)
-                    if scanning {
-                        Button("Cancel scan") { pendingPairing = nil; scanning = false }
-                            .buttonStyle(CameraTextButtonStyle())
-                    }
-                }.frame(maxWidth: 200)
-                if !scanMessage.isEmpty {
-                    Text(scanMessage).font(CameraFont.body(11)).foregroundStyle(CameraPalette.muted).multilineTextAlignment(.center)
-                } else if controller.connecting || controller.message != "Open Phone camera in the desktop editor and choose Pair iPhone." {
-                    Text(controller.message).font(CameraFont.body(11)).foregroundStyle(CameraPalette.muted).multilineTextAlignment(.center)
-                }
+                }.frame(minHeight: max(0, size.height - safeArea.top - safeArea.bottom - 32))
             }
-            .padding(32)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.horizontal, 8)
+            .padding(.top, 16 + safeArea.top)
+            .padding(.bottom, 16 + safeArea.bottom)
+            .padding(.trailing, safeArea.trailing)
+            .frame(width: controlsWidth + safeArea.trailing, height: size.height)
             .background(CameraPalette.panel)
         }
     }
@@ -235,7 +253,8 @@ private struct CameraMonitor: View {
                         .accessibilityLabel("Preview playhead")
                         Text(cameraTimecode(controller.reviewTime)).font(CameraFont.body(10, weight: .semibold)).monospacedDigit()
                     }
-                    .padding(.horizontal, 16).padding(.bottom, max(12, safeArea.bottom))
+                    .padding(.leading, 16 + safeArea.leading).padding(.trailing, 16)
+                    .padding(.bottom, 16 + safeArea.bottom)
                 }.foregroundStyle(.white)
             } else {
                 if gridVisible { CompositionGrid().allowsHitTesting(false) }
@@ -255,7 +274,7 @@ private struct CameraMonitor: View {
                         }
                     }
                     .font(CameraFont.body(10, weight: .semibold))
-                    .padding(.leading, max(16, safeArea.leading)).padding(.trailing, 16).padding(.top, max(16, safeArea.top))
+                    .padding(.leading, 16 + safeArea.leading).padding(.trailing, 16).padding(.top, 16 + safeArea.top)
                     Spacer()
                     HStack {
                         Text(String(format: "%g mm", controller.focalLength))
@@ -265,7 +284,7 @@ private struct CameraMonitor: View {
                         Text(cameraTimecode(controller.elapsed)).monospacedDigit()
                     }
                     .font(CameraFont.body(10, weight: .semibold))
-                    .padding(.leading, max(16, safeArea.leading)).padding(.trailing, 16).padding(.bottom, max(16, safeArea.bottom))
+                    .padding(.leading, 16 + safeArea.leading).padding(.trailing, 16).padding(.bottom, 16 + safeArea.bottom)
                 }.foregroundStyle(.white).shadow(color: .black.opacity(0.25), radius: 2, y: 1)
                 if controller.paused {
                     Text("Take paused").font(CameraFont.body(11)).padding(12)
@@ -421,11 +440,15 @@ private struct CameraSlider: View {
 private struct CompositionGrid: View {
     var body: some View {
         GeometryReader { geometry in
+            let imageHeight = min(geometry.size.height, geometry.size.width * 9 / 16)
+            let imageWidth = imageHeight * 16 / 9
+            let left = (geometry.size.width - imageWidth) / 2
+            let top = (geometry.size.height - imageHeight) / 2
             Path { path in
                 for fraction in [CGFloat(1) / 3, CGFloat(2) / 3] {
-                    let x = geometry.size.width * fraction, y = geometry.size.height * fraction
-                    path.move(to: CGPoint(x: x, y: 0)); path.addLine(to: CGPoint(x: x, y: geometry.size.height))
-                    path.move(to: CGPoint(x: 0, y: y)); path.addLine(to: CGPoint(x: geometry.size.width, y: y))
+                    let x = left + imageWidth * fraction, y = top + imageHeight * fraction
+                    path.move(to: CGPoint(x: x, y: top)); path.addLine(to: CGPoint(x: x, y: top + imageHeight))
+                    path.move(to: CGPoint(x: left, y: y)); path.addLine(to: CGPoint(x: left + imageWidth, y: y))
                 }
             }.stroke(.white.opacity(0.22), lineWidth: 1)
         }.accessibilityHidden(true)
