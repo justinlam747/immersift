@@ -91,13 +91,11 @@ function PhoneControls({ controller, enabled }: { controller: PhoneCameraControl
     </section>}
     {pov && phone.handTracking && <HandCalibrationControls controller={controller} phone={phone} />}
     <section className="phone-recording-settings phone-preview-settings" aria-label="Phone preview settings">
-      <label className="field-label"><span>Preview</span><PhoneSelect aria-label="Preview mode" value={phone.preview.mode} onChange={event => void controller.configurePreview(event.target.value as 'jpeg' | 'webrtc')}>
-        <option value="jpeg">JPEG</option><option value="webrtc">WebRTC</option>
-      </PhoneSelect></label>
+      <p className="small-copy">WebRTC preview</p>
       <label className="field-label"><span>Quality</span><PhoneSelect aria-label="Preview quality" value={phone.preview.quality} onChange={event => void controller.configurePreview(phone.preview.mode, phone.preview.fps, event.target.value as typeof phone.preview.quality)}>
-        <option value="low">Low · {phone.preview.mode === 'jpeg' ? '180p' : '360p'}</option>
-        <option value="standard">Standard · {phone.preview.mode === 'jpeg' ? '270p' : '540p'}</option>
-        <option value="high">High · {phone.preview.mode === 'jpeg' ? '360p' : '720p'}</option>
+        <option value="low">Low · 360p</option>
+        <option value="standard">Standard · 540p</option>
+        <option value="high">High · 720p</option>
       </PhoneSelect></label>
       {phone.preview.mode === 'webrtc' && <label className="field-label"><span>Frame rate</span><PhoneSelect aria-label="Preview frame rate" value={phone.preview.fps} onChange={event => void controller.configurePreview('webrtc', Number(event.target.value) as 30 | 60)}>
         <option value={30}>30 fps</option><option value={60}>60 fps</option>

@@ -284,6 +284,8 @@ test('compares actual JPEG and WebRTC pixels, measures 20 pulses and cleans up o
   });
   try {
     await receiver.goto(new URL('/phone-receiver.html', page.url()).href);
+    // Exercise legacy transport directly; phone mapping now exposes only WebRTC.
+    await page.evaluate(async () => { const path = '/src/scene/phoneCamera.ts'; await (await import(path)).phoneCamera.configurePreview('jpeg'); });
     await expect(receiver.locator('#hud')).toBeHidden();
     await expect(receiver.getByRole('alert')).toBeHidden();
     await receiver.evaluate(() => window.receiver.accept({ type: 'debug', enabled: true }));
@@ -296,7 +298,8 @@ test('compares actual JPEG and WebRTC pixels, measures 20 pulses and cleans up o
     await expect.poll(() => diagnostics.at(-1)?.samples.length, { timeout: 20000 }).toBe(20);
     expect(diagnostics.at(-1)?.timedOut).toBe(0);
     await page.getByText('Preview settings', { exact: true }).click();
-    await page.getByRole('combobox', { name: 'Preview mode' }).selectOption('webrtc');
+    await expect(page.getByRole('combobox', { name: 'Preview mode', exact: true })).toHaveCount(0);
+    await page.evaluate(async () => { const path = '/src/scene/phoneCamera.ts'; await (await import(path)).phoneCamera.configurePreview('webrtc'); });
     await expect(receiver.locator('#video')).toBeVisible();
     await expect.poll(() => diagnostics.at(-1)?.fps, { timeout: 15000 }).toBeGreaterThan(0);
     await expect(receiver.locator('#disconnected')).toBeHidden();
@@ -310,7 +313,7 @@ test('compares actual JPEG and WebRTC pixels, measures 20 pulses and cleans up o
     expect((await scene(page)).project.clips).toHaveLength(1);
     const download = page.waitForEvent('download'); await page.getByRole('button', { name: 'Export latency results' }).click();
     expect((await download).suggestedFilename()).toContain('webrtc');
-    await page.getByRole('combobox', { name: 'Preview mode' }).selectOption('jpeg');
+    await page.evaluate(async () => { const path = '/src/scene/phoneCamera.ts'; await (await import(path)).phoneCamera.configurePreview('jpeg'); });
     await expect(receiver.locator('#video')).toBeHidden();
     expect(await receiver.locator('video').evaluate(el => (el as HTMLVideoElement).srcObject)).toBeNull();
     await expect(receiver.locator('#jpeg')).toBeVisible();

@@ -24,7 +24,7 @@ async function connect(page: Page) {
 for (const mobile of [false, true]) test(`preview choices are available before pairing and retained per phone${mobile ? ' on mobile' : ''}`, async ({ page }) => {
   if (mobile) await page.setViewportSize({ width: 390, height: 844 });
   const panel = await openPanel(page);
-  await panel.getByRole('combobox', { name: 'Preview mode', exact: true }).selectOption('webrtc');
+  await expect(page.getByRole('combobox', { name: 'Preview mode', exact: true })).toHaveCount(0);
   await panel.getByRole('combobox', { name: 'Preview quality', exact: true }).selectOption('high');
   await panel.getByRole('combobox', { name: 'Preview frame rate', exact: true }).selectOption('30');
   await panel.getByRole('button', { name: 'New pairing code', exact: true }).click();
@@ -34,10 +34,10 @@ for (const mobile of [false, true]) test(`preview choices are available before p
   const first = await panel.getByRole('combobox', { name: 'Mapped phone', exact: true }).inputValue();
   await panel.getByRole('button', { name: 'Add phone', exact: true }).click();
   await expect(panel.getByRole('combobox', { name: 'Mapped phone', exact: true })).not.toHaveValue(first);
-  await expect(panel.getByRole('combobox', { name: 'Preview mode', exact: true })).toHaveValue('jpeg');
+  await expect(panel.getByText('WebRTC preview', { exact: true })).toBeVisible();
   await expect(panel.getByRole('combobox', { name: 'Preview quality', exact: true })).toHaveValue('standard');
   await panel.getByRole('combobox', { name: 'Mapped phone', exact: true }).selectOption(first);
-  await expect(panel.getByRole('combobox', { name: 'Preview mode', exact: true })).toHaveValue('webrtc');
+  await expect(panel.getByText('WebRTC preview', { exact: true })).toBeVisible();
   await expect(panel.getByRole('combobox', { name: 'Preview quality', exact: true })).toHaveValue('high');
   expect(await panel.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
   await page.screenshot({ path: `test-results/phone-preview-quality-${mobile ? 'mobile' : 'desktop'}.png`, fullPage: true });
@@ -46,6 +46,7 @@ for (const mobile of [false, true]) test(`preview choices are available before p
 test('JPEG quality changes decoded stream resolution while the phone stays paired', async ({ page }) => {
   await openPanel(page);
   const phone = await connect(page);
+  await page.evaluate(async () => { const path = '/src/scene/phoneCamera.ts'; await (await import(path)).phoneCamera.configurePreview('jpeg'); });
   let dimensions: { width?: number; height?: number } = {};
   phone.on('message', (data, binary) => { if (binary) dimensions = imageSize(Buffer.from(data as Buffer)); });
   try {
@@ -75,7 +76,7 @@ test('WebRTC quality and frame rate apply to the negotiated video and switch bac
   });
   try {
     await receiver.goto(new URL('/phone-receiver.html', page.url()).href);
-    await page.getByRole('combobox', { name: 'Preview mode', exact: true }).selectOption('webrtc');
+    await expect(page.getByRole('combobox', { name: 'Preview mode', exact: true })).toHaveCount(0);
     await page.getByRole('combobox', { name: 'Preview frame rate', exact: true }).selectOption('30');
     for (const [quality, width, height] of [['high', 1280, 720], ['low', 640, 360]] as const) {
       await page.getByRole('combobox', { name: 'Preview quality', exact: true }).selectOption(quality);
@@ -83,7 +84,7 @@ test('WebRTC quality and frame rate apply to the negotiated video and switch bac
       await expect(page.getByText(`WebRTC · ${width}×${height} · 30 fps target`, { exact: true })).toBeVisible();
       await expect(page.getByText('iPhone paired.', { exact: true })).toBeVisible();
     }
-    await page.getByRole('combobox', { name: 'Preview mode', exact: true }).selectOption('jpeg');
+    await page.evaluate(async () => { const path = '/src/scene/phoneCamera.ts'; await (await import(path)).phoneCamera.configurePreview('jpeg'); });
     await expect(receiver.locator('#video')).toBeHidden();
     await expect.poll(() => receiver.locator('#jpeg').evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(320);
     expect(await receiver.locator('video').evaluate(video => (video as HTMLVideoElement).srcObject)).toBeNull();

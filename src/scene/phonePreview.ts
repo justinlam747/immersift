@@ -15,7 +15,7 @@ export interface PreviewState {
   mode: PreviewConfig['mode']; quality: PreviewQuality; fps: 30 | 60; status: string; diagnostics: PhoneDiagnostics | null;
   poseHz: number; receiveToRenderMs: number | null; copyMs: number; captureFps: number;
 }
-export const initialPreviewState: PreviewState = { mode: 'jpeg', quality: 'standard', fps: 60, status: idleStatus('jpeg', 'standard', 60), diagnostics: null,
+export const initialPreviewState: PreviewState = { mode: 'webrtc', quality: 'standard', fps: 60, status: idleStatus('webrtc', 'standard', 60), diagnostics: null,
   poseHz: 0, receiveToRenderMs: null, copyMs: 0, captureFps: 0 };
 
 // One renderer supplies pixels to this controller. WebRTC owns encoder/network queues;
