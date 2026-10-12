@@ -81,6 +81,15 @@ function SourceNode({ source }: { source: SceneSource }) {
     {source.kind === 'video' && <><p className="knowledge-help">Choose sampled frames. World Labs receives the selected images; the original video stays here as a reference.</p><div className="knowledge-frame-list">{source.frames?.map((frame, index) => <div className="knowledge-frame" key={`${frame.assetId}-${index}`}><img src={assetUrl(frame.assetId)} alt={`${source.label}, ${frame.time.toFixed(1)} seconds`} draggable={false} /><label className="knowledge-check"><input type="checkbox" aria-label={`Include frame ${frame.time.toFixed(1)} seconds from ${source.label}`} checked={frame.enabled} onChange={event => sceneKnowledgeSession.updateSource(source.id, { frames: source.frames?.map((value, frameIndex) => frameIndex === index ? { ...value, enabled: event.target.checked } : value) })} />{frame.time.toFixed(1)}s</label></div>)}</div></>}
   </NodeFrame>;
 }
+function DescriptionNode() {
+  const { knowledge, busy, error } = useKnowledgeContext();
+  return <NodeFrame title="Scene description" icon={<Type size={15} />} kind="brief" input={false}>
+    <label className="knowledge-label">Describe the scene you want<textarea aria-label="Scene description" value={knowledge.brief} maxLength={2000} rows={5} placeholder="Describe the product, setting and details to preserve…" onChange={event => sceneKnowledgeSession.update({ brief: event.target.value })} /></label>
+    <button className="button secondary" disabled={busy !== null || !knowledge.brief.trim()} onClick={() => void sceneKnowledgeSession.optimizeDescription()}><Sparkles size={14} />{busy === 'optimize' ? 'Optimizing prompt…' : 'Optimize prompt'}</button>
+    {knowledge.promptOverride.trim() && <p className="knowledge-help">A final prompt override is active. Choose Use compiled prompt in World Labs request to use this description.</p>}
+    {error && <p className="knowledge-error">{error}</p>}
+  </NodeFrame>;
+}
 function UnderstandingNode() {
   const { knowledge, busy } = useKnowledgeContext();
   const stale = !!knowledge.analysisSignature && knowledge.analysisSignature !== sceneAnalysisSignature(knowledge);
@@ -155,7 +164,7 @@ function WorldNode() {
 function KnowledgeFlowNode({ data }: NodeProps<KnowledgeNode>) {
   const { knowledge } = useKnowledgeContext();
   if (data.kind === 'source') { const source = knowledge.sources.find(source => source.id === data.sourceId); return source ? <SourceNode source={source} /> : null; }
-  if (data.kind === 'brief') return <NodeFrame title="Scene description" icon={<Type size={15} />} kind="brief" input={false}><label className="knowledge-label">Describe the scene you want<textarea aria-label="Scene description" value={knowledge.brief} maxLength={2000} rows={5} placeholder="Describe the product, setting and details to preserve…" onChange={event => sceneKnowledgeSession.update({ brief: event.target.value })} /></label></NodeFrame>;
+  if (data.kind === 'brief') return <DescriptionNode />;
   if (data.kind === 'understanding') return <UnderstandingNode />;
   if (data.kind === 'look') return <NodeFrame title="Appearance direction" icon={<Lightbulb size={15} />} kind="look" input={false}>{(['theme', 'lighting', 'palette'] as const).map(key => <label key={key} className="knowledge-label">{key[0].toUpperCase()}{key.slice(1)}<textarea aria-label={`Scene ${key}`} value={knowledge.look[key]} maxLength={500} rows={2} placeholder={key === 'theme' ? 'Warm, familiar café…' : key === 'lighting' ? 'Soft window light from the left…' : 'Natural wood, warm cream…'} onChange={event => sceneKnowledgeSession.update({ look: { ...knowledge.look, [key]: event.target.value } })} /></label>)}<label className="knowledge-check"><input type="checkbox" checked={knowledge.preserve.product} onChange={event => sceneKnowledgeSession.update({ preserve: { ...knowledge.preserve, product: event.target.checked } })} />Preserve product identity</label><label className="knowledge-check"><input type="checkbox" checked={knowledge.preserve.composition} onChange={event => sceneKnowledgeSession.update({ preserve: { ...knowledge.preserve, composition: event.target.checked } })} />Preserve scene composition</label><p className="knowledge-help">Theme and lighting guide the world’s appearance. Camera framing and movement are edited in Scene Editor.</p></NodeFrame>;
   if (data.kind === 'request') return <RequestNode />;

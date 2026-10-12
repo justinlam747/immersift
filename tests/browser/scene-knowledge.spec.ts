@@ -108,6 +108,46 @@ test('adds media without automatic wiring and routes only connected composition 
   expect(errors).toEqual([]);
 });
 
+test('optimizes the scene description without overwriting edits or starting a generation', async ({ page }) => {
+  let calls = 0, generations = 0, release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const optimized = 'Preserve the ceramic cup and table composition in a warm café with soft window light.';
+  await page.route('**/api/output-prompts', async route => {
+    const input = route.request().postDataJSON();
+    expect(input.target).toBe('scene'); expect(input.project.generation).toBeUndefined();
+    calls++;
+    if (calls === 1) await held;
+    if (calls === 3) return route.fulfill({ status: 503, json: { error: { code: 'TEST_PROMPT_ERROR', message: 'Prompt service unavailable' } } });
+    return route.fulfill({ json: { prompt: optimized, intent: 'Preserve the scene', qualities: { camera: '', distortion: '', quality: '', mood: 'Warm', lighting: 'Window light', texture: 'Ceramic' } } });
+  });
+  await page.route('**/api/environment-jobs', route => { generations++; return route.continue(); });
+  await openKnowledge(page, false);
+  for (const query of ['description', 'world labs']) {
+    await page.keyboard.press('Control+k'); await page.getByLabel('Search nodes', { exact: true }).fill(query); await page.keyboard.press('Enter');
+  }
+  await fitGraph(page);
+  const description = page.getByRole('region', { name: 'Scene description', exact: true });
+  await expect(description.getByRole('button', { name: 'Optimize prompt', exact: true })).toBeDisabled();
+  await page.getByRole('textbox', { name: 'Scene description', exact: true }).fill('cup in cafe');
+  await page.getByLabel('Scene description output', { exact: true }).dragTo(page.getByLabel('World Labs request input', { exact: true }));
+  await description.getByRole('button', { name: 'Optimize prompt', exact: true }).click();
+  await expect(description.getByRole('button', { name: 'Optimizing prompt…', exact: true })).toBeDisabled();
+  await page.getByRole('textbox', { name: 'Scene description', exact: true }).fill('My newer description');
+  release();
+  await expect(description.getByText(/Scene inputs changed during optimization/)).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Scene description', exact: true })).toHaveValue('My newer description');
+  await description.getByRole('button', { name: 'Optimize prompt', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Scene description', exact: true })).toHaveValue(optimized);
+  await expect(description.getByRole('button', { name: 'Optimize prompt', exact: true })).toBeEnabled();
+  await expect(page.getByLabel('World Labs final prompt', { exact: true })).toHaveValue(new RegExp(optimized));
+  await description.getByRole('button', { name: 'Optimize prompt', exact: true }).click();
+  await expect(description.getByText('Prompt service unavailable', { exact: true })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Scene description', exact: true })).toHaveValue(optimized);
+  await page.reload();
+  await expect(page.getByRole('textbox', { name: 'Scene description', exact: true })).toHaveValue(optimized);
+  expect(calls).toBe(3); expect(generations).toBe(0);
+});
+
 test('switching workspaces preserves the camera, scene edits and saved knowledge draft', async ({ page }) => {
   await page.goto('/#editor');
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');

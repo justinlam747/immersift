@@ -5,8 +5,9 @@ import { studio, useStudioFields } from './store';
 import { directorSession } from './directorSession';
 import { canConditionScene, canConnectSceneNodes, canConnectSceneInput, sceneGraph, sceneInputs, sceneAnalysisSignature, sceneEnvironmentRequest, sceneGenerationPending, sceneJobMatchesRun, sceneKnowledgeSignature, seedSceneKnowledge, type SceneFact, type SceneKnowledge, type SceneSource, type SceneNodeKind } from './sceneKnowledge';
 import type { EnvironmentJob } from './environment';
+import { refinedScenePromptSchema } from './outputPrompts';
 
-type Work = 'upload' | 'analyze' | 'generate';
+type Work = 'upload' | 'analyze' | 'generate' | 'optimize';
 interface SessionState { busy: Work | null; error: string; status: string }
 let state: SessionState = { busy: null, error: '', status: '' };
 let projectId = studio.get().project.id;
@@ -141,6 +142,19 @@ export const sceneKnowledgeSession = {
       const locked = latest.facts.filter(fact => fact.locked);
       write({ ...latest, facts: [...locked, ...facts.filter(fact => !locked.some(saved => saved.text.trim() === fact.text.trim()))].slice(0, 32), analysisSignature: signature });
       await save(id); if (sameProject(id, token)) notify({ status: 'Scene understanding updated. Your locked details were preserved.' });
+    });
+  },
+  optimizeDescription() {
+    return work('optimize', async (id, token) => {
+      const knowledge = currentKnowledge(), prompt = knowledge.brief.trim(), signature = sceneKnowledgeSignature(knowledge);
+      if (!prompt) throw new Error('Describe your scene before optimizing the prompt.');
+      const result = refinedScenePromptSchema.parse(await api.refinePrompt(studio.get().project, 'scene', prompt));
+      if (!sameProject(id, token)) return;
+      const latest = currentKnowledge();
+      if (sceneKnowledgeSignature(latest) !== signature) throw new Error('Scene inputs changed during optimization. Your text was kept; optimize the updated description.');
+      write({ ...latest, brief: result.prompt });
+      await save(id);
+      if (sameProject(id, token)) notify({ status: 'Scene description optimized. You can edit it before generating.' });
     });
   },
   generate() {
