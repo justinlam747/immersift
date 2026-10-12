@@ -901,7 +901,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
         renderModeRef.current = option.mode; setRenderMode(option.mode); wakeViewport.current();
       }}>{option.label}</button>)}
     </div>
-    {renderMode !== 'rendered' && state.project.environment && !state.project.environment.colliderAssetId && <p className="viewport-shading-note">Environment has no mesh; its background stays rendered.</p>}
+    {renderMode !== 'rendered' && state.project.environment && !state.project.environment.colliderAssetId && state.project.environment.renderMode !== 'mesh' && <p className="viewport-shading-note">Environment has no mesh; its background stays rendered.</p>}
     <div ref={host} className="canvas-host"><div className="shot-frame" hidden={(!desktopCamera && state.camera !== 'shot') || showingPov} aria-label="Camera frame"><span>{desktopCamera?.name ?? getSceneCamera(state.project, state.objectId)?.name ?? 'Camera'} · 16:9 · {Math.round(frameScale * 100)}%</span></div></div>
     {showingPov && <div className="pov-view-label">Character POV{phone?.paused ? ' · Paused' : ''}</div>}
     {inPov && <PovSplitControls open={!!desktopCamera} ratio={splitRatio} cameraName={desktopCamera?.name} povPaused={phone?.paused} cameraReadOnly={desktopReadOnly}

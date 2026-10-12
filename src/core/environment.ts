@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
 export const MAX_ENVIRONMENT_SPLATS = 2_000_000;
+export const MAX_ENVIRONMENT_MESH_BYTES = 250_000_000;
+export const ENVIRONMENT_MESH_COST = { credits: 3500, usd: 2.80 };
 
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/);
 const vector = z.tuple([z.number().finite().min(-10000).max(10000), z.number().finite().min(-10000).max(10000), z.number().finite().min(-10000).max(10000)]);
@@ -11,13 +13,14 @@ export const environmentRequestSchema = z.object({
   referenceMode: z.literal('follow').optional(),
 }).strict();
 export const environmentSchema = z.object({
-  assetId: id, colliderAssetId: id.optional(), thumbnailAssetId: id.optional(),
+  assetId: id, colliderAssetId: id.optional(), thumbnailAssetId: id.optional(), meshAssetId: id.optional(),
+  renderMode: z.enum(['splat', 'mesh']).optional(),
   name: z.string().min(1).max(120), position: vector, rotation: vector,
   scale: z.number().finite().min(.001).max(1000),
   metricScale: z.number().finite().positive().max(1000).default(1), groundOffset: z.number().finite().min(-10000).max(10000).default(0),
   bounds: z.object({ min: vector, max: vector }).optional(),
   provenance: environmentRequestSchema.extend({ worldId: id, model: z.string().max(100) }),
-}).strict();
+}).strict().refine(environment => environment.renderMode !== 'mesh' || !!environment.meshAssetId, 'Generate an environment mesh before switching to mesh view.');
 export type Environment = z.infer<typeof environmentSchema>;
 export type EnvironmentRequest = z.infer<typeof environmentRequestSchema>;
 export function environmentSourceIds(input: Pick<EnvironmentRequest, 'sourceAssetId' | 'sourceAssetIds'>): string[] {
@@ -33,6 +36,10 @@ export interface EnvironmentJob extends EnvironmentRequest {
   id: string; projectId: string; status: 'submitting' | 'running' | 'completed' | 'failed';
   assets?: { splat?: string; collider?: string; thumbnail?: string };
   createdAt: string; operationId?: string; environment?: Environment; error?: string;
+}
+export interface EnvironmentMeshJob {
+  id: string; worldId: string; status: 'submitting' | 'running' | 'completed' | 'failed';
+  createdAt: string; operationId?: string; assetId?: string; error?: string;
 }
 export function environmentCost(quality: EnvironmentRequest['quality'], referenceCount = 1) {
   const credits = (quality === 'draft' ? 150 : 1500) + (referenceCount > 1 ? 100 : 80);

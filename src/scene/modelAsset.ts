@@ -5,8 +5,8 @@ import { inspectModel, MAX_MODEL_BYTES } from '../core/modelAsset';
 import { inspectCharacter } from '../core/characterAsset';
 
 const downloads = new Map<string, Promise<ArrayBuffer>>();
-async function modelBytes(id: string, character: boolean) {
-  const key = `${character ? 'character' : 'prop'}:${id}`;
+async function modelBytes(id: string, character: boolean, maxBytes: number) {
+  const key = `${character ? 'character' : 'prop'}:${maxBytes}:${id}`;
   let pending = downloads.get(key);
   if (!pending) {
     pending = (async () => {
@@ -16,18 +16,20 @@ async function modelBytes(id: string, character: boolean) {
       try {
         while (true) {
           const { value, done } = await reader.read(); if (done) break;
-          size += value.length; if (size > MAX_MODEL_BYTES) throw new Error('The model is too large.'); chunks.push(value);
+          size += value.length; if (size > maxBytes) throw new Error('The model is too large.'); chunks.push(value);
         }
       } finally { await reader.cancel(); }
       const bytes = new Uint8Array(size); let offset = 0;
       for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
-      if (character) inspectCharacter(bytes); else inspectModel(bytes);
+      if (character) inspectCharacter(bytes); else inspectModel(bytes, false, maxBytes);
       return bytes.buffer;
     })();
     downloads.set(key, pending);
-    // Cache downloads only; each instance owns its decoded geometry/materials.
+    // Retain ordinary downloads only. Large environment meshes share in-flight
+    // requests, then release encoded bytes while instances own decoded resources.
     if (downloads.size > 2) downloads.delete(downloads.keys().next().value!);
-    void pending.catch(() => { if (downloads.get(key) === pending) downloads.delete(key); });
+    const remove = () => { if (downloads.get(key) === pending) downloads.delete(key); };
+    void pending.then(() => { if (maxBytes > MAX_MODEL_BYTES) remove(); }, remove);
   }
   return pending;
 }
@@ -43,10 +45,10 @@ export function disposeModel(root: Object3D) {
   });
   textures.forEach(texture => { texture.dispose(); const data = texture.source.data; if (typeof ImageBitmap !== 'undefined' && data instanceof ImageBitmap) data.close(); });
 }
-export async function loadModel(id: string, character = false) {
+export async function loadModel(id: string, character = false, maxBytes = MAX_MODEL_BYTES) {
   const manager = new LoadingManager(); let failed = false;
   manager.onError = () => { failed = true; };
-  const model = await new GLTFLoader(manager).parseAsync(await modelBytes(id, character), '');
+  const model = await new GLTFLoader(manager).parseAsync(await modelBytes(id, character, maxBytes), '');
   if (failed) { disposeModel(model.scene); throw new Error('A model texture could not be loaded.'); }
   return model.scene;
 }

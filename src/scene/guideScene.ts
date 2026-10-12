@@ -52,7 +52,7 @@ export async function renderGuideSnapshot(source: Project, fallbackCamera: THREE
   // after clicking Generate cannot affect these owned scene instances.
   const project = structuredClone(source), fallback = fallbackCamera.clone();
   options.signal?.throwIfAborted();
-  const renderer = new THREE.WebGLRenderer({ antialias: !project.environment, preserveDrawingBuffer: true });
+  const renderer = new THREE.WebGLRenderer({ antialias: !project.environment || project.environment.renderMode === 'mesh', preserveDrawingBuffer: true });
   renderer.setPixelRatio(1); renderer.setSize(1280, 720);
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.1;

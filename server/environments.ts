@@ -9,10 +9,18 @@ export interface WorldResult {
   world_id: string;
   assets: { splats: { spz_urls: Record<string, string>; semantics_metadata?: { metric_scale_factor: number; ground_plane_offset: number } }; mesh?: { collider_mesh_url?: string }; thumbnail_url?: string };
 }
-export interface WorldProvider {
+export interface WorldMeshOperation {
+  operation_id: string; done: boolean; error?: { message?: string } | null;
+  response?: { asset_type: 'mesh'; format: 'glb'; url: string; mesh_variant?: 'textured' | 'vertex_colored' } | null;
+}
+export interface WorldMeshProvider {
+  exportMesh(worldId: string): Promise<WorldMeshOperation>;
+  pollMesh(id: string): Promise<WorldMeshOperation>;
+  download(url: string, maxBytes?: number): Promise<Buffer>;
+}
+export interface WorldProvider extends WorldMeshProvider {
   submit(input: EnvironmentRequest): Promise<string>;
   poll(id: string): Promise<{ done: boolean; error?: { message?: string } | null; response?: WorldResult }>;
-  download(url: string): Promise<Buffer>;
 }
 export function worldProvider(store: FileStore): WorldProvider {
   async function request(route: string, body?: unknown) {
@@ -21,7 +29,7 @@ export function worldProvider(store: FileStore): WorldProvider {
     const response = await fetch(`https://api.worldlabs.ai/marble/v1/${route}`, { method: body ? 'POST' : 'GET',
       headers: { 'Content-Type': 'application/json', 'WLT-Api-Key': key }, signal: AbortSignal.timeout(120_000),
       ...(body ? { body: JSON.stringify(body) } : {}) });
-    if (!response.ok) throw new AppError(502, 'WORLDLABS_REQUEST_FAILED', `World Labs returned HTTP ${response.status}. Check the API key, credits and operation status before retrying.`);
+    if (!response.ok) throw new AppError(502, response.status === 404 && route.startsWith('operations/') ? 'WORLDLABS_OPERATION_NOT_FOUND' : 'WORLDLABS_REQUEST_FAILED', `World Labs returned HTTP ${response.status}. Check the API key, credits and operation status before retrying.`);
     return response.json();
   }
   return {
@@ -39,7 +47,9 @@ export function worldProvider(store: FileStore): WorldProvider {
       return result.operation_id;
     },
     poll: id => request(`operations/${encodeURIComponent(id)}`),
-    async download(url) {
+    exportMesh: worldId => request(`worlds/${encodeURIComponent(worldId)}:export`, { asset_type: 'mesh', format: 'glb', mesh_variant: 'textured' }),
+    pollMesh: id => request(`operations/${encodeURIComponent(id)}`),
+    async download(url, maxBytes = 100_000_000) {
       for (let redirects = 0; redirects < 5; redirects++) {
         const parsed = new URL(url);
         if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port ||
@@ -50,7 +60,7 @@ export function worldProvider(store: FileStore): WorldProvider {
         if (!response.ok || !response.body) throw new Error('Environment download failed. Retry preparation to download the same world.');
         const reader = response.body.getReader(), chunks: Buffer[] = []; let size = 0;
         try { while (true) { const { done, value } = await reader.read(); if (done) break; size += value.length;
-          if (size > 100_000_000) throw new Error('Environment asset exceeds 100 MB.'); chunks.push(Buffer.from(value));
+          if (size > maxBytes) throw new Error(`Environment asset exceeds ${maxBytes / 1_000_000} MB.`); chunks.push(Buffer.from(value));
         } } finally { await reader.cancel(); }
         return Buffer.concat(chunks);
       }

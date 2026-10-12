@@ -1,5 +1,6 @@
 import { gzipSync } from 'node:zlib';
 import type { WorldProvider } from '../../server/environments';
+import { modelFixture } from './model';
 
 // A blue Gaussian wall in raw OpenCV coordinates, viewed from the origin.
 export function splatFixture() {
@@ -18,6 +19,8 @@ export function splatFixture() {
 export function mockWorlds(): WorldProvider {
   return { async submit() { return 'world-operation'; },
     async poll() { return { done: true, response: { world_id: 'workshop-world', assets: { splats: { spz_urls: { '500k': 'https://worldlabs.ai/test.spz' } } } } }; },
-    async download() { return splatFixture(); },
+    async exportMesh() { return { operation_id: 'mesh-operation', done: false }; },
+    async pollMesh() { return { operation_id: 'mesh-operation', done: true, response: { asset_type: 'mesh', format: 'glb', mesh_variant: 'textured', url: 'https://worldlabs.ai/test.glb' } }; },
+    async download(url) { return url.endsWith('.glb') ? modelFixture() : splatFixture(); },
   };
 }

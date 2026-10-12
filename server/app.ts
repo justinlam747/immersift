@@ -1,4 +1,5 @@
 import { Environments, worldProvider, type WorldProvider } from './environments';
+import { EnvironmentMeshes } from './environmentMeshes';
 import { staticSet, type SavedSet } from '../src/core/sets';
 import { saveHumanoidTexture } from './humanoidTexture';
 import { skinSettings } from '../src/core/humanoidAppearance';
@@ -32,7 +33,9 @@ export async function createApp(options: { dataDir?: string; providers?: (store:
   const characterJobs = new CharacterJobs(store, providers.characters); await characterJobs.recover();
   const imageJobs = new ImageJobs(store, providers); await imageJobs.recover();
   const motionJobs = new MotionJobs(store, providers); await motionJobs.recover();
-  const environments = new Environments(store, options.worlds ?? worldProvider(store)); await environments.recover();
+  const worlds = options.worlds ?? worldProvider(store);
+  const environments = new Environments(store, worlds); await environments.recover();
+  const environmentMeshes = new EnvironmentMeshes(store, worlds); await environmentMeshes.recover();
   const director = new Director(store, providers, motionJobs, new DirectorAssets(store, objectJobs, characterJobs, 1200, environments)); await director.recover();
   const app = express(); app.disable('x-powered-by');
   app.use('/api', (req, res, next) => {
@@ -57,7 +60,7 @@ export async function createApp(options: { dataDir?: string; providers?: (store:
   });
   app.get('/api/assets/:id/file', async (req, res) => {
     const asset = await store.requireAsset(req.params.id);
-    const extension = asset.role === 'model' || asset.role === 'character' ? 'glb' : asset.mimeType.split('/')[1].replace('jpeg', 'jpg');
+    const extension = asset.mimeType === 'model/gltf-binary' ? 'glb' : asset.mimeType.split('/')[1].replace('jpeg', 'jpg');
     res.setHeader('Content-Type', asset.mimeType); res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
     res.setHeader('Content-Disposition', `${req.query.download === '1' ? 'attachment' : 'inline'}; filename="${asset.role}-${asset.id.slice(0, 10)}.${extension}"`);
     res.sendFile(store.file('assets', asset.id, 'bin'));
@@ -66,6 +69,11 @@ export async function createApp(options: { dataDir?: string; providers?: (store:
   app.get('/api/assets/:id/first-frame', async (req, res) => res.json(await firstFrame(store, req.params.id)));
   app.get('/api/assets/:id/last-frame', async (req, res) => res.json(await lastFrame(store, req.params.id)));
   app.use(express.json({ limit: '8mb' }));
+  app.post('/api/environment-mesh-jobs', async (req, res) => {
+    const input = z.object({ project: z.unknown() }).strict().parse(req.body);
+    res.status(202).json(await environmentMeshes.create(parseProject(JSON.stringify(input.project))));
+  });
+  app.get('/api/environment-mesh-jobs/:id', async (req, res) => res.json(await environmentMeshes.refresh(req.params.id)));
   app.post('/api/output-prompts', async (req, res) => {
     const input = z.object({ project: z.unknown(), target: promptTargetSchema, prompt: z.string().trim().min(1).max(4000), previous: z.string().max(4000).optional() }).strict().parse(req.body);
     res.json(await providers.refinePrompt(parseProject(JSON.stringify(input.project)), input.target, input.prompt, input.previous));

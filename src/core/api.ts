@@ -2,12 +2,13 @@ import type { SavedSet } from './sets';
 import type { VideoResolution, VideoModelId, VideoCostEstimate } from './videoModels';
 import type { ObjectJob, ObjectJobInput } from './objectGeneration';
 import type { CharacterJob, CharacterJobInput } from './characterGeneration';
+import type { EnvironmentMeshJob } from './environment';
 import type { PromptTarget, RefinedPrompt } from './outputPrompts';
 import type { AnimationAsset, ImageRequest, Project, SceneObject } from './project';
 import type { ObjectSpec } from './proposals';
 import type { ProjectPreview } from './projectPreview';
 import type { DirectorDecision, DirectorExecution, DirectorInput, DirectorProposal, DirectorTurn } from './director';
-export interface Asset { id: string; mimeType: string; size: number; role: 'reference' | 'guide' | 'output' | 'skybox' | 'model' | 'character' | 'texture' | 'environment' | 'collider'; createdAt: string; duration?: number; width?: number; height?: number; firstFrameAssetId?: string; lastFrameAssetId?: string }
+export interface Asset { id: string; mimeType: string; size: number; role: 'reference' | 'guide' | 'output' | 'skybox' | 'model' | 'character' | 'texture' | 'environment' | 'collider' | 'environment-mesh'; createdAt: string; duration?: number; width?: number; height?: number; firstFrameAssetId?: string; lastFrameAssetId?: string }
 export interface Job { id: string; projectId: string; status: 'preparing' | 'queued' | 'running' | 'completed' | 'failed'; mode: 'live'; guideAssetId: string; referenceAssetIds: string[]; prompt: string; duration: number; resolution: VideoResolution; videoModel?: VideoModelId; costEstimate?: VideoCostEstimate; createdAt: string; submittedAt?: string; runningAt?: string; providerCompletedAt?: string; finishedAt?: string; lastCheckedAt?: string; queuePosition?: number; outputAssetId?: string; error?: string; requestId?: string }
 export interface SavedObject { id: string; object: ObjectSpec; createdAt: string }
 export interface ImageJob extends ImageRequest { projectId: string; status: 'running' | 'completed' | 'failed'; createdAt: string; assetId?: string; assetIds?: string[]; imagePairs?: Record<string, string>; error?: string }
@@ -39,6 +40,8 @@ export const api = {
   sets: () => request<SavedSet[]>('/sets'),
   saveSet: (name: string, project: Project) => request<SavedSet>('/sets', json({ name, project })),
   shotFromSet: (id: string) => request<Project>(`/sets/${encodeURIComponent(id)}/shots`, json({})),
+  createEnvironmentMeshJob: (project: Project) => request<EnvironmentMeshJob>('/environment-mesh-jobs', json({ project })),
+  environmentMeshJob: (worldId: string, signal?: AbortSignal) => request<EnvironmentMeshJob>(`/environment-mesh-jobs/${encodeURIComponent(worldId)}`, { signal }),
   createCharacterJob: (input: CharacterJobInput) => request<CharacterJob>('/character-jobs', json(input)),
   resumeCharacterJob: (id: string) => request<CharacterJob>(`/character-jobs/${encodeURIComponent(id)}/resume`, json({})),
   characterJobs: (projectId: string) => request<CharacterJob[]>(`/character-jobs?projectId=${encodeURIComponent(projectId)}`),

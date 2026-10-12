@@ -1,9 +1,9 @@
 // Generated models are self-contained GLB 2 files. Never resolve provider URLs
 // or external image/buffer paths from a model inside the application.
 export const MAX_MODEL_BYTES = 50_000_000;
-export function inspectModel(bytes: Uint8Array, rigged = false) {
+export function inspectModel(bytes: Uint8Array, rigged = false, maxBytes = MAX_MODEL_BYTES) {
   const invalid = () => { throw new Error('Invalid model: expected a complete, self-contained GLB 2 mesh.'); };
-  if (bytes.length < 28 || bytes.length > MAX_MODEL_BYTES) return invalid();
+  if (bytes.length < 28 || bytes.length > maxBytes) return invalid();
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (view.getUint32(0, true) !== 0x46546c67 || view.getUint32(4, true) !== 2 || view.getUint32(8, true) !== bytes.length) return invalid();
   let offset = 12, document: any, binaryLength = 0, binaryStart = 0;
