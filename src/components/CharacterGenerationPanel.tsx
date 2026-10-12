@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { UserRound } from 'lucide-react';
 import { api, ApiError, assetUrl, type Capabilities } from '../core/api';
-import { CHARACTER_STAGES, characterJobInputSchema, type CharacterJob, type CharacterJobInput } from '../core/characterGeneration';
+import { CHARACTER_FACE_LIMIT, CHARACTER_STAGES, characterJobInputSchema, type CharacterJob, type CharacterJobInput } from '../core/characterGeneration';
 import { HUMANOID_DIMENSIONS, HUMANOID_ID, makeObject, uid, type Vec3 } from '../core/project';
 import { saveCurrentProject } from '../core/projectSession';
 import { studio, useStudioFields } from '../core/store';
@@ -47,7 +47,7 @@ export default function CharacterGenerationPanel({ previewTarget }: { previewTar
       if (!mounted.current || studio.get().project.id !== projectId) return;
       setPending(null); setJobs(items => [saved, ...items.filter(item => item.id !== saved.id)]); setSelected(saved.id);
     } catch (reason) {
-      if (reason instanceof ApiError && (reason.status < 500 || reason.code === 'FAL_NOT_CONFIGURED')) { localStorage.removeItem(pendingKey); if (mounted.current) setPending(null); }
+      if (reason instanceof ApiError && (reason.status < 500 || ['FAL_NOT_CONFIGURED', 'TRIPO_NOT_CONFIGURED'].includes(reason.code))) { localStorage.removeItem(pendingKey); if (mounted.current) setPending(null); }
       if (mounted.current) setError((reason as Error).message);
     } finally { submitting.current = false; if (mounted.current) setBusy(false); }
   }
@@ -77,15 +77,15 @@ export default function CharacterGenerationPanel({ previewTarget }: { previewTar
   }
   return <section className="panel-section object-generation" aria-label="Generate character">
     {previewTarget && createPortal(job?.modelAssetId ? <ObjectModelPreview key={job.modelAssetId} model={{ kind: 'humanoid', modelAssetId: job.modelAssetId }} onSize={setSize} /> : <div className="objects-preview-empty"><UserRound size={28} /><span>Your character preview appears here</span></div>, previewTarget)}
-    <p className="panel-copy">Tripo H3.1 + Meshy rigging · via fal</p>
+    <p className="panel-copy">Generate → Optimize → Rig · targets {CHARACTER_FACE_LIMIT.toLocaleString()} triangles, with textures preserved.</p>
     <label className="field-label">Character name<input aria-label="Character name" maxLength={120} value={name} onChange={event => setName(event.target.value)} /></label>
     <label className="field-label">Character description<textarea aria-label="Character description" maxLength={800} value={prompt} onChange={event => setPrompt(event.target.value)} /></label>
     <button className="button secondary" disabled={blocked || !!pending || !capabilities?.characters || !name.trim() || !prompt.trim() || jobs.some(item => item.status === 'running')} onClick={() => void generate()}>Generate rigged character</button>
-    {capabilities && !capabilities.characters && <p className="panel-copy">Connect fal to generate characters.</p>}
+    {capabilities && !capabilities.characters && <p className="panel-copy">Connect fal and Tripo to generate optimized characters. Add FAL_KEY and TRIPO_API_KEY on the server.</p>}
     {pending && <button className="button secondary" disabled={blocked} onClick={() => void generate()}>Recover character request</button>}
     {jobs.length > 0 && <label className="field-label">Recent characters<select aria-label="Recent characters" value={selected} onChange={event => setSelected(event.target.value)}>{jobs.map(item => <option value={item.id} key={item.id}>{item.name} · {item.status}</option>)}</select></label>}
     {job?.status === 'running' && <ProgressStatus key={job.id} label={`${CHARACTER_STAGES[job.stage]}…`} startedAt={job.createdAt} />}
-    {job?.status === 'failed' && <><p role="alert" className="inline-error">{job.error}</p>{job.recoverable && <><button className="button secondary" disabled={blocked || !capabilities?.characters} onClick={() => void resume()}>Resume character request</button><p className="panel-copy">Continue the saved task without repeating completed generation steps.</p></>}{Object.keys(job.taskIds).length > 0 && <details><summary>Provider request IDs</summary>{Object.entries(job.taskIds).map(([stage, id]) => <p className="panel-copy" key={stage}>{stage}: {id}</p>)}</details>}</>}
+    {job?.status === 'failed' && <><p role="alert" className="inline-error">{job.error}</p>{job.recoverable && <><button className="button secondary" disabled={blocked || !capabilities?.fal} onClick={() => void resume()}>Resume character request</button><p className="panel-copy">Continue the saved task without repeating completed generation steps.</p></>}{Object.keys(job.taskIds).length > 0 && <details><summary>Provider request IDs</summary>{Object.entries(job.taskIds).map(([stage, id]) => <p className="panel-copy" key={stage}>{stage}: {id}</p>)}</details>}</>}
     {job?.modelAssetId && <><button className="button primary" disabled={blocked || !size || state.project.objects.length >= 32} onClick={() => useCharacter(false)}>Add character to scene</button>{character && <button className="button secondary" disabled={blocked || !size} onClick={() => useCharacter(true)}>Use for {character.name}</button>}<p className="panel-copy">Replacing a character keeps its animation.</p><a className="button secondary" href={assetUrl(job.modelAssetId, true)} download>Download rigged GLB</a></>}
     {busy && job?.status !== 'running' && <ProgressStatus label="Saving character request…" />}{error && <p role="alert" className="inline-error">{error}</p>}
   </section>;

@@ -45,7 +45,7 @@ export class DirectorAssets {
       if (job?.status === 'failed' && job.recoverable) job = await this.characters.resume(job.id, executionId);
       job ??= await this.characters.create({ id: ids.character, projectId: project.id, name: action.name, prompt: action.prompt }, project, executionId);
       while (job.status === 'running') {
-        await checkpoint(job.stage === 'rig' ? 'rig' : 'character');
+        await checkpoint(job.stage === 'rig' || job.stage === 'optimize' ? job.stage : 'character');
         await delay(this.pollMs);
         job = await this.characters.get(job.id);
       }

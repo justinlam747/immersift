@@ -2,7 +2,7 @@ import { lookup } from 'node:dns/promises';
 import { BlockList, isIP } from 'node:net';
 import { z } from 'zod';
 import { createFalClient, ApiError } from '@fal-ai/client';
-import type { CharacterStage } from '../src/core/characterGeneration';
+import { CHARACTER_FACE_LIMIT, type CharacterStage } from '../src/core/characterGeneration';
 import { MAX_MODEL_BYTES } from '../src/core/modelAsset';
 import { prepareMeshyCharacter, prepareTripoCharacter } from './characterModels';
 import { AppError } from './storage';
@@ -17,6 +17,8 @@ export interface CharacterTask {
   modelUrl?: string;
 }
 export interface CharacterProvider {
+  validateGeneration?(): void;
+  validateStage?(stage: CharacterStage): void;
   prepareRig(modelUrl: string): Promise<string>;
   submit(stage: CharacterStage, input: string): Promise<string>;
   poll(stage: CharacterStage, id: string): Promise<CharacterTask>;
@@ -26,12 +28,20 @@ export function falCharacterProvider(): CharacterProvider {
   const fal = createFalClient({ credentials: process.env.FAL_KEY, retry: { maxRetries: 0 }, fetch: (input, init) => fetch(input, { ...init, redirect: 'error', signal: init?.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(60_000)]) : AbortSignal.timeout(60_000) }) });
   const configured = () => { if (!process.env.FAL_KEY) throw new AppError(503, 'FAL_NOT_CONFIGURED', 'Add FAL_KEY to the server .env file and restart the server.'); };
   return {
+    validateGeneration() { configured(); requireTripoKey(); },
+    validateStage(stage) { if (stage === 'optimize') requireTripoKey(); else configured(); },
     async prepareRig(modelUrl) {
       configured();
       const bytes = prepareTripoCharacter(await downloadCharacter(modelUrl));
       return fal.storage.upload(new File([new Uint8Array(bytes)], 'character.glb', { type: 'model/gltf-binary' }));
     },
     async submit(stage, input) {
+      if (stage === 'optimize') {
+        const response = await tripoRequest('/mesh/decimate', {
+          method: 'POST', body: JSON.stringify({ input: z.string().url().parse(input), model: 'v2.0', face_limit: CHARACTER_FACE_LIMIT, quad: false, bake: true }),
+        });
+        return z.object({ data: z.object({ task_id: taskId }) }).parse(response).data.task_id;
+      }
       configured();
       const body = stage === 'generate' ? {
         prompt: `One full-body humanoid character, standing in a symmetrical T-pose, arms straight out, legs separated, fingers visible. No base, props or background. Textured character: ${input}`,
@@ -50,6 +60,15 @@ export function falCharacterProvider(): CharacterProvider {
       return z.object({ request_id: taskId }).parse(await response.json()).request_id;
     },
     async poll(stage, id) {
+      if (stage === 'optimize') {
+        taskId.parse(id);
+        const result = z.object({ data: z.object({ status: z.enum(['queued', 'running', 'success', 'failed', 'cancelled']), output: z.object({ model_url: z.string().url().optional() }).nullish() }) })
+          .parse(await tripoRequest(`/tasks/${id}`)).data;
+        if (result.status === 'failed' || result.status === 'cancelled') return { status: 'failed' };
+        if (result.status !== 'success') return { status: result.status };
+        if (!result.output?.model_url) throw new AppError(502, 'NO_CHARACTER_MODEL', 'Tripo returned no optimized GLB character.');
+        return { status: 'success', modelUrl: result.output.model_url };
+      }
       configured(); taskId.parse(id);
       const model = CHARACTER_MODELS[stage];
       try {
@@ -67,6 +86,25 @@ export function falCharacterProvider(): CharacterProvider {
     },
     download: async url => prepareMeshyCharacter(await downloadCharacter(url)),
   };
+}
+
+function requireTripoKey() {
+  if (!process.env.TRIPO_API_KEY) throw new AppError(503, 'TRIPO_NOT_CONFIGURED', 'Add TRIPO_API_KEY to the server .env file and restart the server to optimize characters.');
+}
+async function tripoRequest(path: string, init: RequestInit = {}) {
+  requireTripoKey();
+  // Do not retry a paid submission when its outcome is uncertain.
+  const response = await fetch(`https://openapi.tripo3d.ai/v3${path}`, {
+    ...init, redirect: 'error', signal: AbortSignal.timeout(60_000),
+    headers: { Authorization: `Bearer ${process.env.TRIPO_API_KEY}`, 'Content-Type': 'application/json' },
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new AppError(502, 'TRIPO_REQUEST_FAILED', `Tripo returned HTTP ${response.status}. Check your Tripo key, balance and task history.`);
+  }
+  const result = z.object({ code: z.number() }).passthrough().parse(await response.json());
+  if (result.code !== 0) throw new AppError(502, 'TRIPO_REQUEST_FAILED', `Tripo returned error ${result.code}. Check Tripo task history before starting another request.`);
+  return result;
 }
 
 // Provider output may use fal's CDN or object storage. Allow public HTTPS

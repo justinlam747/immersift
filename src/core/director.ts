@@ -62,7 +62,7 @@ export interface DirectorProposal {
 }
 export interface DirectorTurn { message: string; proposal?: DirectorProposal; source?: DirectorResponseSource }
 export interface DirectorGeneratedObject { modelAssetId?: string; referenceAssetIds: string[]; environment?: Environment }
-export type DirectorGenerationStage = 'environment' | 'object-concept' | 'object-mesh' | 'character' | 'rig' | 'motion';
+export type DirectorGenerationStage = 'environment' | 'object-concept' | 'object-mesh' | 'character' | 'optimize' | 'rig' | 'motion';
 export interface DirectorSnapshotBindings { placements: Record<string, Vec3>; motionOffsets: Record<string, Vec3> }
 export interface DirectorExecution {
   id: string; proposal: DirectorProposal; status: 'running' | 'ready' | 'failed' | 'cancelled' | 'applied';

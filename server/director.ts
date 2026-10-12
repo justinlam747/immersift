@@ -10,6 +10,7 @@ import type { DirectorAssets, DirectorAssetJobIds } from './directorAssets';
 import { directorTargetContext, resolveDirectorMotionTargets } from '../src/core/directorTargets';
 import { routeDirectorReferences, validateDirectorReferences } from './directorReferences';
 import { environmentSourceIds } from '../src/core/environment';
+import { CHARACTER_PIPELINE, LEGACY_FAL_CHARACTER_PIPELINE, type CharacterJob } from '../src/core/characterGeneration';
 
 interface ExecutionRecord extends DirectorExecution { project: Project; motionJobIds: Record<string, string>; assetJobIds?: Record<string, DirectorAssetJobIds> }
 export const directorDecisionSchema = z.object({ sessionId: z.string().max(80), revision: z.number().int().positive(), decision: z.enum(['approve', 'cancel', 'applied', 'refresh']), project: z.unknown() }).strict();
@@ -112,7 +113,18 @@ export class Director {
       if (existing && proposal.status === 'approved' && ['running', 'ready'].includes(existing.status)) return this.get(id);
       if (proposal.actions.some(a => a.kind === 'generate_environment') && !this.providers.configured.environments) throw new AppError(503, 'WORLDLABS_NOT_CONFIGURED', 'Configure WORLDLABS_API_KEY to generate filming sets.');
       if (proposal.actions.some(a => a.kind === 'generate_motion') && !this.providers.configured.hunyuanMotion) throw new AppError(503, 'HUNYUAN_MOTION_NOT_CONFIGURED', 'Configure FAL_KEY to generate humanoid motion.');
-      if (proposal.actions.some(a => a.kind === 'generate_character') && (!this.assets || !this.providers.configured.characters)) throw new AppError(503, 'CHARACTERS_NOT_CONFIGURED', 'Configure FAL_KEY to generate and rig characters.');
+      for (const [index, action] of proposal.actions.entries()) if (action.kind === 'generate_character' && !existing?.generatedObjects?.[index]) {
+        if (this.assets && this.providers.configured.characters) continue;
+        const jobId = existing?.assetJobIds?.[index]?.character;
+        let job: CharacterJob | undefined;
+        if (jobId) {
+          try { job = await this.store.get<CharacterJob>('character-jobs', jobId); }
+          catch (error) { if (!(error instanceof AppError && error.status === 404)) throw error; }
+        }
+        if (this.assets && job?.status === 'completed' && job.modelAssetId) continue;
+        if (this.assets && this.providers.configured.fal && (job?.pipeline === LEGACY_FAL_CHARACTER_PIPELINE || job?.pipeline === CHARACTER_PIPELINE && job.stage === 'rig')) continue;
+        throw new AppError(503, 'CHARACTERS_NOT_CONFIGURED', 'Configure FAL_KEY and TRIPO_API_KEY to generate, optimize and rig characters.');
+      }
       if (proposal.actions.some(a => a.kind === 'generate_object') && (!this.assets || !this.providers.configured.stableFast3d)) throw new AppError(503, 'STABILITY_NOT_CONFIGURED', 'Configure STABILITY_API_KEY to generate 3D object meshes.');
       if (proposal.actions.some(a => a.kind === 'generate_object' && !a.sourceAssetId) && !this.providers.configured.gemini) throw new AppError(503, 'GEMINI_NOT_CONFIGURED', 'Configure GEMINI_API_KEY to generate object concepts.');
       await this.store.references(project);

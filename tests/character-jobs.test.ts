@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import request from 'supertest';
 import { createApp } from '../server/app';
+import { AppError } from '../server/storage';
 import { CharacterJobs } from '../server/characterJobs';
 import { falCharacterProvider, downloadCharacter, type CharacterProvider } from '../server/characterProvider';
 import { prepareMeshyCharacter, prepareTripoCharacter } from '../server/characterModels';
@@ -14,7 +15,7 @@ import { mockProviders } from './fixtures/providers';
 import { characterFixture } from './fixtures/character';
 import { inspectCharacter } from '../src/core/characterAsset';
 import { makeProject, uid } from '../src/core/project';
-import { CHARACTER_PIPELINE, type CharacterJob, type CharacterJobInput } from '../src/core/characterGeneration';
+import { CHARACTER_PIPELINE, LEGACY_FAL_CHARACTER_PIPELINE, type CharacterJob, type CharacterJobInput } from '../src/core/characterGeneration';
 
 describe('fal Tripo + Meshy character jobs', () => {
   let directory: string, context: Awaited<ReturnType<typeof createApp>>, project = makeProject();
@@ -22,7 +23,7 @@ describe('fal Tripo + Meshy character jobs', () => {
   beforeEach(async () => {
     prepareRig.mockReset().mockResolvedValue('https://fal.media/forward.glb');
     submit.mockReset().mockImplementation(async stage => `task_${stage}`);
-    poll.mockReset().mockImplementation(async () => ({ status: 'success', modelUrl: 'https://fal.media/character.glb' }));
+    poll.mockReset().mockImplementation(async stage => ({ status: 'success', modelUrl: `https://fal.media/${stage === 'optimize' ? 'optimized' : 'character'}.glb` }));
     download.mockReset().mockResolvedValue(await characterFixture());
     directory = await mkdtemp(path.join(os.tmpdir(), 'composition-character-test-'));
     context = await createApp({ dataDir: directory, providers: store => ({ ...mockProviders(store), configured: { ...mockProviders(store).configured, characters: true }, characters: { prepareRig, submit, poll, download } }) });
@@ -41,8 +42,10 @@ describe('fal Tripo + Meshy character jobs', () => {
     const body = input();
     await Promise.all([request(context.app).post('/api/character-jobs').send(body).expect(202), request(context.app).post('/api/character-jobs').send(body).expect(202)]);
     const job = await finished(body.id);
-    expect(submit.mock.calls).toEqual([['generate', body.prompt], ['rig', 'https://fal.media/forward.glb']]);
-    expect(prepareRig).toHaveBeenCalledWith('https://fal.media/character.glb');
+    expect(submit.mock.calls).toEqual([['generate', body.prompt], ['optimize', 'https://fal.media/character.glb'], ['rig', 'https://fal.media/forward.glb']]);
+    expect(prepareRig).toHaveBeenCalledWith('https://fal.media/optimized.glb');
+    expect(job.generatedModelUrl).toBe('https://fal.media/character.glb');
+    expect(job.optimizedModelUrl).toBe('https://fal.media/optimized.glb');
     expect(job.rigModelUrl).toBe('https://fal.media/forward.glb');
     await request(context.app).post('/api/character-jobs').send({ ...body, prompt: 'Changed' }).expect(409);
     project.objects[0].modelAssetId = job.modelAssetId;
@@ -60,6 +63,79 @@ describe('fal Tripo + Meshy character jobs', () => {
     expect((await finished(body.id, 'failed')).errorCode).toBe('CHARACTER_TASK_FAILED');
     await request(context.app).post('/api/character-jobs').send(body).expect(202);
     expect(submit).toHaveBeenCalledTimes(1); expect(download).not.toHaveBeenCalled();
+  });
+  it('checks both keys before creating a job or submitting generation', async () => {
+    vi.stubEnv('FAL_KEY', 'test-fal'); vi.stubEnv('TRIPO_API_KEY', '');
+    const provider = falCharacterProvider(), fetch = vi.fn(); vi.stubGlobal('fetch', fetch);
+    await expect(new CharacterJobs(context.store, provider).create(input())).rejects.toMatchObject({ code: 'TRIPO_NOT_CONFIGURED' });
+    expect(await context.store.list('character-jobs')).toEqual([]); expect(fetch).not.toHaveBeenCalled();
+  });
+  it('stops before rigging if optimization fails', async () => {
+    poll.mockImplementation(async stage => stage === 'optimize' ? { status: 'failed' } : { status: 'success', modelUrl: 'https://fal.media/original.glb' });
+    const body = input(); await request(context.app).post('/api/character-jobs').send(body).expect(202);
+    const job = await finished(body.id, 'failed');
+    expect(job).toMatchObject({ stage: 'optimize', recoverable: false, generatedModelUrl: 'https://fal.media/original.glb' });
+    expect(submit.mock.calls.map(call => call[0])).toEqual(['generate', 'optimize']); expect(prepareRig).not.toHaveBeenCalled();
+  });
+  it('recovers optimization polling without regenerating or resubmitting optimization', async () => {
+    const job: CharacterJob = { ...input(), pipeline: CHARACTER_PIPELINE, status: 'running', stage: 'optimize', progress: 0,
+      generatedModelUrl: 'https://fal.media/original.glb', createdAt: new Date().toISOString(), taskIds: { generate: 'task_generate', optimize: 'task_optimize' } };
+    await context.store.put('character-jobs', job.id, job);
+    await new CharacterJobs(context.store, { prepareRig, submit, poll, download }, 1).recover();
+    const result = await finished(job.id);
+    expect(submit.mock.calls.map(call => call[0])).toEqual(['rig']);
+    expect(poll.mock.calls.map(call => call[0])).toEqual(['optimize', 'rig']);
+    expect(result.generatedModelUrl).toBe(job.generatedModelUrl); expect(prepareRig).toHaveBeenCalledWith('https://fal.media/optimized.glb');
+  });
+  it('resumes temporary optimization polling errors with the saved task ID', async () => {
+    poll.mockImplementation(async stage => { if (stage === 'optimize') throw new AppError(502, 'TRIPO_REQUEST_FAILED', 'Temporary interruption'); return { status: 'success', modelUrl: 'https://fal.media/original.glb' }; });
+    const manager = new CharacterJobs(context.store, { prepareRig, submit, poll, download }, 1), body = input();
+    await manager.create(body); expect((await finished(body.id, 'failed')).recoverable).toBe(true);
+    poll.mockImplementation(async stage => ({ status: 'success', modelUrl: `https://fal.media/${stage}.glb` }));
+    await manager.resume(body.id); await finished(body.id);
+    expect(submit.mock.calls.map(call => call[0])).toEqual(['generate', 'optimize', 'rig']);
+  });
+  it('does not repeat an optimization submission whose result was lost', async () => {
+    submit.mockImplementation(async stage => { if (stage === 'optimize') throw new TypeError('Connection lost'); return `task_${stage}`; });
+    const body = input(); await request(context.app).post('/api/character-jobs').send(body).expect(202);
+    const job = await finished(body.id, 'failed'); expect(job).toMatchObject({ submitting: 'optimize', recoverable: false });
+    await request(context.app).post(`/api/character-jobs/${body.id}/resume`).send({}).expect(202);
+    expect(submit).toHaveBeenCalledTimes(2); expect(prepareRig).not.toHaveBeenCalled();
+  });
+  it('keeps saved generation resumable when optimization configuration is missing after restart', async () => {
+    vi.stubEnv('TRIPO_API_KEY', '');
+    const job: CharacterJob = { ...input(), pipeline: CHARACTER_PIPELINE, status: 'running', stage: 'optimize', progress: 0,
+      generatedModelUrl: 'https://fal.media/original.glb', createdAt: new Date().toISOString(), taskIds: { generate: 'task_generate' } };
+    await context.store.put('character-jobs', job.id, job);
+    const validateStage = falCharacterProvider().validateStage!;
+    const manager = new CharacterJobs(context.store, { prepareRig, submit, poll, download, validateStage: stage => { if (stage === 'optimize') validateStage(stage); } }, 1);
+    await manager.recover(); const failed = await finished(job.id, 'failed');
+    expect(failed).toMatchObject({ errorCode: 'TRIPO_NOT_CONFIGURED', recoverable: true }); expect(failed.submitting).toBeUndefined(); expect(submit).not.toHaveBeenCalled();
+    vi.stubEnv('TRIPO_API_KEY', 'restored'); await manager.resume(job.id); await finished(job.id);
+    expect(submit.mock.calls.map(call => call[0])).toEqual(['optimize', 'rig']);
+  });
+  it('finishes existing fal jobs without inserting a paid optimization stage', async () => {
+    const job: CharacterJob = { ...input(), pipeline: LEGACY_FAL_CHARACTER_PIPELINE, status: 'running', stage: 'generate', progress: 0,
+      createdAt: new Date().toISOString(), taskIds: { generate: 'task_generate' } };
+    await context.store.put('character-jobs', job.id, job);
+    await new CharacterJobs(context.store, { prepareRig, submit, poll, download }, 1).recover(); await finished(job.id);
+    expect(submit.mock.calls.map(call => call[0])).toEqual(['rig']); expect(prepareRig).toHaveBeenCalledWith('https://fal.media/character.glb');
+  });
+  it('submits texture-baked Tripo retopology and polls its native task without exposing credentials', async () => {
+    vi.stubEnv('TRIPO_API_KEY', 'test-tripo');
+    const json = (value: unknown) => new Response(JSON.stringify(value), { headers: { 'Content-Type': 'application/json' } });
+    const fetch = vi.fn().mockResolvedValueOnce(json({ code: 0, data: { task_id: 'task_optimize' } })); vi.stubGlobal('fetch', fetch);
+    const provider = falCharacterProvider(); expect(await provider.submit('optimize', 'https://fal.media/original.glb')).toBe('task_optimize');
+    expect(fetch.mock.calls[0][0]).toBe('https://openapi.tripo3d.ai/v3/mesh/decimate');
+    expect(fetch.mock.calls[0][1].headers.Authorization).toBe('Bearer test-tripo');
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ input: 'https://fal.media/original.glb', model: 'v2.0', face_limit: 15000, quad: false, bake: true });
+    for (const status of ['queued', 'running', 'success', 'failed', 'cancelled']) {
+      fetch.mockResolvedValueOnce(json({ code: 0, data: { status, output: { model_url: 'https://cdn.tripo3d.ai/optimized.glb' } } }));
+      expect(await provider.poll('optimize', 'task_optimize')).toEqual(status === 'success' ? { status, modelUrl: 'https://cdn.tripo3d.ai/optimized.glb' } : { status: status === 'cancelled' ? 'failed' : status });
+      expect(fetch.mock.calls.at(-1)![0]).toBe('https://openapi.tripo3d.ai/v3/tasks/task_optimize');
+    }
+    fetch.mockResolvedValueOnce(json({ code: 1004 })); await expect(provider.submit('optimize', 'https://fal.media/original.glb')).rejects.toThrow('error 1004');
+    fetch.mockResolvedValueOnce(json({ code: 0, data: { status: 'success' } })); await expect(provider.poll('optimize', 'task_optimize')).rejects.toMatchObject({ code: 'NO_CHARACTER_MODEL' });
   });
   it('recovers a known rig task after restart without submitting again and flags uncertain submissions', async () => {
     const known: CharacterJob = { ...input(), pipeline: CHARACTER_PIPELINE, status: 'running', stage: 'rig', progress: 50, createdAt: new Date().toISOString(), taskIds: { generate: 'task_generate', rig: 'task_rig' } };
@@ -81,17 +157,17 @@ describe('fal Tripo + Meshy character jobs', () => {
     const body = input(); await request(context.app).post('/api/character-jobs').send(body).expect(202);
     expect((await finished(body.id, 'failed')).recoverable).toBe(true);
     await Promise.all([request(context.app).post(`/api/character-jobs/${body.id}/resume`).send({}).expect(202), request(context.app).post(`/api/character-jobs/${body.id}/resume`).send({}).expect(202)]);
-    await finished(body.id); expect(submit).toHaveBeenCalledTimes(2); expect(download).toHaveBeenCalledTimes(2);
+    await finished(body.id); expect(submit).toHaveBeenCalledTimes(3); expect(download).toHaveBeenCalledTimes(2);
     expect(prepareRig).toHaveBeenCalledTimes(1);
   });
   it('resumes interrupted orientation preparation without regenerating the character', async () => {
     prepareRig.mockRejectedValueOnce(new Error('upload interrupted'));
     const body = input(); await request(context.app).post('/api/character-jobs').send(body).expect(202);
     expect((await finished(body.id, 'failed')).recoverable).toBe(true);
-    expect(submit.mock.calls).toEqual([['generate', body.prompt]]);
+    expect(submit.mock.calls).toEqual([['generate', body.prompt], ['optimize', 'https://fal.media/character.glb']]);
     await request(context.app).post(`/api/character-jobs/${body.id}/resume`).send({}).expect(202);
     await finished(body.id);
-    expect(submit.mock.calls).toEqual([['generate', body.prompt], ['rig', 'https://fal.media/forward.glb']]);
+    expect(submit.mock.calls).toEqual([['generate', body.prompt], ['optimize', 'https://fal.media/character.glb'], ['rig', 'https://fal.media/forward.glb']]);
   });
   it('uses fal endpoints, hands the generated GLB URL to Meshy, and never downloads with credentials', async () => {
     vi.stubEnv('FAL_KEY', 'test-secret');
@@ -129,8 +205,8 @@ describe('fal Tripo + Meshy character jobs', () => {
     expect((await finished(failed.id, 'failed')).recoverable).toBe(false);
     expect(submit).not.toHaveBeenCalled(); expect(poll).not.toHaveBeenCalled();
   });
-  it.each(['generate', 'rig'] as const)('never retries a paid %s submission after HTTP or network failure', async stage => {
-    vi.stubEnv('FAL_KEY', 'test-secret');
+  it.each(['generate', 'optimize', 'rig'] as const)('never retries a paid %s submission after HTTP or network failure', async stage => {
+    vi.stubEnv('FAL_KEY', 'test-secret'); vi.stubEnv('TRIPO_API_KEY', 'test-tripo-secret');
     const fetch = vi.fn().mockResolvedValue(new Response('{}', { status: 503 })); vi.stubGlobal('fetch', fetch);
     const provider = falCharacterProvider(), value = stage === 'generate' ? 'A human' : 'https://fal.media/generated.glb';
     await expect(provider.submit(stage, value)).rejects.toThrow('HTTP 503');

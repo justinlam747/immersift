@@ -37,6 +37,8 @@ test('Director follows real preparation stages and reports lost progress updates
   fail = true;
   await expect(progress).toContainText('Request failed (503)');
   fail = false;
+  execution!.preparation = { actionIndex: 0, stage: 'optimize' };
+  await expect(progress).toContainText('Optimizing the character mesh');
   execution!.preparation = { actionIndex: 0, stage: 'rig' };
   await expect(progress).toContainText('Rigging the character');
   execution!.status = 'cancelled';

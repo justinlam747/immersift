@@ -104,6 +104,11 @@ for (const mobile of [false, true]) test(`character progress keeps elapsed time 
   await expect(progress.locator('time')).toContainText('1m 30s');
   await advanceTime(5);
   await expect(progress.locator('time')).toContainText('1m 35s');
+  stage = 'optimize'; await advanceTime(6);
+  await expect(progress).toContainText('Optimizing the character mesh');
+  await expect(progress.locator('time')).toContainText('1m 36s');
+  await page.reload(); await open();
+  await expect(progress).toContainText('Optimizing the character mesh');
   stage = 'rig'; await advanceTime(7);
   await expect(progress).toContainText('Rigging with Meshy');
   await expect(progress.locator('time')).toContainText('1m 37s');

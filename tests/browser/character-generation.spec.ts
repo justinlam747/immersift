@@ -9,6 +9,20 @@ async function open(page: Page) {
   await page.getByLabel('Objects section', { exact: true }).selectOption('character');
   return page.getByRole('region', { name: 'Generate character', exact: true });
 }
+
+test('requires Tripo configuration for new characters while allowing saved fal jobs to resume', async ({ page }) => {
+  await page.route('**/api/capabilities', async route => {
+    const response = await route.fetch(); await route.fulfill({ json: { ...await response.json(), characters: false, fal: true } });
+  });
+  await page.route('**/api/character-jobs?*', route => route.fulfill({ json: [{
+    id: 'old-character', projectId: 'project', name: 'Existing character', prompt: 'A human', pipeline: 'fal-tripo-h3.1-meshy',
+    stage: 'rig', status: 'failed', recoverable: true, createdAt: new Date().toISOString(), progress: 0, taskIds: { rig: 'task_rig' }, error: 'Download interrupted',
+  }] }));
+  const panel = await open(page);
+  await expect(panel.getByRole('button', { name: 'Generate rigged character', exact: true })).toBeDisabled();
+  await expect(panel).toContainText('Add FAL_KEY and TRIPO_API_KEY on the server');
+  await expect(panel.getByRole('button', { name: 'Resume character request', exact: true })).toBeEnabled();
+});
 test('generates a rigged character, preserves animation when replacing, and survives capture, undo and reload', async ({ page }, testInfo) => {
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   const panel = await open(page);

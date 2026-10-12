@@ -56,7 +56,7 @@ export class DirectorSession {
     if (patch.error && patch.error !== this.state.error) messages.push({ id: uid(), role: 'assistant', text: patch.error });
     const execution = patch.execution;
     if (execution?.status === 'running' && (execution.id !== this.state.execution?.id || execution.preparation?.stage !== this.state.execution?.preparation?.stage || execution.preparation?.actionIndex !== this.state.execution?.preparation?.actionIndex)) {
-      const labels = { environment: 'Generating the filming environment', 'object-concept': 'Generating the object image', 'object-mesh': 'Building the 3D object', character: 'Generating the character', rig: 'Rigging the character', motion: 'Generating the performance' };
+      const labels = { environment: 'Generating the filming environment', 'object-concept': 'Generating the object image', 'object-mesh': 'Building the 3D object', character: 'Generating the character', optimize: 'Optimizing the character mesh', rig: 'Rigging the character', motion: 'Generating the performance' };
       const label = execution.preparation ? labels[execution.preparation.stage] : 'Preparing your changes';
       messages.push({ id: uid(), role: 'assistant', text: `${label}. You can keep editing while I work.` });
     }

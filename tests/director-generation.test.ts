@@ -10,7 +10,7 @@ import { applyDirectorActions, directorActionSchema, directorSceneContext, type 
 import { BONES, makeProject, uid, type AnimationAsset, type Project } from '../src/core/project';
 import { sceneSignature } from '../src/core/proposals';
 import type { Asset } from '../src/core/api';
-import type { CharacterJob } from '../src/core/characterGeneration';
+import { LEGACY_FAL_CHARACTER_PIPELINE, type CharacterJob } from '../src/core/characterGeneration';
 import { AppError } from '../server/storage';
 
 const character: DirectorAction = { kind: 'generate_character', objectId: 'actor-new', name: 'Astronaut', prompt: 'A full body astronaut with separated limbs', position: [3, 0, 2], rotation: [0, 90, 0] };
@@ -46,7 +46,7 @@ describe('Director generated models and imported rigs', () => {
     await Promise.all([context.director.decide(proposal.id, decision(proposal, project)), context.director.decide(proposal.id, decision(proposal, project))]);
     await vi.waitFor(async () => expect((await context.director.get(proposal.id)).status).toBe('ready'), { timeout: 10000 });
     const result = await context.director.get(proposal.id);
-    expect(mesh).toHaveBeenCalledTimes(1); expect(rig).toHaveBeenCalledTimes(2); expect(generateMotion).toHaveBeenCalledTimes(1);
+    expect(mesh).toHaveBeenCalledTimes(1); expect(rig).toHaveBeenCalledTimes(3); expect(generateMotion).toHaveBeenCalledTimes(1);
     const generatedActor = generateMotion.mock.calls[0][0].objects.find(object => object.id === character.objectId)!;
     expect(generatedActor.modelAssetId).toBeTruthy(); expect(generateMotion.mock.calls[0][1].objectId).toBe(character.objectId);
     expect(await context.store.list('projects')).toEqual([]);
@@ -67,7 +67,7 @@ describe('Director generated models and imported rigs', () => {
     const refreshed = await context.director.decide(proposal.id, decision(proposal, changed, 'refresh'));
     await context.director.decide(proposal.id, decision(refreshed.proposal, changed));
     await vi.waitFor(async () => expect((await context.director.get(proposal.id)).status).toBe('ready'));
-    expect(mesh).toHaveBeenCalledTimes(1); expect(rig).toHaveBeenCalledTimes(2); expect(generateMotion).toHaveBeenCalledTimes(1);
+    expect(mesh).toHaveBeenCalledTimes(1); expect(rig).toHaveBeenCalledTimes(3); expect(generateMotion).toHaveBeenCalledTimes(1);
     expect(refreshed.generatedObjects).toEqual(result.generatedObjects);
   }, 15000);
 
@@ -99,29 +99,46 @@ describe('Director generated models and imported rigs', () => {
     await expect(context.director.decide(proposal.id, decision(proposal, project))).rejects.toMatchObject({ code: 'CHARACTERS_NOT_CONFIGURED' });
     expect(await context.store.list('object-jobs')).toEqual([]); expect(await context.store.list('character-jobs')).toEqual([]);
   });
+  it('resumes a saved legacy fal rig through Director without requiring the new optimization key', async () => {
+    const submits = vi.fn();
+    const context = await createApp({ dataDir: directory, providers: store => {
+      const provider = mockProviders(store); provider.configured.characters = false;
+      const submit = provider.characters!.submit;
+      provider.characters!.submit = async (...args) => { submits(...args); return submit(...args); };
+      provider.director = async () => ({ kind: 'proposal', message: 'Generate an astronaut.', actions: [character] }); return provider;
+    } });
+    const project = makeProject(), proposal = (await context.director.turn(input(project))).proposal!, jobId = uid();
+    const job: CharacterJob = { id: jobId, projectId: project.id, name: character.name, prompt: character.prompt,
+      pipeline: LEGACY_FAL_CHARACTER_PIPELINE, status: 'failed', recoverable: true, stage: 'rig', progress: 0, createdAt: new Date().toISOString(), taskIds: { rig: 'task_saved_rig' } };
+    await context.store.put('character-jobs', jobId, job);
+    await context.store.put('director-executions', proposal.id, { id: proposal.id, project, proposal, status: 'failed', animations: {}, motionJobIds: {}, assetJobIds: { 0: { character: jobId } } });
+    await context.director.decide(proposal.id, decision(proposal, project));
+    await vi.waitFor(async () => expect((await context.director.get(proposal.id)).status).toBe('ready'), { timeout: 5000 });
+    expect(submits).not.toHaveBeenCalled(); expect((await context.director.get(proposal.id)).generatedObjects?.[0]?.modelAssetId).toBeTruthy();
+  });
 
-  it('cancels during Tripo generation before Meshy submission, preserving the completed generation for explicit resume', async () => {
+  it.each(['generate', 'optimize'] as const)('cancels during %s before the next paid stage, preserving completed work for explicit resume', async stage => {
     let finish!: () => void;
     const pending = new Promise<void>(resolve => { finish = resolve; }), submits = vi.fn(), polls = vi.fn();
     const context = await createApp({ dataDir: directory, providers: store => {
       const provider = mockProviders(store), submit = provider.characters!.submit, poll = provider.characters!.poll;
       provider.director = async () => ({ kind: 'proposal', message: 'Generate a rigged astronaut.', actions: [character] });
       provider.characters!.submit = async (...args) => { submits(...args); return submit(...args); };
-      provider.characters!.poll = async (...args) => { polls(...args); if (args[0] === 'generate') await pending; return poll(...args); };
+      provider.characters!.poll = async (...args) => { polls(...args); if (args[0] === stage) await pending; return poll(...args); };
       return provider;
     } });
     const project = makeProject(), proposal = (await context.director.turn(input(project))).proposal!;
     await context.director.decide(proposal.id, decision(proposal, project));
-    await vi.waitFor(() => expect(polls).toHaveBeenCalled());
+    await vi.waitFor(() => expect(polls.mock.calls.some(call => call[0] === stage)).toBe(true));
     await context.director.decide(proposal.id, decision(proposal, project, 'cancel'));
     finish();
     const [job] = await context.store.list<CharacterJob>('character-jobs');
     await vi.waitFor(async () => expect(await context.store.get<CharacterJob>('character-jobs', job.id)).toMatchObject({ status: 'failed', errorCode: 'CHARACTER_CANCELLED', recoverable: true }));
-    expect(submits.mock.calls.map(call => call[0])).toEqual(['generate']);
+    expect(submits.mock.calls.map(call => call[0])).toEqual(stage === 'generate' ? ['generate'] : ['generate', 'optimize']);
     expect((await context.store.get<CharacterJob>('character-jobs', job.id)).generatedModelUrl).toBeTruthy();
     await request(context.app).post(`/api/character-jobs/${job.id}/resume`).send({}).expect(202);
     await vi.waitFor(async () => expect((await context.store.get<CharacterJob>('character-jobs', job.id)).status).toBe('completed'));
-    expect(submits.mock.calls.map(call => call[0])).toEqual(['generate', 'rig']);
+    expect(submits.mock.calls.map(call => call[0])).toEqual(['generate', 'optimize', 'rig']);
     expect((await context.director.get(proposal.id)).status).toBe('cancelled');
     expect(await context.store.list('projects')).toEqual([]);
     // Allow Director's polling loop to observe cancellation before test storage is removed.
@@ -143,7 +160,7 @@ describe('Director generated models and imported rigs', () => {
     expect((await context.director.get(proposal.id)).errorCode).toBe('DOWNLOAD_FAILED');
     await context.director.decide(proposal.id, decision(proposal, project));
     await vi.waitFor(async () => expect((await context.director.get(proposal.id)).status).toBe('ready'), { timeout: 5000 });
-    expect(submits).toHaveBeenCalledTimes(2); expect(downloads).toHaveBeenCalledTimes(2);
+    expect(submits).toHaveBeenCalledTimes(3); expect(downloads).toHaveBeenCalledTimes(2);
     expect(await context.store.list('character-jobs')).toHaveLength(1);
   });
 
