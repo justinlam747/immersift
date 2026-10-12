@@ -111,14 +111,14 @@ kbd { font: inherit; font-size: 11px; padding: 3px 6px; border: 1px solid var(--
 .inspector-heading .icon-button { flex-shrink: 0; width: 28px; height: 28px; border-radius: 9px; }
 .inspector-heading .center-object { width: auto; gap: 5px; padding: 0 7px; font-size: 11px; }
 .joint-select-label { display: block; margin-bottom: 13px; }
-.joint-select-label select { width: 100%; padding: 10px 12px; border: 1px solid var(--line); background: var(--bg); border-radius: 11px; font-size: 12px; min-height: 42px; }
+.joint-select-label select { width: 100%; padding: 12px 14px; border: 1px solid var(--line); background: var(--bg); border-radius: 11px; font-size: 12px; min-height: 46px; }
 .transform-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 12px; }
 .transform-tabs { display: flex; gap: 3px; }
 .transform-tabs button { color: var(--muted); font-size: 11px; font-weight: 600; padding: 6px 9px; border-radius: 8px; min-height: 32px; }
 .transform-tabs .selected { color: var(--text); background: var(--raised); }
-.space-select { color: var(--muted); font-size: 10px; max-width: 60px; }
+.space-select { color: var(--muted); font-size: 10px; padding: 10px 12px; min-height: 38px; }
 .axis-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
-.axis-input { display: flex; align-items: center; gap: 4px; padding: 11px 8px; border: 1px solid var(--line); border-radius: 11px; background: var(--bg); min-width: 0; }
+.axis-input { display: flex; align-items: center; gap: 4px; padding: 13px 10px; border: 1px solid var(--line); border-radius: 11px; background: var(--bg); min-width: 0; }
 .axis-input > span { font-size: 10px; font-weight: 700; }
 .axis-input input { width: 100%; font-size: 11px; color: var(--text); font-variant-numeric: tabular-nums; }
 .axis-input small { font-size: 10px; color: var(--faint); }
@@ -268,7 +268,7 @@ kbd { font: inherit; font-size: 11px; padding: 3px 6px; border: 1px solid var(--
   .has-selection .viewport-bottom { display: none; }
   .inspector-heading { margin-bottom: 6px; }
   .joint-select-label { margin-bottom: 9px; }
-  .joint-select-label select { min-height: 38px; padding: 8px 11px; }
+  .joint-select-label select { min-height: 42px; padding: 10px 13px; }
   .transform-row { margin-bottom: 9px; }
   .axis-input { padding: 10px; }
   .axis-input input { font-size: 12px; }
@@ -333,13 +333,13 @@ textarea:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 summary { font-size: 11px; color: var(--muted); cursor: pointer; padding: 6px 0; }
 .inline-error { padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--red); font-size: 11px; line-height: 1.7; overflow-wrap: anywhere; }
 .preview-banner { position: absolute; top: 24px; left: 50%; transform: translateX(-50%); font-size: 11px; color: var(--accent); background: var(--accent-soft); border-radius: 10px; padding: 10px 14px; pointer-events: none; white-space: nowrap; }
-.object-details { margin-top: 10px; border-top: 1px solid var(--line); }
-.object-details[open] { display: flex; flex-direction: column; gap: 8px; }
+.object-details { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.object-details h3 { font-size: 11px; font-weight: 500; color: var(--muted); }
 .inspector .object-details .field-label { display: grid; grid-template-columns: 38px minmax(0, 1fr); align-items: center; gap: 8px; }
-.inspector .object-details .field-label input { min-height: 32px; padding: 5px 8px; border-radius: 8px; line-height: 1.4; }
+.inspector .object-details .field-label input { min-height: 40px; padding: 10px 12px; border-radius: 8px; line-height: 1.4; }
 .inspector .object-details .dimension-fields label { position: relative; display: grid; gap: 4px; }
-.inspector .object-details .dimension-fields input { width: 100%; min-width: 0; height: 32px; padding: 5px 20px 5px 8px; }
-.inspector .object-details .dimension-fields small { position: absolute; right: 8px; bottom: 9px; pointer-events: none; }
+.inspector .object-details .dimension-fields input { width: 100%; min-width: 0; height: 40px; padding: 10px 24px 10px 12px; }
+.inspector .object-details .dimension-fields small { position: absolute; right: 10px; bottom: 13px; pointer-events: none; }
 .inspector .object-details .panel-actions { margin: 0; }
 .inspector .object-details .panel-actions .button { min-height: 32px; padding: 6px 10px; border-radius: 8px; font-size: 11px; }
 .inspector { max-height: calc(100% - var(--timeline-overlay-height, 0px) - 100px); overflow-y: auto; }

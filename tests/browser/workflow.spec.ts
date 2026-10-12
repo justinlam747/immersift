@@ -25,7 +25,7 @@ test('multiple objects edit and animate independently, survive save/reopen, and 
   await expect(x).toHaveValue('2.75');
   await page.getByRole('button', { name: 'Rotate', exact: true }).click();
   const rotation = page.getByRole('spinbutton', { name: 'rotation Y', exact: true }); await rotation.fill('90'); await rotation.press('Enter');
-  await expect(page.locator('.object-details')).toHaveAttribute('open', '');
+  await expect(page.locator('.object-details')).toBeVisible();
   const width = page.getByRole('spinbutton', { name: 'Width', exact: true }); await width.fill('2'); await width.press('Tab');
   const before = await scene(page); expect(before.objects).toHaveLength(3); expect(before.tracks).toHaveLength(2);
   expect(before.tracks[0].objectId).not.toBe(before.tracks[1].objectId);
@@ -41,7 +41,7 @@ test('Delete removes only the selected key; saved scaled objects spawn at the sa
   await ready(page); await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Objects', exact: true }).click(); await page.getByRole('button', { name: 'Add box', exact: true }).click();
   await page.getByLabel('Selected object', { exact: true }).selectOption({ label: 'Box 1' }); await page.getByRole('button', { name: 'Edit transforms', exact: true }).click(); await page.getByRole('button', { name: 'Scale', exact: true }).click();
   const scale = page.getByRole('spinbutton', { name: 'scale X', exact: true }); await scale.fill('2'); await scale.press('Enter');
-  await expect(page.locator('.object-details')).toHaveAttribute('open', ''); await page.getByRole('button', { name: 'Save object', exact: true }).click();
+  await expect(page.locator('.object-details')).toBeVisible(); await page.getByRole('button', { name: 'Save object', exact: true }).click();
   await expect(page.locator('.status-message')).toContainText('Object saved');
   await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Animate', exact: true }).click(); if (await page.getByRole('button', { name: 'Expand timeline', exact: true }).isVisible()) await page.getByRole('button', { name: 'Expand timeline', exact: true }).click();
   const key = page.getByRole('button', { name: 'Scale key at 0.00 seconds' }); await key.focus(); await key.press('Enter'); await key.press('Delete');

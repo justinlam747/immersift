@@ -53,10 +53,10 @@ export default function Inspector({ onClose }: { onClose: () => void }) {
     {objectPositionEdit && <div className="position-edit-scope"><span>{globalMove ? 'Global position' : 'Animation position'}</span><button type="button" onClick={() => studio.patch({ positionMode: globalMove ? 'keyframe' : 'global', selectedKey: null })}>{globalMove ? 'Edit position keys' : 'Move whole object'}</button></div>}
     <div className="axis-fields">{value.map((v, i) => <AxisInput key={`${s.selected}:${s.channel}:${s.positionMode}:${i}`} axis={i} value={v} channel={s.channel} onCommit={n => { const updated = [...transformValue()] as Vec3; updated[i] = n; studio.setTransformValue(updated); }} />)}</div>
     {isCamera && <div className="panel-actions"><button className="button secondary" onClick={() => changeCameraView(s.camera === 'shot' ? 'orbit' : 'shot')}>{s.camera === 'shot' ? 'Scene view' : 'Camera view'}</button><button className="button danger-text" onClick={() => studio.removeObject(s.objectId)}>Delete camera</button></div>}
-    {s.selected === 'model' && object && <details className="object-details" key={object.id} open><summary>Object details</summary>
+    {s.selected === 'model' && object && <section className="object-details" key={object.id} aria-label="Object details"><h3>Object details</h3>
       <ObjectFields object={object} onChange={studio.object} />
       <div className="panel-actions"><button className="button secondary" aria-label="Save object" disabled={busy} onClick={saveObject}>Save</button><button className="button danger-text" aria-label="Delete object" onClick={() => studio.removeObject()}>Delete</button></div>
       {error && <p role="alert" className="inline-error">{error}</p>}
-    </details>}
+    </section>}
   </aside>;
 }

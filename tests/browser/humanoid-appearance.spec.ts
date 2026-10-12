@@ -19,7 +19,7 @@ test('the compact inspector preserves saved character appearance through reload 
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   await open(page);
   const inspector = page.getByRole('complementary', { name: 'Pose controls' });
-  await expect(inspector.locator('.object-details')).toHaveAttribute('open', '');
+  await expect(inspector.locator('.object-details')).toBeVisible();
   await expect(inspector.getByLabel('Pose time')).toHaveCount(0);
   await expect(inspector.getByRole('button', { name: /Add key|Update key/ })).toHaveCount(0);
   await expect(inspector.locator('input[type="color"], input[type="file"]')).toHaveCount(0);
@@ -33,7 +33,7 @@ test('the compact inspector preserves saved character appearance through reload 
   await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Undo', exact: true }).click();
   expect((await project(page)).objects[0].appearance).toEqual(colored);
   await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Redo', exact: true }).click();
-  await expect(page.locator('.object-details')).toHaveAttribute('open', '');
+  await expect(page.locator('.object-details')).toBeVisible();
   await page.getByRole('button', { name: 'Save object', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Save object', exact: true })).toBeEnabled();
   await page.evaluate(async () => { const s = '/src/core/store.ts', a = '/src/core/api.ts'; await (await import(a)).api.saveProject((await import(s)).studio.get().project); });
