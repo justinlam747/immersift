@@ -156,7 +156,7 @@ export const studio = {
     const placement = prepared.placement;
     const project = execution.proposal.actions.some(action => action.kind === 'generate_environment') && directorStage?.id === execution.id && directorStage.signature === sceneSignature(state.project) ? directorStage.project : prepared.project;
     directorStage = undefined;
-    if (execution.proposal.actions.some(action => action.kind !== 'set_placement')) commit(project, 'Director changes applied. Undo is available.');
+    if (execution.proposal.actions.some(action => action.kind !== 'set_placement')) commit(project);
     if (placement) emit({ directorPlacement: placement, directorPicking: false, preview: null, status: 'Placement point set by Director.' });
     const created = [...execution.proposal.actions].reverse().find(a => a.kind === 'generate_character' || a.kind === 'generate_object')
       ?? execution.proposal.actions.find(a => a.kind === 'create_object');
