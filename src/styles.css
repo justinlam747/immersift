@@ -112,9 +112,7 @@ kbd { font: inherit; font-size: 11px; padding: 3px 6px; border: 1px solid var(--
 .inspector-heading .center-object { width: auto; gap: 5px; padding: 0 7px; font-size: 11px; }
 .joint-select-label { display: block; margin-bottom: 13px; }
 .joint-select-label select { width: 100%; padding: 12px 14px; border: 1px solid var(--line); background: var(--bg); border-radius: 11px; font-size: 12px; min-height: 46px; }
-.transform-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 12px; font-size: 10px; color: var(--muted); }
-.transform-row .space-select { margin-left: auto; }
-.space-select { color: var(--muted); font-size: 10px; padding: 10px 12px; min-height: 38px; }
+.transform-row { margin-bottom: 12px; font-size: 10px; color: var(--muted); }
 .axis-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
 .axis-input { display: flex; align-items: center; gap: 4px; padding: 13px 10px; border: 1px solid var(--line); border-radius: 11px; background: var(--bg); min-width: 0; }
 .axis-input > span { font-size: 10px; font-weight: 700; }

@@ -17,9 +17,7 @@ for (const mobile of [false, true]) test(`whole-character position shifts all fr
   await expect(inspector.getByRole('button', { name: /^(Move|Rotate|Scale|Edit position keys)$/ })).toHaveCount(0);
   await expect(inspector.getByLabel('Selected joint')).toHaveValue('model');
   await expect(inspector.getByLabel('Selected joint').locator('option:checked')).toHaveText('World');
-  await inspector.getByLabel('Transform coordinate space').selectOption('local');
-  await expect(inspector.getByLabel('Transform coordinate space')).toHaveValue('local');
-  await inspector.getByLabel('Transform coordinate space').selectOption('world');
+  await expect(inspector.getByLabel('Transform coordinate space')).toHaveCount(0);
   await expect(inspector.getByText('Global position', { exact: true })).toBeVisible();
   const x = inspector.getByRole('spinbutton', { name: 'position X', exact: true });
   await x.fill('4'); await x.press('Enter');
