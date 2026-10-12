@@ -6,15 +6,15 @@ Worktree branch: `codex/pov-hand-tracking`.
 
 1. Run `npm ci`, then `npm run dev:phone` in this worktree.
 2. On a Mac, open `ios/CompositionCamera.xcodeproj`. Allow Xcode to resolve the pinned MediaPipe package, select your signing team, and install on a physical ARKit-capable iPhone. The hand model is already bundled.
-3. Pair the phone in **Phone mapping**, select **POV** and your character, enable **Hand tracking**, and set the starting pose.
+3. Pair the phone in **Phone mapping**, select **POV** and your character, enable **Hand tracking**, select the **Free hand** (Left by default), and set the starting pose.
 4. Open **Split view**. Its phone-image-space diagnostic panel shows green landmarks and a green reach marker while a hand is visible. Orange dashed markers show predicted/held targets, with arrows for movement and separate left/right states. The camera pane shows the character's arm pose.
-5. Raise a hand into the rear camera. Move it up or sideways, then let it exit an image edge. Record a POV take to save the resulting arm rotations.
+5. Raise a hand into the rear camera. Move it up or sideways, then let it exit an image edge. Record a POV take to save the resulting arm rotations. Only the selected free hand drives arm tracking; incidental detections of the phone-holding hand are ignored.
 
 ## Behavior
 
 The detector reuses ARKit's unmirrored landscape-right `capturedImage`, converts YUV to BGRA on a serial background queue, and runs MediaPipe video inference at up to 15 Hz with one frame in flight. No phone camera video is uploaded. AR pose updates retain their existing 30 Hz path and have independent network backpressure.
 
-Hand packets carry 21 landmarks, handedness confidence, image intrinsics, capture-time physical camera pose, sequence and timestamp. The relay validates bounds, unique identities, and independent hand sequence/time ordering. Late results are discarded. Original camera-only clients remain compatible.
+Hand packets carry 21 landmarks, handedness confidence, image intrinsics, capture-time physical camera pose, sequence and timestamp. The relay validates bounds, unique identities, and independent hand sequence/time ordering. Late results are discarded. Original camera-only clients remain compatible. The desktop engine filters detections to the selected free hand before prediction, diagnostics and arm solving. Changing hands clears old targets and cancels an unfinished calibration while preserving saved per-hand profiles. Hand selection is locked during a take; authored idle or walking motion on the other arm still plays.
 
 Without reach calibration, the desktop estimates a hand target at a fixed 45 cm radial distance from the phone. Capture-time camera rotation compensates velocity estimation. Targets are mapped into the calibrated virtual POV and solved against the loaded character's actual two-bone arm geometry, with natural elbow poles and reach limits. IK blends over authored/walking arm motion; the other joints retain their existing behavior.
 
