@@ -4,6 +4,23 @@ import type { HandSnapshot } from '../core/phoneHands';
 import type { Mannequin } from './mannequin';
 import type { PovSample } from '../core/phonePov';
 
+const armHistory = new WeakMap<Mannequin, { time: number; poles: Map<string, Vector3> }>();
+
+/** Preserve the bend plane through a nearly straight arm or a target crossing the preferred pole. */
+export function continuousElbowPole(direction: Vector3, preferred: Vector3, previous?: Vector3, dt = 1 / 30) {
+  const axis = direction.clone().normalize();
+  const desired = preferred.clone().addScaledVector(axis, -preferred.dot(axis));
+  const before = previous?.clone().addScaledVector(axis, -previous.dot(axis));
+  if (!before || before.lengthSq() < 1e-6) return desired.lengthSq() > 1e-6 ? desired.normalize() : new Vector3(0, 0, 1);
+  before.normalize();
+  if (desired.lengthSq() < .04 * preferred.lengthSq()) return before;
+  desired.normalize();
+  // A bounded angular step avoids the 180-degree flip produced by a linear blend through zero.
+  const turn = new Quaternion().setFromUnitVectors(before, desired);
+  const angle = new Quaternion().angleTo(turn), step = Math.min(1, Math.max(0, dt) * 4 / Math.max(1e-6, angle));
+  return before.applyQuaternion(new Quaternion().slerp(turn, step)).normalize();
+}
+
 export function elbowTarget(shoulder: Vector3, target: Vector3, upper: number, lower: number, pole: Vector3) {
   const direction = target.clone().sub(shoulder);
   const distance = Math.max(Math.abs(upper - lower) + .001, Math.min(upper + lower - .001, direction.length()));
@@ -18,6 +35,11 @@ export function elbowTarget(shoulder: Vector3, target: Vector3, upper: number, l
 }
 /** Solve against the loaded rig, then read back through its editor joint adapters. */
 export function applyHandIk(model: Mannequin, performance: PovSample & { scale: Vec3 }, targets: HandSnapshot[]) {
+  let history = armHistory.get(model);
+  if (!history || performance.time < history.time || performance.time - history.time > .35) {
+    history = { time: performance.time, poles: new Map() }; armHistory.set(model, history);
+  }
+  const dt = Math.max(0, Math.min(.1, performance.time - history.time)); history.time = performance.time;
   const joints = { ...performance.joints! };
   model.root.position.fromArray(performance.position); model.root.quaternion.fromArray(performance.quaternion); model.root.scale.fromArray(performance.scale);
   for (const [id, rotation] of Object.entries(joints)) model.setJointPose(id, rotation);
@@ -27,7 +49,10 @@ export function applyHandIk(model: Mannequin, performance: PovSample & { scale: 
     const side = target.side === 'Left' ? 'L' : 'R';
     const upper = model.bones.get(`arm.${side}`)!, lower = model.bones.get(`forearm.${side}`)!, hand = model.bones.get(`hand.${side}`)!;
     const shoulder = upper.getWorldPosition(new Vector3()), elbow = lower.getWorldPosition(new Vector3()), wrist = hand.getWorldPosition(new Vector3());
-    const pole = new Vector3(side === 'L' ? .6 : -.6, -1, -.15).applyQuaternion(model.root.quaternion);
+    const preferred = new Vector3(side === 'L' ? .6 : -.6, -1, -.15).applyQuaternion(model.root.quaternion);
+    const previous = history.poles.get(side)?.clone().applyQuaternion(model.root.quaternion);
+    const pole = continuousElbowPole(new Vector3(...target.target).sub(shoulder), preferred, previous, dt);
+    history.poles.set(side, pole.clone().applyQuaternion(model.root.quaternion.clone().invert()));
     const reach = elbowTarget(shoulder, new Vector3(...target.target), shoulder.distanceTo(elbow), elbow.distanceTo(wrist), pole);
     const aim = (bone: typeof upper, child: typeof lower, goal: Vector3) => {
       const origin = bone.getWorldPosition(new Vector3());

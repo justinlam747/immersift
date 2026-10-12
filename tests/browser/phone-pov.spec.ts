@@ -103,6 +103,30 @@ const horizontalDistance = (a: number[], b: number[]) => Math.hypot(a[0] - b[0],
 const quaternionDistance = (a: number[], b: number[]) => 2 * Math.acos(Math.min(1, Math.abs(a.reduce((dot, value, axis) => dot + value * b[axis], 0))));
 const jointDistance = (a: Record<string, number[]>, b: Record<string, number[]>) =>
   Math.max(...Object.keys(a).filter(target => target !== 'head').map(target => distance(a[target], b[target])));
+
+test('POV raises and lowers the tracked arm with phone height while the hand stays at the same image position', async ({ page }) => {
+  const sender = await pairPov(page);
+  try {
+    await page.getByRole('checkbox', { name: 'Hand tracking', exact: true }).check();
+    await sender.control('align'); sender.hands(.5);
+    await expect.poll(async () => {
+      const path = '/src/scene/phoneCamera.ts';
+      return page.evaluate(async path => (await import(path)).phoneCamera.handDebug().hands[0].weight, path);
+    }).toBeGreaterThan(.99);
+    const start = (await phoneInfo(page)).pov!;
+    sender.pose([0, .2, 0]);
+    await expect.poll(async () => distance((await phoneInfo(page)).pov!.joints['arm.L'], start.joints['arm.L'])).toBeGreaterThan(10);
+    const raised = (await phoneInfo(page)).pov!;
+    expect(raised.position).toEqual(start.position);
+    expect((await phoneInfo(page)).state.aligned).toBe(true);
+    sender.pose([0, -.1, 0]);
+    await expect.poll(async () => distance((await phoneInfo(page)).pov!.joints['arm.L'], raised.joints['arm.L'])).toBeGreaterThan(15);
+    expect((await phoneInfo(page)).pov!.position).toEqual(start.position);
+    await sender.control('pause'); sender.pose([0, .5, 0]);
+    await sender.control('resume'); sender.hands(.5);
+    await expect.poll(async () => (await phoneInfo(page)).state.aligned).toBe(true);
+  } finally { sender.close(); }
+});
 const gazeForward = ([x, y, z, w]: number[]) => {
   const forward = [-2 * (x * z + w * y), 0, -(1 - 2 * (x * x + y * y))];
   const length = Math.hypot(forward[0], forward[2]);
@@ -684,7 +708,9 @@ test('POV hands drive the loaded arm, show tracking in split view, and record ar
     const rest = (await phoneInfo(page)).pov!;
     await sender.control('record');
     await expect(selection).toBeDisabled();
-    await page.getByRole('button', { name: 'Wireframe', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Move model', exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: 'Wireframe', exact: true }).click({ timeout: 1500 });
+    await expect(selection).toBeDisabled();
     await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('data-render-mode', 'wireframe');
     sender.hands(.7);
     await expect(overlay.getByLabel('Hand tracking status')).toContainText('Left: visible');

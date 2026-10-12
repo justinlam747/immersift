@@ -914,9 +914,9 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
     {propStatus && <div className="viewport-notice" role="status">{propStatus}</div>}
     {state.directorPicking && <div className="director-placement-hint" role="status">Click the floor to place your marker <button onClick={() => studio.patch({ directorPicking: false })}>Cancel</button></div>}
     {toolsHost && !state.preview && !state.exporting && !error && createPortal(<div className="viewport-tools">
-      <button title="Move model (G)" aria-label="Move model" className={state.mode === 'translate' ? 'active' : ''} onClick={() => studio.setMode('translate')}><Move size={18} /></button>
-      <button title="Rotate selected joint or model (R)" aria-label="Rotate selection" className={state.mode === 'rotate' ? 'active' : ''} onClick={() => studio.setMode('rotate')}><Rotate3D size={19} /></button>
-      {!isSceneCamera(state.project, state.objectId) && <button title="Scale model (S)" aria-label="Scale model" className={state.mode === 'scale' ? 'active' : ''} onClick={() => studio.setMode('scale')}><Maximize size={17} /></button>}
+      <button title="Move model (G)" aria-label="Move model" disabled={state.phoneControl} className={state.mode === 'translate' ? 'active' : ''} onClick={() => studio.setMode('translate')}><Move size={18} /></button>
+      <button title="Rotate selected joint or model (R)" aria-label="Rotate selection" disabled={state.phoneControl} className={state.mode === 'rotate' ? 'active' : ''} onClick={() => studio.setMode('rotate')}><Rotate3D size={19} /></button>
+      {!isSceneCamera(state.project, state.objectId) && <button title="Scale model (S)" aria-label="Scale model" disabled={state.phoneControl} className={state.mode === 'scale' ? 'active' : ''} onClick={() => studio.setMode('scale')}><Maximize size={17} /></button>}
       <span className="viewport-tools-divider" aria-hidden="true" />
     <div className="viewport-shading" role="group" aria-label="Rendering mode">
       {RENDER_MODES.map(option => <button key={option.mode} aria-label={option.label} aria-pressed={renderMode === option.mode} title={option.description} disabled={loading || !!error || state.exporting} onClick={() => {

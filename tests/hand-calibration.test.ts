@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { createHandCalibration, estimatedHandDistance } from '../src/core/handCalibration';
 import { createHandPredictor, type PhoneHands } from '../src/core/phoneHands';
+import { Quaternion, Vector3 } from 'three';
 
 function packet(time: number, span = .16, side: 'Left' | 'Right' = 'Left'): PhoneHands {
   const landmarks: [number, number, number][] = Array.from({ length: 21 }, () => [.4, .5, 0]);
@@ -18,7 +19,7 @@ it('captures stable rest and full reach and saves a bounded per-hand estimate', 
   hold(c, 2, .08); expect(c.get().step).toBe('test');
   expect(c.get().profiles.Left).toBeUndefined();
   expect(c.distance(packet(4, .16), 'Left')).toBeCloseTo(.3);
-  expect(c.distance(packet(4, .08), 'Left')).toBeCloseTo(.65);
+  expect(c.distance(packet(4.4, .08), 'Left')).toBeCloseTo(.65);
   expect(c.save()).toBe(true); expect(c.get().step).toBe('idle');
   const profile = c.get().profiles.Left!;
   expect(estimatedHandDistance(packet(5, .1066666667), 'Left', profile)).toBeCloseTo(.475);
@@ -58,4 +59,31 @@ it('feeds reach into prediction and keeps the estimate across edge exits and unc
   expect(c.distance(p, 'Left')).toBeCloseTo(.65);
   p.hands[0].landmarks[17] = [...p.hands[0].landmarks[5]];
   expect(c.distance(p, 'Left')).toBeCloseTo(.65);
+});
+
+it('corrects palm foreshortening and holds depth when the palm is nearly edge-on', () => {
+  const c = createHandCalibration(); c.start('Left', .3, .65); hold(c, 0, .16); hold(c, 2, .08); c.save();
+  expect(c.distance(packet(4, .16), 'Left')).toBeCloseTo(.3);
+  const turned = packet(4.067, .08);
+  turned.hands[0].landmarks[5][2] = -.069282; turned.hands[0].landmarks[17][2] = .069282;
+  expect(c.distance(turned, 'Left')).toBeCloseTo(.3, 4);
+  const edge = packet(4.134, .02);
+  edge.hands[0].landmarks[5][2] = -.08; edge.hands[0].landmarks[17][2] = .08;
+  expect(c.distance(edge, 'Left')).toBeCloseTo(.3, 4);
+  // Native hand-relative world geometry gives the same correction independently of image z noise.
+  const world = packet(4.2, .08), rotation = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI / 3);
+  world.hands[0].worldLandmarks = Array.from({ length: 21 }, () => [0, 0, 0]);
+  world.hands[0].worldLandmarks![5] = new Vector3(.04, 0, 0).applyQuaternion(rotation).toArray();
+  world.hands[0].worldLandmarks![17] = new Vector3(-.04, 0, 0).applyQuaternion(rotation).toArray();
+  expect(c.distance(world, 'Left')).toBeCloseTo(.3, 4);
+});
+it('bounds a one-frame depth jump, converges on deliberate reach, and ignores duplicate/out-of-order depth frames', () => {
+  const c = createHandCalibration(); c.start('Left', .3, .65); hold(c, 0, .16); hold(c, 2, .08); c.save();
+  c.distance(packet(4, .16), 'Left');
+  const changed = c.distance(packet(4 + 1 / 15, .08), 'Left');
+  expect(changed).toBeGreaterThan(.3); expect(changed).toBeLessThanOrEqual(.401);
+  expect(c.distance(packet(4 + 1 / 15, .16), 'Left')).toBe(changed);
+  expect(c.distance(packet(4, .16), 'Left')).toBe(changed);
+  for (let frame = 2; frame <= 12; frame++) c.distance(packet(4 + frame / 15, .08), 'Left');
+  expect(c.distance(packet(5, .08), 'Left')).toBeCloseTo(.65, 3);
 });

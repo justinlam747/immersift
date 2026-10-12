@@ -64,7 +64,14 @@ final class HandTracker {
                     let points = landmarks.map { landmark -> [Double] in
                         [Double(landmark.x), Double(landmark.y), Double(landmark.z)].map { ($0 * 10000).rounded() / 10000 }
                     }
-                    hands.append(["side": side, "confidence": Double(category.score), "landmarks": points])
+                    var hand: [String: Any] = ["side": side, "confidence": Double(category.score), "landmarks": points]
+                    // Hand-relative geometry improves articulation and palm foreshortening, not absolute camera depth.
+                    if index < result.worldLandmarks.count, result.worldLandmarks[index].count == 21 {
+                        hand["worldLandmarks"] = result.worldLandmarks[index].map { landmark -> [Double] in
+                            [Double(landmark.x), Double(landmark.y), Double(landmark.z)].map { ($0 * 10000).rounded() / 10000 }
+                        }
+                    }
+                    hands.append(hand)
                 }
             } catch { failure = String(error.localizedDescription.prefix(200)) }
             DispatchQueue.main.async {

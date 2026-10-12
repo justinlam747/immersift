@@ -8,6 +8,7 @@ import { alignPhonePov, interpolatePovSample, povTake, type PovAnchor, type PovS
 import { createPovWalk, defaultLocomotionSettings, locomotionModes, locomotionSettingsSchema, type LocomotionSettings, type LocomotionOverride, type LocomotionMode } from '../core/phoneWalk';
 import { createHandPredictor, handSides, type HandSide, type HandSnapshot, type PhoneHands } from '../core/phoneHands';
 import { createHandCalibration, type HandCalibrationState } from '../core/handCalibration';
+import { createHandWorldMapper } from '../core/handWorld';
 import { studio } from '../core/store';
 import { changeCameraView } from './cameraNavigation';
 import { PhonePreview, initialPreviewState, type PreviewState } from './phonePreview';
@@ -90,8 +91,9 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
   let mapPov: ReturnType<typeof alignPhonePov> | undefined, livePov: PovSample | undefined, anchor: PovAnchor | undefined;
   let povJoints: Record<string, Vec3> = {}, povScale: Vec3 = [1, 1, 1];
   const hands = createHandPredictor(calibration.distance);
+  let handWorld: ReturnType<typeof createHandWorldMapper> | undefined;
   let handPacket: PhoneHands | undefined, handStatus = 'Waiting for hand detector', handReceivedAt = -Infinity;
-  const clearHands = () => { hands.reset(); handPacket = undefined; handReceivedAt = -Infinity; handStatus = 'Waiting for hand detector'; calibration.cancel(); if (state.handCalibration !== calibration.get()) update({ handCalibration: calibration.get() }); };
+  const clearHands = () => { hands.reset(); handWorld = undefined; handPacket = undefined; handReceivedAt = -Infinity; handStatus = 'Waiting for hand detector'; calibration.cancel(); if (state.handCalibration !== calibration.get()) update({ handCalibration: calibration.get() }); };
   let povModelScale: Vec3 = [1, 1, 1];
   let walk: ReturnType<typeof createPovWalk> | undefined;
   let testWalk: ReturnType<typeof createPovWalk> | undefined, testProject: string | undefined;
@@ -195,18 +197,15 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
     if (livePov?.joints) {
       const relativeOffset = livePov.hipsOffset ?? [0, 0, 0];
       livePov.hipsOffset = relativeOffset.map((value, axis) => value + povHipsOffset[axis]) as Vec3;
+      if (state.handTracking && latest && !handWorld) {
+        handWorld = createHandWorldMapper({ cameraPosition: latest.position, cameraQuaternion: latest.rawQuaternion ?? latest.quaternion },
+          livePov.view, Math.max(.05, (povScale[0] + povScale[1] + povScale[2]) / 3));
+      }
       if (state.handTracking && handPacket && latest && handPose && state.targetId) {
         const targets = hands.sample(performance.now() / 1000, { cameraPosition: latest.position, cameraQuaternion: latest.rawQuaternion ?? latest.quaternion })
           .filter(target => target.weight >= .001);
         if (targets.length) {
-          const mapping = new Quaternion(...livePov.view.quaternion).multiply(new Quaternion(...(latest.rawQuaternion ?? latest.quaternion)).invert());
-          const origin = new Vector3(...livePov.view.position), scale = Math.max(.05, (povScale[0] + povScale[1] + povScale[2]) / 3);
-          const mappedTargets = targets.map(target => ({ ...target, target: new Vector3(...target.target).sub(new Vector3(...latest!.position))
-            .applyQuaternion(mapping).multiplyScalar(scale).add(origin).toArray() as Vec3,
-            ...(target.articulation ? { articulation: { ...target.articulation,
-              ...(target.articulation.palmQuaternion ? { palmQuaternion: mapping.clone().multiply(new Quaternion(...target.articulation.palmQuaternion)).normalize().toArray() } : {}),
-            } } : {}),
-          }));
+          const mappedTargets = handWorld!(targets, { cameraPosition: latest.position, cameraQuaternion: latest.rawQuaternion ?? latest.quaternion }, livePov.view);
           livePov.joints = handPose(state.targetId, { ...livePov, scale: povScale }, mappedTargets);
         }
       }

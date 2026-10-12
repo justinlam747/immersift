@@ -1,4 +1,5 @@
 import { ASSUMED_HAND_DEPTH, type HandSide, type PhoneHands } from './phoneHands';
+import { palmSpan } from './handGeometry';
 
 export interface ReachProfile { restSpan: number; reachSpan: number; restDistance: number; reachDistance: number }
 export interface HandCalibrationState {
@@ -11,14 +12,14 @@ interface Measurement { time: number; span: number; x: number; y: number; camera
 function measurement(packet: PhoneHands, side: HandSide, calibrating = true): Measurement | undefined {
   const hand = packet.hands.find(hand => hand.side === side && hand.confidence >= (calibrating ? .8 : .65));
   if (!hand || packet.status !== 'tracking') return;
-  const wrist = hand.landmarks[0], a = hand.landmarks[5], b = hand.landmarks[17];
+  const wrist = hand.landmarks[0];
   if (calibrating) {
     if (hand.landmarks.some(point => point[0] < .05 || point[0] > .95 || point[1] < .05 || point[1] > .95)) return;
     const fromWrist = (index: number) => Math.hypot((hand.landmarks[index][0] - wrist[0]) / packet.intrinsics[0], (hand.landmarks[index][1] - wrist[1]) / packet.intrinsics[1]);
     if ([8, 12, 16, 20].filter(tip => fromWrist(tip) > fromWrist(tip - 2) * 1.1).length < 3) return;
   }
-  const span = Math.hypot((a[0] - b[0]) / packet.intrinsics[0], (a[1] - b[1]) / packet.intrinsics[1]);
-  if (span < .005) return;
+  const span = palmSpan(hand.landmarks, packet.intrinsics, hand.worldLandmarks);
+  if (span === undefined) return;
   return { time: packet.time, span, x: wrist[0], y: wrist[1], camera: packet.cameraPosition, rotation: packet.cameraQuaternion };
 }
 function distanceFromSpan(span: number, profile: ReachProfile): number {
@@ -32,7 +33,7 @@ export function estimatedHandDistance(packet: PhoneHands, side: HandSide, profil
 export function createHandCalibration() {
   let state: HandCalibrationState = { step: 'idle', side: 'Left', progress: 0, message: '', profiles: {} };
   let samples: Measurement[] = [], restSpan = 0, distances = [0.3, 0.65], pending: ReachProfile | undefined, lastTime = -Infinity;
-  let lastDistances: Partial<Record<HandSide, number>> = {};
+  let depthHistory: Partial<Record<HandSide, { distance: number; time: number }>> = {};
   const update = (patch: Partial<HandCalibrationState>) => { state = { ...state, ...patch }; };
   const resetWindow = (message: string) => { samples = []; update({ progress: 0, message }); };
   return {
@@ -41,6 +42,7 @@ export function createHandCalibration() {
       if (!['Left', 'Right'].includes(side) || !Number.isFinite(restDistance) || !Number.isFinite(reachDistance)
         || restDistance < .15 || reachDistance > 1.2 || reachDistance - restDistance < .1 - 1e-9) return false;
       samples = []; pending = undefined; restSpan = 0; lastTime = -Infinity; distances = [restDistance, reachDistance];
+      depthHistory = {};
       update({ side, step: 'rest', progress: 0, message: 'Bend your elbow comfortably. Face your open palm toward the camera and hold still.' });
       return true;
     },
@@ -77,15 +79,21 @@ export function createHandCalibration() {
       const profile = state.step === 'test' && state.side === side ? pending : state.profiles[side];
       if (!profile) return ASSUMED_HAND_DEPTH;
       const point = measurement(packet, side, false);
-      if (point) lastDistances[side] = distanceFromSpan(point.span, profile);
-      return lastDistances[side] ?? profile.restDistance;
+      const previous = depthHistory[side];
+      if (point && (!previous || packet.time > previous.time)) {
+        const desired = distanceFromSpan(point.span, profile), dt = packet.time - (previous?.time ?? -Infinity);
+        const correction = previous ? (desired - previous.distance) * (1 - Math.exp(-dt / .06)) : 0;
+        const distance = !previous || dt > .35 ? desired : previous.distance + Math.max(-1.5 * dt, Math.min(1.5 * dt, correction));
+        depthHistory[side] = { distance, time: packet.time };
+      }
+      return depthHistory[side]?.distance ?? profile.restDistance;
     },
     save() {
       if (state.step !== 'test' || !pending) return false;
       update({ profiles: { ...state.profiles, [state.side]: pending }, step: 'idle', progress: 0, message: `${state.side} hand reach calibrated for this phone session.` });
-      pending = undefined; return true;
+      pending = undefined; depthHistory = {}; return true;
     },
-    cancel() { samples = []; pending = undefined; lastDistances = {}; if (state.step !== 'idle') update({ step: 'idle', progress: 0, message: '' }); },
-    reset() { samples = []; pending = undefined; lastDistances = {}; update({ step: 'idle', profiles: {}, progress: 0, message: '' }); },
+    cancel() { samples = []; pending = undefined; depthHistory = {}; if (state.step !== 'idle') update({ step: 'idle', progress: 0, message: '' }); },
+    reset() { samples = []; pending = undefined; depthHistory = {}; update({ step: 'idle', profiles: {}, progress: 0, message: '' }); },
   };
 }

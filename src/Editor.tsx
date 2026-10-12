@@ -130,7 +130,7 @@ export default function Editor({ onHome, onOutput, onOutputClose, outputOpen = f
 
   return <div className="app-shell">
     <header className="app-header" inert={saving || s.exporting}>
-      <div ref={setToolsHost} className="header-transform-tools" inert={s.phoneControl} />
+      <div ref={setToolsHost} className="header-transform-tools" />
       <div className="header-actions">
         <button className={`icon-button editor-output ${outputOpen ? 'is-on' : ''}`} aria-label="Output" title="Output" aria-expanded={outputOpen} onClick={onOutput}><Download size={16} /></button>
         <button className={`icon-button ${sidePanel === 'phone' ? 'is-on' : ''}`} aria-label="Phone mapping" title="Map phones to characters and cameras" aria-expanded={sidePanel === 'phone'} onClick={() => toggleSide('phone')}><Smartphone size={19} /></button>

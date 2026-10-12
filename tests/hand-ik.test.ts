@@ -9,13 +9,26 @@ import { BONES, toQuaternion, type Vec3 } from '../src/core/project';
 import { alignPhonePov } from '../src/core/phonePov';
 import type { HandSnapshot } from '../src/core/phoneHands';
 import { buildMannequin } from '../src/scene/mannequin';
-import { applyHandIk } from '../src/scene/handIk';
+import { applyHandIk, continuousElbowPole } from '../src/scene/handIk';
 
 async function model() {
   const bytes = await readFile('public/models/humanoid.glb');
   return buildMannequin((await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '')).scene);
 }
 const articulation = (angles: Vec3 = [0, 0, 0]): HandArticulation => ({ curls: Object.fromEntries(FINGERS.map(finger => [finger, [...angles]])) as HandArticulation['curls'] });
+it('keeps the elbow bend continuous as the hand passes the preferred elbow axis', () => {
+  const preferred = new Vector3(.6, -1, -.15);
+  let previous: Vector3 | undefined;
+  for (let frame = 0; frame < 120; frame++) {
+    const direction = preferred.clone().add(new Vector3((frame - 60) * .001, 0, 0)).normalize();
+    const pole = continuousElbowPole(direction, preferred, previous, 1 / 60);
+    expect(pole.toArray().every(Number.isFinite)).toBe(true);
+    expect(pole.length()).toBeCloseTo(1);
+    expect(Math.abs(pole.dot(direction))).toBeLessThan(.00001);
+    if (previous) expect(previous.angleTo(pole)).toBeLessThan(.08);
+    previous = pole;
+  }
+});
 function palmFrame(rig: Awaited<ReturnType<typeof model>>, side: 'L' | 'R') {
   const wrist = rig.bones.get(`hand.${side}`)!.getWorldPosition(new Vector3());
   const x = rig.bones.get(`finger.index.1.${side}`)!.getWorldPosition(new Vector3()).sub(rig.bones.get(`finger.pinky.1.${side}`)!.getWorldPosition(new Vector3())).normalize();

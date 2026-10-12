@@ -159,7 +159,9 @@ describe('phone relay', () => {
       expect(await Promise.all(nextEvent.map(next => next()))).toEqual(poses);
       const handPackets = phones.map((_phone, index) => ({ type: 'hands', version: 1, seq: 1, time: 1,
         status: 'tracking', intrinsics: [1, 1, .5, .5], cameraPosition: [index, 0, 0], cameraQuaternion: [0, 0, 0, 1],
-        hands: [{ side: index ? 'Right' : 'Left', confidence: .95, landmarks: Array.from({ length: 21 }, () => [.4, .2, 0]) }] }));
+        hands: [{ side: index ? 'Right' : 'Left', confidence: .95, landmarks: Array.from({ length: 21 }, () => [.4, .2, 0]),
+          ...(index ? { worldLandmarks: Array.from({ length: 21 }, () => [.01, .02, -.03]) } : {}),
+        }] }));
       phones.forEach((phone, index) => phone.send(JSON.stringify(handPackets[index])));
       expect(await Promise.all(nextEvent.map(next => next()))).toEqual(handPackets);
       // Duplicate hand packets cannot block subsequent AR poses or escape session isolation.

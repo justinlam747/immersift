@@ -13,6 +13,11 @@ describe('POV hands', () => {
   it('accepts bounded detector packets without changing existing camera messages', () => {
     expect(phoneMessageSchema.safeParse(packet(1)).success).toBe(true);
     expect(phoneStateSchema.safeParse({ aligned: true, recording: false, handTracking: true }).success).toBe(true);
+    const extended = packet(1); extended.hands[0].worldLandmarks = Array.from({ length: 21 }, () => [0, 0, 0]);
+    expect(phoneMessageSchema.safeParse(extended).success).toBe(true);
+    for (const points of [[], Array.from({ length: 21 }, () => [NaN, 0, 0]), Array.from({ length: 21 }, () => [2, 0, 0])]) {
+      expect(phoneMessageSchema.safeParse({ ...extended, hands: [{ ...extended.hands[0], worldLandmarks: points }] }).success).toBe(false);
+    }
     for (const invalid of [{ ...packet(1), hands: [...packet(1).hands, ...packet(1).hands] },
       { ...packet(1), hands: [{ ...packet(1).hands[0], landmarks: [] }] },
       { ...packet(1), intrinsics: [0, 1, .5, .5] }, { ...packet(1), cameraQuaternion: [0, 0, 0, 8] }]) {
@@ -26,6 +31,14 @@ describe('POV hands', () => {
     expect(high.target[1]).toBeGreaterThan(low.target[1]); expect(high.phase).toBe('visible');
     expect(predictor.sample(.17)[1].weight).toBe(0);
     expect(predictor.ingest(packet(1), .2)).toBe(false);
+  });
+  it('suppresses small wrist jitter more strongly than deliberate movement', () => {
+    const fraction = (step: number) => {
+      const predictor = createHandPredictor(); predictor.ingest(packet(1), 0); predictor.sample(.06);
+      const changed = packet(2, .5 - step); predictor.ingest(changed, .067);
+      return predictor.sample(.08)[0].target[1] / (.45 * step / Math.sqrt(1 + .1 ** 2 + step ** 2));
+    };
+    expect(fraction(.15)).toBeGreaterThan(fraction(.002) + .15);
   });
   it('continues an upward edge exit briefly, holds, and returns without new detector packets', () => {
     const predictor = createHandPredictor(); predictor.ingest(packet(1, .18), 0); predictor.sample(.01);

@@ -1,6 +1,7 @@
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { FINGERS, type FingerName } from './fingerRig';
 import type { Vec3 } from './project';
+import { handGeometry } from './handGeometry';
 
 export interface HandArticulation {
   curls: Record<FingerName, [number, number, number]>;
@@ -20,12 +21,12 @@ const CHAINS: Record<FingerName, readonly number[]> = {
 };
 
 /** Relative landmark geometry gives joint flexion, never metric hand depth. The palm frame is camera-local. */
-export function handArticulation(landmarks: Vec3[], intrinsics: readonly [number, number, number, number], side: 'Left' | 'Right' = 'Left'): HandArticulation | undefined {
+export function handArticulation(landmarks: Vec3[], intrinsics: readonly [number, number, number, number], side: 'Left' | 'Right' = 'Left', worldLandmarks?: Vec3[]): HandArticulation | undefined {
   const [fx, fy] = intrinsics;
   if (landmarks.length !== 21 || !Number.isFinite(fx) || !Number.isFinite(fy) || fx <= 0 || fy <= 0
-    || landmarks.some(point => point.length !== 3 || point.some(value => !Number.isFinite(value)))) return undefined;
-  // MediaPipe z uses image-width units and is negative toward the camera.
-  const points = landmarks.map(([x, y, z]) => new Vector3(x / fx, -y / fy, -z / fx));
+    || landmarks.some(point => point.length !== 3 || point.some(value => !Number.isFinite(value)))
+    || worldLandmarks && (worldLandmarks.length !== 21 || worldLandmarks.some(point => point.length !== 3 || point.some(value => !Number.isFinite(value))))) return undefined;
+  const points = handGeometry(landmarks, intrinsics, worldLandmarks);
   if (points.some(point => !Number.isFinite(point.x) || !Number.isFinite(point.y) || !Number.isFinite(point.z))) return undefined;
   const x = points[5].clone().sub(points[17]);
   if (!Number.isFinite(x.lengthSq()) || x.lengthSq() < 1e-12) return undefined;

@@ -29,6 +29,15 @@ function packet(seq: number, curls: Partial<Record<FingerName, Vec3>> = {}, rota
 }
 
 describe('MediaPipe hand articulation', () => {
+  it('prefers native hand-relative geometry for articulation while image landmarks still locate the wrist', () => {
+    const p = packet(1, { index: [.4, .8, .6] });
+    p.hands[0].worldLandmarks = p.hands[0].landmarks.map(([x, y, z]) => [(x - .5) / intrinsics[0], (y - .75) / intrinsics[1], z / intrinsics[0]]);
+    p.hands[0].landmarks = Array.from({ length: 21 }, () => [.5, .75, 0]);
+    const predictor = createHandPredictor(); predictor.ingest(p, 0);
+    const result = predictor.sample(.1)[0];
+    result.articulation!.curls.index.forEach((value, joint) => expect(value).toBeCloseTo([.4, .8, .6][joint]));
+    expect(result.screen[0]).toBeCloseTo(.5); expect(result.screen[1]).toBeCloseTo(.75);
+  });
   it('maps straight fingers to zero and each bent joint to its own flexion', () => {
     const open = handArticulation(landmarks(), intrinsics)!;
     for (const finger of FINGERS) for (const value of open.curls[finger]) expect(value).toBeCloseTo(0, 6);

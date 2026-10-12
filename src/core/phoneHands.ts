@@ -15,7 +15,9 @@ export const phoneHandsSchema = z.object({
   intrinsics: z.tuple([finite.min(.05).max(10), finite.min(.05).max(10), finite.min(0).max(1), finite.min(0).max(1)]),
   cameraPosition: z.tuple([finite.min(-1000).max(1000), finite.min(-1000).max(1000), finite.min(-1000).max(1000)]),
   cameraQuaternion: z.tuple([finite, finite, finite, finite]).refine(q => Math.abs(Math.hypot(...q) - 1) < .02),
-  hands: z.array(z.object({ side: z.enum(handSides), confidence: finite.min(0).max(1), landmarks: z.array(point).length(21) }).strict()).max(2)
+  hands: z.array(z.object({ side: z.enum(handSides), confidence: finite.min(0).max(1), landmarks: z.array(point).length(21),
+    worldLandmarks: z.array(z.tuple([finite.min(-1).max(1), finite.min(-1).max(1), finite.min(-1).max(1)])).length(21).optional(),
+  }).strict()).max(2)
     .refine(hands => new Set(hands.map(hand => hand.side)).size === hands.length, 'Duplicate hand identity'),
 }).strict().refine(value => value.status !== 'unavailable' || !value.hands.length, 'Unavailable detector cannot report hands');
 export type PhoneHands = z.infer<typeof phoneHandsSchema>;
@@ -59,19 +61,20 @@ export function createHandPredictor(distance?: (packet: PhoneHands, side: HandSi
     reset() { observations.clear(); lastSeq = -1; lastTime = -1; },
     ingest(packet: PhoneHands, now: number) {
       if (packet.seq <= lastSeq || packet.time <= lastTime) return false;
+      const previousPacketTime = lastTime;
       lastSeq = packet.seq; lastTime = packet.time;
       for (const observation of observations.values()) observation.present = false;
       for (const hand of packet.hands) {
         if (hand.confidence < .65) continue;
         const wrist = hand.landmarks[0], previous = observations.get(hand.side);
-        const articulation = handArticulation(hand.landmarks, packet.intrinsics, hand.side);
+        const articulation = handArticulation(hand.landmarks, packet.intrinsics, hand.side, hand.worldLandmarks);
         if (articulation?.palmQuaternion) articulation.palmQuaternion = new Quaternion(...packet.cameraQuaternion)
           .multiply(new Quaternion(...articulation.palmQuaternion)).normalize().toArray() as HandArticulation['palmQuaternion'];
         const position = handCameraPoint([wrist[0], wrist[1]], packet.intrinsics, distance?.(packet, hand.side))
           .applyQuaternion(new Quaternion(...packet.cameraQuaternion)).add(new Vector3(...packet.cameraPosition));
         const dt = previous ? packet.time - previous.packet.time : 0;
         const velocity = new Vector3(), screenVelocity: [number, number] = [0, 0];
-        if (previous && dt > 0 && dt < .25) {
+        if (previous && previous.packet.time === previousPacketTime && dt > 0 && dt < .18) {
           velocity.copy(position).sub(previous.point).divideScalar(dt).clampLength(0, 2);
           velocity.lerp(previous.velocity, .4);
           const old = previous.landmarks[0];
@@ -96,7 +99,10 @@ export function createHandPredictor(distance?: (packet: PhoneHands, side: HandSi
         const target = observation.point.clone();
         if (!visible && observation.predicts) target.addScaledVector(observation.velocity, (1 - Math.exp(-8 * Math.min(age, .25))) / 8);
         const dt = Math.max(0, Math.min(.1, now - observation.sampledAt)); observation.sampledAt = now;
-        observation.filtered.lerp(target, 1 - Math.exp(-dt / .07));
+        // Quiet hands get more noise suppression; deliberate world-space movement responds faster.
+        // Reacquisition stays gradual even when its correction is large.
+        const motion = visible && age < .12 ? Math.min(1, observation.velocity.length() / .8) : 0;
+        observation.filtered.lerp(target, 1 - Math.exp(-dt / (.085 - .06 * motion)));
         observation.filteredArticulation = observation.articulation
           ? smoothArticulation(observation.articulation, observation.filteredArticulation, 1 - Math.exp(-dt / .06)) : undefined;
         const fade = Math.max(0, Math.min(1, (1.3 - age) / .45));
