@@ -91,7 +91,6 @@ function PhoneControls({ controller, enabled }: { controller: PhoneCameraControl
     </section>}
     {pov && phone.handTracking && <HandCalibrationControls controller={controller} phone={phone} />}
     <section className="phone-recording-settings phone-preview-settings" aria-label="Phone preview settings">
-      <p className="small-copy">WebRTC preview</p>
       <label className="field-label"><span>Quality</span><PhoneSelect aria-label="Preview quality" value={phone.preview.quality} onChange={event => void controller.configurePreview(phone.preview.mode, phone.preview.fps, event.target.value as typeof phone.preview.quality)}>
         <option value="low">Low · 360p</option>
         <option value="standard">Standard · 540p</option>

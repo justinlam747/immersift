@@ -34,10 +34,10 @@ for (const mobile of [false, true]) test(`preview choices are available before p
   const first = await panel.getByRole('combobox', { name: 'Mapped phone', exact: true }).inputValue();
   await panel.getByRole('button', { name: 'Add phone', exact: true }).click();
   await expect(panel.getByRole('combobox', { name: 'Mapped phone', exact: true })).not.toHaveValue(first);
-  await expect(panel.getByText('WebRTC preview', { exact: true })).toBeVisible();
+  await expect(panel.getByRole('combobox', { name: 'Preview frame rate', exact: true })).toHaveValue('60');
   await expect(panel.getByRole('combobox', { name: 'Preview quality', exact: true })).toHaveValue('standard');
   await panel.getByRole('combobox', { name: 'Mapped phone', exact: true }).selectOption(first);
-  await expect(panel.getByText('WebRTC preview', { exact: true })).toBeVisible();
+  await expect(panel.getByRole('combobox', { name: 'Preview frame rate', exact: true })).toHaveValue('30');
   await expect(panel.getByRole('combobox', { name: 'Preview quality', exact: true })).toHaveValue('high');
   expect(await panel.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
   await page.screenshot({ path: `test-results/phone-preview-quality-${mobile ? 'mobile' : 'desktop'}.png`, fullPage: true });
