@@ -2,9 +2,13 @@
 
 Open **Scene Knowledge** from the editor's workflow button, or use `#knowledge`. Switch back with **Scene Editor**. Both workspaces edit the same project; camera keys, scene objects and the playhead stay intact.
 
+New scenes start with an empty canvas. Use **Add node**, **Ctrl/Cmd K**, or **Shift A** to open the searchable node menu. Add photos/video, a scene description, scene understanding, appearance direction, a World Labs request, or a generated scene. Adding an existing text/process node finds it instead of duplicating it. New nodes have no automatic connections.
+
+Drag from the right connector of an input to the left connector of its destination. Connect references to **Scene understanding** for analysis; connect composition views directly to **World Labs request** for image conditioning. Connect description, appearance and understanding to the request for text guidance; description/appearance can also feed understanding. Connect the request to **Generated scene** to show its saved result. Select a connection and press Delete/Backspace, or double-click it, to unlink. Remove a node with its trash control; description, appearance and facts are retained for reuse when re-added. Removing a media node removes its reference. Existing saved scenes keep their original wiring.
+
 Add photos or a video, then assign each reference a purpose:
 
-- **Composition view:** an image of the physical scene. Enabled composition images condition World Labs, with the composition anchor first. Use views of the same space.
+- **Composition view:** an image of the physical scene. Enabled composition images connected to the request condition World Labs, with the composition anchor first. Use views of the same space.
 - **Product identity:** a closeup used by Director's semantic analysis to describe visible product features.
 - **Style reference:** an appearance reference used by semantic analysis, rather than another view of the physical scene.
 

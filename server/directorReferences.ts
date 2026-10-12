@@ -2,11 +2,11 @@ import type { DirectorAction, DirectorInput } from '../src/core/director';
 import { environmentSourceIds, validateEnvironmentInput } from '../src/core/environment';
 import { AppError, type FileStore } from './storage';
 import { validateReferenceImages } from './imageInputs';
-import { compileScenePrompt, sceneConditioningIds, sceneEnvironmentRequest, sceneGenerationPending } from '../src/core/sceneKnowledge';
+import { compileScenePrompt, sceneInputs, sceneConditioningIds, sceneEnvironmentRequest, sceneGenerationPending } from '../src/core/sceneKnowledge';
 import { sceneAnalysisReferences } from './sceneKnowledge';
 
 export function directorReferenceInputs(input: DirectorInput) {
-  const graph = input.project.sceneKnowledge ? sceneAnalysisReferences(input.project.sceneKnowledge).map(reference => ({
+  const graph = input.project.sceneKnowledge ? sceneAnalysisReferences(sceneInputs(input.project.sceneKnowledge, 'request')).map(reference => ({
     assetId: reference.assetId, label: `${reference.label} (${reference.role}${reference.time !== undefined ? `, frame at ${reference.time.toFixed(2)}s` : ''})`,
   })) : [];
   return [...input.references ?? [], ...graph].filter((reference, index, all) => all.findIndex(item => item.assetId === reference.assetId) === index);
@@ -38,7 +38,7 @@ export function routeDirectorReferences(input: DirectorInput, actions: DirectorA
       if (selected.some(id => !available.has(id))) throw new AppError(400, 'UNKNOWN_REFERENCE', 'The proposed reference was not attached to this request or present in this scene.');
       const composition = knowledge ? sceneConditioningIds(knowledge) : [];
       if (knowledge && selected.some(id => !refs.some(ref => ref.assetId === id) && !composition.includes(id))) throw new AppError(400, 'INVALID_COMPOSITION_REFERENCE', 'Use composition views or explicitly attached scene images for world generation.');
-      const graph = knowledge ? structuredClone(knowledge) : undefined;
+      const graph = knowledge ? structuredClone(sceneInputs(knowledge, 'request')) : undefined;
       if (graph) {
         if (!imageOnly) {
           if (graph.promptOverride.trim()) graph.promptOverride += `\nRequested change: ${input.text}`;

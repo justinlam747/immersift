@@ -19,6 +19,8 @@
 .knowledge-canvas .react-flow__controls-button { width: 34px; height: 34px; }
 .knowledge-canvas .react-flow__edge-text { fill: var(--muted); font-family: var(--font); font-size: 10px; }
 .knowledge-canvas .react-flow__edge-textbg { fill: var(--panel); }
+.knowledge-canvas .react-flow__edge-textwrapper { pointer-events: none; }
+.knowledge-add:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
 .knowledge-canvas .react-flow__minimap { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; box-shadow: none; }
 .knowledge-canvas .react-flow__node:focus-visible .knowledge-node { outline: 2px solid var(--focus); outline-offset: 3px; }
 .knowledge-canvas .react-flow__attribution { font-size: 9px; color: var(--muted); }
@@ -32,7 +34,22 @@
 .knowledge-node-heading .knowledge-node-count { margin-left: auto; color: var(--muted); font-size: 10px; }
 .knowledge-node-heading .icon-button { width: 26px; height: 26px; margin: -4px -4px -4px auto; border-radius: 8px; }
 .knowledge-node-content { display: grid; gap: 14px; padding: 0 18px 18px; }
-.knowledge-node .react-flow__handle { width: 8px; height: 8px; border: 1px solid var(--faint); background: var(--panel); }
+.knowledge-node .react-flow__handle { width: 14px; height: 14px; border: 2px solid var(--faint); background: var(--panel); }
+.knowledge-node .react-flow__handle:hover { border-color: var(--accent); }
+.knowledge-canvas .react-flow__edge.selected path { stroke: var(--accent); stroke-width: 2; }
+.knowledge-add-command { display: flex; gap: 8px; align-items: center; min-height: 40px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); font-size: 12px; }
+.knowledge-add-command kbd { font: inherit; font-size: 10px; color: var(--muted); margin-left: 12px; }
+.knowledge-commands { width: 300px; max-height: min(560px, 65dvh); overflow-y: auto; display: grid; gap: 4px; padding: 10px; margin-top: 8px; border: 1px solid var(--line); border-radius: 18px; background: var(--panel); box-shadow: 0 8px 24px color-mix(in oklch, var(--text) 8%, transparent); }
+.knowledge-commands > input { width: 100%; padding: 10px; margin-bottom: 5px; border: 1px solid var(--line); border-radius: 10px; font-size: 12px; }
+.knowledge-commands > button, .knowledge-commands .knowledge-add { display: flex; gap: 10px; align-items: center; text-align: left; justify-content: flex-start; border: 0; padding: 12px 10px; border-radius: 10px; color: var(--muted); }
+.knowledge-commands > button:hover, .knowledge-commands .knowledge-add:hover { background: color-mix(in oklch, var(--text) 4%, var(--panel)); }
+.knowledge-commands button span { display: grid; gap: 3px; flex: 1; }
+.knowledge-commands strong { font-size: 11px; color: var(--text); }
+.knowledge-commands small { font-size: 10px; color: var(--muted); }
+.knowledge-empty { pointer-events: none; position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: var(--muted); }
+.knowledge-empty p { font-size: 14px; color: var(--text); }
+.knowledge-empty span { font-size: 11px; }
+.knowledge-canvas-hint { max-width: min(650px, 85vw); padding: 8px 12px; border-radius: 10px; background: var(--panel); color: var(--muted); font-size: 10px; text-align: center; }
 .knowledge-media { display: block; width: 100%; max-height: 230px; aspect-ratio: 4 / 3; object-fit: contain; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
 .knowledge-node video.knowledge-media { aspect-ratio: 16 / 9; }
 .knowledge-label { display: grid; gap: 6px; min-width: 0; font-size: 10px; color: var(--muted); }

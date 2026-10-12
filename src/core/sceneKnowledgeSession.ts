@@ -3,7 +3,7 @@ import { api, ApiError } from './api';
 import { uid } from './project';
 import { studio, useStudioFields } from './store';
 import { directorSession } from './directorSession';
-import { canConditionScene, sceneAnalysisSignature, sceneEnvironmentRequest, sceneGenerationPending, sceneJobMatchesRun, sceneKnowledgeSignature, seedSceneKnowledge, type SceneFact, type SceneKnowledge, type SceneSource } from './sceneKnowledge';
+import { canConditionScene, canConnectSceneNodes, canConnectSceneInput, sceneGraph, sceneInputs, sceneAnalysisSignature, sceneEnvironmentRequest, sceneGenerationPending, sceneJobMatchesRun, sceneKnowledgeSignature, seedSceneKnowledge, type SceneFact, type SceneKnowledge, type SceneSource, type SceneNodeKind } from './sceneKnowledge';
 import type { EnvironmentJob } from './environment';
 
 type Work = 'upload' | 'analyze' | 'generate';
@@ -69,6 +69,26 @@ async function receive(job: EnvironmentJob, id: string, token: number) {
 }
 
 export const sceneKnowledgeSession = {
+  addNode(kind: SceneNodeKind, position: { x: number; y: number }) {
+    const knowledge = currentKnowledge(), graph = sceneGraph(knowledge);
+    if (!graph.nodes.includes(kind)) this.update({ graph: { ...graph, nodes: [...graph.nodes, kind] }, layout: { ...knowledge.layout, [kind]: position } });
+  },
+  removeNode(id: string) {
+    if (id.startsWith('source-')) { this.removeSource(id.slice(7)); return; }
+    const knowledge = currentKnowledge(), graph = sceneGraph(knowledge);
+    const { [id]: _removed, ...layout } = knowledge.layout;
+    this.update({ graph: { nodes: graph.nodes.filter(node => node !== id), edges: graph.edges.filter(edge => edge.source !== id && edge.target !== id) }, layout });
+  },
+  connect(source: string, target: string) {
+    const knowledge = currentKnowledge(), graph = sceneGraph(knowledge);
+    if (!canConnectSceneNodes(source, target) || !graph.nodes.includes(source) || !graph.nodes.includes(target)) return;
+    if (!canConnectSceneInput(knowledge, source, target)) { notify({ error: 'Product and style references connect to Scene understanding. Use composition views for World Labs.' }); return; }
+    if (!graph.edges.some(edge => edge.source === source && edge.target === target)) this.update({ graph: { ...graph, edges: [...graph.edges, { source, target }] } });
+  },
+  disconnect(source: string, target: string) {
+    const graph = sceneGraph(currentKnowledge());
+    this.update({ graph: { ...graph, edges: graph.edges.filter(edge => edge.source !== source || edge.target !== target) } });
+  },
   update(patch: Partial<SceneKnowledge>) {
     try { write({ ...currentKnowledge(), ...patch }); notify({ error: '' }); }
     catch (error) { notify({ error: (error as Error).message }); }
@@ -77,12 +97,14 @@ export const sceneKnowledgeSession = {
     const knowledge = currentKnowledge();
     const sources = knowledge.sources.map(source => source.id === id ? { ...source, ...patch, label: patch.label === '' ? 'Reference' : patch.label ?? source.label } : source);
     const anchor = sources.find(source => source.id === knowledge.anchorSourceId && canConditionScene(source));
-    this.update({ sources, anchorSourceId: anchor?.id ?? sources.find(canConditionScene)?.id });
+    const graph = sceneGraph(knowledge);
+    this.update({ sources, graph: { ...graph, edges: patch.role && patch.role !== 'composition' ? graph.edges.filter(edge => edge.source !== `source-${id}` || edge.target !== 'request') : graph.edges }, anchorSourceId: anchor?.id ?? sources.find(canConditionScene)?.id });
   },
   removeSource(id: string) {
     const knowledge = currentKnowledge(), sources = knowledge.sources.filter(source => source.id !== id);
     const { [`source-${id}`]: _removed, ...layout } = knowledge.layout;
-    this.update({ sources, layout, facts: knowledge.facts.filter(fact => fact.locked || !fact.sourceIds.includes(id) || fact.sourceIds.some(sourceId => sourceId !== id)).map(fact => ({ ...fact, sourceIds: fact.sourceIds.filter(sourceId => sourceId !== id) })),
+    const graph = sceneGraph(knowledge), nodeId = `source-${id}`;
+    this.update({ sources, layout, graph: { nodes: graph.nodes.filter(node => node !== nodeId), edges: graph.edges.filter(edge => edge.source !== nodeId && edge.target !== nodeId) }, facts: knowledge.facts.filter(fact => fact.locked || !fact.sourceIds.includes(id) || fact.sourceIds.some(sourceId => sourceId !== id)).map(fact => ({ ...fact, sourceIds: fact.sourceIds.filter(sourceId => sourceId !== id) })),
       anchorSourceId: knowledge.anchorSourceId === id ? sources.find(canConditionScene)?.id : knowledge.anchorSourceId });
   },
   updateFact(id: string, patch: Partial<SceneFact>) {
@@ -91,7 +113,7 @@ export const sceneKnowledgeSession = {
   addFact() { const knowledge = currentKnowledge(); if (knowledge.facts.length < 32) this.update({ facts: [...knowledge.facts, { id: uid(), text: '', sourceIds: [], certainty: 'observed', locked: true }] }); },
   removeFact(id: string) { this.update({ facts: currentKnowledge().facts.filter(fact => fact.id !== id) }); },
   moveNode(id: string, position: { x: number; y: number }) { this.update({ layout: { ...currentKnowledge().layout, [id]: position } }); },
-  addSources(files: File[]) {
+  addSources(files: File[], position = { x: 0, y: 0 }) {
     return work('upload', async (id, token) => {
       if (currentKnowledge().sources.length + files.length > 16) throw new Error('Add up to 16 references to this scene.');
       if (files.some(file => !['image/png', 'image/jpeg', 'image/webp', 'video/mp4', 'video/webm', 'video/quicktime'].includes(file.type))) throw new Error('Choose PNG, JPEG, WebP, MP4, WebM or MOV files.');
@@ -103,14 +125,16 @@ export const sceneKnowledgeSession = {
       if (!sameProject(id, token)) return;
       const knowledge = currentKnowledge();
       const unique = uploaded.filter(source => !knowledge.sources.some(existing => existing.assetId === source.assetId));
-      write({ ...knowledge, sources: [...knowledge.sources, ...unique], anchorSourceId: knowledge.anchorSourceId ?? unique[0]?.id });
+      const graph = sceneGraph(knowledge), layout = { ...knowledge.layout };
+      unique.forEach((source, index) => { layout[`source-${source.id}`] = { x: position.x + index * 340, y: position.y }; });
+      write({ ...knowledge, sources: [...knowledge.sources, ...unique], graph: { ...graph, nodes: [...graph.nodes, ...unique.map(source => `source-${source.id}`)] }, layout, anchorSourceId: knowledge.anchorSourceId ?? unique[0]?.id });
       await save(id); if (sameProject(id, token)) notify({ status: 'References saved. Analyze them to build scene knowledge.' });
     });
   },
   analyze() {
     return work('analyze', async (id, token) => {
       const knowledge = structuredClone(currentKnowledge()), signature = sceneAnalysisSignature(knowledge);
-      const facts = await api.analyzeSceneKnowledge(knowledge);
+      const facts = await api.analyzeSceneKnowledge(sceneInputs(knowledge, 'understanding'));
       if (!sameProject(id, token)) return;
       const latest = currentKnowledge();
       if (sceneAnalysisSignature(latest) !== signature) throw new Error('References or scene text changed during analysis. Analyze the updated inputs.');
@@ -156,7 +180,7 @@ export const sceneKnowledgeSession = {
   },
   activate(value: boolean) {
     active = value;
-    if (value) { if (!studio.get().project.sceneKnowledge) write(currentKnowledge()); watch(); }
+    if (value) { const knowledge = currentKnowledge(); if (!knowledge.graph) write({ ...knowledge, graph: sceneGraph(knowledge) }); watch(); }
     else clearTimeout(polling);
   },
 };

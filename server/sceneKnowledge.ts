@@ -3,7 +3,7 @@ import { promisify } from 'node:util';
 import { readFile, unlink, writeFile } from 'node:fs/promises';
 import ffmpeg from 'ffmpeg-static';
 import { z } from 'zod';
-import { sceneFactSchema, type SceneFact, type SceneKnowledge, type SceneVideoUpload } from '../src/core/sceneKnowledge';
+import { sceneFactSchema, sceneInputs, type SceneFact, type SceneKnowledge, type SceneVideoUpload } from '../src/core/sceneKnowledge';
 import { AppError, type FileStore } from './storage';
 import { referenceImage, validateReferenceImages } from './imageInputs';
 import { imageMime } from './media';
@@ -17,6 +17,7 @@ export function sceneAnalysisReferences(knowledge: SceneKnowledge) {
 const analysisFactSchema = sceneFactSchema.omit({ id: true, locked: true }).extend({ text: z.string().trim().min(1).max(500) });
 const analysisSchema = z.object({ facts: z.array(analysisFactSchema).max(24) }).strict();
 export async function analyzeSceneKnowledge(store: FileStore, knowledge: SceneKnowledge): Promise<SceneFact[]> {
+  knowledge = sceneInputs(knowledge, 'understanding');
   const references = sceneAnalysisReferences(knowledge);
   if (!references.length) throw new AppError(400, 'SCENE_REFERENCE_REQUIRED', 'Add an enabled image or video frame before analyzing the scene.');
   const assets = await Promise.all(references.map(reference => store.requireAsset(reference.assetId, 'reference')));

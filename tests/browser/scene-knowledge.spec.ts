@@ -7,21 +7,106 @@ import { panoramaPng } from '../fixtures/skybox';
 async function scene(page: Page): Promise<Project> {
   return page.evaluate(async () => { const path = '/src/core/store.ts'; return (await import(path)).studio.get().project; });
 }
-async function openKnowledge(page: Page) {
+async function prepareWorkflow(page: Page) {
+  // Existing scenarios use a fully wired scene; new canvas scenarios start blank.
+  await expect(page.getByRole('main', { name: 'Scene Knowledge workspace' })).toBeVisible();
+  await expect.poll(async () => !!(await scene(page)).sceneKnowledge).toBe(true);
+  await page.evaluate(async () => {
+    const storePath = '/src/core/store.ts', knowledgePath = '/src/core/sceneKnowledge.ts';
+    const { studio } = await import(storePath), { sceneGraph } = await import(knowledgePath);
+    const knowledge = studio.get().project.sceneKnowledge;
+    studio.setSceneKnowledge({ ...knowledge, graph: sceneGraph({ ...knowledge, graph: undefined, brief: knowledge.brief || 'Fixture' }) });
+  });
+  await fitGraph(page);
+}
+async function openKnowledge(page: Page, prepared = true) {
   await page.goto('/#editor');
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
   await page.getByRole('button', { name: 'Scene Knowledge', exact: true }).click();
   await expect(page.getByRole('main', { name: 'Scene Knowledge workspace' })).toBeVisible();
+  if (prepared) await prepareWorkflow(page);
 }
 async function fitGraph(page: Page) {
   await page.getByRole('button', { name: 'Fit View', exact: true }).click();
 }
 async function uploadPhotos(page: Page, names: string[]) {
+  await page.getByRole('button', { name: 'Add node', exact: false }).click();
   await page.getByLabel('Add scene photos or video', { exact: true }).first().setInputFiles(names.map((name, index) => ({ name, mimeType: 'image/png', buffer: panoramaPng(64 + index, 48) })));
   await expect(page.getByRole('status').filter({ hasText: 'References saved' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Image reference', exact: true })).toHaveCount(names.length);
+  await prepareWorkflow(page);
   await fitGraph(page);
 }
+
+test('starts blank and adds searchable nodes with editable, persistent connectors', async ({ page }) => {
+  await openKnowledge(page, false);
+  await expect(page.locator('.react-flow__node')).toHaveCount(0);
+  await expect(page.getByText('Add your first node', { exact: true })).toBeVisible();
+  await page.keyboard.press('Control+k');
+  await page.getByRole('textbox', { name: 'Search nodes', exact: true }).fill('description');
+  await page.keyboard.press('Enter');
+  await page.getByRole('textbox', { name: 'Scene description', exact: true }).fill('The same red cup on the wooden café table.');
+  await page.keyboard.press('Control+k');
+  await page.getByRole('textbox', { name: 'Search nodes', exact: true }).fill('world labs');
+  await page.keyboard.press('Enter');
+  await fitGraph(page);
+  await expect(page.getByRole('button', { name: 'Generate scene', exact: true })).toBeDisabled();
+  const output = page.getByLabel('Scene description output', { exact: true });
+  const input = page.getByLabel('World Labs request input', { exact: true });
+  await output.dragTo(input);
+  await expect(page.locator('.react-flow__edge')).toHaveCount(1);
+  await expect(page.getByLabel('World Labs final prompt', { exact: true })).toHaveValue(/The same red cup/);
+  await expect(page.getByRole('button', { name: 'Generate scene', exact: true })).toBeEnabled();
+  await page.reload();
+  await expect(page.locator('.react-flow__node')).toHaveCount(2);
+  await expect(page.locator('.react-flow__edge')).toHaveCount(1);
+  await expect(page.getByLabel('World Labs final prompt', { exact: true })).toHaveValue(/The same red cup/);
+  await page.locator('.react-flow__edge-interaction').click();
+  await expect(page.locator('.react-flow__edge')).toHaveClass(/selected/);
+  await page.keyboard.press('Delete');
+  await expect(page.locator('.react-flow__edge')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Generate scene', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: 'Remove Scene description', exact: true }).click();
+  await expect(page.locator('.react-flow__node')).toHaveCount(1);
+  expect((await scene(page)).sceneKnowledge!.brief).toContain('same red cup');
+  await page.getByRole('button', { name: 'Add node', exact: false }).click();
+  await page.getByRole('textbox', { name: 'Search nodes', exact: true }).fill('description');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('textbox', { name: 'Scene description', exact: true })).toHaveValue(/same red cup/);
+  expect((await scene(page)).sceneKnowledge!.graph!.edges).toEqual([]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Add node', exact: false }).click();
+  await expect(page.getByRole('region', { name: 'Add a scene node', exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('adds media without automatic wiring and routes only connected composition images', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await openKnowledge(page, false);
+  await page.getByRole('button', { name: 'Add node', exact: false }).click();
+  await page.getByLabel('Add scene photos or video', { exact: true }).setInputFiles({ name: 'cup.png', mimeType: 'image/png', buffer: panoramaPng(64, 48) });
+  await expect(page.getByRole('region', { name: 'Image reference', exact: true })).toBeVisible();
+  expect((await scene(page)).sceneKnowledge!.graph!.edges).toEqual([]);
+  for (const query of ['understanding', 'world labs']) {
+    await page.keyboard.press('Control+k');
+    await page.getByLabel('Search nodes', { exact: true }).fill(query);
+    await page.keyboard.press('Enter');
+  }
+  await fitGraph(page);
+  await expect(page.getByRole('button', { name: 'Analyze references', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Generate scene', exact: true })).toBeDisabled();
+  await page.getByLabel('Image reference output', { exact: true }).dragTo(page.getByLabel('World Labs request input', { exact: true }));
+  await expect(page.getByRole('img', { name: 'World Labs conditioning image 1', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Generate scene', exact: true })).toBeEnabled();
+  await page.getByLabel('Image reference output', { exact: true }).dragTo(page.getByLabel('Scene understanding input', { exact: true }));
+  await expect(page.getByRole('button', { name: 'Analyze references', exact: true })).toBeEnabled();
+  await page.getByLabel('Reference purpose for cup.png', { exact: true }).selectOption('product');
+  await expect(page.getByRole('img', { name: 'World Labs conditioning image 1', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Generate scene', exact: true })).toBeDisabled();
+  expect((await scene(page)).sceneKnowledge!.graph!.edges.map(edge => edge.target)).toEqual(['understanding']);
+  expect(errors).toEqual([]);
+});
 
 test('switching workspaces preserves the camera, scene edits and saved knowledge draft', async ({ page }) => {
   await page.goto('/#editor');
@@ -32,6 +117,7 @@ test('switching workspaces preserves the camera, scene edits and saved knowledge
   });
   const before = await scene(page);
   await page.getByRole('button', { name: 'Scene Knowledge', exact: true }).click();
+  await prepareWorkflow(page);
   await page.getByRole('textbox', { name: 'Scene description', exact: true }).fill('Keep the ceramic cup and the original table arrangement.');
   await page.getByLabel('Scene theme', { exact: true }).fill('A quiet, familiar café');
   await page.getByRole('button', { name: 'Scene Editor', exact: true }).click();
@@ -150,6 +236,12 @@ test('generation keeps an immutable request through draft edits and reload, then
   expect(generated.environment!.provenance).toMatchObject({ prompt, sourceAssetIds: [source.assetId] });
   expect(generated.objects).toEqual(original.objects);
   expect(submissions).toBe(1);
+  await page.evaluate(async () => { const path = '/src/core/sceneKnowledgeSession.ts'; (await import(path)).sceneKnowledgeSession.disconnect('request', 'world'); });
+  await expect(page.getByRole('button', { name: 'Open in Scene Editor', exact: true })).toBeDisabled();
+  await expect(page.getByText('Connect World Labs request to view its saved result.', { exact: true })).toBeVisible();
+  expect((await scene(page)).sceneKnowledge!.run!.job!.environment!.assetId).toBe(generated.environment!.assetId);
+  await page.evaluate(async () => { const path = '/src/core/sceneKnowledgeSession.ts'; (await import(path)).sceneKnowledgeSession.connect('request', 'world'); });
+  await expect(page.getByRole('button', { name: 'Open in Scene Editor', exact: true })).toBeEnabled();
   await fitGraph(page);
   await page.getByRole('button', { name: 'Open in Scene Editor', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');

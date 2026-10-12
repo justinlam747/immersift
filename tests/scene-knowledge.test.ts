@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compileScenePrompt, makeSceneKnowledge, sceneAnalysisSignature, sceneConditioningIds, sceneEnvironmentRequest, sceneGenerationPending, sceneKnowledgeSchema, sceneKnowledgeSignature, seedSceneKnowledge, type SceneKnowledge } from '../src/core/sceneKnowledge';
+import { canConnectSceneNodes, sceneGraph, sceneInputs, compileScenePrompt, makeSceneKnowledge, sceneAnalysisSignature, sceneConditioningIds, sceneEnvironmentRequest, sceneGenerationPending, sceneKnowledgeSchema, sceneKnowledgeSignature, seedSceneKnowledge, type SceneKnowledge } from '../src/core/sceneKnowledge';
 import { makeProject, validateProject } from '../src/core/project';
 import { environmentSchema } from '../src/core/environment';
 import { worldRequestPreview } from '../src/core/worldRequest';
@@ -19,6 +19,51 @@ function knowledge(): SceneKnowledge {
   ] };
 }
 describe('scene knowledge contracts', () => {
+  it('opens empty scenes blank and migrates existing input graphs without losing wiring', () => {
+    expect(sceneGraph(makeSceneKnowledge())).toEqual({ nodes: [], edges: [] });
+    const saved = knowledge(), graph = sceneGraph(saved);
+    expect(graph.nodes).toContain('source-product');
+    expect(graph.edges).toContainEqual({ source: 'source-product', target: 'understanding' });
+    expect(graph.edges).not.toContainEqual({ source: 'source-product', target: 'request' });
+    expect(sceneKnowledgeSchema.parse({ ...saved, graph })).toMatchObject({ graph });
+    expect(sceneEnvironmentRequest({ ...saved, graph }, 'Scene')).toEqual(sceneEnvironmentRequest(saved, 'Scene'));
+  });
+  it('uses only connected inputs for analysis and generation and keeps saved requests intact', () => {
+    const saved = knowledge(); saved.look.theme = 'Warm café';
+    saved.graph = { nodes: ['brief', 'look', 'understanding', 'request', ...saved.sources.map(source => `source-${source.id}`)], edges: [
+      { source: 'brief', target: 'request' }, { source: 'look', target: 'request' }, { source: 'source-back', target: 'request' },
+      { source: 'source-product', target: 'understanding' }, { source: 'understanding', target: 'request' },
+    ] };
+    expect(sceneInputs(saved, 'understanding').sources.map(source => source.id)).toEqual(['product']);
+    expect(sceneKnowledgeSchema.safeParse(sceneInputs(saved, 'understanding')).success).toBe(true);
+    expect(sceneConditioningIds(saved)).toEqual(['back-image']);
+    const request = sceneEnvironmentRequest(saved, 'Scene');
+    expect(request.prompt).toContain('Warm café'); expect(request.prompt).toContain('Cup handle');
+    saved.graph.edges = saved.graph.edges.filter(edge => edge.source !== 'look' && edge.source !== 'understanding');
+    expect(compileScenePrompt(saved)).not.toContain('Warm café'); expect(compileScenePrompt(saved)).not.toContain('Cup handle');
+    expect(request.prompt).toContain('Cup handle');
+    saved.graph.edges = [];
+    expect(() => sceneEnvironmentRequest(saved, 'Scene')).toThrow(/Connect/);
+  });
+  it('rejects dangling, duplicate and incompatible connectors', () => {
+    const saved = { ...knowledge(), graph: { nodes: ['brief', 'request'], edges: [{ source: 'request', target: 'brief' }] } };
+    expect(sceneKnowledgeSchema.safeParse(saved).success).toBe(false);
+    expect(canConnectSceneNodes('request', 'request')).toBe(false);
+    expect(canConnectSceneNodes('source-front', 'understanding')).toBe(true);
+    expect(sceneKnowledgeSchema.safeParse({ ...saved, graph: { nodes: ['brief', 'request'], edges: [{ source: 'look', target: 'request' }] } }).success).toBe(false);
+  });
+  it('uses the live Director instruction from an empty graph without disconnected references', () => {
+    const project = makeProject(), saved = knowledge();
+    saved.graph = { nodes: ['source-front', 'brief'], edges: [] };
+    project.sceneKnowledge = saved;
+    const input: DirectorInput = { sessionId: 'session', project, text: 'Create a café with a red cup', messages: [], context: { time: 0, objectId: null, clipId: null, placement: null } };
+    expect(directorReferenceInputs(input)).toEqual([]);
+    const actions = routeDirectorReferences(input, [{ kind: 'generate_environment', name: 'Café', prompt: 'Model suggestion', quality: 'standard' }]);
+    expect(actions[0]).toMatchObject({ prompt: expect.stringContaining('Create a café with a red cup') });
+    expect(actions[0]).not.toHaveProperty('sourceAssetIds');
+    if (actions[0].kind !== 'generate_environment') throw new Error('Expected world generation');
+    expect(actions[0].prompt).not.toContain('Cup handle');
+  });
   it('does not invent a completed World Labs request when opening an imported environment', () => {
     const environment = environmentSchema.parse({ assetId: 'imported-ply', format: 'ply', name: 'Imported café', position: [0, 0, 0], rotation: [0, 0, 0], scale: 1,
       provenance: { name: 'Imported café', prompt: '', quality: 'standard', source: 'imported', model: 'worldlabs-import', filename: 'cafe.ply' } });
