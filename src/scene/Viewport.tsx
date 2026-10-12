@@ -5,7 +5,7 @@ import { registerDirectorCapture } from './directorCapture';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
-import { MousePointer2, Move, Rotate3D, Maximize, Camera, Box, Network, Sparkles, Minimize2, Maximize2 } from 'lucide-react';
+import { MousePointer2, Move, Rotate3D, Maximize, Camera, Box, Minimize2, Maximize2 } from 'lucide-react';
 import { BONES, CAMERA_ID, MAX_SCENE_CAMERAS, HUMANOID_DIMENSIONS, HUMANOID_ID, cameraLensAt, clipAt, clipSourceTime, getSceneCamera, isSceneCamera, sceneCameras, hasCharacter, hasTarget, type Project, MAX_ROTATION_PATH_POINTS, fromQuaternion, rotationPathTo, sample, toQuaternion, unwrapRotation, type Vec3 } from '../core/project';
 import { clipPreview } from '../core/clips';
 import { studio, useStudioFields } from '../core/store';
@@ -32,10 +32,10 @@ import { applyCameraLens, createCameraOpticsRenderer } from './cameraOptics';
 import { samplePhoneReviewCamera } from './phoneReviewCamera';
 import { createViewportShading, type RenderMode } from './renderMode';
 
-const RENDER_MODES: { mode: RenderMode; label: string; description: string; icon: typeof Box }[] = [
-  { icon: Box, mode: 'solid', label: 'Solid', description: 'Neutral shaded surfaces' },
-  { icon: Network, mode: 'wireframe', label: 'Wireframe', description: 'Triangle edges' },
-  { icon: Sparkles, mode: 'rendered', label: 'Rendered', description: 'Scene materials and lighting' },
+const RENDER_MODES: { mode: RenderMode; label: string; description: string; icon: string }[] = [
+  { icon: 'shading_solid', mode: 'solid', label: 'Solid', description: 'Neutral shaded surfaces' },
+  { icon: 'shading_wire', mode: 'wireframe', label: 'Wireframe', description: 'Triangle edges' },
+  { icon: 'shading_rendered', mode: 'rendered', label: 'Rendered', description: 'Scene materials and lighting' },
 ];
 
 function primaryPhoneMapping(mappings: readonly PhoneMapping[]) {
@@ -921,7 +921,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
     <div className="viewport-shading" role="group" aria-label="Rendering mode">
       {RENDER_MODES.map(option => <button key={option.mode} aria-label={option.label} aria-pressed={renderMode === option.mode} title={option.description} disabled={loading || !!error || state.exporting} onClick={() => {
         renderModeRef.current = option.mode; setRenderMode(option.mode); wakeViewport.current();
-      }}><option.icon size={18} /></button>)}
+      }}><span className="blender-shading-icon" aria-hidden="true" style={{ maskImage: `url(/icons/blender/${option.icon}.svg)` }} /></button>)}
     </div>
     </div>, toolsHost)}
     {!state.project.objects.some(o => !o.hidden) && <div className="empty-scene"><Box size={30} /><h2>Add a character</h2><button className="button primary" disabled={state.phoneControl} onClick={studio.add}>Add sample mannequin</button></div>}
