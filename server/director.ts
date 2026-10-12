@@ -9,24 +9,32 @@ import type { MotionJob } from '../src/core/api';
 import type { DirectorAssets, DirectorAssetJobIds } from './directorAssets';
 import { directorTargetContext, resolveDirectorMotionTargets } from '../src/core/directorTargets';
 import { routeDirectorReferences, validateDirectorReferences } from './directorReferences';
-import { environmentSourceIds } from '../src/core/environment';
+import { environmentCost, environmentSourceIds } from '../src/core/environment';
+import { defaultDirectorAgentSettings } from '../src/core/directorAgent';
+import { DirectorAgentStore } from './directorAgentStore';
+import { assertWorldGenerationIntent, directorAgentTools } from './directorAgentTools';
 import { CHARACTER_PIPELINE, LEGACY_FAL_CHARACTER_PIPELINE, type CharacterJob } from '../src/core/characterGeneration';
 
 interface ExecutionRecord extends DirectorExecution { project: Project; motionJobIds: Record<string, string>; assetJobIds?: Record<string, DirectorAssetJobIds> }
 export const directorDecisionSchema = z.object({ sessionId: z.string().max(80), revision: z.number().int().positive(), decision: z.enum(['approve', 'cancel', 'applied', 'refresh']), project: z.unknown() }).strict();
 export class Director {
   private locks = new Map<string, Promise<unknown>>();
-  constructor(private store: FileStore, private providers: Providers, private motion: Pick<MotionJobs, 'create' | 'get'>, private assets?: DirectorAssets) {}
+  readonly agent: DirectorAgentStore;
+  constructor(private store: FileStore, private providers: Providers, private motion: Pick<MotionJobs, 'create' | 'get'>, private assets?: DirectorAssets) { this.agent = new DirectorAgentStore(store); }
   private async exclusive<T>(key: string, fn: () => Promise<T>): Promise<T> {
     const next = (this.locks.get(key) ?? Promise.resolve()).catch(() => {}).then(fn); this.locks.set(key, next);
     try { return await next; } finally { if (this.locks.get(key) === next) this.locks.delete(key); }
   }
   async recover() {
     for (const record of await this.store.list<ExecutionRecord>('director-executions')) {
-      if (record.status === 'running') await this.store.put('director-executions', record.id, { ...record, status: 'failed', error: 'The server restarted during preparation. Review the request and retry; nothing was applied.' });
+      if (record.status === 'running') {
+        record.status = 'failed'; record.error = 'The server restarted during preparation. Review the request and retry; nothing was applied.';
+        await this.store.put('director-executions', record.id, record);
+      }
+      await this.syncTake(record);
     }
   }
-  async turn(raw: unknown): Promise<DirectorTurn> {
+  async turn(raw: unknown, signal?: AbortSignal): Promise<DirectorTurn> {
     const parsed = directorInputSchema.parse(raw), input = directorTargetContext({ ...parsed, project: parseProject(JSON.stringify(parsed.project)) });
     return this.exclusive(input.sessionId, async () => {
       await validateDirectorReferences(this.store, input);
@@ -34,25 +42,54 @@ export class Director {
       if (active && (active.proposal.projectId !== input.project.id || active.proposal.sessionId !== input.sessionId)) throw new AppError(409, 'DIRECTOR_SESSION_CHANGED', 'This execution belongs to another conversation.');
       const source = 'live' as const;
       if (!this.providers.configured.gemini) throw new AppError(503, 'GEMINI_NOT_CONFIGURED', 'Configure GEMINI_API_KEY on the server to use Director for this request.');
-      const result = directorResponseSchema.parse(await this.providers.director(input));
-      if (result.kind === 'message') return { message: result.message, source };
+      const tools = directorAgentTools(this.store, this.agent, input, signal);
+      const settings = input.agent ?? defaultDirectorAgentSettings();
+      const saved = input.agent && settings.memoryEnabled ? await this.agent.get(input.project.id) : undefined;
+      const response = input.agent && this.providers.directorAgent
+        ? await this.providers.directorAgent({ ...input, messages: input.messages.length ? input.messages : saved?.messages.slice(-30) ?? [] }, { settings, memories: saved ? await this.agent.search(input.project.id, input.text) : [], summary: saved?.summary ?? '',
+          recentTakes: saved?.takes.filter(take => take.status === 'completed').slice(-4).map(({ id, brief, prompt, strategy, quality, rating, feedback, assessment }) => ({ id, brief, prompt, strategy, quality, rating, feedback, assessment })) }, tools.execute, signal)
+        : await this.providers.director(input);
+      if (signal?.aborted) throw new AppError(409, 'DIRECTOR_STOPPED', 'This request was stopped.');
+      const result = directorResponseSchema.parse(tools.actions.length ? { kind: 'proposal', message: response.message, actions: tools.actions } : response);
+      const finish = async (turn: DirectorTurn) => {
+        if (input.agent) {
+          turn.agent = tools.details;
+          if (settings.memoryEnabled) await this.agent.recordTurn(input.project.id, input.text, turn.message);
+        }
+        return turn;
+      };
+      if (result.kind === 'message') return finish({ message: result.message, source });
+      if (settings.mode === 'explore' && input.agent) return finish({ message: `${result.message} Explore mode keeps this as a suggestion; no scene changes were started.`, source });
       if (active?.status === 'running') return { message: 'I am still preparing your approved request. You can keep editing and talking with me. Cancel that request before starting another scene change.' };
-      try { result.actions = routeDirectorReferences(input, resolveDirectorMotionTargets(input, result.actions)); applyDirectorActions(input.project, result.actions, {}, true); }
-      catch (error) { return { message: `I need to adjust that plan before applying it. ${(error as Error).message}` }; }
+      try { result.actions = tools.actions.length ? resolveDirectorMotionTargets(input, result.actions) : routeDirectorReferences(input, resolveDirectorMotionTargets(input, result.actions)); applyDirectorActions(input.project, result.actions, {}, true); }
+      catch (error) { return finish({ message: `I need to adjust that plan before applying it. ${(error as Error).message}` }); }
+      if (input.agent && this.providers.directorAgent && result.actions.some(action => action.kind === 'generate_environment')) assertWorldGenerationIntent(input.text);
       // These are server asset IDs, not model-provided URLs or arbitrary files.
       for (const action of result.actions) if (action.kind === 'create_object') await Promise.all(action.spec.referenceAssetIds.map(id => this.store.requireAsset(id, 'reference')));
       for (const action of result.actions) {
         const sources = action.kind === 'generate_environment' ? environmentSourceIds(action) : action.kind === 'generate_object' && action.sourceAssetId ? [action.sourceAssetId] : [];
         await Promise.all(sources.map(id => this.store.requireAsset(id, 'reference')));
       }
-      for (const prior of await this.store.list<DirectorProposal>('director-proposals')) if (prior.sessionId === input.sessionId && prior.status === 'pending') await this.store.put('director-proposals', prior.id, { ...prior, status: 'cancelled' });
+      for (const prior of await this.store.list<DirectorProposal>('director-proposals')) if (prior.sessionId === input.sessionId && prior.status === 'pending') {
+        await this.store.put('director-proposals', prior.id, { ...prior, status: 'cancelled' });
+        const take = (await this.agent.get(prior.projectId)).takes.find(take => take.id === prior.id);
+        if (take) await this.agent.updateTake(prior.projectId, prior.id, { status: 'cancelled' });
+      }
       const proposal: DirectorProposal = { id: uid(), sessionId: input.sessionId, projectId: input.project.id, revision: 1, baseSignature: sceneSignature(input.project), summary: result.message, actions: result.actions, status: 'pending', source };
+      if (input.agent) for (const action of result.actions) if (action.kind === 'generate_environment') {
+        const cost = environmentCost(action.quality, environmentSourceIds(action).length);
+        if (cost.usd > settings.maxCostUsd) throw new AppError(409, 'DIRECTOR_BUDGET_LIMIT', 'This generation exceeds the remaining budget. Choose Draft or increase the limit.');
+        await this.agent.saveTake({ id: proposal.id, executionId: proposal.id, projectId: input.project.id, brief: input.agentTask?.kind === 'iteration' ? input.agentTask.brief : input.text, prompt: action.prompt,
+          strategy: settings.strategy, quality: action.quality, referenceAssetIds: environmentSourceIds(action), model: cost.model,
+          estimatedCostUsd: cost.usd, createdAt: new Date().toISOString(), status: 'planned' });
+      }
       await this.store.put('director-proposals', proposal.id, proposal);
-      return { message: result.message, proposal, source };
+      return finish({ message: result.message, proposal, source });
     });
   }
   async get(id: string): Promise<DirectorExecution> {
     const { project, motionJobIds: _jobs, assetJobIds: _assets, ...result } = await this.store.get<ExecutionRecord>('director-executions', id);
+    await this.syncTake(result);
     if (result.status === 'ready') {
       const snapshot: DirectorSnapshotBindings = { placements: {}, motionOffsets: {} };
       let before = project;
@@ -66,9 +103,17 @@ export class Director {
     }
     return result;
   }
+  private async syncTake(result: DirectorExecution) {
+    if (!result.proposal.actions.some(action => action.kind === 'generate_environment')) return;
+    const take = (await this.agent.get(result.proposal.projectId)).takes.find(take => take.id === result.id);
+    if (!take) return;
+    const environment = Object.values(result.generatedObjects ?? {}).find(value => value.environment)?.environment;
+    const status = result.status === 'cancelled' ? 'cancelled' : environment ? 'completed' : result.status === 'failed' ? 'failed' : 'generating';
+    if (take.status !== status || environment && !take.environment) await this.agent.updateTake(take.projectId, take.id, { status, ...(environment ? { environment } : {}) });
+  }
   async proposal(id: string) { return this.store.get<DirectorProposal>('director-proposals', id); }
   async decide(id: string, raw: unknown): Promise<DirectorExecution> {
-    const input = directorDecisionSchema.parse(raw); let project = parseProject(JSON.stringify(input.project));
+    const input = directorDecisionSchema.parse(raw); let project = parseProject(JSON.stringify(input.project)), approvalValidated = false;
     return this.exclusive(id, async () => {
       const proposal = await this.proposal(id);
       if (proposal.sessionId !== input.sessionId || proposal.projectId !== project.id) throw new AppError(409, 'DIRECTOR_SESSION_CHANGED', 'Return to the project and conversation that created this proposal.');
@@ -111,6 +156,7 @@ export class Director {
       if (existing && input.decision === 'approve') project = existing.project;
       if (sceneSignature(project) !== proposal.baseSignature) throw new AppError(409, 'DIRECTOR_STALE', 'The scene changed. Refresh and review the proposal before approving.');
       if (existing && proposal.status === 'approved' && ['running', 'ready'].includes(existing.status)) return this.get(id);
+      approvalValidated = true;
       if (proposal.actions.some(a => a.kind === 'generate_environment') && !this.providers.configured.environments) throw new AppError(503, 'WORLDLABS_NOT_CONFIGURED', 'Configure WORLDLABS_API_KEY to generate filming sets.');
       if (proposal.actions.some(a => a.kind === 'generate_motion') && !this.providers.configured.hunyuanMotion) throw new AppError(503, 'HUNYUAN_MOTION_NOT_CONFIGURED', 'Configure FAL_KEY to generate humanoid motion.');
       for (const [index, action] of proposal.actions.entries()) if (action.kind === 'generate_character' && !existing?.generatedObjects?.[index]) {
@@ -134,6 +180,12 @@ export class Director {
       await this.store.put('director-proposals', id, record.proposal); await this.store.put('director-executions', id, record);
       void this.execute(record).catch(() => { /* The persisted job remains recoverable if disk writing fails. */ });
       return this.get(id);
+    }).catch(async error => {
+      if (input.decision === 'approve' && approvalValidated) {
+        const take = (await this.agent.get(project.id)).takes.find(take => take.id === id);
+        if (take?.status === 'planned') await this.agent.updateTake(project.id, id, { status: 'failed' });
+      }
+      throw error;
     });
   }
   private async checkpoint(record: ExecutionRecord, persist = true) {
@@ -183,7 +235,10 @@ export class Director {
     } catch (error) { record.status = 'failed'; record.error = error instanceof Error ? error.message : 'The director could not prepare this request.'; record.errorCode = error instanceof AppError ? error.code : 'DIRECTOR_PREPARATION_FAILED'; }
     record.preparation = undefined;
     await this.exclusive(record.id, async () => {
-      if ((await this.get(record.id)).status !== 'cancelled') await this.store.put('director-executions', record.id, record);
+      if ((await this.get(record.id)).status !== 'cancelled') {
+        await this.store.put('director-executions', record.id, record);
+        await this.syncTake(record);
+      }
     });
   }
 }

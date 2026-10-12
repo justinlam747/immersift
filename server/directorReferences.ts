@@ -39,8 +39,13 @@ export function routeDirectorReferences(input: DirectorInput, actions: DirectorA
       const composition = knowledge ? sceneConditioningIds(knowledge) : [];
       if (knowledge && selected.some(id => !refs.some(ref => ref.assetId === id) && !composition.includes(id))) throw new AppError(400, 'INVALID_COMPOSITION_REFERENCE', 'Use composition views or explicitly attached scene images for world generation.');
       const graph = knowledge ? structuredClone(sceneInputs(knowledge, 'request')) : undefined;
+      // Agent refinement becomes the submitted prompt, while locked facts remain authoritative.
+      const optimized = input.agent && !imageOnly ? action.prompt.trim() : undefined;
       if (graph) {
-        if (!imageOnly) {
+        if (optimized) {
+          graph.promptOverride = [optimized, ...graph.facts.filter(fact => fact.locked).map(fact => `Preserve: ${fact.text}`),
+            ...(graph.preserve.product ? ['Preserve the product identity.'] : []), ...(graph.preserve.composition ? ['Preserve the reference composition and relative layout.'] : [])].join('\n');
+        } else if (!imageOnly) {
           if (graph.promptOverride.trim()) graph.promptOverride += `\nRequested change: ${input.text}`;
           else graph.brief = [graph.brief.trim(), `Requested change: ${input.text}`].filter(Boolean).join('\n');
         }
@@ -49,7 +54,7 @@ export function routeDirectorReferences(input: DirectorInput, actions: DirectorA
       const sources = imageOnly && refs.length > 1
         ? refs.map(ref => ref.assetId) : selected.length ? selected : refs.map(ref => ref.assetId);
       const { sourceAssetId: _single, sourceAssetIds: _multiple, ...base } = action;
-      const next = { ...base, ...(sources.length ? { ...(sources.length === 1 ? { sourceAssetId: sources[0] } : { sourceAssetIds: sources }), referenceMode: 'follow' as const, prompt: imageOnly ? '' : input.text } : {}),
+      const next = { ...base, ...(sources.length ? { ...(sources.length === 1 ? { sourceAssetId: sources[0] } : { sourceAssetIds: sources }), referenceMode: 'follow' as const, prompt: imageOnly ? '' : optimized ?? input.text } : {}),
         ...(graph ? { prompt: compileScenePrompt(graph) } : {}), quality: graph?.quality ?? input.environmentQuality ?? action.quality };
       validateEnvironmentInput(next);
       return next;

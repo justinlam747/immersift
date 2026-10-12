@@ -33,7 +33,7 @@ test('drops images into the Director conversation and composer', async ({ page }
   await page.goto('/#editor');
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
   await page.getByRole('button', { name: 'Director', exact: true }).click();
-  for (const [selector, name] of [['.director-messages', 'chat.png'], ['.director-composer textarea', 'composer.png']]) {
+  for (const [selector, name] of [['.director-messages', 'chat.png'], ['.director-composer > textarea', 'composer.png']]) {
     const dataTransfer = await page.evaluateHandle(({ bytes, name }) => {
       const transfer = new DataTransfer();
       transfer.items.add(new File([new Uint8Array(bytes)], name, { type: 'image/png' }));

@@ -17,12 +17,15 @@ import { directorSceneContext, type DirectorInput, type DirectorResponse } from 
 import { directorProviderSchema, parseDirectorResponse } from './directorSchema';
 import { directorReferenceInputs } from './directorReferences';
 import { compileScenePrompt, sceneInputs, sceneConditioningIds, sceneGenerationPending } from '../src/core/sceneKnowledge';
+import type { DirectorAgentContext } from '../src/core/directorAgent';
+import { runDirectorAgent } from './directorAgentProvider';
 
 export interface Providers {
   configured: { environments?: boolean; gemini: boolean; fal: boolean; hunyuanMotion: boolean; stableFast3d?: boolean; characters?: boolean };
   characters?: CharacterProvider;
   objectModel?(sourceAssetId: string): Promise<Buffer>;
   director(input: DirectorInput): Promise<DirectorResponse>;
+  directorAgent?(input: DirectorInput, context: DirectorAgentContext, execute: (name: string, args: unknown) => Promise<unknown>, signal?: AbortSignal): Promise<DirectorResponse>;
   image(prompt: string, sourceAssetId?: string, styleAssetId?: string, referenceAssetIds?: string[]): Promise<Asset>;
   refinePrompt(project: Project, target: PromptTarget, prompt: string, previous?: string): Promise<RefinedPrompt>;
   propose(project: Project, kind: ProposalKind, prompt: string, objectId: string): Promise<Proposal>;
@@ -61,6 +64,7 @@ export function liveProviders(store: FileStore): Providers {
     configured: { environments: Boolean(process.env.WORLDLABS_API_KEY), gemini: Boolean(geminiKey), fal: Boolean(falKey), hunyuanMotion: Boolean(falKey), stableFast3d: Boolean(process.env.STABILITY_API_KEY), characters: Boolean(falKey && process.env.TRIPO_API_KEY) },
     characters: falKey ? falCharacterProvider() : undefined,
     objectModel: sourceAssetId => stableFast3d(store, sourceAssetId),
+    directorAgent: (input, context, execute, signal) => runDirectorAgent(store, input, context, execute, signal),
     async director(input) {
       if (!geminiKey) throw new AppError(503, 'GEMINI_NOT_CONFIGURED', 'Configure GEMINI_API_KEY on the server to talk to the director.');
       const references = directorReferenceInputs(input), knowledge = input.project.sceneKnowledge ? sceneInputs(input.project.sceneKnowledge, 'request') : undefined;

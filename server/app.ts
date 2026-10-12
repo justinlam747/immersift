@@ -29,6 +29,8 @@ import { DirectorAssets } from './directorAssets';
 import { MAX_ENVIRONMENT_IMPORT_BYTES, environmentRequestSchema, validateEnvironmentInput } from '../src/core/environment';
 import { sceneKnowledgeSchema } from '../src/core/sceneKnowledge';
 import { analyzeSceneKnowledge, saveSceneVideo } from './sceneKnowledge';
+import { sceneSignature } from '../src/core/proposals';
+import { directorInputSchema } from '../src/core/director';
 
 export async function createApp(options: { dataDir?: string; providers?: (store: FileStore) => Providers; phone?: PhoneRelay; worlds?: WorldProvider; sceneAnalyzer?: typeof analyzeSceneKnowledge } = {}) {
   const store = new FileStore(path.resolve(options.dataDir ?? process.env.DATA_DIR ?? 'data/studio')); await store.init();
@@ -105,7 +107,43 @@ export async function createApp(options: { dataDir?: string; providers?: (store:
     const input = z.object({ project: z.unknown(), target: promptTargetSchema, prompt: z.string().trim().min(1).max(4000), previous: z.string().max(4000).optional() }).strict().parse(req.body);
     res.json(await providers.refinePrompt(parseProject(JSON.stringify(input.project)), input.target, input.prompt, input.previous));
   });
-  app.post('/api/director/turns', async (req, res) => res.json(await director.turn(req.body)));
+  const requestSignal = (res: express.Response) => {
+    const controller = new AbortController();
+    res.once('close', () => { if (!res.writableEnded) controller.abort(); });
+    return controller.signal;
+  };
+  app.post('/api/director/turns', async (req, res) => res.json(await director.turn(req.body, requestSignal(res))));
+  app.get('/api/director/projects/:id', async (req, res) => res.json(await director.agent.get(req.params.id)));
+  app.post('/api/director/projects/:id/memories', async (req, res) => {
+    const input = z.object({ id: z.string().refine(validId).optional(), text: z.string().trim().min(1).max(1000), kind: z.enum(['preference', 'lesson']).default('preference'), locked: z.boolean().default(true) }).strict().parse(req.body);
+    res.json(await director.agent.remember(req.params.id, input));
+  });
+  app.delete('/api/director/projects/:id/memories/:memoryId', async (req, res) => res.json(await director.agent.forget(req.params.id, req.params.memoryId)));
+  app.delete('/api/director/projects/:id/conversation', async (req, res) => res.json(await director.agent.clearConversation(req.params.id)));
+  app.patch('/api/director/projects/:id/takes/:takeId', async (req, res) => {
+    const input = z.object({ rating: z.number().int().min(1).max(5).optional(), feedback: z.string().max(2000).optional() }).strict().parse(req.body);
+    res.json(await director.agent.updateTake(req.params.id, req.params.takeId, input));
+  });
+  app.post('/api/director/projects/:id/takes/:takeId/assessment', async (req, res) => {
+    const body = z.object({ input: directorInputSchema, signature: z.string().max(100) }).strict().parse(req.body);
+    const project = parseProject(JSON.stringify(body.input.project));
+    const take = (await director.agent.get(req.params.id)).takes.find(take => take.id === req.params.takeId);
+    if (take?.status !== 'completed' || !take.environment || project.id !== req.params.id || project.environment?.assetId !== take.environment.assetId || project.environment?.provenance.worldId !== take.environment.provenance.worldId)
+      throw new AppError(409, 'DIRECTOR_TAKE_CHANGED', 'Apply this saved take before assessing it.');
+    if (sceneSignature(project) !== body.signature) throw new AppError(409, 'DIRECTOR_STALE', 'Capture the current scene again before assessing.');
+    const turn = await director.turn({ ...body.input, project, agent: { ...body.input.agent, mode: 'explore' },
+      text: 'Assess the generated scene against the original brief and generation prompt in agentTask. Call capture_scene_views and assess_scene. Report evidence and suggestions. Do not generate or change anything.',
+      agentTask: { kind: 'assessment', brief: take.brief, prompt: take.prompt }, executionId: undefined }, requestSignal(res));
+    if (turn.agent?.assessment) {
+      await director.agent.updateTake(req.params.id, take.id, { assessment: turn.agent.assessment, assessmentSignature: body.signature });
+      if (body.input.agent?.memoryEnabled !== false) {
+        await director.agent.remember(req.params.id, { text: `Visual assessment of take ${take.id}: ${turn.agent.assessment.summary}`.slice(0, 1000), kind: 'lesson' }, 'agent').catch(error => {
+          if (!(error instanceof AppError && error.code === 'DIRECTOR_MEMORY_LIMIT')) throw error;
+        });
+      }
+    }
+    res.json(turn);
+  });
   app.post('/api/director/proposals/:id/decision', async (req, res) => res.json(await director.decide(req.params.id, req.body)));
   app.get('/api/director/executions/:id', async (req, res) => res.json(await director.get(req.params.id)));
   app.get('/api/projects', async (_req, res) => res.json((await store.list<ProjectRecord>('projects')).map(({ project, updatedAt }) => ({

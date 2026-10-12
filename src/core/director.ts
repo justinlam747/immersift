@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { directorAgentSettingsSchema, directorViewSchema, type DirectorAssessment, type DirectorToolTrace } from './directorAgent';
 import { MAX_ENVIRONMENT_REFERENCES, environmentRequestSchema, environmentSchema, type Environment } from './environment';
 import { Vector3 } from 'three';
 import { BONES, CAMERA_ID, HUMANOID_ID, HUMANOID_DIMENSIONS, clipAt, clipSourceTime, getSceneCamera, isSceneCamera, sceneCameras, motionTime, fromQuaternion, toQuaternion, unwrapRotation, makeCamera, relativePosition, sample, uid, validateProject, type AnimationAsset, type Project, type Vec3 } from './project';
@@ -50,6 +51,8 @@ export const directorContextSchema = z.object({
 }).strict();
 export type DirectorContext = z.infer<typeof directorContextSchema>;
 export const directorInputSchema = z.object({ sessionId: id, project: z.unknown(), context: directorContextSchema,
+  agent: directorAgentSettingsSchema.optional(), agentViews: z.array(directorViewSchema).max(4).optional(),
+  agentTask: z.object({ kind: z.enum(['assessment', 'iteration']), brief: z.string().max(4000), prompt: z.string().max(4000) }).strict().optional(),
   executionId: id.optional(),
   references: z.array(directorReferenceSchema).max(MAX_ENVIRONMENT_REFERENCES).optional(), environmentQuality: z.enum(['standard', 'draft']).optional(),
   messages: z.array(directorMessageSchema).max(30), text: z.string().trim().min(1).max(4000),
@@ -60,7 +63,9 @@ export interface DirectorProposal {
   id: string; sessionId: string; projectId: string; revision: number; baseSignature: string;
   summary: string; actions: DirectorAction[]; status: 'pending' | 'approved' | 'cancelled' | 'applied'; source?: DirectorResponseSource;
 }
-export interface DirectorTurn { message: string; proposal?: DirectorProposal; source?: DirectorResponseSource }
+export interface DirectorTurn { message: string; proposal?: DirectorProposal; source?: DirectorResponseSource;
+  agent?: { trace: DirectorToolTrace[]; refinedPrompt?: string; refinementReason?: string; assessment?: DirectorAssessment };
+}
 export interface DirectorGeneratedObject { modelAssetId?: string; referenceAssetIds: string[]; environment?: Environment }
 export type DirectorGenerationStage = 'environment' | 'object-concept' | 'object-mesh' | 'character' | 'optimize' | 'rig' | 'motion';
 export interface DirectorSnapshotBindings { placements: Record<string, Vec3>; motionOffsets: Record<string, Vec3> }

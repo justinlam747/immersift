@@ -7,7 +7,7 @@ import { imageMime } from './media';
 import { compileWorldRequest } from '../src/core/worldRequest';
 
 export interface WorldResult {
-  world_id: string;
+  world_id?: string; id?: string;
   assets: { splats: { spz_urls: Record<string, string>; semantics_metadata?: { metric_scale_factor: number; ground_plane_offset: number } }; mesh?: { collider_mesh_url?: string }; thumbnail_url?: string };
 }
 export interface WorldMeshOperation {
@@ -153,7 +153,7 @@ export class Environments {
           job.environment = environmentSchema.parse({ assetId: assets.splat, colliderAssetId: assets.collider, thumbnailAssetId: assets.thumbnail, name: job.name,
             position: [0, 0, 0], rotation: [0, 0, 0], scale: 1,
             metricScale: world.assets.splats.semantics_metadata?.metric_scale_factor ?? 1, groundOffset: world.assets.splats.semantics_metadata?.ground_plane_offset ?? 0,
-            provenance: { name: job.name, prompt: job.prompt, sourceAssetId: job.sourceAssetId, sourceAssetIds: job.sourceAssetIds, referenceMode: job.referenceMode, quality: job.quality, worldId: world.world_id, model: environmentCost(job.quality).model } });
+            provenance: { name: job.name, prompt: job.prompt, sourceAssetId: job.sourceAssetId, sourceAssetIds: job.sourceAssetIds, referenceMode: job.referenceMode, quality: job.quality, worldId: world.world_id ?? world.id, model: environmentCost(job.quality).model } });
           job.status = 'completed'; job.error = undefined;
         }
       } catch (error) { job.status = 'failed'; job.error = (error as Error).message; }

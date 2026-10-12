@@ -30,6 +30,13 @@ function countedSpz(count: number) {
 }
 
 describe('filming environments', () => {
+  it('accepts the current World API id field when downloading a completed world', async () => {
+    const fs = await store(), provider = mockWorlds();
+    provider.poll = async () => ({ done: true, response: { id: 'current-world', assets: { splats: { spz_urls: { '100k': 'splats' } } } } });
+    const jobs = new Environments(fs, provider);
+    await jobs.create('current-job', 'project', input);
+    expect((await jobs.refresh('current-job')).environment?.provenance.worldId).toBe('current-world');
+  });
   it('bounds multi-image requests, preserves legacy single-image requests and estimates their cost', () => {
     expect(environmentRequestSchema.parse({ ...input, sourceAssetId: 'front' }).sourceAssetId).toBe('front');
     expect(environmentRequestSchema.parse({ ...input, sourceAssetIds: ['front', 'back', 'left', 'right'] }).sourceAssetIds).toHaveLength(4);

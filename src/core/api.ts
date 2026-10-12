@@ -9,6 +9,7 @@ import type { AnimationAsset, ImageRequest, Project, SceneObject } from './proje
 import type { ObjectSpec } from './proposals';
 import type { ProjectPreview } from './projectPreview';
 import type { DirectorDecision, DirectorExecution, DirectorInput, DirectorProposal, DirectorTurn } from './director';
+import type { DirectorAgentProject, DirectorMemory } from './directorAgent';
 export interface Asset { id: string; mimeType: string; size: number; role: 'reference' | 'scene-video' | 'guide' | 'output' | 'skybox' | 'model' | 'character' | 'texture' | 'environment' | 'collider' | 'environment-mesh'; createdAt: string; duration?: number; width?: number; height?: number; firstFrameAssetId?: string; lastFrameAssetId?: string }
 export interface Job { id: string; projectId: string; status: 'preparing' | 'queued' | 'running' | 'completed' | 'failed'; mode: 'live'; guideAssetId: string; referenceAssetIds: string[]; prompt: string; duration: number; resolution: VideoResolution; videoModel?: VideoModelId; costEstimate?: VideoCostEstimate; createdAt: string; submittedAt?: string; runningAt?: string; providerCompletedAt?: string; finishedAt?: string; lastCheckedAt?: string; queuePosition?: number; outputAssetId?: string; error?: string; requestId?: string }
 export interface SavedObject { id: string; object: ObjectSpec; createdAt: string }
@@ -56,6 +57,12 @@ export const api = {
   objectJobs: (projectId: string) => request<ObjectJob[]>(`/object-jobs?projectId=${encodeURIComponent(projectId)}`),
   capabilities: () => request<Capabilities>('/capabilities'),
   directorTurn: (input: DirectorInput, signal?: AbortSignal) => request<DirectorTurn>('/director/turns', { ...json(input), signal }),
+  directorAgentProject: (id: string, signal?: AbortSignal) => request<DirectorAgentProject>(`/director/projects/${encodeURIComponent(id)}`, { signal }),
+  directorRemember: (id: string, body: { id?: string; text: string; kind: DirectorMemory['kind']; locked: boolean }, signal?: AbortSignal) => request<DirectorAgentProject>(`/director/projects/${encodeURIComponent(id)}/memories`, { ...json(body), signal }),
+  directorForget: (id: string, memoryId: string, signal?: AbortSignal) => request<DirectorAgentProject>(`/director/projects/${encodeURIComponent(id)}/memories/${encodeURIComponent(memoryId)}`, { method: 'DELETE', signal }),
+  directorTakeFeedback: (id: string, takeId: string, body: { rating?: number; feedback?: string }, signal?: AbortSignal) => request<DirectorAgentProject>(`/director/projects/${encodeURIComponent(id)}/takes/${encodeURIComponent(takeId)}`, { ...json(body), method: 'PATCH', signal }),
+  directorClearConversation: (id: string) => request<DirectorAgentProject>(`/director/projects/${encodeURIComponent(id)}/conversation`, { method: 'DELETE' }),
+  directorAssessTake: (id: string, takeId: string, input: DirectorInput, signature: string, signal?: AbortSignal) => request<DirectorTurn>(`/director/projects/${encodeURIComponent(id)}/takes/${encodeURIComponent(takeId)}/assessment`, { ...json({ input, signature }), signal }),
   directorDecision: (proposal: DirectorProposal, decision: DirectorDecision, project: Project) => request<DirectorExecution>(`/director/proposals/${proposal.id}/decision`, json({ sessionId: proposal.sessionId, revision: proposal.revision, decision, project })),
   directorExecution: (id: string) => request<DirectorExecution>(`/director/executions/${id}`),
   upload: (blob: Blob, role: 'reference' | 'guide' | 'skybox' | 'texture', duration?: number) => request<Asset>(`/assets?role=${role}${duration ? `&duration=${duration}` : ''}`, { method: 'POST', headers: { 'Content-Type': role === 'skybox' ? 'application/octet-stream' : blob.type }, body: blob }),
