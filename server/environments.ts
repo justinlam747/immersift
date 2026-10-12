@@ -29,7 +29,14 @@ export function worldProvider(store: FileStore): WorldProvider {
     const response = await fetch(`https://api.worldlabs.ai/marble/v1/${route}`, { method: body ? 'POST' : 'GET',
       headers: { 'Content-Type': 'application/json', 'WLT-Api-Key': key }, signal: AbortSignal.timeout(120_000),
       ...(body ? { body: JSON.stringify(body) } : {}) });
-    if (!response.ok) throw new AppError(502, response.status === 404 && route.startsWith('operations/') ? 'WORLDLABS_OPERATION_NOT_FOUND' : 'WORLDLABS_REQUEST_FAILED', `World Labs returned HTTP ${response.status}. Check the API key, credits and operation status before retrying.`);
+    if (!response.ok) {
+      const error = await response.json().catch(() => null);
+      const detail = typeof error?.detail === 'string' ? error.detail : Array.isArray(error?.detail)
+        ? error.detail.map((item: { msg?: unknown } | null) => typeof item?.msg === 'string' ? item.msg : '').filter(Boolean).join('; ') : '';
+      const reason = detail.replaceAll(key, '[redacted]').slice(0, 1000);
+      throw new AppError(502, response.status === 404 && route.startsWith('operations/') ? 'WORLDLABS_OPERATION_NOT_FOUND' : 'WORLDLABS_REQUEST_FAILED',
+        `World Labs returned HTTP ${response.status}.${reason ? ` ${reason}` : ' Check the API key, credits and operation status before retrying.'}`);
+    }
     return response.json();
   }
   return {
@@ -40,7 +47,7 @@ export function worldProvider(store: FileStore): WorldProvider {
         source: 'data_base64', data_base64: image.data, extension: image.mimeType.split('/')[1].replace('jpeg', 'jpg'),
       }));
       const guidance = input.prompt.trim() ? { text_prompt: input.prompt } : {};
-      const world_prompt = content.length > 1 ? { type: 'multi-image', ...guidance, multi_image_prompt: content.map(image => ({ content: image })) }
+      const world_prompt = content.length > 1 ? { type: 'multi-image', ...guidance, ...(content.length > 4 ? { reconstruct_images: true } : {}), multi_image_prompt: content.map(image => ({ content: image })) }
         : content.length ? { type: 'image', ...guidance, image_prompt: content[0] } : { type: 'text', text_prompt: input.prompt };
       const result = await request('worlds:generate', { display_name: input.name.slice(0, 64), model: environmentCost(input.quality).model, world_prompt });
       if (typeof result.operation_id !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(result.operation_id)) throw new Error('World Labs returned no valid operation ID. Check provider history before starting another request.');

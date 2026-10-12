@@ -37,15 +37,15 @@ describe('Director reference routing', () => {
     expect(environmentRequestSchema.safeParse(excess).success).toBe(false);
     expect(() => validateEnvironmentInput(excess)).toThrow('eight');
   });
-  it('sends all eight selected images to World Labs in one request', async () => {
-    const fs = await store(), pixels = Array.from({ length: 8 }, (_, i) => Buffer.concat([referencePng, Buffer.from(`view-${i}`)]));
+  it.each([4, 5, 8])('sends %i selected images with reconstruction enabled above four', async count => {
+    const fs = await store(), pixels = Array.from({ length: count }, (_, i) => Buffer.concat([referencePng, Buffer.from(`view-${i}`)]));
     const assets = await Promise.all(pixels.map(bytes => fs.asset(bytes, 'image/png', 'reference')));
     vi.stubEnv('WORLDLABS_API_KEY', 'test');
     const fetch = vi.fn(async () => Response.json({ operation_id: 'operation' })); vi.stubGlobal('fetch', fetch);
     await worldProvider(fs).submit({ name: 'Room', prompt: '', quality: 'standard', sourceAssetIds: assets.map(asset => asset.id), referenceMode: 'follow' });
     expect(fetch).toHaveBeenCalledOnce();
     const body = JSON.parse((fetch.mock.calls as unknown as [string, RequestInit][])[0][1].body as string);
-    expect(body.world_prompt).toEqual({ type: 'multi-image', multi_image_prompt: pixels.map(bytes => ({ content: { source: 'data_base64', data_base64: bytes.toString('base64'), extension: 'png' } })) });
+    expect(body.world_prompt).toEqual({ type: 'multi-image', ...(count > 4 ? { reconstruct_images: true } : {}), multi_image_prompt: pixels.map(bytes => ({ content: { source: 'data_base64', data_base64: bytes.toString('base64'), extension: 'png' } })) });
   });
   it('binds an omitted reference, discards invented text and unrequested scene edits', () => {
     expect(routeDirectorReferences({ ...input(), environmentQuality: 'draft' }, [environment, { kind: 'camera_pose', position: [0, 2, 4], rotation: [0, 0, 0] }])).toEqual([{ ...environment, prompt: '', sourceAssetId: 'reference', referenceMode: 'follow', quality: 'draft' }]);

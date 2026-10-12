@@ -123,6 +123,23 @@ describe('filming environments', () => {
     expect(body.display_name).toHaveLength(64); expect(body.model).toBe('marble-1.1');
     expect(body.world_prompt.image_prompt).toEqual({ source: 'data_base64', data_base64: referencePng.toString('base64'), extension: 'png' });
   });
+  it.each([
+    [{ detail: 'At most 4 images unless reconstruct_images is true', request_id: 'trace-123' }, 'At most 4 images unless reconstruct_images is true'],
+    [{ detail: [{ loc: ['body', 'world_prompt'], msg: 'Invalid image dimensions', input: 'private-input' }] }, 'Invalid image dimensions'],
+  ])('persists the provider rejection reason without response inputs', async (body, reason) => {
+    const fs = await store(); vi.stubEnv('WORLDLABS_API_KEY', 'test-only');
+    const fetch = vi.fn(async () => Response.json(body, { status: 400 })); vi.stubGlobal('fetch', fetch);
+    const job = await new Environments(fs, worldProvider(fs)).create('job', 'project', input);
+    expect(job.status).toBe('failed'); expect(job.operationId).toBeUndefined();
+    expect(job.error).toContain('HTTP 400'); expect(job.error).toContain(reason);
+    expect(job.error).not.toContain('private-input'); expect(fetch).toHaveBeenCalledOnce();
+    expect((await fs.get<typeof job>('environments', 'job')).error).toBe(job.error);
+  });
+  it('keeps status and operation recovery errors when the provider returns non-JSON', async () => {
+    const fs = await store(); vi.stubEnv('WORLDLABS_API_KEY', 'test-only');
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('<html>not found</html>', { status: 404 })));
+    await expect(worldProvider(fs).poll('missing')).rejects.toMatchObject({ code: 'WORLDLABS_OPERATION_NOT_FOUND', message: expect.stringContaining('HTTP 404') });
+  });
   it('does not consider refreshed partial executions ready for application', () => {
     const actions = [{ kind: 'generate_environment' as const, ...input }, { kind: 'generate_object' as const, objectId: 'bench', name: 'Bench', prompt: 'Bench', dimensions: [2, 1, 1] as [number, number, number], position: [0, 0, 0] as [number, number, number], rotation: [0, 0, 0] as [number, number, number] }];
     const partial = { status: 'ready', animations: {}, generatedObjects: { 0: { environment, referenceAssetIds: [] } } } as unknown as DirectorExecution;
