@@ -9,7 +9,6 @@ import ObjectGenerationPanel from './ObjectGenerationPanel';
 import CharacterGenerationPanel from './CharacterGenerationPanel';
 import ObjectModelPreview from './ObjectModelPreview';
 import ObjectFields from './ObjectFields';
-import SkyboxPanel from './SkyboxPanel';
 import './objects.css';
 
 const sections = { scene: 'Scene objects', object: 'Generate object', character: 'Generate character', library: 'Saved objects', environment: 'Environment' };
@@ -80,7 +79,7 @@ export default function ObjectsPanel({ onClose }: { onClose: () => void }) {
       </section>}
       {visited.includes('object') && <div hidden={section !== 'object'}><ObjectGenerationPanel key={s.project.id} previewTarget={section === 'object' ? previewTarget : null} /></div>}
       {visited.includes('character') && <div hidden={section !== 'character'}><CharacterGenerationPanel key={`character-${s.project.id}`} previewTarget={section === 'character' ? previewTarget : null} /></div>}
-      {visited.includes('environment') && <div hidden={section !== 'environment'}><EnvironmentPanel key={s.project.id} /><SkyboxPanel /></div>}
+      {visited.includes('environment') && <div hidden={section !== 'environment'}><EnvironmentPanel key={s.project.id} /></div>}
       {error && <p role="alert" className="inline-error">{error}</p>}
     </div>
   </aside>;
