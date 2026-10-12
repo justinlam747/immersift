@@ -28,9 +28,9 @@ interface Observation {
   filtered: Vector3; weight: number; sampledAt: number;
 }
 export const ASSUMED_HAND_DEPTH = .45;
-export function handCameraPoint(screen: [number, number], intrinsics: PhoneHands['intrinsics']): Vector3 {
+export function handCameraPoint(screen: [number, number], intrinsics: PhoneHands['intrinsics'], distance = ASSUMED_HAND_DEPTH): Vector3 {
   const [fx, fy, cx, cy] = intrinsics;
-  return new Vector3((screen[0] - cx) / fx, -(screen[1] - cy) / fy, -1).normalize().multiplyScalar(ASSUMED_HAND_DEPTH);
+  return new Vector3((screen[0] - cx) / fx, -(screen[1] - cy) / fy, -1).normalize().multiplyScalar(distance);
 }
 function projectPoint(point: Vector3, camera: Pick<PhoneHands, 'cameraPosition' | 'cameraQuaternion' | 'intrinsics'>): [number, number] {
   const local = point.clone().sub(new Vector3(...camera.cameraPosition)).applyQuaternion(new Quaternion(...camera.cameraQuaternion).invert());
@@ -39,7 +39,7 @@ function projectPoint(point: Vector3, camera: Pick<PhoneHands, 'cameraPosition' 
 }
 
 /** Prediction is bounded to 250 ms; holds expire even when the detector stops sending. */
-export function createHandPredictor() {
+export function createHandPredictor(distance?: (packet: PhoneHands, side: HandSide) => number) {
   const observations = new Map<HandSide, Observation>();
   let lastSeq = -1, lastTime = -1;
   return {
@@ -51,7 +51,7 @@ export function createHandPredictor() {
       for (const hand of packet.hands) {
         if (hand.confidence < .65) continue;
         const wrist = hand.landmarks[0], previous = observations.get(hand.side);
-        const position = handCameraPoint([wrist[0], wrist[1]], packet.intrinsics)
+        const position = handCameraPoint([wrist[0], wrist[1]], packet.intrinsics, distance?.(packet, hand.side))
           .applyQuaternion(new Quaternion(...packet.cameraQuaternion)).add(new Vector3(...packet.cameraPosition));
         const dt = previous ? packet.time - previous.packet.time : 0;
         const velocity = new Vector3(), screenVelocity: [number, number] = [0, 0];

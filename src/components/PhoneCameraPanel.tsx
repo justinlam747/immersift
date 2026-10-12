@@ -8,6 +8,7 @@ import { studio as commands, useStudioFields } from '../core/store';
 import DropdownMenu from './DropdownMenu';
 import PhonePairingCard from './PhonePairingCard';
 import LocomotionControls from './LocomotionControls';
+import HandCalibrationControls from './HandCalibrationControls';
 
 const redundantStatusMessages = new Set([
   'Pair your phone, then align POV.', 'Opening phone connection…', 'Scan this code in immersift Camera.', 'Paused.',
@@ -88,6 +89,7 @@ function PhoneControls({ controller, enabled }: { controller: PhoneCameraControl
       <label className="pov-hand-toggle"><input type="checkbox" aria-label="Hand tracking" checked={phone.handTracking} disabled={phone.recording} onChange={event => controller.setHandTracking(event.target.checked)} /><span>Hand tracking</span></label>
       <p className="small-copy">Raise a hand into the phone camera to reach. Open Split view to see detected and predicted movement.</p>
     </section>}
+    {pov && phone.handTracking && <HandCalibrationControls controller={controller} phone={phone} />}
     <section className="phone-recording-settings phone-preview-settings" aria-label="Phone preview settings">
       <label className="field-label"><span>Preview</span><PhoneSelect aria-label="Preview mode" value={phone.preview.mode} onChange={event => void controller.configurePreview(event.target.value as 'jpeg' | 'webrtc')}>
         <option value="jpeg">JPEG</option><option value="webrtc">WebRTC</option>

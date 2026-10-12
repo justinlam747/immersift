@@ -46,7 +46,14 @@ async function pairPov(page: Page, prepare?: () => Promise<void>, targetId = 'hu
   await expect.poll(async () => (await phoneInfo(page)).state.tracking).toBe('normal');
   const sendControl = (action: 'align' | 'record' | 'stop' | 'pause' | 'resume') => socket.send(JSON.stringify({ type: 'control', action }));
   const sender = {
-    hands: (y: number | null, side: 'Left' | 'Right' = 'Left') => { handData = y === null ? [] : [{ side, confidence: .95, landmarks: Array.from({ length: 21 }, (_, index) => [.4 + (index % 4) * .012, y + Math.floor(index / 4) * .008, 0]) }]; },
+    hands: (y: number | null, side: 'Left' | 'Right' = 'Left', span?: number) => {
+      const landmarks = Array.from({ length: 21 }, (_, index) => [.4 + (index % 4) * .012, (y ?? .5) + Math.floor(index / 4) * .008, 0]);
+      if (span !== undefined) {
+        landmarks[5] = [.4 + span / 2, y ?? .5, 0]; landmarks[17] = [.4 - span / 2, y ?? .5, 0];
+        for (const tip of [8, 12, 16, 20]) { landmarks[tip - 2] = [.4, (y ?? .5) - .05, 0]; landmarks[tip] = [.4, (y ?? .5) - .2, 0]; }
+      }
+      handData = y === null ? [] : [{ side, confidence: .95, landmarks }];
+    },
     pose: (next: number[], rotation = [0, 0, 0, 1]) => { position = next; quaternion = rotation; },
     move: (next: number[]) => { velocity = next; },
     tracking: (value: string) => { tracking = value; },
@@ -466,6 +473,36 @@ test('POV preserves calibrated pose and scale on another humanoid without losing
   } finally { sender.close(); }
 });
 
+
+test('POV calibrates a relaxed hand and full reach, previews the estimate and saves it for the session', async ({ page }) => {
+  const sender = await pairPov(page);
+  try {
+    await page.getByRole('checkbox', { name: 'Hand tracking', exact: true }).check();
+    await expect(page.getByRole('button', { name: 'Calibrate left hand', exact: true })).toBeDisabled();
+    await sender.control('align');
+    sender.hands(.5, 'Left', .16);
+    await page.getByRole('button', { name: 'Calibrate left hand', exact: true }).click();
+    await page.evaluate(async () => { const path = '/src/scene/phoneCamera.ts'; (await import(path)).phoneCamera.record(); });
+    expect((await phoneInfo(page)).state.recording).toBe(false);
+    await expect(page.getByText('2 of 2: full reach', { exact: false })).toBeVisible();
+    sender.hands(.5, 'Left', .08);
+    await expect(page.getByRole('button', { name: 'Save hand calibration', exact: true })).toBeVisible();
+    const reach = () => page.evaluate(async () => {
+      const path = '/src/scene/phoneCamera.ts'; const target = (await import(path)).phoneCamera.handDebug().hands[0].target;
+      return Math.hypot(...target);
+    });
+    await expect.poll(reach).toBeCloseTo(.65, 1);
+    sender.hands(.5, 'Left', .16); await expect.poll(reach).toBeCloseTo(.3, 1);
+    await page.getByRole('button', { name: 'Save hand calibration', exact: true }).click();
+    expect((await phoneInfo(page)).state.handCalibration.profiles.Left?.restDistance).toBe(.3);
+    await page.getByRole('button', { name: 'Calibrate left hand', exact: true }).click();
+    await page.getByRole('button', { name: 'Cancel calibration', exact: true }).click();
+    expect((await phoneInfo(page)).state.handCalibration.profiles.Left?.reachDistance).toBe(.65);
+    sender.close();
+    await expect.poll(async () => (await phoneInfo(page)).state.connected).toBe(false);
+    expect((await phoneInfo(page)).state.handCalibration.profiles).toEqual({});
+  } finally { sender.close(); }
+});
 
 test('POV hands drive the loaded arm, show tracking in split view, and record arm motion', async ({ page }) => {
   const sender = await pairPov(page);
