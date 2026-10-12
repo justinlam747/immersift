@@ -6,20 +6,24 @@ import { assetUrl } from '../core/api';
 import { MAX_ENVIRONMENT_SPLATS, type Environment } from '../core/environment';
 import type { CameraLens } from '../core/cameraOptics';
 import { splatLensSettings } from './cameraOptics';
+import { createViewportShading, type RenderMode } from './renderMode';
 
 // Spark sorting is view-specific. Each camera needs its own state even when two
 // viewports share a WebGL renderer.
 export function createEnvironmentController(scene: THREE.Scene, ground: THREE.Object3D, report: (text: string) => void = () => {}) {
   const root = new THREE.Group(); scene.add(root);
   const renderers = new Map<THREE.WebGLRenderer, Map<THREE.Camera, SparkRenderer>>();
+  const shading = createViewportShading();
   const releasing = new Set<Promise<void>>();
   let settings: Environment | undefined, key = '', epoch = 0, disposed = false, loaded = false, error = '';
   let splats: SplatMesh | undefined, collider: THREE.Object3D | undefined;
+  const colliderMeshes: THREE.Mesh[] = [];
   let sparkLibrary: Awaited<ReturnType<typeof loadSpark>> | undefined;
   let pending: Promise<void> = Promise.resolve();
   function clear() {
     splats?.dispose(); splats = undefined;
     if (collider) disposeModel(collider); collider = undefined;
+    colliderMeshes.length = 0;
     root.clear(); loaded = false;
   }
   function transform() {
@@ -52,6 +56,7 @@ export function createEnvironmentController(scene: THREE.Scene, ground: THREE.Ob
         const model = await loadModel(next.colliderAssetId);
         if (disposed || token !== epoch) { disposeModel(model); return; }
         collider = model; collider.rotation.x = Math.PI; collider.scale.setScalar(next.metricScale); collider.position.y = next.groundOffset; collider.visible = false; root.add(collider);
+        collider.traverse(child => { if (child instanceof THREE.Mesh) colliderMeshes.push(child); });
       }
       loaded = true; transform(); report('');
     })().catch(reason => { if (token === epoch && !disposed) { error = reason instanceof Error ? reason.message : 'Environment could not load.'; report(error); } });
@@ -96,6 +101,7 @@ export function createEnvironmentController(scene: THREE.Scene, ground: THREE.Ob
   }
   return {
     update, assertReady,
+    usesSplats: (mode: RenderMode = 'rendered') => !!splats && loaded && (mode === 'rendered' || !colliderMeshes.length),
     isReady: () => !disposed && !error && (!settings || loaded),
     async ready(next?: Environment) { update(next); const token = epoch; await pending; if (token !== epoch) throw new Error('Environment changed while loading.'); assertReady(next); },
     assertPrepared(renderer: THREE.WebGLRenderer) {
@@ -106,7 +112,19 @@ export function createEnvironmentController(scene: THREE.Scene, ground: THREE.Ob
       assertReady(settings); scene.updateMatrixWorld(true); camera.updateMatrixWorld(true);
       await rendererFor(renderer, camera, lens).update({ scene, camera });
     },
-    render(renderer: THREE.WebGLRenderer, camera: THREE.Camera, lens?: CameraLens) {
+    render(renderer: THREE.WebGLRenderer, camera: THREE.Camera, lens?: CameraLens, mode: RenderMode = 'rendered') {
+      if (settings && loaded && collider && colliderMeshes.length && mode !== 'rendered') {
+        const visibility = new Map<THREE.Object3D, boolean>([[collider, collider.visible]]);
+        if (splats) visibility.set(splats, splats.visible);
+        for (const states of renderers.values()) for (const value of states.values()) visibility.set(value, value.visible);
+        try {
+          for (const object of visibility.keys()) object.visible = object === collider;
+          shading.render(mode, scene, colliderMeshes, () => renderer.render(scene, camera));
+        } finally {
+          for (const [object, visible] of visibility) object.visible = visible;
+        }
+        return;
+      }
       if (settings && loaded) rendererFor(renderer, camera, lens);
       else for (const states of renderers.values()) for (const value of states.values()) value.visible = false;
       renderer.render(scene, camera);
@@ -119,6 +137,6 @@ export function createEnvironmentController(scene: THREE.Scene, ground: THREE.Ob
       if (settings) plane.applyMatrix4(root.matrixWorld);
       return ray.ray.intersectPlane(plane, new THREE.Vector3());
     },
-    async dispose() { disposed = true; epoch++; scene.remove(root); await Promise.all([...renderers.keys()].map(release)); await Promise.all(releasing); clear(); },
+    async dispose() { disposed = true; epoch++; scene.remove(root); await Promise.all([...renderers.keys()].map(release)); await Promise.all(releasing); clear(); shading.dispose(); },
   };
 }

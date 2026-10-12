@@ -67,7 +67,13 @@ async function pairPov(page: Page, cameraBeforeAlignment = false) {
   await page.getByRole('combobox', { name: 'Phone role', exact: true }).selectOption('pov');
   if (cameraBeforeAlignment) await page.getByRole('button', { name: 'Add scene camera', exact: true }).click();
   await expect.poll(async () => !!(await phones(page))[0].state.pairing).toBe(true);
-  const id = (await phones(page))[0].id, sender = await connectPhone(page, id);
+  const id = (await phones(page))[0].id;
+  // This simulated phone consumes JPEG packets and has no WebRTC receiver.
+  await page.evaluate(async id => {
+    const path = '/src/scene/phoneCamera.ts'; const { phoneMappings } = await import(path);
+    await phoneMappings.get().find((mapping: PhoneMapping) => mapping.id === id)!.controller.configurePreview('jpeg');
+  }, id);
+  const sender = await connectPhone(page, id);
   await sender.control('align');
   return { id, sender };
 }
@@ -322,6 +328,29 @@ test('the default camera split resizes while POV input and phone preview remain 
     const beforeFrames = sender.frames();
     await expect.poll(sender.frames).toBeGreaterThan(beforeFrames + 2);
     const preview = sender.preview();
+
+    const canvas = viewport.getByLabel('Interactive 3D character viewport', { exact: true });
+    const renderedSplit = await canvas.screenshot(), shadingProject = (await scene(page)).project;
+    const wireframe = viewport.getByRole('button', { name: 'Wireframe', exact: true });
+    await expect(wireframe).toBeEnabled();
+    expect(await wireframe.evaluate(element => {
+      const bounds = element.getBoundingClientRect();
+      return document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)?.closest('button') === element;
+    })).toBe(true);
+    await wireframe.click();
+    await expect(viewport).toHaveAttribute('data-render-mode', 'wireframe');
+    const wireframeFrames = sender.frames();
+    await expect.poll(sender.frames).toBeGreaterThan(wireframeFrames + 2);
+    expect(await pixelDifference(page, `data:image/jpeg;base64,${preview}`, `data:image/jpeg;base64,${sender.preview()}`)).toBeGreaterThan(2);
+    const wireframeSplit = await canvas.screenshot();
+    expect(await pixelDifference(page, `data:image/png;base64,${renderedSplit.toString('base64')}`,
+      `data:image/png;base64,${wireframeSplit.toString('base64')}`)).toBeGreaterThan(2);
+    await viewport.getByRole('button', { name: 'Rendered', exact: true }).click();
+    await expect(viewport).toHaveAttribute('data-render-mode', 'rendered');
+    const restoredFrames = sender.frames();
+    await expect.poll(sender.frames).toBeGreaterThan(restoredFrames + 2);
+    expect(await pixelDifference(page, `data:image/jpeg;base64,${preview}`, `data:image/jpeg;base64,${sender.preview()}`)).toBeLessThan(.1);
+    expect((await scene(page)).project).toEqual(shadingProject);
 
     const dividerBounds = (await divider.boundingBox())!;
     const leftBeforeDrag = (await povPane.boundingBox())!, rightBeforeDrag = (await cameraPane.boundingBox())!;

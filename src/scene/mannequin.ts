@@ -134,7 +134,7 @@ export function buildMannequin(asset: THREE.Group, custom?: { assetId: string; r
   const ownedTextures = new Set<THREE.Texture>();
   if (custom) for (const mesh of renderMeshes) for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) for (const value of Object.values(material)) if (value instanceof THREE.Texture) ownedTextures.add(value);
   return {
-    root, bones, meshes, markers, helper, assetId: custom?.assetId,
+    root, bones, meshes, renderMeshes, markers, helper, assetId: custom?.assetId,
     handRetarget: createHandRetargeter(bones),
     appearance,
     highlightJoint: createSelectionHighlighter(meshes, majorJoint),

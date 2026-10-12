@@ -12,7 +12,7 @@
 }
 
 .hand-tracking-overlay {
-  position: absolute; left: 12px; top: 118px; z-index: 3;
+  position: absolute; left: 12px; top: 154px; z-index: 3;
   width: min(320px, calc(var(--render-pov-width, var(--pov-width, 50%)) - 24px));
   padding: 10px; border: 1px solid var(--line); border-radius: 12px;
   background: var(--panel); pointer-events: none; font: 10px/1.4 var(--font);
@@ -25,7 +25,7 @@
 .hand-tracking-overlay p { color: var(--muted); margin: 5px 0 0; }
 
 .split-active .shot-frame { box-shadow: none; }
-.split-active .camera-frame-toggle { top: 116px; }
+.split-active .camera-frame-toggle { top: 152px; }
 .pov-active .camera-frame-toggle { right: calc(100% - var(--editor-width, 100%) + 12px); }
 .pov-active .viewport-bottom {
   right: calc(100% - var(--editor-width, 100%) + 12px);
@@ -44,7 +44,7 @@
 
 .pov-split-header {
   position: absolute;
-  top: 72px;
+  top: 108px;
   left: 12px;
   display: flex;
   align-items: center;
@@ -83,7 +83,7 @@
 
 .pov-split-open {
   position: absolute;
-  top: 72px;
+  top: 108px;
   right: 12px;
   z-index: 3;
   display: flex;

@@ -30,6 +30,13 @@ import { applyHandIk } from './handIk';
 import { cameraFrameInPane, clampPovRatio, splitViewPanes, visibleEditorSize } from './splitView';
 import { applyCameraLens, createCameraOpticsRenderer } from './cameraOptics';
 import { samplePhoneReviewCamera } from './phoneReviewCamera';
+import { createViewportShading, type RenderMode } from './renderMode';
+
+const RENDER_MODES: { mode: RenderMode; label: string; description: string }[] = [
+  { mode: 'solid', label: 'Solid', description: 'Neutral shaded surfaces' },
+  { mode: 'wireframe', label: 'Wireframe', description: 'Triangle edges' },
+  { mode: 'rendered', label: 'Rendered', description: 'Scene materials and lighting' },
+];
 
 function primaryPhoneMapping(mappings: readonly PhoneMapping[]) {
   return mappings.find(mapping => mapping.controller.get().mode === 'pov')
@@ -40,6 +47,8 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
   const activeView = useRef(active);
   activeView.current = active;
   const wakeViewport = useRef<() => void>(() => {});
+  const [renderMode, setRenderMode] = useState<RenderMode>('rendered');
+  const renderModeRef = useRef<RenderMode>('rendered');
   const host = useRef<HTMLDivElement>(null);
   const matchCamera = useRef<() => void>(() => {});
   const [error, setError] = useState('');
@@ -80,6 +89,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
     renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.1;
     const optics = createCameraOpticsRenderer(renderer);
+    const shading = createViewportShading();
     renderer.domElement.setAttribute('aria-label', 'Interactive 3D character viewport');
     renderer.domElement.tabIndex = 0; container.appendChild(renderer.domElement);
     const scene = new THREE.Scene(); scene.background = new THREE.Color('#ffffff'); scene.fog = new THREE.Fog('#ffffff', 6, 18);
@@ -567,10 +577,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       wasPhoneControlled = s.phoneControl;
       if (editSource !== s.project || editId !== s.editingClip) { editSource = s.project; editId = s.editingClip; editView = clipPreview(s.project, s.editingClip); }
       const project = s.preview ?? editView ?? s.project;
-      // Dense splats are fill-rate sensitive. Keep the editor at CSS resolution;
-      // Director captures and video export use their own fixed-size renderers.
-      const pixelRatio = Math.min(devicePixelRatio, project.environment ? 1 : 2);
-      if (renderer.getPixelRatio() !== pixelRatio) renderer.setPixelRatio(pixelRatio);
+      const mode = renderModeRef.current;
       const inShot = s.camera === 'shot';
       const marker = s.preview ? s.directorPreviewPlacement : s.directorPlacement;
       placement.visible = !!marker;
@@ -578,6 +585,10 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       if (piloting && (!canPilot() || pilotIsLive !== s.phoneControl)) blur();
       skybox.update(project.environment ? undefined : project.skybox);
       environment.update(project.environment);
+      // Only active splat draws need continuous sorting and CSS resolution.
+      const hasSplats = environment.usesSplats(mode);
+      const pixelRatio = Math.min(devicePixelRatio, hasSplats ? 1 : 2);
+      if (renderer.getPixelRatio() !== pixelRatio) renderer.setPixelRatio(pixelRatio);
       grid.visible = s.showGrid && !project.environment && (!project.skybox || project.skybox.showFloor);
       const controls = phoneMappings.get().filter(mapping => mapping.controller.get().aligned);
       const smoothingKeys = new Set(controls.map(mapping => `${mapping.id}:${mapping.controller.get().targetId}`));
@@ -680,6 +691,17 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
         savePilot();
       }
       const width = container.clientWidth, height = container.clientHeight;
+      const shadingMeshes = mode === 'rendered' ? [] : [
+        ...[...models.values()].flatMap(model => model.renderMeshes),
+        ...[...props.values()].flatMap(prop => prop.meshes),
+        ...(mode === 'solid' ? [ground] : []),
+      ];
+      function drawView(view: THREE.PerspectiveCamera, lens?: Parameters<typeof environment.render>[2]) {
+        const shadows = renderer.shadowMap.enabled;
+        if (mode === 'wireframe') renderer.shadowMap.enabled = false;
+        try { shading.render(mode, scene, shadingMeshes, () => environment.render(renderer, view, lens, mode)); }
+        finally { renderer.shadowMap.enabled = shadows; }
+      }
       const desktopView = desktopCameraRef.current ? shots.get(desktopCameraRef.current) : undefined;
       const targetShare = pov && desktopView ? 1 - splitRatioRef.current : 0;
       const previousShare = splitCameraShare;
@@ -700,7 +722,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
         const wasVisible = model?.root.visible;
         if (model) model.root.visible = false;
         const lens = lensForView(view);
-        try { optics.render(view, lens, () => environment.render(renderer, view, lens)); }
+        try { optics.render(view, mode === 'rendered' ? lens : undefined, () => drawView(view, lens)); }
         finally { if (model) model.root.visible = wasVisible!; renderer.setScissorTest(false); renderer.setViewport(0, 0, width, height); }
       }
       function lensForView(view: THREE.PerspectiveCamera) {
@@ -782,19 +804,19 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
           const x = width - (w + 8) * (index + 1) - 8;
           renderer.setViewport(x, 16, w, h); renderer.setScissor(x, 16, w, h); renderer.setScissorTest(true);
           const lens = lensForView(view.camera);
-          optics.render(view.camera, lens, () => environment.render(renderer, view.camera, lens));
+          optics.render(view.camera, mode === 'rendered' ? lens : undefined, () => drawView(view.camera, lens));
         });
         renderer.setScissorTest(false); renderer.setViewport(0, 0, width, height);
       } else if (inShot) {
         const frame = cameraPreviewFrame(width, height, previewScale, previewOffsetX, previewOffsetY);
         renderFrame(selectedCamera().camera, frame);
         for (const mapping of phoneMappings.get()) if (!mapping.controller.reviewing() && skybox.isReady() && environment.isReady()) mapping.controller.preview(renderer.domElement, frame, width);
-      } else environment.render(renderer, camera);
+      } else drawView(camera);
       // Phone preview delivery and splat internals currently need continuous
       // frames. Ordinary scenes settle after OrbitControls finishes damping.
       const connectedPreview = phoneMappings.get().some(mapping => mapping.controller.get().connected && (inShot || mapping.controller.reviewing()));
       const testingLocomotion = phoneMappings.get().some(mapping => mapping.controller.get().locomotionTest.enabled);
-      return s.playing || dragging || piloting || previewPanning || orbitMoving || !!controls.length || testingLocomotion || connectedPreview || !!project.environment;
+      return s.playing || dragging || piloting || previewPanning || orbitMoving || !!controls.length || testingLocomotion || connectedPreview || hasSplats;
     });
     function refreshScheduling() {
       if (disposed) return;
@@ -865,7 +887,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       // Save the phone take before applying any deferred desktop camera pose.
       phoneMappings.stopAll();
       blur(); flushCameraDrafts(); cameraDrafts.clear(); desktopCameraRef.current = null;
-      disposed = true; scheduler?.dispose(); wakeViewport.current = () => {}; unsubscribeStudio(); unsubscribePhones(); void environment.dispose().then(() => { directorOptics?.dispose(); optics.dispose(); directorRenderer?.dispose(); renderer.dispose(); }); skybox.dispose(); unregisterNavigation(); unregisterPov(); unregisterHands(); unregisterExport(); unregisterDirector(); placement.geometry.dispose(); placement.material.dispose(); resize.disconnect(); overlayResize.disconnect(); overlayChanges.disconnect(); shots.forEach(view => view.dispose()); povCameras.clear(); reviewCameras.clear();
+      disposed = true; scheduler?.dispose(); wakeViewport.current = () => {}; unsubscribeStudio(); unsubscribePhones(); void environment.dispose().then(() => { directorOptics?.dispose(); optics.dispose(); shading.dispose(); directorRenderer?.dispose(); renderer.dispose(); }); skybox.dispose(); unregisterNavigation(); unregisterPov(); unregisterHands(); unregisterExport(); unregisterDirector(); placement.geometry.dispose(); placement.material.dispose(); resize.disconnect(); overlayResize.disconnect(); overlayChanges.disconnect(); shots.forEach(view => view.dispose()); povCameras.clear(); reviewCameras.clear();
       renderer.domElement.removeEventListener('pointerdown', pointerDown); renderer.domElement.removeEventListener('pointermove', pointerMove); renderer.domElement.removeEventListener('pointerup', pointerUp); renderer.domElement.removeEventListener('pointercancel', blur);
       renderer.domElement.removeEventListener('wheel', wheel);
       window.removeEventListener('keydown', keyDown); window.removeEventListener('keyup', keyUp); window.removeEventListener('blur', blur); document.removeEventListener('visibilitychange', visibility);
@@ -873,7 +895,13 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       (Array.isArray(grid.material) ? grid.material : [grid.material]).forEach(m => m.dispose()); groundGeometry.dispose(); groundMaterial.dispose(); keyLight.shadow.map?.dispose(); renderer.domElement.remove();
     };
   }, []);
-  return <section className={`viewport${(desktopCamera || state.camera === 'shot') && !showingPov ? ' shot-active' : ''}${inPov ? ' pov-active' : ''}${desktopCamera ? ' split-active' : ''}`} style={{ '--pov-width': `${splitRatio * 100}%` } as CSSProperties} aria-label="Scene editor" aria-busy={loading && !error}>
+  return <section className={`viewport${(desktopCamera || state.camera === 'shot') && !showingPov ? ' shot-active' : ''}${inPov ? ' pov-active' : ''}${desktopCamera ? ' split-active' : ''}`} style={{ '--pov-width': `${splitRatio * 100}%` } as CSSProperties} aria-label="Scene editor" aria-busy={loading && !error} data-render-mode={renderMode}>
+    <div className="viewport-shading" role="group" aria-label="Rendering mode">
+      {RENDER_MODES.map(option => <button key={option.mode} aria-pressed={renderMode === option.mode} title={option.description} disabled={loading || !!error || state.exporting} onClick={() => {
+        renderModeRef.current = option.mode; setRenderMode(option.mode); wakeViewport.current();
+      }}>{option.label}</button>)}
+    </div>
+    {renderMode !== 'rendered' && state.project.environment && !state.project.environment.colliderAssetId && <p className="viewport-shading-note">Environment has no mesh; its background stays rendered.</p>}
     <div ref={host} className="canvas-host"><div className="shot-frame" hidden={(!desktopCamera && state.camera !== 'shot') || showingPov} aria-label="Camera frame"><span>{desktopCamera?.name ?? getSceneCamera(state.project, state.objectId)?.name ?? 'Camera'} · 16:9 · {Math.round(frameScale * 100)}%</span></div></div>
     {showingPov && <div className="pov-view-label">Character POV{phone?.paused ? ' · Paused' : ''}</div>}
     {inPov && <PovSplitControls open={!!desktopCamera} ratio={splitRatio} cameraName={desktopCamera?.name} povPaused={phone?.paused} cameraReadOnly={desktopReadOnly}

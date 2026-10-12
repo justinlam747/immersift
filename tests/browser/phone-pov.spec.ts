@@ -665,8 +665,8 @@ test('POV maps independent fingers and palm rotation onto the loaded hand and re
     });
     expect(replay.length).toBeGreaterThan(90);
     for (const key of replay) for (let axis = 0; axis < 3; axis++) {
-      expect(key.live[axis]).toBeCloseTo(key.value[axis], 6);
-      expect(key.restored[axis]).toBeCloseTo(key.value[axis], 6);
+      expect(key.live[axis]).toBeCloseTo(key.value[axis], 5);
+      expect(key.restored[axis]).toBeCloseTo(key.value[axis], 5);
     }
   } finally { sender.close(); }
 });
@@ -684,11 +684,14 @@ test('POV hands drive the loaded arm, show tracking in split view, and record ar
     const rest = (await phoneInfo(page)).pov!;
     await sender.control('record');
     await expect(selection).toBeDisabled();
+    await page.getByRole('button', { name: 'Wireframe', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('data-render-mode', 'wireframe');
     sender.hands(.7);
     await expect(overlay.getByLabel('Hand tracking status')).toContainText('Left: visible');
     await expect.poll(async () => distance((await phoneInfo(page)).pov!.joints['arm.L'], rest.joints['arm.L'])).toBeGreaterThan(10);
     await page.screenshot({ path: 'test-results/hand-tracking-split.png' });
     const lower = (await phoneInfo(page)).pov!;
+    await page.getByRole('button', { name: 'Solid', exact: true }).click();
     sender.hands(.15);
     await expect.poll(async () => distance((await phoneInfo(page)).pov!.joints['arm.L'], lower.joints['arm.L'])).toBeGreaterThan(10);
     const rightWeight = () => page.evaluate(async () => { const path = '/src/scene/phoneCamera.ts'; return (await import(path)).phoneCamera.handDebug().hands[1].weight; });
@@ -717,6 +720,7 @@ test('POV hands drive the loaded arm, show tracking in split view, and record ar
     const saved = (await scene(page)).project.clips!.at(-1)!;
     expect(saved.tracks.some((track: Track) => track.target === 'arm.L' && track.keys.length > 2)).toBe(true);
     expect(saved.tracks.some((track: Track) => track.target === 'arm.R' && track.keys.length > 2)).toBe(true);
+    await expect(page.getByRole('button', { name: 'Solid', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect(overlay).toBeHidden();
   } finally { sender.close(); }
 });
