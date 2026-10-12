@@ -10,6 +10,8 @@ test('Director reports planning and the response inside chat', async ({ page }) 
   await expect(page.getByRole('log')).toContainText('Planning your scene');
   await expect(page.getByRole('region', { name: 'Director progress' })).toHaveCount(0);
   release(); await expect(page.getByRole('log')).toContainText('Ready for another request.');
+  await expect(page.getByRole('log')).not.toContainText('Planning your scene');
+  await expect(page.getByRole('log')).toHaveCSS('scrollbar-width', 'none');
 });
 
 test('Director follows real preparation stages and reports lost progress updates', async ({ page }) => {

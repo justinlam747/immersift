@@ -7,7 +7,7 @@ import { directorSceneContext, explicitDirectorDecision, type DirectorReference,
 import { captureDirectorFrame, captureDirectorView, renderDirectorSnapshot, prepareDirectorFrame, type DirectorFrame, type DirectorCaptureView } from '../scene/directorCapture';
 import { DirectorVoice, type VoiceEvent, type VoiceStatus } from './directorVoice';
 
-interface ChatMessage extends DirectorMessage { id: string }
+interface ChatMessage extends DirectorMessage { id: string; pending?: boolean }
 interface RequestScene { project: ReturnType<typeof studio.get>['project']; context: DirectorContext; frame?: DirectorFrame; camera?: DirectorCaptureView }
 interface ReferenceSelection { references: DirectorReference[]; environmentQuality: 'standard' | 'draft' }
 interface DirectorState extends ReferenceSelection { uploading: boolean; referenceBytes: Record<string, number>; messages: ChatMessage[]; proposal: DirectorProposal | null; execution: DirectorExecution | null; busy: boolean; error: string; voice: VoiceStatus; microphoneMuted: boolean; targetObjectId: string | null }
@@ -68,7 +68,7 @@ export class DirectorSession {
   private reply(text: string) { this.message('assistant', text); }
   setTarget = (targetObjectId: string | null) => { this.update({ targetObjectId }); this.voiceUpdate(); };
   private referenceSelection(): ReferenceSelection { return { references: this.state.references.map(ref => ({ ...ref, label: ref.label.trim() || 'Reference' })), environmentQuality: this.state.environmentQuality }; }
-  private history() { return this.state.messages.slice(-30).map(({ role, text, references }) => ({ role, text: text.slice(0, 4000), ...(references?.length ? { references } : {}) })); }
+  private history() { return this.state.messages.filter(message => !message.pending).slice(-30).map(({ role, text, references }) => ({ role, text: text.slice(0, 4000), ...(references?.length ? { references } : {}) })); }
   setEnvironmentQuality = (environmentQuality: 'standard' | 'draft') => { this.update({ environmentQuality }); this.voiceUpdate(); };
   removeReference = (assetId: string) => {
     if (this.state.busy || this.state.uploading || this.state.voice === 'speaking') return;
@@ -193,7 +193,9 @@ export class DirectorSession {
     if (this.state.busy) throw new Error('Wait for the current director response before sending another request.');
     this.requestRevision++;
     this.lastRequest = text;
-    this.update({ busy: true, error: '' }); this.reply('Planning your scene…'); const controller = new AbortController(); this.abort = controller;
+    const pendingId = uid();
+    this.update({ busy: true, error: '', messages: [...this.state.messages, { id: pendingId, role: 'assistant' as const, text: 'Planning your scene…', pending: true }].slice(-100) });
+    const controller = new AbortController(); this.abort = controller;
     try {
       if (!snapshot.frame) {
         if (snapshot.camera) snapshot.frame = await renderDirectorSnapshot({ project: snapshot.project, time: snapshot.context.time }, snapshot.camera);
@@ -210,7 +212,10 @@ export class DirectorSession {
     } catch (error) {
       if (controller.signal.aborted) return { message: 'Request stopped.' };
       this.update({ error: (error as Error).message }); throw error;
-    } finally { if (this.abort === controller) { this.abort = undefined; this.update({ busy: false }); this.watch(); } }
+    } finally {
+      this.update({ messages: this.state.messages.filter(message => message.id !== pendingId) });
+      if (this.abort === controller) { this.abort = undefined; this.update({ busy: false }); this.watch(); }
+    }
   }
   private remember(result: DirectorExecution) {
     try {

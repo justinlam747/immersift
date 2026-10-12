@@ -30,6 +30,12 @@
 .director-target select { width: 100%; min-width: 0; min-height: 36px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--text); font: inherit; }
 .director-target .button { justify-self: start; min-height: 28px; padding: 5px 9px; font-size: 10px; }
 .director-messages { flex: 1; min-height: 80px; overflow-y: auto; overscroll-behavior: contain; padding: 12px 2px; }
+.director-messages { scrollbar-width: none; }
+.director-messages::-webkit-scrollbar { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .director-message { animation: director-message-in .28s ease-out both; }
+  @keyframes director-message-in { from { opacity: 0; } to { opacity: 1; } }
+}
 .director-welcome { padding: 12px 3px; }
 .director-welcome h3 { font-size: 17px; margin: 0 0 6px; letter-spacing: -.5px; }
 .director-welcome p { color: var(--muted); line-height: 1.5; font-size: 12px; margin: 0; }
