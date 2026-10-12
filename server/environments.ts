@@ -4,6 +4,7 @@ import { MAX_ENVIRONMENT_SPLATS, environmentCost, environmentSchema, environment
 import { inspectModel } from '../src/core/modelAsset';
 import { AppError, type FileStore } from './storage';
 import { imageMime } from './media';
+import { compileWorldRequest } from '../src/core/worldRequest';
 
 export interface WorldResult {
   world_id: string;
@@ -46,10 +47,7 @@ export function worldProvider(store: FileStore): WorldProvider {
       const content = images.map(image => ({
         source: 'data_base64', data_base64: image.data, extension: image.mimeType.split('/')[1].replace('jpeg', 'jpg'),
       }));
-      const guidance = input.prompt.trim() ? { text_prompt: input.prompt } : {};
-      const world_prompt = content.length > 1 ? { type: 'multi-image', ...guidance, ...(content.length > 4 ? { reconstruct_images: true } : {}), multi_image_prompt: content.map(image => ({ content: image })) }
-        : content.length ? { type: 'image', ...guidance, image_prompt: content[0] } : { type: 'text', text_prompt: input.prompt };
-      const result = await request('worlds:generate', { display_name: input.name.slice(0, 64), model: environmentCost(input.quality).model, world_prompt });
+      const result = await request('worlds:generate', compileWorldRequest(input, content));
       if (typeof result.operation_id !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(result.operation_id)) throw new Error('World Labs returned no valid operation ID. Check provider history before starting another request.');
       return result.operation_id;
     },
@@ -118,10 +116,10 @@ export class Environments {
   refresh(id: string) {
     return this.exclusive(id, async () => {
       const job = await this.get(id);
-      if (job.status === 'completed' || !job.operationId) return job;
+      if (job.status === 'completed' || job.terminalFailure || !job.operationId) return job;
       try {
         const operation = await this.provider.poll(job.operationId);
-        if (operation.error) throw new Error(operation.error.message || 'World generation failed.');
+        if (operation.error) { job.terminalFailure = true; throw new Error(operation.error.message || 'World generation failed.'); }
         if (!operation.done) { job.status = 'running'; job.error = undefined; }
         else {
           const world = operation.response;

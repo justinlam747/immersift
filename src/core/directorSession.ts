@@ -83,9 +83,13 @@ export class DirectorSession {
   private message(role: DirectorMessage['role'], text: string, references?: DirectorReference[]) { this.update({ messages: [...this.state.messages, { ...(role === 'assistant' ? this.response(text) : { id: uid(), role, text }), ...(references?.length ? { references } : {}) }].slice(-100) }); }
   private reply(text: string, stage = 'Responded', startedAt = this.requestStartedAt) { this.update({ messages: [...this.state.messages, this.response(text, stage, startedAt)].slice(-100) }); }
   setTarget = (targetObjectId: string | null) => { this.update({ targetObjectId }); this.voiceUpdate(); };
-  private referenceSelection(): ReferenceSelection { return { references: this.state.references.map(ref => ({ ...ref, label: ref.label.trim() || 'Reference' })), environmentQuality: this.state.environmentQuality }; }
+  private referenceSelection(): ReferenceSelection { return { references: this.state.references.map(ref => ({ ...ref, label: ref.label.trim() || 'Reference' })), environmentQuality: studio.get().project.sceneKnowledge?.quality ?? this.state.environmentQuality }; }
   private history() { return this.state.messages.filter(message => !message.pending).slice(-30).map(({ role, text, references }) => ({ role, text: text.slice(0, 4000), ...(references?.length ? { references } : {}) })); }
-  setEnvironmentQuality = (environmentQuality: 'standard' | 'draft') => { this.update({ environmentQuality }); this.voiceUpdate(); };
+  setEnvironmentQuality = (environmentQuality: 'standard' | 'draft') => {
+    const project = studio.get().project;
+    if (project.id === this.projectId && project.sceneKnowledge) studio.setSceneKnowledge({ ...project.sceneKnowledge, quality: environmentQuality });
+    this.update({ environmentQuality }); this.voiceUpdate();
+  };
   removeReference = (assetId: string) => {
     if (this.state.busy || this.state.uploading || this.state.voice === 'speaking') return;
     const { [assetId]: _removed, ...referenceBytes } = this.state.referenceBytes;

@@ -25,8 +25,11 @@ import type { PhoneRelay } from './phoneRelay';
 import { promptTargetSchema } from '../src/core/outputPrompts';
 import { Director } from './director';
 import { DirectorAssets } from './directorAssets';
+import { environmentRequestSchema, validateEnvironmentInput } from '../src/core/environment';
+import { sceneKnowledgeSchema } from '../src/core/sceneKnowledge';
+import { analyzeSceneKnowledge, saveSceneVideo } from './sceneKnowledge';
 
-export async function createApp(options: { dataDir?: string; providers?: (store: FileStore) => Providers; phone?: PhoneRelay; worlds?: WorldProvider } = {}) {
+export async function createApp(options: { dataDir?: string; providers?: (store: FileStore) => Providers; phone?: PhoneRelay; worlds?: WorldProvider; sceneAnalyzer?: typeof analyzeSceneKnowledge } = {}) {
   const store = new FileStore(path.resolve(options.dataDir ?? process.env.DATA_DIR ?? 'data/studio')); await store.init();
   const providers = options.providers?.(store) ?? liveProviders(store), jobs = new Jobs(store, providers); await jobs.recover();
   const objectJobs = new ObjectJobs(store, providers); await objectJobs.recover();
@@ -50,6 +53,10 @@ export async function createApp(options: { dataDir?: string; providers?: (store:
   });
   app.get('/api/phone', (_req, res) => res.json({ enabled: !!options.phone }));
   options.phone?.routes(app);
+  app.post('/api/scene-knowledge/video', express.raw({ type: ['video/*', 'application/octet-stream'], limit: '50mb' }), async (req, res) => {
+    if (!Buffer.isBuffer(req.body)) throw new AppError(400, 'INVALID_SCENE_VIDEO', 'Upload an MP4, MOV or WebM scene video.');
+    res.status(201).json(await saveSceneVideo(store, req.body));
+  });
   app.post('/api/assets', express.raw({ type: ['image/*', 'video/*', 'application/octet-stream'], limit: '50mb' }), async (req, res) => {
     if (!Buffer.isBuffer(req.body) || !req.body.length) throw new AppError(400, 'EMPTY_ASSET', 'Upload an image or guide video.');
     if (req.query.role === 'texture') return res.status(201).json(await saveHumanoidTexture(store, req.body));
@@ -69,6 +76,17 @@ export async function createApp(options: { dataDir?: string; providers?: (store:
   app.get('/api/assets/:id/first-frame', async (req, res) => res.json(await firstFrame(store, req.params.id)));
   app.get('/api/assets/:id/last-frame', async (req, res) => res.json(await lastFrame(store, req.params.id)));
   app.use(express.json({ limit: '8mb' }));
+  app.post('/api/scene-knowledge/analyze', async (req, res) => {
+    const input = z.object({ knowledge: sceneKnowledgeSchema }).strict().parse(req.body);
+    res.json(await (options.sceneAnalyzer ?? analyzeSceneKnowledge)(store, input.knowledge));
+  });
+  app.post('/api/environment-jobs', async (req, res) => {
+    const { id, projectId, ...input } = environmentRequestSchema.extend({ id: z.string().refine(validId), projectId: z.string().refine(validId) }).strict().parse(req.body);
+    try { validateEnvironmentInput(input); }
+    catch (error) { throw new AppError(400, 'INVALID_ENVIRONMENT_REQUEST', (error as Error).message); }
+    res.status(202).json(await environments.create(id, projectId, input));
+  });
+  app.get('/api/environment-jobs/:id', async (req, res) => res.json(await environments.refresh(req.params.id)));
   app.post('/api/environment-mesh-jobs', async (req, res) => {
     const input = z.object({ project: z.unknown() }).strict().parse(req.body);
     res.status(202).json(await environmentMeshes.create(parseProject(JSON.stringify(input.project))));

@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { selectorSnapshot, shallowEqual } from './selectorSnapshot';
+import { sceneKnowledgeSchema, seedSceneKnowledge, sceneKnowledgeSignature, type SceneKnowledge } from './sceneKnowledge';
+import { environmentSourceIds } from './environment';
 import { type AnimationAsset, type Channel, type Project, type Vec3, type ShotCamera, CAMERA_ID, MAX_SCENE_CAMERAS, clipAt, clipSceneTime, clipSourceTime, getSceneCamera, hasTarget, isSceneCamera, sceneCameras, primaryTarget, makeCamera, HUMANOID_ID, makeObject, validateProject, type SceneObject, type Generation, makeProject, moveKey, parseProject, sample, snapTime, clipTimelineTime, clipTimelineSceneTime, motionTime, motionSceneTime, uid } from './project';
 import { applyProposal, sceneSignature, type Proposal } from './proposals';
 import { prepareDirectorActions, type DirectorExecution } from './director';
@@ -73,7 +75,15 @@ function restoreHistory(snapshot: Project): Project {
   // Output is an external resource, not an editable scene action. Keep its request
   // reachable while undoing motion; its signature will mark the guide as stale.
   const { generation: _historicalGeneration, ...scene } = snapshot;
-  return state.project.generation ? { ...scene, generation: state.project.generation } : scene;
+  const restored = state.project.generation ? { ...scene, generation: state.project.generation } : scene;
+  // Knowledge edits have their own saved draft and do not belong to scene undo.
+  if (state.project.sceneKnowledge) {
+    const knowledge = state.project.sceneKnowledge, run = knowledge.run;
+    restored.sceneKnowledge = { ...knowledge, ...(run ? {
+      run: { ...run, applied: !!run.job?.environment && restored.environment?.assetId === run.job.environment.assetId && restored.environment?.provenance.worldId === run.job.environment.provenance.worldId },
+    } : {}) };
+  }
+  return restored;
 }
 function keyScope() {
   const clip = state.project.clips?.find(value => value.id === state.editingClip) ?? clipAt(state.project, state.time, state.objectId);
@@ -121,6 +131,15 @@ function tryClipEdit(operation: () => Project, message: string) {
   catch (error) { emit({ status: (error as Error).message }); return false; }
 }
 export const studio = {
+  setSceneKnowledge: (knowledge: SceneKnowledge) => {
+    const parsed = sceneKnowledgeSchema.parse(knowledge);
+    if (JSON.stringify(parsed) === JSON.stringify(state.project.sceneKnowledge)) return;
+    hasDraft = true; emit({ project: { ...state.project, sceneKnowledge: parsed } }); persist();
+  },
+  applyKnowledgeEnvironment: (knowledge: SceneKnowledge, environment: NonNullable<Project['environment']>) => {
+    if (studio.directorBusy() || state.preview) throw new Error('Finish the current capture or preview, then apply the generated scene.');
+    commit(validateProject({ ...state.project, environment, sceneKnowledge: sceneKnowledgeSchema.parse(knowledge) }), 'Generated scene applied.');
+  },
   previewDirector: (id: string, project: Project) => {
     const signature = sceneSignature(state.project);
     if (directorStage?.id !== id || directorStage.signature !== signature) directorStage = { id, signature, project };
@@ -137,6 +156,10 @@ export const studio = {
   setEnvironment: (environment: Project['environment']) => {
     if (state.exporting || state.phoneControl || state.preview) throw new Error('Finish capture or preview before changing the environment.');
     const project = { ...state.project }; if (environment) project.environment = environment; else delete project.environment;
+    if (project.sceneKnowledge?.run) {
+      const run = project.sceneKnowledge.run;
+      project.sceneKnowledge = { ...project.sceneKnowledge, run: { ...run, applied: !!run.job?.environment && environment?.assetId === run.job.environment.assetId && environment?.provenance.worldId === run.job.environment.provenance.worldId } };
+    }
     commit(validateProject(project), environment ? 'Environment updated.' : 'Environment removed.');
   },
   setSkybox: (skybox: Project['skybox']) => {
@@ -154,7 +177,21 @@ export const studio = {
     if (studio.directorBusy()) throw new Error('Finish the current drag, capture or phone control before applying.');
     const prepared = prepareDirectorActions(state.project, execution.proposal.actions, execution.animations, false, execution.generatedObjects, execution.snapshot);
     const placement = prepared.placement;
-    const project = execution.proposal.actions.some(action => action.kind === 'generate_environment') && directorStage?.id === execution.id && directorStage.signature === sceneSignature(state.project) ? directorStage.project : prepared.project;
+    let project = execution.proposal.actions.some(action => action.kind === 'generate_environment') && directorStage?.id === execution.id && directorStage.signature === sceneSignature(state.project) ? directorStage.project : prepared.project;
+    const environmentAction = execution.proposal.actions.find(action => action.kind === 'generate_environment');
+    if (environmentAction && project.environment) {
+      const { kind: _kind, ...request } = environmentAction;
+      const original = state.project.sceneKnowledge ?? project.sceneKnowledge ?? seedSceneKnowledge(project.environment);
+      const submitted = environmentSourceIds(request);
+      const sources = original.sources.map(source => source.role === 'composition' ? { ...source, enabled: source.kind === 'image' ? submitted.includes(source.assetId) : !!source.frames?.some(frame => submitted.includes(frame.assetId)),
+        ...(source.frames ? { frames: source.frames.map(frame => ({ ...frame, enabled: submitted.includes(frame.assetId) })) } : {}) } : source);
+      for (const assetId of submitted) if (!sources.some(source => source.assetId === assetId || source.frames?.some(frame => frame.assetId === assetId))) sources.push({ id: uid(), assetId, label: `Director reference ${sources.length + 1}`, kind: 'image', role: 'composition', enabled: true });
+      const submittedKnowledge = { ...original, sources, promptOverride: request.prompt, quality: request.quality,
+        anchorSourceId: sources.find(source => source.assetId === submitted[0] || source.frames?.some(frame => frame.assetId === submitted[0]))?.id };
+      const knowledge = state.project.sceneKnowledge ?? submittedKnowledge;
+      project = { ...project, sceneKnowledge: { ...knowledge, run: { id: execution.id, request, signature: sceneKnowledgeSignature(submittedKnowledge), applied: true,
+        job: { ...request, id: execution.id, projectId: project.id, createdAt: new Date().toISOString(), status: 'completed', environment: project.environment } } } };
+    }
     directorStage = undefined;
     if (execution.proposal.actions.some(action => action.kind !== 'set_placement')) commit(project);
     if (placement) emit({ directorPlacement: placement, directorPicking: false, preview: null, status: 'Placement point set by Director.' });

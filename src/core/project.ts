@@ -8,6 +8,7 @@ import { validateValueHandles, valueProgress, type Axis, type ValueHandles } fro
 import { propGeometrySchema, type PropGeometry } from './propGeometry';
 import { cameraLensSchema, defaultCameraLens, type CameraLens } from './cameraOptics';
 import { FINGER_JOINTS } from './fingerRig';
+import { sceneKnowledgeSchema, type SceneKnowledge } from './sceneKnowledge';
 
 export type Vec3 = [number, number, number];
 export type Channel = 'position' | 'rotation' | 'scale';
@@ -59,6 +60,7 @@ export interface Generation {
 export interface ShotCamera { position: Vec3; rotation: Vec3; lens?: CameraLens }
 export interface SceneCamera extends ShotCamera { id: string; name: string }
 export interface Project {
+  sceneKnowledge?: SceneKnowledge;
   environment?: Environment;
   skybox?: Skybox;
   version: 2;
@@ -321,6 +323,10 @@ export function validateProject(input: unknown): Project {
   if (p.camera !== undefined && (!p.camera || !validVec(p.camera.position) || !validVec(p.camera.rotation))) throw new Error('Invalid camera pose.');
   if (p.camera?.lens !== undefined) p.camera.lens = cameraLensSchema.parse(p.camera.lens);
   if (p.environment !== undefined) p.environment = environmentSchema.parse(p.environment);
+  if (p.sceneKnowledge !== undefined) {
+    p.sceneKnowledge = sceneKnowledgeSchema.parse(p.sceneKnowledge);
+    if (p.sceneKnowledge.run?.job && p.sceneKnowledge.run.job.projectId !== p.id) throw new Error('Invalid scene knowledge world project.');
+  }
   if (p.skybox !== undefined) {
     const s = p.skybox;
     if (!s || !validId(s.assetId) || typeof s.name !== 'string' || !s.name.trim() || s.name.length > 255 ||

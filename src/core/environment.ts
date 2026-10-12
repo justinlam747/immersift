@@ -36,7 +36,7 @@ export function validateEnvironmentInput(input: EnvironmentRequest) {
 export interface EnvironmentJob extends EnvironmentRequest {
   id: string; projectId: string; status: 'submitting' | 'running' | 'completed' | 'failed';
   assets?: { splat?: string; collider?: string; thumbnail?: string };
-  createdAt: string; operationId?: string; environment?: Environment; error?: string;
+  createdAt: string; operationId?: string; environment?: Environment; error?: string; terminalFailure?: boolean;
 }
 export interface EnvironmentMeshJob {
   id: string; worldId: string; status: 'submitting' | 'running' | 'completed' | 'failed';

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bone, Check, Diamond, Download, Eye, Film, FolderOpen, HelpCircle, Mic, MoreHorizontal, Pencil, Redo2, RotateCcw, Save, Shapes, Smartphone, Trash2, Undo2, X } from 'lucide-react';
+import { Bone, Check, Diamond, Download, Eye, Film, FolderOpen, HelpCircle, Mic, MoreHorizontal, Pencil, Redo2, RotateCcw, Save, Shapes, Smartphone, Trash2, Undo2, X, Workflow } from 'lucide-react';
 import { importProject, openSavedProject, saveCurrentProject } from './core/projectSession';
 import ProjectNameDialog from './components/ProjectNameDialog';
 import { CAMERA_ID, hasPrimaryCharacter, hasTarget, sceneCameras } from './core/project';
@@ -24,7 +24,7 @@ function saveFile(name: string, content: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export default function Editor({ onHome, onOutput, onOutputClose, outputOpen = false, active = true }: { onHome: () => void; onOutput: () => void; onOutputClose: () => void; outputOpen?: boolean; active?: boolean }) {
+export default function Editor({ onHome, onOutput, onOutputClose, onKnowledge, outputOpen = false, active = true }: { onHome: () => void; onOutput: () => void; onOutputClose: () => void; onKnowledge: () => void; outputOpen?: boolean; active?: boolean }) {
   useEffect(() => { if (!active) phoneMappings.disconnectAll(); }, [active]);
   useEffect(() => phoneMappings.disconnectAll, []);
   const s = useStudioFields('preview', 'project', 'objectId', 'status', 'phoneControl', 'exporting', 'undoCount', 'redoCount', 'showRig', 'showGrid', 'selectionActive', 'playing');
@@ -132,6 +132,7 @@ export default function Editor({ onHome, onOutput, onOutputClose, outputOpen = f
     <header className="app-header" inert={saving || s.exporting}>
       <div ref={setToolsHost} className="header-transform-tools" />
       <div className="header-actions">
+        <button className="icon-button" aria-label="Scene Knowledge" title="Scene Knowledge" disabled={s.phoneControl || s.exporting} onClick={onKnowledge}><Workflow size={16} /></button>
         <button className={`icon-button editor-output ${outputOpen ? 'is-on' : ''}`} aria-label="Output" title="Output" aria-expanded={outputOpen} onClick={onOutput}><Download size={16} /></button>
         <button className={`icon-button ${sidePanel === 'phone' ? 'is-on' : ''}`} aria-label="Phone mapping" title="Map phones to characters and cameras" aria-expanded={sidePanel === 'phone'} onClick={() => toggleSide('phone')}><Smartphone size={19} /></button>
         <button className={`icon-button ${sidePanel === 'director' ? 'is-on' : ''}`} aria-label="Director" title="Talk to Director" aria-expanded={sidePanel === 'director'} disabled={s.phoneControl} onClick={() => toggleSide('director')}><Mic size={18} /></button>

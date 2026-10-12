@@ -5,6 +5,7 @@ import { directorSession, useDirector } from '../core/directorSession';
 import { api, type Capabilities } from '../core/api';
 import { hasTarget, sceneCameras } from '../core/project';
 import { MAX_ENVIRONMENT_REFERENCES, environmentCost } from '../core/environment';
+import { sceneConditioningIds } from '../core/sceneKnowledge';
 import DirectorReferences from './DirectorReferences';
 import DirectorMessage from './DirectorMessage';
 import './director.css';
@@ -23,6 +24,9 @@ export default function DirectorPanel({ open, active, onOpen, onClose }: { open:
   useEffect(() => { if (open) { let live = true; api.capabilities().then(value => { if (live) setCapabilities(value); }).catch(() => {}); return () => { live = false; }; } }, [open]);
   useEffect(() => { messages.current?.scrollTo({ top: messages.current.scrollHeight }); }, [state.messages, open]);
   const execution = state.execution;
+  const knowledge = editor.project.sceneKnowledge;
+  const environmentQuality = knowledge?.quality ?? state.environmentQuality;
+  const conditioningCount = state.references.length || (knowledge ? sceneConditioningIds(knowledge).length : 0);
   const working = execution?.status === 'running';
   const objects = editor.project.objects.filter(object => !object.hidden);
   const targetId = state.targetObjectId && hasTarget(editor.project, state.targetObjectId) ? state.targetObjectId : '';
@@ -72,7 +76,7 @@ export default function DirectorPanel({ open, active, onOpen, onClose }: { open:
       <details className="director-options"><summary>Options</summary><div className="director-options-content">
     <div className="director-target"><label>Target object<select aria-label="Director target object" value={targetId} disabled={state.busy || working || speechLocked} onChange={event => session.setTarget(event.target.value || null)}><option value="">Automatic — match the request</option>{objects.map(object => <option key={object.id} value={object.id}>{object.name}{object.kind === 'humanoid' ? ' · Character' : ' · Object'}</option>)}{sceneCameras(editor.project).map(camera => <option key={camera.id} value={camera.id}>{camera.name}</option>)}</select></label>{targetId && state.messages.length > 0 && !working && execution?.status !== 'applied' && <button type="button" className="button secondary" disabled={state.busy || speechLocked} onClick={() => void session.useTarget()}>Use for this request</button>}</div>
     <div className="director-context"><button type="button" className={editor.directorPicking ? 'is-picking' : ''} onClick={pick} disabled={editor.exporting || editor.phoneControl}><MapPin size={14} />{editor.directorPicking ? 'Click the floor...' : editor.directorPlacement ? 'Placement point set' : 'Pick placement point'}</button>{editor.directorPlacement && <button type="button" aria-label="Clear placement point" onClick={() => studio.patch({ directorPlacement: null, directorPicking: false })}><X size={13} /></button>}</div>
-        <label className="director-quality">Environment quality<select aria-label="Director environment quality" value={state.environmentQuality} disabled={state.busy || state.uploading || speechLocked} onChange={event => session.setEnvironmentQuality(event.target.value as 'standard' | 'draft')}><option value="standard">Standard</option><option value="draft">Draft</option></select><span>${environmentCost(state.environmentQuality, state.references.length).usd.toFixed(2)} / environment</span></label>
+        <label className="director-quality">Environment quality<select aria-label="Director environment quality" value={environmentQuality} disabled={state.busy || state.uploading || speechLocked} onChange={event => session.setEnvironmentQuality(event.target.value as 'standard' | 'draft')}><option value="standard">Standard</option><option value="draft">Draft</option></select><span>${environmentCost(environmentQuality, conditioningCount).usd.toFixed(2)} / environment</span></label>
       </div></details>
       <div className="director-composer-actions"><button type="button" className={`director-mic ${micOn ? 'is-on' : ''}`} aria-label={voiceOn ? micOn ? 'Mute director microphone' : 'Unmute director microphone' : 'Start director voice'} aria-pressed={micOn} disabled={!voiceOn && capabilities?.directorVoice === false} onClick={() => voiceOn ? session.toggleMicrophone() : void session.startVoice()}>{micOn ? <Mic size={17} /> : <MicOff size={17} />}<span>{voiceOn ? state.microphoneMuted ? 'Mic muted' : state.voice : 'Voice'}</span></button><button type="submit" className="director-send" aria-label="Send to director" disabled={!text.trim() && !state.references.length || state.busy || state.uploading || speechLocked || capabilities?.director === false}><Send size={16} /></button></div>
     </form>

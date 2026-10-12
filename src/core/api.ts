@@ -2,13 +2,14 @@ import type { SavedSet } from './sets';
 import type { VideoResolution, VideoModelId, VideoCostEstimate } from './videoModels';
 import type { ObjectJob, ObjectJobInput } from './objectGeneration';
 import type { CharacterJob, CharacterJobInput } from './characterGeneration';
-import type { EnvironmentMeshJob } from './environment';
+import type { EnvironmentMeshJob, EnvironmentJob, EnvironmentRequest } from './environment';
+import type { SceneKnowledge, SceneFact, SceneVideoUpload } from './sceneKnowledge';
 import type { PromptTarget, RefinedPrompt } from './outputPrompts';
 import type { AnimationAsset, ImageRequest, Project, SceneObject } from './project';
 import type { ObjectSpec } from './proposals';
 import type { ProjectPreview } from './projectPreview';
 import type { DirectorDecision, DirectorExecution, DirectorInput, DirectorProposal, DirectorTurn } from './director';
-export interface Asset { id: string; mimeType: string; size: number; role: 'reference' | 'guide' | 'output' | 'skybox' | 'model' | 'character' | 'texture' | 'environment' | 'collider' | 'environment-mesh'; createdAt: string; duration?: number; width?: number; height?: number; firstFrameAssetId?: string; lastFrameAssetId?: string }
+export interface Asset { id: string; mimeType: string; size: number; role: 'reference' | 'scene-video' | 'guide' | 'output' | 'skybox' | 'model' | 'character' | 'texture' | 'environment' | 'collider' | 'environment-mesh'; createdAt: string; duration?: number; width?: number; height?: number; firstFrameAssetId?: string; lastFrameAssetId?: string }
 export interface Job { id: string; projectId: string; status: 'preparing' | 'queued' | 'running' | 'completed' | 'failed'; mode: 'live'; guideAssetId: string; referenceAssetIds: string[]; prompt: string; duration: number; resolution: VideoResolution; videoModel?: VideoModelId; costEstimate?: VideoCostEstimate; createdAt: string; submittedAt?: string; runningAt?: string; providerCompletedAt?: string; finishedAt?: string; lastCheckedAt?: string; queuePosition?: number; outputAssetId?: string; error?: string; requestId?: string }
 export interface SavedObject { id: string; object: ObjectSpec; createdAt: string }
 export interface ImageJob extends ImageRequest { projectId: string; status: 'running' | 'completed' | 'failed'; createdAt: string; assetId?: string; assetIds?: string[]; imagePairs?: Record<string, string>; error?: string }
@@ -37,6 +38,10 @@ function saveProject(project: Project) {
   return saving;
 }
 export const api = {
+  analyzeSceneKnowledge: (knowledge: SceneKnowledge, signal?: AbortSignal) => request<SceneFact[]>('/scene-knowledge/analyze', { ...json({ knowledge }), signal }),
+  uploadSceneVideo: (file: Blob) => request<SceneVideoUpload>('/scene-knowledge/video', { method: 'POST', headers: { 'Content-Type': file.type || 'application/octet-stream' }, body: file }),
+  createEnvironmentJob: (id: string, projectId: string, input: EnvironmentRequest) => request<EnvironmentJob>('/environment-jobs', json({ id, projectId, ...input })),
+  environmentJob: (id: string, signal?: AbortSignal) => request<EnvironmentJob>(`/environment-jobs/${encodeURIComponent(id)}`, { signal }),
   sets: () => request<SavedSet[]>('/sets'),
   saveSet: (name: string, project: Project) => request<SavedSet>('/sets', json({ name, project })),
   shotFromSet: (id: string) => request<Project>(`/sets/${encodeURIComponent(id)}/shots`, json({})),

@@ -2,16 +2,25 @@ import type { DirectorAction, DirectorInput } from '../src/core/director';
 import { environmentSourceIds, validateEnvironmentInput } from '../src/core/environment';
 import { AppError, type FileStore } from './storage';
 import { validateReferenceImages } from './imageInputs';
+import { compileScenePrompt, sceneConditioningIds, sceneEnvironmentRequest, sceneGenerationPending } from '../src/core/sceneKnowledge';
+import { sceneAnalysisReferences } from './sceneKnowledge';
+
+export function directorReferenceInputs(input: DirectorInput) {
+  const graph = input.project.sceneKnowledge ? sceneAnalysisReferences(input.project.sceneKnowledge).map(reference => ({
+    assetId: reference.assetId, label: `${reference.label} (${reference.role}${reference.time !== undefined ? `, frame at ${reference.time.toFixed(2)}s` : ''})`,
+  })) : [];
+  return [...input.references ?? [], ...graph].filter((reference, index, all) => all.findIndex(item => item.assetId === reference.assetId) === index);
+}
 
 export async function validateDirectorReferences(store: FileStore, input: DirectorInput) {
-  const assets = await Promise.all((input.references ?? []).map(ref => store.requireAsset(ref.assetId, 'reference')));
-  if (new Set(input.references?.map(ref => ref.assetId)).size !== assets.length) throw new AppError(400, 'DUPLICATE_REFERENCE', 'Attach each reference image once.');
+  if (new Set(input.references?.map(ref => ref.assetId)).size !== (input.references?.length ?? 0)) throw new AppError(400, 'DUPLICATE_REFERENCE', 'Attach each reference image once.');
+  const assets = await Promise.all(directorReferenceInputs(input).map(ref => store.requireAsset(ref.assetId, 'reference')));
   validateReferenceImages(assets);
 }
 
 export function routeDirectorReferences(input: DirectorInput, actions: DirectorAction[]): DirectorAction[] {
   const refs = input.references ?? [];
-  const available = new Set([...refs.map(ref => ref.assetId), ...input.project.objects.flatMap(object => object.referenceAssetIds),
+  const available = new Set([...directorReferenceInputs(input).map(ref => ref.assetId), ...input.project.objects.flatMap(object => object.referenceAssetIds),
     ...(input.project.environment ? environmentSourceIds(input.project.environment.provenance) : [])]);
   // Only these complete requests mean no additional visual changes. Otherwise
   // preserve the user's words instead of a model-authored scene description.
@@ -22,13 +31,26 @@ export function routeDirectorReferences(input: DirectorInput, actions: DirectorA
   const routed = actions.map((action): DirectorAction => {
     if (action.kind !== 'generate_environment' && action.kind !== 'generate_object') return action;
     if (action.kind === 'generate_environment') {
+      const knowledge = input.project.sceneKnowledge;
+      if (sceneGenerationPending(knowledge?.run)) throw new AppError(409, 'SCENE_GENERATION_RUNNING', 'Check the saved Scene Knowledge generation before starting another world.');
       if (action.sourceAssetId && action.sourceAssetIds) throw new AppError(400, 'INVALID_REFERENCE', 'Choose a single reference or a reference image list, not both.');
       const selected = environmentSourceIds(action);
       if (selected.some(id => !available.has(id))) throw new AppError(400, 'UNKNOWN_REFERENCE', 'The proposed reference was not attached to this request or present in this scene.');
+      const composition = knowledge ? sceneConditioningIds(knowledge) : [];
+      if (knowledge && selected.some(id => !refs.some(ref => ref.assetId === id) && !composition.includes(id))) throw new AppError(400, 'INVALID_COMPOSITION_REFERENCE', 'Use composition views or explicitly attached scene images for world generation.');
+      const graph = knowledge ? structuredClone(knowledge) : undefined;
+      if (graph) {
+        if (!imageOnly) {
+          if (graph.promptOverride.trim()) graph.promptOverride += `\nRequested change: ${input.text}`;
+          else graph.brief = [graph.brief.trim(), `Requested change: ${input.text}`].filter(Boolean).join('\n');
+        }
+        if (!refs.length) return { kind: 'generate_environment', ...sceneEnvironmentRequest(graph, action.name, selected.length ? selected : composition) };
+      }
       const sources = imageOnly && refs.length > 1
         ? refs.map(ref => ref.assetId) : selected.length ? selected : refs.map(ref => ref.assetId);
       const { sourceAssetId: _single, sourceAssetIds: _multiple, ...base } = action;
-      const next = { ...base, ...(sources.length ? { ...(sources.length === 1 ? { sourceAssetId: sources[0] } : { sourceAssetIds: sources }), referenceMode: 'follow' as const, prompt: imageOnly ? '' : input.text } : {}), quality: input.environmentQuality ?? action.quality };
+      const next = { ...base, ...(sources.length ? { ...(sources.length === 1 ? { sourceAssetId: sources[0] } : { sourceAssetIds: sources }), referenceMode: 'follow' as const, prompt: imageOnly ? '' : input.text } : {}),
+        ...(graph ? { prompt: compileScenePrompt(graph) } : {}), quality: graph?.quality ?? input.environmentQuality ?? action.quality };
       validateEnvironmentInput(next);
       return next;
     }

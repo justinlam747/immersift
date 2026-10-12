@@ -1,0 +1,170 @@
+import { useEffect, useSyncExternalStore } from 'react';
+import { api, ApiError } from './api';
+import { uid } from './project';
+import { studio, useStudioFields } from './store';
+import { directorSession } from './directorSession';
+import { canConditionScene, sceneAnalysisSignature, sceneEnvironmentRequest, sceneGenerationPending, sceneJobMatchesRun, sceneKnowledgeSignature, seedSceneKnowledge, type SceneFact, type SceneKnowledge, type SceneSource } from './sceneKnowledge';
+import type { EnvironmentJob } from './environment';
+
+type Work = 'upload' | 'analyze' | 'generate';
+interface SessionState { busy: Work | null; error: string; status: string }
+let state: SessionState = { busy: null, error: '', status: '' };
+let projectId = studio.get().project.id;
+let seed: { projectId: string; environmentId?: string; knowledge: SceneKnowledge } | undefined;
+let revision = 0;
+let polling: ReturnType<typeof setTimeout> | undefined;
+let active = false;
+let savedProject: ReturnType<typeof studio.get>['project'] | undefined;
+const listeners = new Set<() => void>();
+const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
+const getState = () => state;
+function notify(patch: Partial<SessionState>) { state = { ...state, ...patch }; listeners.forEach(listener => listener()); }
+function currentKnowledge() {
+  const project = studio.get().project;
+  if (project.sceneKnowledge) return project.sceneKnowledge;
+  if (seed?.projectId !== project.id || seed.environmentId !== project.environment?.assetId) seed = { projectId: project.id, environmentId: project.environment?.assetId, knowledge: seedSceneKnowledge(project.environment, project.id) };
+  return seed.knowledge;
+}
+const unsubscribeStudio = studio.subscribe(() => {
+  if (studio.get().project.id === projectId) return;
+  projectId = studio.get().project.id; revision++; clearTimeout(polling);
+  notify({ busy: null, error: '', status: '' });
+});
+function write(knowledge: SceneKnowledge) { studio.setSceneKnowledge(knowledge); }
+function sameProject(id: string, token: number) { return studio.get().project.id === id && revision === token; }
+async function work(kind: Work, action: (id: string, token: number) => Promise<void>) {
+  if (state.busy) return;
+  clearTimeout(polling);
+  const id = studio.get().project.id, token = ++revision;
+  notify({ busy: kind, error: '', status: '' });
+  try { await action(id, token); }
+  catch (error) { if (sameProject(id, token)) notify({ error: (error as Error).message }); }
+  finally { if (sameProject(id, token)) { notify({ busy: null }); watch(); } }
+}
+async function save(id: string) {
+  const project = studio.get().project;
+  if (project.id !== id) return;
+  studio.persistNow();
+  if (project === savedProject) return;
+  await api.saveProject(project);
+  savedProject = project;
+}
+function watch() {
+  clearTimeout(polling);
+  const run = currentKnowledge().run;
+  if (active && !state.error && run && run.job?.status !== 'completed' && run.job?.status !== 'failed') polling = setTimeout(() => { void sceneKnowledgeSession.refresh(); }, 1800);
+}
+async function receive(job: EnvironmentJob, id: string, token: number) {
+  if (!sameProject(id, token)) return;
+  const knowledge = currentKnowledge(), run = knowledge.run;
+  if (!run || !sceneJobMatchesRun(job, run) || job.projectId !== id) throw new Error('The returned scene does not match this saved request.');
+  const next: SceneKnowledge = { ...knowledge, run: { ...run, job } };
+  write(next);
+  if (job.status === 'completed' && job.environment && !run.applied) {
+    studio.applyKnowledgeEnvironment({ ...next, run: { ...next.run!, applied: true } }, job.environment);
+    notify({ status: 'Scene ready. Open Scene Editor to explore and record.' });
+  } else if (job.status === 'failed') notify({ error: job.error || 'World Labs could not finish this scene.' });
+  else notify({ status: job.status === 'completed' ? 'Scene ready.' : 'World Labs is generating your scene.' });
+  await save(id);
+}
+
+export const sceneKnowledgeSession = {
+  update(patch: Partial<SceneKnowledge>) {
+    try { write({ ...currentKnowledge(), ...patch }); notify({ error: '' }); }
+    catch (error) { notify({ error: (error as Error).message }); }
+  },
+  updateSource(id: string, patch: Partial<SceneSource>) {
+    const knowledge = currentKnowledge();
+    const sources = knowledge.sources.map(source => source.id === id ? { ...source, ...patch, label: patch.label === '' ? 'Reference' : patch.label ?? source.label } : source);
+    const anchor = sources.find(source => source.id === knowledge.anchorSourceId && canConditionScene(source));
+    this.update({ sources, anchorSourceId: anchor?.id ?? sources.find(canConditionScene)?.id });
+  },
+  removeSource(id: string) {
+    const knowledge = currentKnowledge(), sources = knowledge.sources.filter(source => source.id !== id);
+    const { [`source-${id}`]: _removed, ...layout } = knowledge.layout;
+    this.update({ sources, layout, facts: knowledge.facts.filter(fact => fact.locked || !fact.sourceIds.includes(id) || fact.sourceIds.some(sourceId => sourceId !== id)).map(fact => ({ ...fact, sourceIds: fact.sourceIds.filter(sourceId => sourceId !== id) })),
+      anchorSourceId: knowledge.anchorSourceId === id ? sources.find(canConditionScene)?.id : knowledge.anchorSourceId });
+  },
+  updateFact(id: string, patch: Partial<SceneFact>) {
+    this.update({ facts: currentKnowledge().facts.map(fact => fact.id === id ? { ...fact, ...patch, ...(patch.text !== undefined ? { locked: true } : {}) } : fact) });
+  },
+  addFact() { const knowledge = currentKnowledge(); if (knowledge.facts.length < 32) this.update({ facts: [...knowledge.facts, { id: uid(), text: '', sourceIds: [], certainty: 'observed', locked: true }] }); },
+  removeFact(id: string) { this.update({ facts: currentKnowledge().facts.filter(fact => fact.id !== id) }); },
+  moveNode(id: string, position: { x: number; y: number }) { this.update({ layout: { ...currentKnowledge().layout, [id]: position } }); },
+  addSources(files: File[]) {
+    return work('upload', async (id, token) => {
+      if (currentKnowledge().sources.length + files.length > 16) throw new Error('Add up to 16 references to this scene.');
+      if (files.some(file => !['image/png', 'image/jpeg', 'image/webp', 'video/mp4', 'video/webm', 'video/quicktime'].includes(file.type))) throw new Error('Choose PNG, JPEG, WebP, MP4, WebM or MOV files.');
+      if (files.some(file => file.size > (file.type.startsWith('video/') ? 50_000_000 : 30_000_000))) throw new Error('Images must be under 30 MB and videos under 50 MB.');
+      const uploaded = await Promise.all(files.map(async file => {
+        if (file.type.startsWith('video/')) { const result = await api.uploadSceneVideo(file); return { id: uid(), assetId: result.asset.id, kind: 'video' as const, frames: result.frames, label: file.name.slice(0, 255), role: 'composition' as const, enabled: true }; }
+        const asset = await api.upload(file, 'reference'); return { id: uid(), assetId: asset.id, kind: 'image' as const, label: file.name.slice(0, 255), role: 'composition' as const, enabled: true };
+      }));
+      if (!sameProject(id, token)) return;
+      const knowledge = currentKnowledge();
+      const unique = uploaded.filter(source => !knowledge.sources.some(existing => existing.assetId === source.assetId));
+      write({ ...knowledge, sources: [...knowledge.sources, ...unique], anchorSourceId: knowledge.anchorSourceId ?? unique[0]?.id });
+      await save(id); if (sameProject(id, token)) notify({ status: 'References saved. Analyze them to build scene knowledge.' });
+    });
+  },
+  analyze() {
+    return work('analyze', async (id, token) => {
+      const knowledge = structuredClone(currentKnowledge()), signature = sceneAnalysisSignature(knowledge);
+      const facts = await api.analyzeSceneKnowledge(knowledge);
+      if (!sameProject(id, token)) return;
+      const latest = currentKnowledge();
+      if (sceneAnalysisSignature(latest) !== signature) throw new Error('References or scene text changed during analysis. Analyze the updated inputs.');
+      const locked = latest.facts.filter(fact => fact.locked);
+      write({ ...latest, facts: [...locked, ...facts.filter(fact => !locked.some(saved => saved.text.trim() === fact.text.trim()))].slice(0, 32), analysisSignature: signature });
+      await save(id); if (sameProject(id, token)) notify({ status: 'Scene understanding updated. Your locked details were preserved.' });
+    });
+  },
+  generate() {
+    return work('generate', async (id, token) => {
+      const knowledge = currentKnowledge(), run = knowledge.run;
+      if (sceneGenerationPending(run)) throw new Error('Check the saved generation before starting another request.');
+      const director = directorSession(id).get();
+      if (director.busy || director.execution?.status === 'running') throw new Error('Wait for Director to finish the current request.');
+      const request = sceneEnvironmentRequest(knowledge, studio.get().project.name), requestId = uid();
+      write({ ...knowledge, run: { id: requestId, request, signature: sceneKnowledgeSignature(knowledge) } });
+      await save(id);
+      if (!sameProject(id, token)) return;
+      const job = await api.createEnvironmentJob(requestId, id, request);
+      await receive(job, id, token);
+    });
+  },
+  refresh() {
+    return work('generate', async (id, token) => {
+      const run = currentKnowledge().run;
+      if (!run) return;
+      if (run.job?.status === 'completed') { if (!run.applied) await receive(run.job, id, token); return; }
+      try {
+        let job;
+        try { job = await api.environmentJob(run.id); }
+        catch (error) {
+          if (!(error instanceof ApiError && error.status === 404) || !sameProject(id, token)) throw error;
+          // The server persists a submission marker before contacting World Labs.
+          // A missing marker can safely resume under the same idempotent job ID.
+          await save(id);
+          if (!sameProject(id, token)) return;
+          job = await api.createEnvironmentJob(run.id, id, run.request);
+        }
+        await receive(job, id, token);
+      }
+      catch (error) { if (sameProject(id, token)) notify({ error: `${(error as Error).message} The saved request is retained; check it again.` }); return; }
+    });
+  },
+  activate(value: boolean) {
+    active = value;
+    if (value) { if (!studio.get().project.sceneKnowledge) write(currentKnowledge()); watch(); }
+    else clearTimeout(polling);
+  },
+};
+
+export function useSceneKnowledge() {
+  const { project } = useStudioFields('project');
+  const transient = useSyncExternalStore(subscribe, getState, getState);
+  useEffect(() => { sceneKnowledgeSession.activate(true); return () => sceneKnowledgeSession.activate(false); }, [project.id]);
+  return { ...transient, knowledge: currentKnowledge() };
+}
+import.meta.hot?.dispose(() => { unsubscribeStudio(); clearTimeout(polling); listeners.clear(); });

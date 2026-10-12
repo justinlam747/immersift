@@ -8,14 +8,20 @@ export interface DirectorCaptureView { view: DirectorFrame['view']; lens?: Camer
 let prepare: ((scene?: DirectorCaptureScene) => Promise<void>) | undefined;
 let camera: (() => DirectorCaptureView) | undefined;
 let capture: ((scene?: DirectorCaptureScene) => DirectorFrame) | undefined;
+let workspace: { capture: (scene?: DirectorCaptureScene) => DirectorFrame; prepare: () => Promise<void>; view: () => DirectorCaptureView } | undefined;
+export function registerDirectorWorkspaceCapture(value: NonNullable<typeof workspace>) {
+  workspace = value;
+  return () => { if (workspace === value) workspace = undefined; };
+}
 export function registerDirectorCapture(callback: (scene?: DirectorCaptureScene) => DirectorFrame, warmup?: (scene?: DirectorCaptureScene) => Promise<void>, view?: () => DirectorCaptureView) { capture = callback; prepare = warmup; camera = view; return () => { if (capture === callback) { capture = undefined; prepare = undefined; camera = undefined; } }; }
-export async function prepareDirectorFrame(scene?: DirectorCaptureScene) { await prepare?.(scene); }
+export async function prepareDirectorFrame(scene?: DirectorCaptureScene) { if (workspace) await workspace.prepare(); else await prepare?.(scene); }
 export function captureDirectorFrame(scene?: DirectorCaptureScene) {
+  if (workspace) return workspace.capture(scene);
   if (!capture) throw new Error('The scene is still loading. Wait a moment, then try again.');
   return capture(scene);
 }
 
-export function captureDirectorView(): DirectorCaptureView | undefined { return camera?.(); }
+export function captureDirectorView(): DirectorCaptureView | undefined { return workspace?.view() ?? camera?.(); }
 export async function renderDirectorSnapshot(scene: DirectorCaptureScene, camera: DirectorCaptureView): Promise<DirectorFrame> {
   const preview = projectPreview(scene.project, scene.time);
   preview.camera = { position: camera.view.position, rotation: camera.view.rotation, lens: camera.lens };
