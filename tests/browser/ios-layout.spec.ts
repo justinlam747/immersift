@@ -156,6 +156,7 @@ test('recording footer stays pinned and review fills the height with safe playba
   const footer = await bounds(page.locator('.recording-controls'));
   await page.getByText('Camera settings', { exact: true }).click();
   await page.locator('.sidebar-settings').evaluate(element => { element.scrollTop = element.scrollHeight; });
+  expect(await page.locator('.sidebar-settings').evaluate(element => element.scrollTop)).toBeGreaterThan(0);
   expect(await bounds(page.locator('.recording-controls'))).toEqual(footer);
   await expect(page.locator('#pause')).toBeDisabled();
   await page.getByRole('button', { name: 'Record take', exact: true }).click();

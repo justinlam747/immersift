@@ -102,7 +102,7 @@ function renderTransport() {
   $('#take-status').append(document.createElement('i'), document.createTextNode(recording ? paused ? 'PAUSED' : 'REC' : 'LIVE'));
   ['speed','turn-response','zoom','aperture','exposure','focus','align','role','back-pair','horizontal-assist','key-interval','interpolation','hand-tracking','tracked-hand', ...locomotionFields].forEach(id => { $(`#${id}`).disabled = recording; });
   $$('[data-page]').forEach(button => { button.disabled = !canOpenPage(Number(button.dataset.page)); });
-  $('#rail-note').textContent = recording ? paused ? 'Reposition, then resume.' : 'Move your phone to frame the shot.' : 'Ready when you are.';
+  $('#rail-note').textContent = recording ? paused ? 'Reposition, then resume.' : 'Move your phone to frame the shot.' : '';
 }
 function startRecording() {
   if (recording) return;
