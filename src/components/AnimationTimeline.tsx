@@ -1,5 +1,5 @@
 import { useRef, type CSSProperties } from 'react';
-import { Box, Camera, Diamond, Play, Pause, Scissors, Trash2, UserRound } from 'lucide-react';
+import { Box, Camera, Diamond, Play, Pause, Repeat2, Scissors, Trash2, UserRound } from 'lucide-react';
 import { validateAnimation } from '../core/clips';
 import { isSceneCamera, motionSceneTime, sceneCameras, type AnimationClip } from '../core/project';
 import { studio, useStudio, useStudioFields } from '../core/store';
@@ -49,7 +49,7 @@ function SplitClipButton() {
 }
 
 export default function AnimationTimeline({ onManual }: { onManual: (id: string) => void }) {
-  const s = useStudioFields('selectedClip', 'project', 'playing', 'objectId');
+  const s = useStudioFields('selectedClip', 'project', 'playing', 'objectId', 'loop');
   const selected = s.project.clips?.find(clip => clip.id === s.selectedClip);
   const objects = s.project.objects.filter(object => !object.hidden).map(object => ({ id: object.id, name: object.name, icon: object.kind === 'humanoid' ? UserRound : Box }));
   objects.push(...sceneCameras(s.project).map(camera => ({ id: camera.id, name: camera.name, icon: Camera })));
@@ -57,6 +57,7 @@ export default function AnimationTimeline({ onManual }: { onManual: (id: string)
     <div className="timeline-toolbar">
       <button className="play-button" aria-label={s.playing ? 'Pause timeline' : 'Play timeline'} onClick={studio.togglePlay}>{s.playing ? <Pause size={17} /> : <Play size={17} fill="currentColor" />}</button>
       <TimelineTimecode duration={s.project.duration} />
+      <button className={`icon-button ${s.loop ? 'is-on' : ''}`} aria-label="Loop timeline" aria-pressed={s.loop} title="Loop timeline" onClick={() => studio.patch({ loop: !s.loop })}><Repeat2 size={17} /></button>
       <div className="timeline-actions"><SplitClipButton /></div>
       <label className="duration-label">Duration <select aria-label="Timeline duration" value={s.project.duration} onChange={event => studio.duration(Number(event.target.value))}>{Array.from({ length: 9 }, (_, i) => <option key={i} value={i + 2}>{i + 2}s</option>)}</select></label>
     </div>
