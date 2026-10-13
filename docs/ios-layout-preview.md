@@ -47,7 +47,7 @@ Edit `public/ios-layout.html` for markup and copy, `public/ios-layout.css` for
 layout and visual styling, and `public/ios-layout.js` for the local flow. Refresh
 after saving. The toolbar offers 852 × 393, 932 × 430 and 956 × 440 landscape
 phone sizes. Desktop previews simulate 62px leading/trailing and 21px bottom
-safe-area insets, with only 4px of edge padding added inside them. These are layout
+safe-area insets, with 2px of horizontal and 12px of vertical padding added inside them. These are layout
 fixtures rather than hardcoded native device measurements. On narrower desktop
 windows, the complete preview scales to fit its available width so the sidebar
 remains visible. Its internal settings width and device proportions stay fixed.
