@@ -31,7 +31,7 @@ take opens Review with its details sidebar restored.
 
 Safe-area insets are measured before expanding the camera surface to the full
 screen. Headers, bottom readouts, review scrubbing, sidebar settings, and fixed
-recording/review actions add only 8 points of edge padding inside those insets. WebKit
+recording/review actions add only 4 points of edge padding inside those insets. WebKit
 does not apply a second automatic content inset. Insets come from the device
 rather than a hardcoded phone model. The app retains its landscape orientation.
 
