@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#ffffff">
+  <title>immersift — Direct the scene. Shape the story.</title>
+  <meta name="description" content="Compose a 3D scene, direct the movement, and turn your vision into AI video. Join the immersift waitlist for a demo invitation.">
+  <meta property="og:title" content="immersift — Direct the scene. Shape the story.">
+  <meta property="og:description" content="Your scene. Your movement. Your vision. Join the waitlist to see immersift in action.">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="/scene-preview.png">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/manrope.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="header wrap">
+    <a class="wordmark" href="#" aria-label="immersift home">immersift<span>.</span></a>
+    <nav aria-label="Main navigation">
+      <a class="nav-link" href="#how-it-works">How it works</a>
+      <a class="nav-link" href="#questions">FAQs</a>
+      <a class="button button-small" href="#waitlist">Get a demo invite <span aria-hidden="true">↗</span></a>
+    </nav>
+  </header>
+  <main id="main">
+    <section class="hero wrap" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <p class="eyebrow"><span class="status-dot" aria-hidden="true"></span> For the stories in your head</p>
+        <h1 id="hero-title">Direct the scene.<br><span>Shape the story.</span></h1>
+        <p class="hero-description">Go from an idea to a scene you can move through. Compose in 3D, direct the action, and bring it to life with AI video.</p>
+        <div class="hero-actions"><a class="button" href="#waitlist">Join the demo waitlist <span aria-hidden="true">↗</span></a><a class="text-link" href="#how-it-works">Explore the workflow <span aria-hidden="true">↓</span></a></div>
+        <p class="hero-note">Early demos. A closer look at what’s possible.</p>
+      </div>
+      <div class="hero-aside"><span class="aside-line" aria-hidden="true"></span><p>A little more direction.<br>A lot more imagination.</p></div>
+    </section>
+
+    <section class="scene-section wrap" aria-label="An illustration of the scene workflow">
+      <div class="scene-window">
+        <div class="scene-topbar"><span class="scene-name"><span class="scene-indicator" aria-hidden="true"></span> A scene starts here</span><span class="scene-dimension">Scene / 01</span></div>
+        <div class="scene-image-wrap">
+          <img class="scene-image" src="/scene-preview.png" alt="Illustrative 3D composition: two figures, an orange architectural arch, a sphere, and a camera path on a sunlit set." width="1440" height="810" fetchpriority="high">
+          <div class="scene-label"><span class="small-label">YOUR IDEA, IN SPACE</span><p>Find the angle.<br>Make it yours.</p></div>
+          <span class="scene-caption">Illustrative scene</span>
+        </div>
+        <div class="scene-footer"><span class="scene-footer-label">From composition to motion</span><div class="timeline-art" aria-hidden="true"><span></span><span></span><span></span><i></i></div><span class="scene-time">00:00 / 00:05</span></div>
+      </div>
+      <div class="scene-under"><p>A creative workspace for shaping what happens next.</p><span>COMPOSE · ANIMATE · GENERATE</span></div>
+    </section>
+
+    <section class="workflow wrap" id="how-it-works" aria-labelledby="workflow-title">
+      <div class="section-heading"><p class="eyebrow">From a thought to a take</p><h2 id="workflow-title">Give your ideas<br>some room to move.</h2><p>Set the scene before you generate. immersift brings composition, motion, and direction into one workflow.</p></div>
+      <div class="workflow-grid">
+        <article class="workflow-step"><div class="step-visual composition-visual" aria-hidden="true"><div class="wire-frame"></div><div class="block block-one"></div><div class="block block-two"></div><span class="coordinate">X&nbsp; 1.2 &nbsp; Y&nbsp; 0.0 &nbsp; Z&nbsp; 2.4</span></div><div class="step-title"><span>01</span><h3>Build your scene.</h3></div><p>Place characters and props. Adjust their positions. Frame the shot until the composition feels right.</p></article>
+        <article class="workflow-step"><div class="step-visual motion-visual" aria-hidden="true"><div class="motion-ruler"><span>0s</span><span>2s</span><span>4s</span></div><div class="motion-track"><span>Character</span><i class="clip clip-one">Walk</i></div><div class="motion-track"><span>Camera</span><i class="clip clip-two">Move</i></div><div class="motion-playhead"></div></div><div class="step-title"><span>02</span><h3>Direct the movement.</h3></div><p>Animate characters and camera moves with editable tracks. Refine the timing and make the action your own.</p></article>
+        <article class="workflow-step"><div class="step-visual direction-visual" aria-hidden="true"><span class="direction-label">Direction</span><p>A slow camera move.<br>Warm afternoon light.<br>A moment worth holding.</p><span class="direction-action">Generate video <span>↗</span></span></div><div class="step-title"><span>03</span><h3>Bring it to life.</h3></div><p>Add your creative direction and appearance references. Use your scene’s motion guide to generate AI video.</p></article>
+      </div>
+    </section>
+
+    <section class="invitation wrap" id="waitlist" aria-labelledby="waitlist-title">
+      <div class="invitation-copy"><p class="eyebrow">An invitation to create</p><h2 id="waitlist-title">Your next story<br>starts here<span>.</span></h2><p>Join the waitlist to see immersift in action.<br>We’ll email you when a demo is available.</p></div>
+      <div class="signup-panel">
+        <form id="waitlist-form" action="/api/waitlist" method="post">
+          <label class="field-label" for="email">Your email address</label>
+          <input id="email" name="email" type="email" placeholder="you@example.com" autocomplete="email" inputmode="email" maxlength="254" required aria-describedby="form-status">
+          <div class="honeypot" aria-hidden="true"><label for="website">Leave this blank</label><input id="website" name="website" type="text" tabindex="-1" autocomplete="off"></div>
+          <label class="consent"><input name="consent" type="checkbox" required><span>I agree to receive emails about my immersift demo invitation.</span></label>
+          <button class="button signup-button" type="submit"><span id="submit-label">Save my spot</span><span aria-hidden="true">↗</span></button>
+          <p class="form-status" id="form-status" role="status" aria-live="polite" aria-atomic="true"></p>
+          <p class="signup-note">Demo invitations only. No payment needed.<br>See <a href="#privacy">how we use your email</a>.</p>
+          <noscript><p class="form-status">Please enable JavaScript to submit your signup.</p></noscript>
+        </form>
+        <div id="signup-success" class="signup-success" hidden tabindex="-1"><span class="success-mark" aria-hidden="true">✓</span><h3>You’re on the list.</h3><p>We’ll email you when a demo is available. We’re looking forward to seeing what you create.</p><button class="text-link" id="another-email" type="button">Use another email <span aria-hidden="true">↗</span></button></div>
+      </div>
+    </section>
+
+    <section class="questions wrap" id="questions" aria-labelledby="questions-title">
+      <div><p class="eyebrow">A few things to know</p><h2 id="questions-title">Before you<br>step inside.</h2></div>
+      <div class="faq-list">
+        <details><summary>What is immersift?<span aria-hidden="true">+</span></summary><p>immersift is a browser-based composition editor. Build a 3D scene, animate characters and cameras, then use that scene as a motion guide for AI video generation.</p></details>
+        <details><summary>Who is the demo for?<span aria-hidden="true">+</span></summary><p>Filmmakers, creators, and anyone who wants more control over the composition and movement of their AI videos. If you have a shot in mind, we’d love to show you the workflow.</p></details>
+        <details><summary>What happens after I sign up?<span aria-hidden="true">+</span></summary><p>Your email goes on the demo waitlist. We’ll contact you when a demo is available. Signing up doesn’t create an app account or guarantee an invitation date.</p></details>
+        <details><summary>Does joining the waitlist cost anything?<span aria-hidden="true">+</span></summary><p>No. Joining the waitlist is free, and we don’t ask for payment details. AI generation in the app uses external providers; any applicable costs can be discussed during the demo.</p></details>
+        <details id="privacy"><summary>How will you use my email?<span aria-hidden="true">+</span></summary><p>We store your email, signup date, and invitation consent in private storage on Vercel. We use your email to contact you about the immersift demo, not for unrelated marketing. Reply to an invitation email to ask us to remove your signup. Your address is not displayed publicly.</p></details>
+      </div>
+    </section>
+  </main>
+  <footer class="footer wrap"><a class="wordmark" href="#" aria-label="Back to top">immersift<span>.</span></a><span>A space for your imagination.</span><a href="#waitlist">Let’s make something <span aria-hidden="true">↗</span></a></footer>
+</body>
+</html>
