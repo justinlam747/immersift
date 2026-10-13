@@ -11,6 +11,7 @@
   --faint:oklch(64% .01 90);
   --accent:oklch(53% .145 44);
   --accent-hover:oklch(47% .134 44);
+  --record-red:#e53935;
   --focus:var(--faint);
   --hover:oklch(98% 0 0);
   --shadow:oklch(25% .01 90 / .07);
@@ -85,8 +86,8 @@ select option { background:var(--panel); color:var(--ink); }
 .pairing-content .text-button { min-height:44px; }
 .button { width:100%; min-height:44px; display:flex; align-items:center; justify-content:center; gap:7px; padding:11px 16px; border:1px solid var(--line); border-radius:12px; background:var(--panel); font-size:12px; font-weight:650; }
 .button .icon { width:16px; height:16px; }
-.button.primary,.transport .record-button { color:var(--panel); background:var(--accent); border-color:var(--accent); }
-.button.primary:not(:disabled):hover,.transport .record-button:not(:disabled):hover { color:var(--panel); background:var(--accent-hover); border-color:var(--accent-hover); }
+.button.primary { color:var(--panel); background:var(--accent); border-color:var(--accent); }
+.button.primary:not(:disabled):hover { color:var(--panel); background:var(--accent-hover); border-color:var(--accent-hover); }
 .text-button { width:100%; display:flex; align-items:center; justify-content:center; gap:8px; min-height:36px; padding:8px 0; border:0; border-radius:10px; background:var(--panel); color:var(--muted); font-size:11px; }
 .text-button .icon { width:14px; height:14px; }
 .camera-screen { display:flex; }
@@ -110,7 +111,7 @@ select option { background:var(--panel); color:var(--ink); }
 .subtle { opacity:.6; }
 #take-status { display:flex; align-items:center; gap:6px; }
 #take-status i { width:5px; height:5px; border-radius:50%; background:var(--shot-ink); }
-#take-status.recording i { background:var(--accent); }
+#take-status.recording i { background:var(--record-red); }
 #timecode { font-variant-numeric:tabular-nums; }
 .pause-overlay { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); padding:10px 14px; border-radius:12px; background:var(--panel); color:var(--ink); font-size:11px; }
 .record-rail { width:var(--sidebar-width); flex-shrink:0; min-height:0; display:flex; flex-direction:column; border-left:1px solid var(--line); background:var(--panel); }
@@ -146,11 +147,12 @@ input[type=range]:disabled { opacity:.34; cursor:default; }
 .locomotion-settings { margin-top:16px; color:var(--muted); font-size:11px; }
 .locomotion-settings[open]>summary { margin-bottom:18px; }
 .recording-controls { flex-shrink:0; padding:12px calc(var(--safe-trailing) + 20px) calc(var(--safe-bottom) + 12px) 20px; border-top:1px solid var(--line); background:var(--panel); }
-.transport { display:flex; gap:10px; }
-.transport button { flex:1; min-width:0; min-height:44px; display:flex; align-items:center; justify-content:center; gap:7px; padding:10px; border:1px solid var(--line); border-radius:12px; background:var(--panel); font-size:12px; font-weight:650; }
-.transport .icon { width:16px; height:16px; }
-.record-indicator { width:12px; height:12px; border:1.5px solid currentColor; border-radius:50%; }
-.record-button.recording .record-indicator { background:currentColor; border-radius:2px; }
+.transport { position:relative; display:flex; align-items:center; justify-content:center; min-height:64px; }
+.transport .record-button { width:64px; height:64px; display:grid; place-items:center; padding:4px; border:2px solid var(--record-red); border-radius:50%; background:transparent; }
+.transport .record-button:not(:disabled):hover { background:transparent; }
+.record-indicator { width:52px; height:52px; border-radius:50%; background:var(--record-red); }
+.record-button.recording .record-indicator { width:24px; height:24px; border-radius:5px; }
+.transport .finish-button { position:absolute; right:0; min-height:44px; min-width:64px; padding:8px; border:1px solid var(--line); border-radius:12px; background:var(--panel); font-size:11px; font-weight:600; }
 .sidebar-toggle { position:absolute; z-index:4; top:calc(var(--safe-top) + 12px); right:calc(var(--sidebar-width) + 12px); width:32px; height:32px; background:var(--panel); }
 .phone.sidebar-minimized { --camera-trailing:var(--safe-trailing); }
 .sidebar-minimized .sidebar-toggle { right:calc(var(--safe-trailing) + 12px); }

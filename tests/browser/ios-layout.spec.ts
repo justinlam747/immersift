@@ -54,11 +54,11 @@ async function expectCameraLayout(page: Page) {
   expect(label.y + label.height / 2).toBeCloseTo(back.y + back.height / 2, 1);
   const bottom = await bounds(page.locator('.viewfinder-bottom'));
   expect(screen.y + screen.height - bottom.y - bottom.height).toBeCloseTo(safe.bottom + 12 * safe.scale, 1);
-  for (const selector of ['#speed', '#turn-response', '#zoom', '#aperture', '#record', '#pause']) {
+  for (const selector of ['#speed', '#turn-response', '#zoom', '#aperture', '#record']) {
     const control = await bounds(page.locator(selector));
     expect(control.x).toBeGreaterThanOrEqual(rail.x + 19 * safe.scale);
     expect(control.x + control.width).toBeLessThanOrEqual(screen.x + screen.width - safe.trailing - 19 * safe.scale);
-    if (selector === '#record' || selector === '#pause') continue;
+    if (selector === '#record') continue;
     const leadingGap = control.x - rail.x;
     const trailingGap = screen.x + screen.width - safe.trailing - control.x - control.width;
     // Controls use the full usable sidebar, with balanced edges rather than a dead strip.
@@ -135,9 +135,18 @@ test('minimizing preserves settings and leaves recording transport usable in the
   const safe = await metrics(page);
   expect(screen.x + screen.width - transport.x - transport.width).toBeCloseTo(safe.trailing + 12, 1);
   expect(screen.y + screen.height - transport.y - transport.height).toBeCloseTo(safe.bottom + 12, 1);
-  await page.locator('#pause').click();
-  await expect(page.locator('#take-status')).toHaveText('PAUSED');
   await page.getByRole('button', { name: 'Stop take', exact: true }).click();
+  await expect(page.locator('#take-status')).toHaveText('PAUSED');
+  const frozenTime = await page.locator('#timecode').textContent();
+  await page.waitForTimeout(300);
+  await expect(page.locator('#timecode')).toHaveText(frozenTime!);
+  await expect(page.locator('#speed')).toBeDisabled();
+  expect(await bounds(page.locator('.recording-controls'))).toEqual(transport);
+  await page.getByRole('button', { name: 'Resume take', exact: true }).click();
+  await expect(page.locator('#take-status')).toHaveText('REC');
+  await expect(page.locator('#timecode')).not.toHaveText(frozenTime!);
+  await page.getByRole('button', { name: 'Stop take', exact: true }).click();
+  await page.getByRole('button', { name: 'Finish take', exact: true }).click();
   await expect(page.locator('#page-3')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Keep take' })).toBeVisible();
   expect((await bounds(page.locator('.review-copy'))).width).toBeCloseTo(railWidth, 1);
@@ -158,9 +167,11 @@ test('recording footer stays pinned and review fills the height with safe playba
   await page.locator('.sidebar-settings').evaluate(element => { element.scrollTop = element.scrollHeight; });
   expect(await page.locator('.sidebar-settings').evaluate(element => element.scrollTop)).toBeGreaterThan(0);
   expect(await bounds(page.locator('.recording-controls'))).toEqual(footer);
-  await expect(page.locator('#pause')).toBeDisabled();
+  await expect(page.locator('#pause')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Finish take' })).toBeHidden();
   await page.getByRole('button', { name: 'Record take', exact: true }).click();
   await page.getByRole('button', { name: 'Stop take', exact: true }).click();
+  await page.getByRole('button', { name: 'Finish take', exact: true }).click();
   const screen = await bounds(page.locator('#page-3'));
   const preview = await bounds(page.locator('.review-preview'));
   const sidebar = await bounds(page.locator('.review-copy'));
@@ -198,6 +209,7 @@ test('capture settings lock during a take while preview quality remains adjustab
   await expect(page.locator('#preview-fps-control')).toBeHidden();
   await expect(page.locator('#fps-readout')).toHaveText('6 fps');
   await page.getByRole('button', { name: 'Stop take', exact: true }).click();
+  await page.getByRole('button', { name: 'Finish take', exact: true }).click();
   await page.getByRole('button', { name: 'Try another take' }).click();
   await expect(page.locator('#turn-response')).toBeEnabled();
   await expect(page.getByLabel('Save key every')).toHaveValue('5');

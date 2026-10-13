@@ -26,9 +26,10 @@ The interactive prototype has three pages:
    offers JPEG/WebRTC, quality and the WebRTC 30/60 fps target. Character POV adds
    hand tracking, tracked hand and locomotion thresholds, step length and playback rates.
    These settings are simulated; lens settings visually affect the sample studio
-   and scroll independently of the recording footer. Record and Pause stay pinned at the
-   bottom; press Record again (now labeled Stop) to finish and open the review.
-   Pause becomes Resume during a pause. Capture settings lock during a take;
+   and scroll independently of the recording footer. A red circular record button
+   stays pinned at the bottom. Tap it to start; the red square stops movement capture by pausing the
+   same take. Tap the circle again to resume. Finish appears only while paused
+   and completes the take before opening review. Capture settings lock during a take;
    preview transport, quality and frame rate remain adjustable.
 3. **Review take** — a full-height take preview sits beside a white details sidebar.
    Inspect the captured settings and active recording duration in borderless rows,
@@ -38,8 +39,9 @@ The interactive prototype has three pages:
 
 The sidebar keeps a fixed 280px usable width, plus the trailing safe-area inset,
 on all three pages. Minimize sidebar expands the camera to the full phone width;
-Restore sidebar returns the same settings and width. In camera mode, Record and
-Pause remain in a compact footer inside the camera's safe area while minimized.
+Restore sidebar returns the same settings and width. In camera mode, the record
+circle and paused Finish action remain in a compact footer inside the camera's
+safe area while minimized.
 Finishing a take restores the review sidebar automatically, so Keep take and
 Try another take are immediately available. Review can also be minimized and restored.
 

@@ -25,8 +25,8 @@ follows that visible viewport. Captured clips and exports retain their original
 16:9 framing; changing the pane size only changes the phone's view of it.
 
 Minimize sidebar expands the scanner, camera, or review preview to the screen.
-Show sidebar restores its original width. In camera mode, Record and Pause
-remain pinned above the home indicator when the sidebar is minimized. A new
+Show sidebar restores its original width. In camera mode, the record circle and
+paused Finish action remain pinned above the home indicator when the sidebar is minimized. A new
 take opens Review with its details sidebar restored.
 
 Safe-area insets are measured before expanding the camera surface to the full
@@ -58,8 +58,9 @@ back the confirmed state. Walking thresholds must stay ordered with the same
 gaps as the desktop controls. Capture and motion settings lock during recording;
 preview controls remain editable. Hand calibration still uses the desktop flow.
 
-Record and Pause remain at the bottom while settings scroll. Record becomes
-Stop during a take; pressing it again finishes capture. Pause becomes Resume.
+A red record circle remains at the bottom while settings scroll. During capture
+it becomes a red square; tapping it pauses the same take. Tapping the circle
+again resumes. Finish appears only while paused and completes capture for review.
 The elapsed time comes from the desktop and excludes pauses. Set the starting
 pose again after finishing or retrying a take.
 

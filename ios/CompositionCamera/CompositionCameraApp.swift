@@ -300,7 +300,7 @@ private struct CameraMonitor: View {
                         Text(controller.cameraName).lineLimit(1).truncationMode(.tail)
                         Spacer()
                         HStack(spacing: 6) {
-                            Circle().fill(controller.recording ? CameraPalette.accent : .white).frame(width: 5, height: 5)
+                            Circle().fill(controller.recording ? CameraPalette.recordRed : .white).frame(width: 5, height: 5)
                             Text(controller.paused ? "PAUSED" : controller.recording ? "REC" : "LIVE")
                         }
                         CameraSidebarToggle(collapsed: $sidebarCollapsed)
@@ -317,7 +317,7 @@ private struct CameraMonitor: View {
                     }
                     .font(CameraFont.body(10, weight: .semibold))
                     .padding(.leading, 2 + safeArea.leading).padding(.trailing, 2 + safeArea.trailing)
-                    .padding(.bottom, (sidebarCollapsed ? 80 : 12) + safeArea.bottom)
+                    .padding(.bottom, (sidebarCollapsed ? 100 : 12) + safeArea.bottom)
                 }.foregroundStyle(.white).shadow(color: .black.opacity(0.25), radius: 2, y: 1)
                 if controller.paused {
                     Text("Take paused").font(CameraFont.body(11)).padding(12)
@@ -474,22 +474,45 @@ private struct CameraSidebarToggle: View {
 private struct CameraTransport: View {
     @ObservedObject var controller: MotionController
     var showMessage = true
+    private var recordingLabel: String {
+        controller.recording ? controller.paused ? "Resume take" : "Stop take" : "Record take"
+    }
+    private var canFinish: Bool { controller.recording && controller.paused }
+
     var body: some View {
         VStack(spacing: 8) {
-            HStack(spacing: 10) {
-                Button { controller.control(controller.recording ? "stop" : "record") } label: {
-                    Label(controller.recording ? "Stop" : "Record", systemImage: controller.recording ? "stop.fill" : "record.circle")
+            ZStack(alignment: .trailing) {
+                Button {
+                    controller.control(controller.recording ? controller.paused ? "resume" : "pause" : "record")
+                } label: {
+                    ZStack {
+                        Circle().stroke(CameraPalette.recordRed, lineWidth: 2).frame(width: 62, height: 62)
+                        if controller.recording && !controller.paused {
+                            RoundedRectangle(cornerRadius: 5).fill(CameraPalette.recordRed).frame(width: 24, height: 24)
+                        } else {
+                            Circle().fill(CameraPalette.recordRed).frame(width: 52, height: 52)
+                        }
+                    }.frame(width: 64, height: 64)
                 }
-                .buttonStyle(CameraButtonStyle(primary: true))
+                .buttonStyle(.plain)
                 .disabled(!controller.recording && !controller.aligned)
-                Button { controller.control(controller.paused ? "resume" : "pause") } label: {
-                    Label(controller.paused ? "Resume" : "Pause", systemImage: controller.paused ? "play" : "pause")
-                }
-                .buttonStyle(CameraButtonStyle())
-                .disabled(!controller.recording)
-            }
+                .accessibilityLabel(recordingLabel)
+                .accessibilityHint(controller.recording && !controller.paused ? "Pauses this take. Tap again to resume." : "")
+                .frame(maxWidth: .infinity)
+
+                Button("Finish") { controller.control("stop") }
+                    .font(CameraFont.body(11, weight: .semibold))
+                    .frame(width: 64, height: 44)
+                    .background(CameraPalette.panel, in: RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(CameraPalette.line, lineWidth: 1))
+                    .buttonStyle(.plain)
+                    .opacity(canFinish ? 1 : 0)
+                    .disabled(!canFinish)
+                    .accessibilityHidden(!canFinish)
+                    .accessibilityLabel("Finish take")
+            }.frame(height: 64)
             if showMessage {
-                Text(controller.message).font(CameraFont.body(10)).foregroundStyle(CameraPalette.muted)
+                Text(controller.cameraNotice ?? "").font(CameraFont.body(10)).foregroundStyle(CameraPalette.muted)
                     .multilineTextAlignment(.center).lineLimit(2).frame(height: 28, alignment: .top)
             }
         }
@@ -591,6 +614,7 @@ private enum CameraPalette {
     static let text = Color(red: 51 / 255, green: 45 / 255, blue: 35 / 255)
     static let muted = Color(red: 117 / 255, green: 104 / 255, blue: 84 / 255)
     static let accent = Color(red: 180 / 255, green: 81 / 255, blue: 34 / 255)
+    static let recordRed = Color(red: 229 / 255, green: 57 / 255, blue: 53 / 255)
 }
 
 private enum CameraFont {

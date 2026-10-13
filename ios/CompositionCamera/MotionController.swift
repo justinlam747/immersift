@@ -292,6 +292,17 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
         CameraLensSettings(focalLength: focalLength, aperture: aperture, exposure: exposure, focusDistance: focusDistance)
     }
 
+    private var cameraGuidance: String {
+        paused ? "Reposition your phone, then resume. Your pose stays here."
+            : recording ? "Recording movement. Tap stop to pause."
+            : aligned ? povMode ? "The phone is your eyes. Look and walk to perform." : "Move to frame your shot. Record when ready."
+            : "Set your starting pose to begin."
+    }
+
+    var cameraNotice: String? {
+        message.isEmpty || message == cameraGuidance ? nil : message
+    }
+
     private func applyState(_ event: [String: Any]) {
         povMode = event["mode"] as? String == "pov"
         let enableHands = povMode && (pendingSettings["handTracking"] as? Bool ?? event["handTracking"] as? Bool ?? false)
@@ -335,10 +346,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
             reviewPlaying = false; reviewTime = 0
         }
         message = (event["message"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-            ?? (paused ? "Reposition your phone, then resume. Your pose stays here."
-                : recording ? "Recording movement. Stop to save it."
-                : aligned ? povMode ? "The phone is your eyes. Look and walk to perform." : "Move to frame your shot. Record when ready."
-                : "Set your starting pose to begin.")
+            ?? cameraGuidance
     }
 
     private func decode<Value: Decodable>(_ type: Value.Type, from value: Any?) -> Value? {
