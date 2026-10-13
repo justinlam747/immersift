@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { MapPin, Mic, MicOff, Minus, Play, Send, Sparkles, Trash2, X } from 'lucide-react';
+import { MapPin, Mic, MicOff, Minus, Play, Send, Sparkles, Square, Trash2, X } from 'lucide-react';
 import { studio, useStudioFields } from '../core/store';
 import { directorSession, useDirector } from '../core/directorSession';
 import { api, type Capabilities } from '../core/api';
@@ -34,6 +34,7 @@ export default function DirectorPanel({ open, active, onOpen, onClose }: { open:
   const objects = editor.project.objects.filter(object => !object.hidden);
   const targetId = state.targetObjectId && hasTarget(editor.project, state.targetObjectId) ? state.targetObjectId : '';
   const voiceOn = state.voice !== 'off', micOn = voiceOn && !state.microphoneMuted, speechLocked = state.voice === 'speaking';
+  const thinking = state.messages.some(message => message.pending);
   async function send(value = text) {
     if (state.uploading || state.busy || speechLocked) return;
     if (!value.trim() && !state.references.length) return;
@@ -88,7 +89,7 @@ export default function DirectorPanel({ open, active, onOpen, onClose }: { open:
     <div className="director-context"><button type="button" className={editor.directorPicking ? 'is-picking' : ''} onClick={pick} disabled={editor.exporting || editor.phoneControl}><MapPin size={14} />{editor.directorPicking ? 'Click the floor...' : editor.directorPlacement ? 'Placement point set' : 'Pick placement point'}</button>{editor.directorPlacement && <button type="button" aria-label="Clear placement point" onClick={() => studio.patch({ directorPlacement: null, directorPicking: false })}><X size={13} /></button>}</div>
         <label className="director-quality">Environment quality<select aria-label="Director environment quality" value={environmentQuality} disabled={state.busy || state.uploading || speechLocked} onChange={event => session.setEnvironmentQuality(event.target.value as 'standard' | 'draft')}><option value="standard">Standard</option><option value="draft">Draft</option></select><span>${environmentCost(environmentQuality, conditioningCount).usd.toFixed(2)} / environment</span></label>
       </div></details>
-      <div className="director-composer-actions"><button type="button" className={`director-mic ${micOn ? 'is-on' : ''}`} aria-label={voiceOn ? micOn ? 'Mute director microphone' : 'Unmute director microphone' : 'Start director voice'} aria-pressed={micOn} disabled={!voiceOn && capabilities?.directorVoice === false} onClick={() => voiceOn ? session.toggleMicrophone() : void session.startVoice()}>{micOn ? <Mic size={17} /> : <MicOff size={17} />}<span>{voiceOn ? state.microphoneMuted ? 'Mic muted' : state.voice : 'Voice'}</span></button><button type="submit" className="director-send" aria-label="Send to director" disabled={!text.trim() && !state.references.length || state.busy || state.uploading || speechLocked || capabilities?.director === false}><Send size={16} /></button></div>
+      <div className="director-composer-actions"><button type="button" className={`director-mic ${micOn ? 'is-on' : ''}`} aria-label={voiceOn ? micOn ? 'Mute director microphone' : 'Unmute director microphone' : 'Start director voice'} aria-pressed={micOn} disabled={!voiceOn && capabilities?.directorVoice === false} onClick={() => voiceOn ? session.toggleMicrophone() : void session.startVoice()}>{micOn ? <Mic size={17} /> : <MicOff size={17} />}<span>{voiceOn ? state.microphoneMuted ? 'Mic muted' : state.voice : 'Voice'}</span></button>{thinking || state.busy ? <button type="button" className="director-stop" aria-label="Stop director" disabled={!thinking} onClick={session.stop}><Square size={14} fill="currentColor" /><span>{thinking ? 'Stop' : 'Stopping…'}</span></button> : <button type="submit" className="director-send" aria-label="Send to director" disabled={!text.trim() && !state.references.length || state.busy || state.uploading || speechLocked || capabilities?.director === false}><Send size={16} /></button>}</div>
     </form>
   </aside>;
 }

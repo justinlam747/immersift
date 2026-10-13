@@ -23,6 +23,50 @@ function proposal(actions: DirectorAction[]): DirectorProposal {
 function session() { const session = new DirectorSession(mocks.current.project.id); session.setActive(true); return session; }
 function ready(plan: DirectorProposal): DirectorExecution { return { id: plan.id, proposal: { ...plan, status: 'approved' }, status: 'ready', animations: {} }; }
 
+it('stops planning, ignores a late proposal, and accepts another query', async () => {
+  let release!: (value: unknown) => void;
+  mocks.turn.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+  const s = session(), request = s.send('Frame the scene');
+  await vi.advanceTimersByTimeAsync(1000);
+  const signal = mocks.turn.mock.calls[0][1] as AbortSignal;
+  s.stop(); expect(signal.aborted).toBe(true);
+  expect(s.get().messages.at(-1)).toMatchObject({ text: 'Request stopped.', stage: 'Stopped', elapsedMs: 1000 });
+  const plan = proposal([{ kind: 'camera_pose', position: [0, 2, 5], rotation: [0, 0, 0] }]);
+  release({ message: 'Too late', proposal: plan }); await request;
+  expect(mocks.decision).not.toHaveBeenCalledWith(plan, 'approve', expect.anything());
+  expect(mocks.apply).not.toHaveBeenCalled(); expect(s.get().busy).toBe(false);
+  expect(s.get().messages.some(message => message.pending)).toBe(false);
+  mocks.turn.mockResolvedValueOnce({ message: 'Ready for another request.' });
+  await s.send('Try something else');
+  expect(s.get().messages.at(-1)?.text).toBe('Ready for another request.'); s.setActive(false);
+});
+
+it('cancels a delayed approval after Stop without applying its result', async () => {
+  const plan = proposal([{ kind: 'camera_pose', position: [0, 2, 5], rotation: [0, 0, 0] }]);
+  let release!: (value: DirectorExecution) => void;
+  mocks.turn.mockResolvedValue({ message: plan.summary, proposal: plan });
+  mocks.decision.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }))
+    .mockResolvedValueOnce({ ...ready(plan), status: 'cancelled', proposal: { ...plan, status: 'cancelled' } });
+  const s = session(), request = s.send('Frame the scene');
+  await vi.advanceTimersByTimeAsync(1000); s.stop(); release(ready(plan)); await request;
+  expect(mocks.decision).toHaveBeenLastCalledWith(ready(plan).proposal, 'cancel', mocks.current.project);
+  expect(mocks.apply).not.toHaveBeenCalled(); expect(s.get().execution?.status).toBe('cancelled');
+  expect(s.get().messages.some(message => message.pending)).toBe(false); s.setActive(false);
+});
+
+it('does not restore automatic application from a status reply after Stop', async () => {
+  const plan = proposal([{ kind: 'camera_pose', position: [0, 2, 5], rotation: [0, 0, 0] }]);
+  const running: DirectorExecution = { ...ready(plan), status: 'running' };
+  mocks.turn.mockResolvedValue({ message: plan.summary, proposal: plan }); mocks.decision.mockResolvedValue(running);
+  const s = session(); await s.send('Frame the scene');
+  let release!: (value: DirectorExecution) => void;
+  mocks.execution.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+  const status = s.send('status'); s.stop(); release(ready(plan)); await status;
+  expect(s.get().messages.at(-1)).toMatchObject({ text: 'Request stopped.', stage: 'Stopped' });
+  mocks.execution.mockResolvedValue(ready(plan)); await vi.advanceTimersByTimeAsync(1200);
+  expect(mocks.apply).not.toHaveBeenCalled(); s.setActive(false);
+});
+
 it('automatically starts with the request snapshot despite editing during planning', async () => {
   const snapshot = mocks.current.project, plan = proposal([{ kind: 'camera_pose', position: [0, 2, 5], rotation: [0, 0, 0] }]);
   mocks.turn.mockImplementation(async () => { mocks.current = { ...mocks.current, project: { ...snapshot, name: 'Edited while planning' } }; return { message: plan.summary, proposal: plan }; });
@@ -142,4 +186,14 @@ it('includes voice thinking and planning in the completed execution duration', a
   await (s as any).voiceEvent({ type: 'tool', id: 'tool', name: 'director_request', turn: 1, utterance: 'Frame the scene', args: { request: 'Frame the scene' } });
   expect(s.get().messages.find(message => message.stage === 'Complete')?.elapsedMs).toBe(2100);
   s.setActive(false);
+});
+
+it('stops a thinking voice turn and freezes its duration', async () => {
+  const s = session(), voice = { send: vi.fn(() => true), setInputLocked: vi.fn(), stop: vi.fn() };
+  (s as any).voice = voice;
+  await (s as any).voiceEvent({ type: 'input-start', turn: 1 });
+  await vi.advanceTimersByTimeAsync(1000); s.stop();
+  expect(voice.stop).toHaveBeenCalledOnce();
+  expect(s.get().messages.at(-1)).toMatchObject({ pending: false, stage: 'Stopped', elapsedMs: 1000 });
+  expect(s.get().voice).toBe('off'); s.setActive(false);
 });

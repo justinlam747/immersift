@@ -1,5 +1,26 @@
 import { expect, test } from '@playwright/test';
 
+test('Stop ends thinking and allows the next Director query', async ({ page }) => {
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let first = true;
+  await page.route('**/api/director/turns', async route => {
+    if (first) { first = false; await gate; }
+    await route.fulfill({ json: { message: 'Ready for another request.' } }).catch(() => {});
+  });
+  await page.goto('/#editor'); await page.getByRole('button', { name: 'Director', exact: true }).click();
+  const input = page.getByRole('textbox', { name: 'Message director' });
+  await input.fill('Make a scene'); await page.getByRole('button', { name: 'Send to director' }).click();
+  await expect(page.getByRole('log')).toContainText('Planning your scene');
+  await page.getByRole('button', { name: 'Stop director', exact: true }).click();
+  await expect(page.getByRole('log')).toContainText('Request stopped.');
+  await expect(page.locator('.director-shine')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Stop director', exact: true })).toHaveCount(0);
+  await expect(input).toBeEnabled(); release();
+  await input.fill('Try another scene'); await page.getByRole('button', { name: 'Send to director' }).click();
+  await expect(page.getByRole('log')).toContainText('Ready for another request.');
+});
+
 test('Director reports planning and the response inside chat', async ({ page }) => {
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
@@ -23,6 +44,27 @@ test('Director reports planning and the response inside chat', async ({ page }) 
   await expect(reply.getByLabel('Response elapsed time')).toHaveText(elapsed!);
   await expect(page.locator('.director-shine')).toHaveCount(0);
   await expect(page.getByRole('log')).toHaveCSS('scrollbar-width', 'none');
+});
+
+test('Stop shows cancellation while a delayed approval is in flight', async ({ page }) => {
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/director/proposals/*/decision', async route => {
+    const response = await route.fetch();
+    if (route.request().postDataJSON().decision === 'approve') await gate;
+    await route.fulfill({ response });
+  });
+  await page.goto('/#editor'); await page.getByRole('button', { name: 'Director', exact: true }).click();
+  const scene = () => page.evaluate(async () => { const path = '/src/core/store.ts'; return JSON.stringify((await import(path)).studio.get().project); });
+  const original = await scene();
+  const input = page.getByRole('textbox', { name: 'Message director' });
+  await input.fill('Frame the character with the camera'); await page.getByRole('button', { name: 'Send to director' }).click();
+  await expect(page.getByRole('log')).toContainText('Starting your changes');
+  const stop = page.getByRole('button', { name: 'Stop director', exact: true });
+  await stop.click(); await expect(stop).toBeDisabled(); await expect(stop).toHaveText('Stopping…');
+  release(); await expect(input).toBeEnabled(); await expect(stop).toHaveCount(0);
+  await expect(page.getByRole('log')).toContainText('Request stopped.');
+  expect(await scene()).toBe(original);
 });
 
 test('Director keeps progress readable when motion is reduced', async ({ page }) => {

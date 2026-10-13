@@ -40,6 +40,7 @@ export class DirectorSession {
   private voiceEpoch = 0;
   private voiceInputRevision = 0;
   private requestRevision = 0;
+  private stopEpoch = 0;
   private abort?: AbortController;
   private poll?: ReturnType<typeof setTimeout>;
   private active = false;
@@ -98,6 +99,17 @@ export class DirectorSession {
   };
   stopIteration = () => { this.iteration = undefined; this.assessmentAbort?.abort(); this.update({ iterationActive: false }); };
   cancelIteration = () => { this.stopIteration(); if (this.state.execution?.status === 'running') void this.decide('cancel'); };
+  stop = () => {
+    if (!this.state.messages.some(message => message.pending)) return;
+    this.stopEpoch++; this.requestRevision++; this.autoApply = false;
+    this.stopIteration(); this.abort?.abort();
+    if (this.voice) this.stopVoice();
+    const pending = this.state.messages.filter(message => message.pending);
+    if (pending.length) {
+      this.update({ messages: this.state.messages.filter(message => !message.pending) });
+      this.reply('Request stopped.', 'Stopped', pending.at(-1)?.startedAt);
+    }
+  };
   applyTake = (take: DirectorTake) => {
     if (!this.active || studio.get().project.id !== this.projectId || take.projectId !== this.projectId || take.status !== 'completed' || !take.environment || this.state.busy || this.state.execution?.status === 'running') return;
     this.stopIteration(); studio.setEnvironment(take.environment); this.update({ agentRefresh: this.state.agentRefresh + 1 });
@@ -158,9 +170,9 @@ export class DirectorSession {
     this.update({ references: [], referenceBytes: {}, uploading: false, messages: [], proposal: null, execution: null, busy: false, error: '', voice: 'off', microphoneMuted: false, agentDetails: undefined, agentRefresh: this.state.agentRefresh + 1 });
   };
   checkProgress = async () => {
-    const expected = this.state.execution; if (!expected) return;
-    try { const result = await api.directorExecution(expected.id); if (this.state.execution !== expected) return; this.autoApply = result.proposal.status === 'approved'; this.update({ execution: result, proposal: result.proposal, error: '' }); this.watch(); }
-    catch (error) { if (this.state.execution === expected) this.update({ error: (error as Error).message }); }
+    const expected = this.state.execution, stopEpoch = this.stopEpoch; if (!expected) return;
+    try { const result = await api.directorExecution(expected.id); if (this.state.execution !== expected || stopEpoch !== this.stopEpoch) return; this.autoApply = result.proposal.status === 'approved'; this.update({ execution: result, proposal: result.proposal, error: '' }); this.watch(); }
+    catch (error) { if (this.state.execution === expected && stopEpoch === this.stopEpoch) this.update({ error: (error as Error).message }); }
   };
   setActive(active: boolean) {
     this.active = active;
@@ -234,10 +246,11 @@ export class DirectorSession {
       if (/^(retry|try again|check progress|status)$/i.test(clean) && this.state.execution) {
         if (this.state.execution.status === 'failed') await this.decide('approve');
         else {
-          const pendingId = uid();
+          const pendingId = uid(), stopEpoch = this.stopEpoch;
           this.update({ busy: true, messages: [...this.state.messages, { id: pendingId, role: 'assistant', text: 'Checking your progress…', stage: 'Checking progress', pending: true, startedAt: this.requestStartedAt }] });
           try { await this.checkProgress(); }
           finally { this.update({ busy: false, messages: this.state.messages.filter(message => message.id !== pendingId) }); this.watch(); }
+          if (stopEpoch !== this.stopEpoch) return;
           const execution = this.state.execution;
           if (execution && !this.state.messages.some(message => message.queryId === userId && !message.pending)) this.reply(this.state.error || (execution.status === 'running' ? 'Still preparing your changes. The current stage is shown above.' : `Your request is ${execution.status}.`), this.state.error ? 'Error' : execution.status === 'running' ? 'Checking progress' : 'Responded');
         }
@@ -251,6 +264,8 @@ export class DirectorSession {
     }
   }
   private async plan(text: string, stillAuthorized: () => boolean = () => true, selection = this.referenceSelection(), snapshot = this.sceneSnapshot(), startedAt = this.requestStartedAt ?? Date.now()): Promise<DirectorTurn> {
+    const stopEpoch = this.stopEpoch, originalAuthorization = stillAuthorized;
+    stillAuthorized = () => stopEpoch === this.stopEpoch && originalAuthorization();
     const result = await this.requestPlan(text, selection, snapshot, startedAt, stillAuthorized);
     if (result.proposal && stillAuthorized()) {
       const run = this.iteration?.executionId === result.proposal.id ? this.iteration : undefined;
@@ -317,6 +332,8 @@ export class DirectorSession {
     } catch { /* Project persistence still works independently. */ }
   }
   async decide(decision: 'approve' | 'cancel', stillAuthorized: () => boolean = () => true, quiet = false, startedAt = this.requestStartedAt ?? Date.now()) {
+    const stopEpoch = this.stopEpoch, originalAuthorization = stillAuthorized;
+    stillAuthorized = () => stopEpoch === this.stopEpoch && originalAuthorization();
     const proposal = this.state.proposal; if (!proposal || this.state.busy) return;
     if (decision === 'cancel') this.stopIteration();
     if (!stillAuthorized()) return;
