@@ -1,4 +1,15 @@
 .scene-floating-monitor { left: 16px; right: auto; }
+.scene-monitor-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 10; }
+.scene-monitor-drag { cursor: grab; touch-action: none; user-select: none; }
+.scene-monitor-drag:active { cursor: grabbing; }
+.scene-floating-monitor.is-docked { transform: translateX(var(--scene-dock-shift)); opacity: 0; visibility: hidden; pointer-events: none; }
+.scene-monitor-tab { position: absolute; z-index: 11; width: 36px; height: 120px; display: flex; align-items: center; justify-content: center; gap: 10px; flex-direction: column; background: var(--panel); color: var(--accent); border: 1px solid var(--line); box-shadow: 0 4px 18px oklch(25% .01 90 / .08); pointer-events: auto; }
+.scene-monitor-tab span { writing-mode: vertical-rl; font-size: 11px; font-weight: 600; }
+.scene-monitor-tab.is-left { left: 0; border-radius: 0 12px 12px 0; }
+.scene-monitor-tab.is-right { right: 0; border-radius: 12px 0 0 12px; }
+@media (prefers-reduced-motion: no-preference) {
+  .scene-floating-monitor { transition: transform .3s cubic-bezier(.2, .8, .2, 1), opacity .22s ease, visibility .3s; }
+}
 .scene-generation-stages { display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 12px 0; font-size: 11px; color: var(--faint); }
 .scene-generation-stages span { display: inline-flex; align-items: center; gap: 5px; }
 .scene-generation-stages i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
