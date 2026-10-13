@@ -745,7 +745,8 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
         if (rawPerformance) {
           let smooth = livePovSmoothing.get(key);
           if (!smooth) { smooth = createLivePovSmoothing(); livePovSmoothing.set(key, smooth); }
-          performance = smooth.update(rawPerformance, dt, mapping.controller.get().paused || dt === 0);
+          const settings = mapping.controller.get();
+          performance = smooth.update(rawPerformance, dt, settings.paused || dt === 0 || settings.handTracking && settings.handInput === 'mediapipe');
         }
         if (performance) {
           const model = models.get(performance.objectId);

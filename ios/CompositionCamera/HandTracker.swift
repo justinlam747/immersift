@@ -63,7 +63,7 @@ final class HandTracker {
     }
 
     /// RGB preview has its own encoder slot and cadence; MediaPipe and SAM never gate its captures.
-    func submitVideo(_ frame: ARFrame, completion: @escaping ([String: Any]) -> Void) {
+    func submitVideo(_ frame: ARFrame, mediaPipeOnly: Bool = false, completion: @escaping ([String: Any]) -> Void) {
         dispatchPrecondition(condition: .onQueue(.main))
         let thermal = ProcessInfo.processInfo.thermalState
         let cadence: Double = thermal == .nominal ? 30 : thermal == .fair ? 22 : 15
@@ -85,7 +85,7 @@ final class HandTracker {
                 "camera": ["cameraPosition": [p.x, p.y, p.z], "cameraQuaternion": [q.x, q.y, q.z, q.w],
                     "intrinsics": [Double(intrinsics.columns.0.x) / Double(size.width), Double(intrinsics.columns.1.y) / Double(size.height),
                                    Double(intrinsics.columns.2.x) / Double(size.width), Double(intrinsics.columns.2.y) / Double(size.height)]]]
-            if let depth = self.sensorDepth(frame) { images["depth"] = depth }
+            if !mediaPipeOnly, let depth = self.sensorDepth(frame) { images["depth"] = depth }
             let captured = images
             DispatchQueue.main.async {
                 self.videoBusy = false
@@ -95,7 +95,7 @@ final class HandTracker {
         }
     }
 
-    func submit(_ frame: ARFrame, captureSensors: Bool = false,
+    func submit(_ frame: ARFrame, captureSensors: Bool = false, mediaPipeOnly: Bool = false,
                 completion: @escaping ([[String: Any]], String?, [String: Any]?) -> Void) {
         dispatchPrecondition(condition: .onQueue(.main))
         let thermal = ProcessInfo.processInfo.thermalState
@@ -106,7 +106,7 @@ final class HandTracker {
         let capture = captureSensors && frame.timestamp - lastSensorSubmitted >= 1.0 / 15
         if capture { lastSensorSubmitted = frame.timestamp }
         let current = revision, pixels = frame.capturedImage, timestamp = Int(frame.timestamp * 1000)
-        let allowForearm = thermal == .nominal && processingSeconds < 0.04
+        let allowForearm = !mediaPipeOnly && thermal == .nominal && processingSeconds < 0.04
         queue.async {
             let started = ProcessInfo.processInfo.systemUptime
             var hands: [[String: Any]] = [], failure: String?, sensorImages: [String: Any]?
@@ -118,7 +118,7 @@ final class HandTracker {
                     let options = HandLandmarkerOptions()
                     options.baseOptions.modelAssetPath = path
                     options.runningMode = .video
-                    options.numHands = 2
+                    options.numHands = mediaPipeOnly ? 1 : 2
                     options.minHandDetectionConfidence = 0.65
                     options.minHandPresenceConfidence = 0.65
                     options.minTrackingConfidence = 0.6
@@ -156,13 +156,19 @@ final class HandTracker {
                         }
                         if values.allSatisfy({ $0.allSatisfy(\.isFinite) }) { geometry = values }
                     }
+                    if mediaPipeOnly {
+                        var hand: [String: Any] = ["side": side, "confidence": Double(category.score), "landmarks": points]
+                        if let geometry { hand["worldLandmarks"] = geometry }
+                        hands.append(hand)
+                        continue
+                    }
                     let wrist = points[0]
                     let ray = simd_normalize(SIMD3<Float>(Float((wrist[0] - cx) / fx), Float(-(wrist[1] - cy) / fy), -1))
                     candidates.append(HandCandidate(rawSide: side, confidence: Double(category.score), points: points,
                         geometry: geometry, depth: self.handDepth(frame, landmarks: points, worldLandmarks: geometry),
                         localRay: ray, worldRay: rotation.act(ray), shape: self.palmShape(geometry ?? points)))
                 }
-                let assigned = self.assignIdentities(candidates, origin: origin, time: frame.timestamp)
+                let assigned = mediaPipeOnly ? [] : self.assignIdentities(candidates, origin: origin, time: frame.timestamp)
                 for (index, candidate) in candidates.enumerated() {
                     let side = assigned[index], previous = self.identityTracks[side]
                     let distance = candidate.depth.map { Float($0.value) / -candidate.localRay.z }

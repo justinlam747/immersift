@@ -45,6 +45,15 @@ async function send(sensors: WebSocket, packet: PhoneSensorFrame | PhoneSensorVi
   expect(JSON.parse((await ack)[0].toString())).toEqual({ type: packet.type === 'sensor-video' ? 'video-accepted' : 'sensor-accepted', seq: packet.seq });
 }
 describe('phone sensor channel', () => {
+  it('stops SAM work in MediaPipe-only mode and starts fresh analysis when fusion is restored', async () => {
+    const { pairing, port, app } = await setup(); const { sensors } = await sensorPhone(port, pairing.code);
+    await send(sensors, frame(1)); expect(perception.frames).toHaveLength(1);
+    await request(app).post(`/api/phone/${pairing.id}/state`).send({ aligned: false, recording: false, handInput: 'mediapipe' }).expect(204);
+    await send(sensors, frame(2)); expect(perception.frames).toHaveLength(1);
+    expect((await request(app).get(`/api/phone/${pairing.id}/sensors`)).body.segmentation).toMatchObject({ state: 'disabled' });
+    await request(app).post(`/api/phone/${pairing.id}/state`).send({ aligned: false, recording: false, handInput: 'fused' }).expect(204);
+    await send(sensors, frame(3)); expect(perception.frames).toHaveLength(2);
+  });
   it('requires an active paired pose socket and exposes no images on the LAN HTTP listener', async () => {
     const { pairing, port, app } = await setup();
     const denied = new WebSocket(`ws://127.0.0.1:${port}/sensors?code=${pairing.code}`);

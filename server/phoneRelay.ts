@@ -19,6 +19,7 @@ interface Session extends PhonePairing {
   sensors?: WebSocket; sensorSeq: number; sensorTime: number;
   sensorVideo?: { frame: PhoneSensorVideoFrame; receivedAt: number };
   sensorFrames: { frame: PhoneSensorFrame; receivedAt: number }[]; perception?: HandPerception;
+  handInput?: 'mediapipe' | 'fused';
 }
 export class PhoneRelay {
   private sessions = new Map<string, Session>();
@@ -96,7 +97,7 @@ export class PhoneRelay {
   }
   private acceptSensors(session: Session, sensors: WebSocket) {
     session.sensors = sensors; session.sensorSeq = -1; session.sensorTime = -1; session.sensorFrames = []; session.sensorVideo = undefined;
-    session.perception = new HandPerception();
+    if (session.handInput !== 'mediapipe') session.perception = new HandPerception();
     sensors.send(JSON.stringify({ type: 'sensor-connected' }));
     let count = 0, start = Date.now();
     sensors.on('message', (data, binary) => {
@@ -131,7 +132,8 @@ export class PhoneRelay {
     session.sensorFrames = []; session.sensorSeq = -1; session.sensorTime = -1; session.sensorVideo = undefined;
   }
   private sensorSnapshot(session: Session): PhoneSensorSnapshot {
-    const perception = session.perception?.snapshot() ?? { segmentation: { state: 'disabled' as const, message: 'Waiting for iPhone RGB and depth frames.' } };
+    const perception = session.perception?.snapshot() ?? { segmentation: { state: 'disabled' as const,
+      message: session.handInput === 'mediapipe' ? 'SAM disabled · MediaPipe-only mode.' : 'Waiting for iPhone RGB and depth frames.' } };
     const now = Date.now();
     session.sensorFrames = session.sensorFrames.filter(saved => now - saved.receivedAt <= SENSOR_FRAME_MAX_AGE_MS);
     const matched = perception.analysis && session.sensorFrames.find(saved => saved.frame.seq === perception.analysis!.seq
@@ -244,9 +246,15 @@ export class PhoneRelay {
       phone.send(JSON.stringify(parsed.data)); res.sendStatus(204);
     });
     app.post('/api/phone/:id/state', express.json({ limit: '4kb' }), (req, res) => {
-      const phone = this.require(req.params.id).phone;
+      const session = this.require(req.params.id), phone = session.phone;
       const parsed = phoneStateSchema.safeParse(req.body);
       if (!parsed.success) throw new AppError(400, 'INVALID_PHONE_STATE', 'Invalid phone state.');
+      if (parsed.data.handInput && parsed.data.handInput !== session.handInput) {
+        session.handInput = parsed.data.handInput;
+        session.perception?.close(); session.perception = undefined;
+        session.sensorFrames = [];
+        if (session.handInput === 'fused' && session.sensors) session.perception = new HandPerception();
+      }
       if (phone?.readyState === WebSocket.OPEN) phone.send(JSON.stringify({ type: 'state', ...parsed.data }));
       res.sendStatus(204);
     });

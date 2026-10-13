@@ -95,6 +95,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
     @Published private(set) var previewQuality = "standard"
     @Published private(set) var previewFPS = 60
     @Published private(set) var trackedHand = "Both"
+    @Published private(set) var handInput = "fused"
     @Published private(set) var locomotion = CameraLocomotionSettings()
     @Published private(set) var focalLength = 35.0
     @Published private(set) var aperture = 4.0
@@ -350,7 +351,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
                             self.sequence = 0; self.lastSent = -1
                             let configuration = ARWorldTrackingConfiguration()
                             configuration.worldAlignment = .gravity
-                            if ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth) {
+                            if self.handInput != "mediapipe", ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth) {
                                 configuration.frameSemantics.insert(.sceneDepth)
                             }
                             self.trackingSessionRunning = true
@@ -388,6 +389,14 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
 
     private func applyState(_ event: [String: Any]) {
         povMode = event["mode"] as? String == "pov"
+        if let value = event["handInput"] as? String, ["mediapipe", "fused"].contains(value), value != handInput {
+            handInput = value; handTracker.reset(); pendingSensor = nil; pendingVideo = nil
+            if let configuration = session.configuration as? ARWorldTrackingConfiguration {
+                if value == "mediapipe" { configuration.frameSemantics.remove(.sceneDepth); configuration.frameSemantics.remove(.smoothedSceneDepth) }
+                else if ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth) { configuration.frameSemantics.insert(.sceneDepth) }
+                session.run(configuration)
+            }
+        }
         let enableHands = povMode && (pendingSettings["handTracking"] as? Bool ?? event["handTracking"] as? Bool ?? false)
         if handTrackingEnabled != enableHands {
             handTrackingEnabled = enableHands; handTracker.reset()
@@ -542,7 +551,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
     }
 
     func setTrackedHand(_ value: String) {
-        guard connectionReady, povMode, !recording, ["Both", "Left", "Right"].contains(value) else { return }
+        guard connectionReady, povMode, !recording, ["Both", "Left", "Right"].contains(value), handInput != "mediapipe" || value != "Both" else { return }
         trackedHand = value; handTracker.reset(); queueSettings(["trackedHand": value])
     }
 
@@ -623,7 +632,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
         guard foreground, trackingSessionRunning, connectionReady else { return }
         if sensorReady {
             let current = generation
-            handTracker.submitVideo(frame) { [weak self] images in
+            handTracker.submitVideo(frame, mediaPipeOnly: handInput == "mediapipe") { [weak self] images in
                 guard let self, current == self.generation, self.sensorReady else { return }
                 self.pendingVideo = (images, frame.timestamp)
                 self.flushSensor()
@@ -634,7 +643,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
             let rawPose = frame.camera.viewMatrix(for: .landscapeRight).inverse
             let p = rawPose.columns.3, q = simd_normalize(simd_quatf(rawPose)).vector
             let intrinsics = frame.camera.intrinsics, size = frame.camera.imageResolution
-            handTracker.submit(frame, captureSensors: sensorReady) { [weak self, weak task] hands, error, images in
+            handTracker.submit(frame, captureSensors: sensorReady && handInput != "mediapipe", mediaPipeOnly: handInput == "mediapipe") { [weak self, weak task] hands, error, images in
                 guard let self, let task, current == self.generation, self.socket === task,
                       self.handTrackingEnabled, self.aligned, !self.paused, !self.handSending else { return }
                 self.handSequence += 1; self.handSending = true

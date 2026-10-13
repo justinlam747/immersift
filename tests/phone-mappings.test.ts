@@ -56,6 +56,27 @@ afterEach(() => {
 });
 
 describe('phone mappings', () => {
+  it('switches to a direct left-hand baseline, ignores extra evidence, and restores fusion explicitly', async () => {
+    const phone = controller(); phone.setMode('pov', HUMANOID_ID); await pair(phone);
+    unregisterAnchor = registerPhonePovAnchor(async () => anchor);
+    expect(phone.setHandInput('mediapipe')).toBe(true); expect(phone.get().trackedHand).toBe('Left');
+    expect(phone.setTrackedHand('Both')).toBe(false); expect(phone.setHandMount('tripod')).toBe(false); expect(phone.startHandCalibration('Left', .3, .6)).toBe(false);
+    phone.setHandTracking(true); await phone.align();
+    events(phone).send({ type: 'hands', version: 1, seq: 1, time: .1, status: 'tracking',
+      intrinsics: [1, 1, .5, .5], cameraPosition: [30, 20, 40], cameraQuaternion: [0, 0, 0, 1], hands: [
+        { side: 'Right', confidence: .95, depth: 1.8, forearm: { elbow: [.1, .2], confidence: 1 },
+          landmarks: Array.from({ length: 21 }, () => [.5, .5, 0]) }] });
+    const [left, right] = phone.handDebug().hands;
+    expect(left.weight).toBe(1); expect(left.depthSource).toBe('assumed'); expect(left.fusion).toBeUndefined();
+    expect(left.forearm).toBeUndefined(); expect(right.weight).toBe(0);
+    const eye = phone.pov()!.view.position;
+    expect(Math.hypot(...left.target.map((value, axis) => value - eye[axis]))).toBeCloseTo(.45, 6);
+    phone.record(); expect(phone.setHandInput('fused')).toBe(false); phone.stop();
+    expect(phone.setHandInput('fused')).toBe(true); expect(phone.setTrackedHand('Both')).toBe(true);
+    expect(phone.handDebug().hands.every(hand => hand.weight === 0)).toBe(true);
+    phone.setHandMount('tripod'); await phone.align(); expect(phone.get().aligned).toBe(true);
+    phone.setHandInput('mediapipe'); expect(phone.get().handMount).toBe('head'); expect(phone.get().aligned).toBe(false);
+  });
   it('keeps camera RGB available before alignment and during pause without enabling humanoid hands', async () => {
     vi.useFakeTimers();
     let videoSequence = 0;

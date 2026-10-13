@@ -102,6 +102,7 @@ export default function HandTrackingOverlay({ controller, docked = false, active
         : 'RGB / depth waiting · ' + debug.sensors.segmentation.message;
       if (sensorLabel !== lastSensor) { sensorStatus.current!.textContent = sensorLabel; lastSensor = sensorLabel; }
       const stageText = ['prediction', 'rgb', 'depth', 'silhouette'].map(name => debug.hands.filter(hand => hand.phase !== 'resting').map(hand => {
+        if (state.handInput === 'mediapipe') return hand.side + ': ' + (name === 'rgb' ? 'Direct MediaPipe landmarks; assumed 45 cm reach' : 'Disabled · MediaPipe-only mode');
         const stage = hand.fusion?.stages.find(stage => stage.name === name);
         const age = hand.fusion && (hand.fusion.captureAge ?? 0) > .01 ? ' [capture ' + hand.fusion.seq + ', ' + Math.round((hand.fusion.captureAge ?? 0) * 1000) + ' ms ago]' : '';
         return hand.side + ': ' + (stage ? stage.status + ' — ' + stage.detail + age : name === 'prediction' ? hand.phase + '; bounded motion estimate' : name === 'rgb' ? 'MediaPipe landmark bearing' : name === 'depth' ? (hand.depthSource ?? 'assumed') + ' range' : 'waiting for matched SAM mask');

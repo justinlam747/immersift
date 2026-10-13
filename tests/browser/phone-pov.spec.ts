@@ -39,7 +39,7 @@ test.afterEach(async ({ page }) => {
   await page.evaluate(async () => { const path = '/src/scene/phoneCamera.ts'; (await import(path)).phoneCamera.disconnect(); });
 });
 
-async function pairPov(page: Page, prepare?: () => Promise<void>, targetId = 'humanoid') {
+async function pairPov(page: Page, prepare?: () => Promise<void>, targetId = 'humanoid', handInput: 'mediapipe' | 'fused' = 'fused') {
   await page.goto('/#editor');
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false', { timeout: 20_000 });
   if (prepare) await prepare();
@@ -47,6 +47,8 @@ async function pairPov(page: Page, prepare?: () => Promise<void>, targetId = 'hu
   const mode = page.getByRole('combobox', { name: 'Phone role', exact: true });
   await expect(mode).toHaveValue('camera');
   await mode.selectOption('pov');
+  await page.evaluate(async input => { const path = '/src/scene/phoneCamera.ts'; const { phoneCamera } = await import(path);
+    phoneCamera.setHandInput(input); if (input === 'fused') phoneCamera.setTrackedHand('Both'); }, handInput);
   await expect(page.getByRole('combobox', { name: 'POV character', exact: true })).toHaveValue(targetId);
   await expect.poll(async () => !!(await phoneInfo(page)).state.pairing).toBe(true);
   const code = (await phoneInfo(page)).state.pairing!.code;
@@ -120,6 +122,28 @@ const horizontalDistance = (a: number[], b: number[]) => Math.hypot(a[0] - b[0],
 const quaternionDistance = (a: number[], b: number[]) => 2 * Math.acos(Math.min(1, Math.abs(a.reduce((dot, value, axis) => dot + value * b[axis], 0))));
 const jointDistance = (a: Record<string, number[]>, b: Record<string, number[]>) =>
   Math.max(...Object.keys(a).filter(target => target !== 'head').map(target => distance(a[target], b[target])));
+
+test('MediaPipe-only defaults to the left hand, bypasses extra signals, and can restore Fusion', async ({ page }) => {
+  const sender = await pairPov(page, undefined, 'humanoid', 'mediapipe');
+  try {
+    expect((await phoneInfo(page)).state.handInput).toBe('mediapipe'); expect((await phoneInfo(page)).state.trackedHand).toBe('Left');
+    await page.getByRole('checkbox', { name: 'Hand tracking', exact: true }).check(); await sender.control('align');
+    const pipeline = page.getByRole('combobox', { name: 'Hand tracking pipeline', exact: true });
+    await expect(pipeline).toHaveValue('mediapipe'); await expect(page.getByRole('combobox', { name: 'Tracked hands', exact: true }).locator('option[value="Both"]')).toHaveAttribute('disabled', '');
+    await expect(page.getByRole('combobox', { name: 'Hand camera placement', exact: true })).toHaveCount(0);
+    sender.bothHands(.5, .8, undefined, [.3, 1.2]);
+    await expect.poll(async () => (await phoneHands(page))[0].weight).toBe(1);
+    const [left, right] = await phoneHands(page), eye = (await phoneInfo(page)).pov!.view.position;
+    expect(left.fusion).toBeUndefined(); expect(left.depthSource).toBe('assumed'); expect(right.weight).toBe(0);
+    expect(distance(left.target, eye)).toBeCloseTo(.45, 5);
+    sender.bothHands(.5, .8, undefined, [1.8, .2]); await page.waitForTimeout(180);
+    expect(distance((await phoneHands(page))[0].target, (await phoneInfo(page)).pov!.view.position)).toBeCloseTo(.45, 5);
+    await sender.control('record'); await expect(pipeline).toBeDisabled(); await sender.control('stop');
+    await pipeline.selectOption('fused'); await expect(pipeline).toHaveValue('fused');
+    await page.getByRole('combobox', { name: 'Tracked hands', exact: true }).selectOption('Both');
+    expect((await phoneInfo(page)).state.trackedHand).toBe('Both');
+  } finally { sender.close(); }
+});
 
 test('POV shows synchronized RGB, mapped depth, SAM silhouettes and the four fusion stages', async ({ page }) => {
   const sender = await pairPov(page);

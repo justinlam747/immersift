@@ -7,7 +7,8 @@ import { cameraLensSchema, defaultCameraLens, sameCameraLens, type CameraLens } 
 import { alignPhone, cameraTake, cameraRecordingSchema, defaultCameraRecording, interpolateMotionSample, type CameraRecording, type MotionSample } from '../core/phoneMotion';
 import { alignPhonePov, interpolatePovSample, povTake, type PovAnchor, type PovSample } from '../core/phonePov';
 import { createPovWalk, defaultLocomotionSettings, locomotionModes, locomotionSettingsSchema, type LocomotionSettings, type LocomotionOverride, type LocomotionMode } from '../core/phoneWalk';
-import { createHandPredictor, trackedHands, type HandSide, type TrackedHand, type HandSnapshot, type PhoneHands } from '../core/phoneHands';
+import { createHandPredictor, handInputs, trackedHands, type HandInput, type HandSide, type TrackedHand, type HandSnapshot, type PhoneHands } from '../core/phoneHands';
+import { createMediaPipeHands } from '../core/mediaPipeHands';
 import { createHandCalibration, type HandCalibrationState } from '../core/handCalibration';
 import { createHandWorldMapper } from '../core/handWorld';
 import { studio } from '../core/store';
@@ -23,7 +24,7 @@ export interface PhoneCameraState {
   aligned: boolean; recording: boolean; elapsed: number; message: string;
   paused: boolean; translationScale: number; horizontalAssist: boolean;
   preview: PreviewState;
-  handTracking: boolean; trackedHand: TrackedHand;
+  handTracking: boolean; trackedHand: TrackedHand; handInput: HandInput;
   handMount: HandMount; handCameraOffset: Vec3; handCameraYaw: number;
   handCalibration: HandCalibrationState;
   recordingOptions: CameraRecording;
@@ -49,6 +50,7 @@ export interface PhoneCameraController {
   locomotionStatus(): { mode: LocomotionMode; speed: number } | undefined;
   setHandTracking(enabled: boolean): void;
   setTrackedHand(side: TrackedHand): boolean;
+  setHandInput(input: HandInput): boolean;
   setHandMount(mount: HandMount): boolean;
   setHandCameraOffset(offset: Vec3): boolean;
   setHandCameraYaw(yaw: number): boolean;
@@ -88,11 +90,11 @@ let handPose: ((objectId: string, pose: PovSample & { scale: Vec3 }, targets: Ha
 export function registerPhoneHandPose(handler: NonNullable<typeof handPose>) {
   handPose = handler; return () => { if (handPose === handler) handPose = undefined; };
 }
-export function createPhoneCamera(id: string = uid()): PhoneCameraController {
+export function createPhoneCamera(id: string = uid(), initialHandInput: HandInput = 'fused'): PhoneCameraController {
   const calibration = createHandCalibration();
   let state: PhoneCameraState = { mode: 'camera', targetId: CAMERA_ID, pairing: null, connected: false, tracking: 'waiting', aligned: false, recording: false, paused: false, translationScale: 5, horizontalAssist: true, elapsed: 0, message: '', preview: initialPreviewState, recordingOptions: defaultCameraRecording,
     lens: { ...defaultCameraLens }, lensAvailable: false, cameraName: 'Camera', lastTake: null, reviewPlaying: false, reviewTime: 0,
-    handTracking: false, trackedHand: 'Both', handMount: 'head', handCameraOffset: [0, 0, 0], handCameraYaw: 0, handCalibration: calibration.get(), locomotion: structuredClone(defaultLocomotionSettings), locomotionTest: { enabled: false, speed: 1.1, direction: 1, mode: 'auto' } };
+    handTracking: false, handInput: initialHandInput, trackedHand: initialHandInput === 'mediapipe' ? 'Left' : 'Both', handMount: 'head', handCameraOffset: [0, 0, 0], handCameraYaw: 0, handCalibration: calibration.get(), locomotion: structuredClone(defaultLocomotionSettings), locomotionTest: { enabled: false, speed: 1.1, direction: 1, mode: 'auto' } };
   const defaults = structuredClone(state);
   const listeners = new Set<() => void>();
   let events: EventSource | undefined, watch: ReturnType<typeof setInterval> | undefined;
@@ -103,12 +105,13 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
   let mapPov: ReturnType<typeof alignPhonePov> | undefined, livePov: PovSample | undefined, anchor: PovAnchor | undefined;
   let povJoints: Record<string, Vec3> = {}, povScale: Vec3 = [1, 1, 1];
   const hands = createHandPredictor(calibration.range);
+  const mediaPipeHands = createMediaPipeHands();
   let tripodOrigin: PhonePose | undefined;
   let handWorld: ReturnType<typeof createHandWorldMapper> | undefined;
   let cachedPovOptics: PhonePovOptics | undefined;
   let handPacket: PhoneHands | undefined, handStatus = 'Waiting for hand detector', handReceivedAt = -Infinity;
   const sensors = new PhoneSensors(snapshot => {
-    if (!snapshot.frame || state.mode !== 'pov' || !state.handTracking || !state.aligned || state.paused || !latest || latest.tracking !== 'normal') return false;
+    if (state.handInput === 'mediapipe' || !snapshot.frame || state.mode !== 'pov' || !state.handTracking || !state.aligned || state.paused || !latest || latest.tracking !== 'normal') return false;
     const age = Math.max(0, latest.time - snapshot.frame.time + (performance.now() - receivedAt) / 1000);
     if (age > .25 || snapshot.frame.time - latest.time > .1) return false;
     const now = performance.now() / 1000;
@@ -118,7 +121,7 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
     const analysisAccepted = snapshot.analysis && !sameCapture ? hands.enrich(analysisFrame, snapshot.analysis, now) : false;
     return snapshot.analysis && !sameCapture ? analysisAccepted : rawAccepted;
   });
-  const clearHands = (resetWorld = false) => { hands.reset(); sensors.reset(); if (resetWorld) handWorld = undefined; handPacket = undefined; handReceivedAt = -Infinity; handStatus = 'Waiting for hand detector'; calibration.cancel(); if (state.handCalibration !== calibration.get()) update({ handCalibration: calibration.get() }); };
+  const clearHands = (resetWorld = false) => { hands.reset(); mediaPipeHands.reset(); sensors.reset(); if (resetWorld) handWorld = undefined; handPacket = undefined; handReceivedAt = -Infinity; handStatus = 'Waiting for hand detector'; calibration.cancel(); if (state.handCalibration !== calibration.get()) update({ handCalibration: calibration.get() }); };
   let povModelScale: Vec3 = [1, 1, 1];
   let walk: ReturnType<typeof createPovWalk> | undefined;
   let testWalk: ReturnType<typeof createPovWalk> | undefined, testProject: string | undefined;
@@ -145,7 +148,7 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
     stateDirty = false; stateSending = true;
     const request = new AbortController(); stateRequest = request;
     const body = JSON.stringify({ aligned: state.aligned, recording: state.recording, paused: state.paused, translationScale: state.translationScale, mode: state.mode,
-      handTracking: state.handTracking, trackedHand: state.trackedHand, horizontalAssist: state.horizontalAssist, recordingOptions: state.recordingOptions,
+      handTracking: state.handTracking, handInput: state.handInput, trackedHand: state.trackedHand, horizontalAssist: state.horizontalAssist, recordingOptions: state.recordingOptions,
       handMount: state.handMount, handCameraOffset: state.handCameraOffset, handCameraYaw: state.handCameraYaw,
       preview: { mode: state.preview.mode, quality: state.preview.quality, fps: state.preview.fps }, locomotion: state.locomotion,
       lens: state.lens, lensAvailable: state.lensAvailable, elapsed: state.elapsed, cameraName: state.cameraName,
@@ -284,16 +287,17 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
       const offset = new Vector3(...relativeOffset).multiply(new Vector3(...povScale)).applyQuaternion(new Quaternion(...livePov.quaternion));
       livePov.view = { ...livePov.view, position: new Vector3(...livePov.view.position).add(offset).toArray() };
       // Keep the starting camera frame even when hands are enabled or selected later.
-      if (latest && !handWorld) {
+      if (state.handInput === 'fused' && latest && !handWorld) {
         handWorld = createHandWorldMapper({ cameraPosition: latest.position, cameraQuaternion: latest.rawQuaternion ?? latest.quaternion },
           livePov.view, Math.max(.05, (povScale[0] + povScale[1] + povScale[2]) / 3),
           { mount: state.handMount, cameraOffset: state.handCameraOffset, cameraYaw: state.handCameraYaw, bodyQuaternion: livePov.quaternion });
       }
       if (state.handTracking && handPacket && latest && handPose && state.targetId) {
-        const targets = hands.sample(performance.now() / 1000, { cameraPosition: latest.position, cameraQuaternion: latest.rawQuaternion ?? latest.quaternion })
+        const targets = (state.handInput === 'mediapipe' ? mediaPipeHands.sample(performance.now() / 1000, livePov.view)
+          : hands.sample(performance.now() / 1000, { cameraPosition: latest.position, cameraQuaternion: latest.rawQuaternion ?? latest.quaternion }))
           .filter(target => target.weight >= .001);
         if (targets.length) {
-          const mappedTargets = handWorld!(targets, { cameraPosition: latest.position, cameraQuaternion: latest.rawQuaternion ?? latest.quaternion }, livePov.view);
+          const mappedTargets = state.handInput === 'mediapipe' ? targets : handWorld!(targets, { cameraPosition: latest.position, cameraQuaternion: latest.rawQuaternion ?? latest.quaternion }, livePov.view);
           livePov.joints = handPose(state.targetId, { ...livePov, scale: povScale }, mappedTargets);
         }
       }
@@ -323,14 +327,15 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
     if (event.type === 'diagnostics') { preview?.diagnostics(event); return; }
     if (event.type === 'hands') {
       if (state.mode !== 'pov' || !state.handTracking || !state.aligned || state.paused || !latest || latest.tracking !== 'normal' || performance.now() - receivedAt > 500 || latest.time - event.time > .25 || event.time - latest.time > .1) return;
-      const now = performance.now(), resolved = hands.resolve(event);
+      const now = performance.now(), tracker = state.handInput === 'mediapipe' ? mediaPipeHands : hands;
+      const resolved = state.handInput === 'mediapipe' ? mediaPipeHands.resolve(event, state.trackedHand === 'Right' ? 'Right' : 'Left') : hands.resolve(event);
       const selected = { ...resolved, hands: resolved.hands.filter(hand => state.trackedHand === 'Both' || hand.side === state.trackedHand) };
       const captureAge = Math.max(0, latest.time - selected.time + (now - receivedAt) / 1000);
-      if (hands.ingest(selected, now / 1000, { captureAge, resolved: true })) {
-        calibration.observe(selected);
+      if (tracker.ingest(selected, now / 1000, { captureAge, resolved: true })) {
+        if (state.handInput === 'fused') calibration.observe(selected);
         if (state.handCalibration !== calibration.get()) update({ handCalibration: calibration.get() });
         handPacket = selected; handReceivedAt = performance.now();
-        handStatus = event.status === 'unavailable' ? event.message ?? 'Hand detector unavailable' : 'Tracking hands';
+        handStatus = event.status === 'unavailable' ? event.message ?? 'Hand detector unavailable' : state.handInput === 'mediapipe' ? 'MediaPipe only · one hand · assumed 45 cm reach' : 'Tracking hands';
       }
       return;
     }
@@ -349,6 +354,7 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
           void controller.configurePreview(value.mode, value.fps, value.quality);
         }
         if (settings.handTracking !== undefined) controller.setHandTracking(settings.handTracking);
+        if (settings.handInput !== undefined) controller.setHandInput(settings.handInput);
         if (settings.trackedHand !== undefined) controller.setTrackedHand(settings.trackedHand);
         if (settings.handMount !== undefined) controller.setHandMount(settings.handMount);
         if (settings.handCameraOffset !== undefined) controller.setHandCameraOffset(settings.handCameraOffset);
@@ -438,15 +444,23 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
       clearHands(); update({ handTracking: enabled }); sendState();
     },
     setTrackedHand(side) {
-      if (take || !trackedHands.includes(side)) { sendState(); return false; }
+      if (take || !trackedHands.includes(side) || state.handInput === 'mediapipe' && side === 'Both') { sendState(); return false; }
       if (state.trackedHand === side) { sendState(); return true; }
       clearHands(); update({ trackedHand: side }); sendState(); return true;
     },
-    setHandMount(mount) { return handMountSchema.safeParse(mount).success ? changeHandReference({ handMount: mount }) : false; },
+    setHandInput(input) {
+      if (take || !handInputs.includes(input)) { sendState(); return false; }
+      if (input === state.handInput) return true;
+      if (input === 'mediapipe' && state.handMount === 'tripod' && state.aligned) stopTake('MediaPipe-only uses the humanoid eyes. Set the starting pose again.');
+      clearHands(true);
+      update({ handInput: input, ...(input === 'mediapipe' ? { handMount: 'head' as const, ...(state.trackedHand === 'Both' ? { trackedHand: 'Left' as const } : {}) } : {}) });
+      sendState(); return true;
+    },
+    setHandMount(mount) { return handMountSchema.safeParse(mount).success && (state.handInput !== 'mediapipe' || mount === 'head') ? changeHandReference({ handMount: mount }) : false; },
     setHandCameraOffset(offset) { const parsed = handCameraOffsetSchema.safeParse(offset); return parsed.success ? changeHandReference({ handCameraOffset: parsed.data }) : false; },
     setHandCameraYaw(yaw) { return handCameraYawSchema.safeParse(yaw).success ? changeHandReference({ handCameraYaw: yaw }) : false; },
     startHandCalibration(side, restDistance, reachDistance) {
-      if (take || state.mode !== 'pov' || !state.handTracking || !state.aligned || !state.connected || state.paused || state.tracking !== 'normal') return false;
+      if (state.handInput === 'mediapipe' || take || state.mode !== 'pov' || !state.handTracking || !state.aligned || !state.connected || state.paused || state.tracking !== 'normal') return false;
       if (!calibration.start(side, restDistance, reachDistance)) return false;
       hands.reset(); handPacket = undefined;
       update({ trackedHand: state.trackedHand === 'Both' ? 'Both' : side, handCalibration: calibration.get() }); sendState(); return true;
@@ -457,7 +471,7 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
     },
     cancelHandCalibration() { if (take) return; clearHands(); },
     handDebug() {
-      return { hands: hands.sample(performance.now() / 1000, latest ? { cameraPosition: latest.position, cameraQuaternion: latest.rawQuaternion ?? latest.quaternion } : undefined),
+      return { hands: state.handInput === 'mediapipe' ? mediaPipeHands.sample(performance.now() / 1000, livePov?.view) : hands.sample(performance.now() / 1000, latest ? { cameraPosition: latest.position, cameraQuaternion: latest.rawQuaternion ?? latest.quaternion } : undefined),
         status: !state.handTracking ? 'Hand tracking off' : performance.now() - handReceivedAt > 500 && handPacket?.status !== 'unavailable' ? 'Waiting for hand detector' : handStatus, paused: state.paused, sensors: sensors.snapshot(), sensorEpoch: sensors.captureEpoch };
     },
     povOptics() {
@@ -751,7 +765,7 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
   syncStudioState();
   return controller;
 }
-export const phoneCamera = createPhoneCamera('phone-1');
+export const phoneCamera = createPhoneCamera('phone-1', 'mediapipe');
 export interface PhoneMapping { id: string; name: string; controller: PhoneCameraController }
 let mappings: PhoneMapping[] = [{ id: phoneCamera.id, name: 'iPhone 1', controller: phoneCamera }];
 let mappingSnapshot: readonly PhoneMapping[] = mappings;
@@ -768,7 +782,7 @@ export const phoneMappings = {
   subscribe(listener: () => void) { mappingListeners.add(listener); return () => { mappingListeners.delete(listener); }; },
   add(name?: string) {
     if (mappings.length >= MAX_PAIRED_PHONES) return null;
-    const controller = createPhoneCamera();
+    const controller = createPhoneCamera(undefined, 'mediapipe');
     let ordinal = 1;
     while (mappings.some(mapping => mapping.name === `iPhone ${ordinal}`)) ordinal++;
     const mapping: PhoneMapping = { id: controller.id, name: name?.trim().slice(0, 120) || `iPhone ${ordinal}`, controller };
