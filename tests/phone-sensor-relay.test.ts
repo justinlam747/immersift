@@ -5,7 +5,7 @@ import { WebSocket } from 'ws';
 import request from 'supertest';
 import { PhoneRelay } from '../server/phoneRelay';
 import { AppError } from '../server/storage';
-import { MAX_SENSOR_FRAME_BYTES, type PhoneSensorFrame, type SensorAnalysis } from '../src/core/phoneSensors';
+import { MAX_SENSOR_FRAME_BYTES, type PhoneSensorFrame, type PhoneSensorVideoFrame, type SensorAnalysis } from '../src/core/phoneSensors';
 
 const perception = vi.hoisted(() => ({ frames: [] as unknown[], analysis: undefined as SensorAnalysis | undefined, closed: 0 }));
 vi.mock('../server/handPerception', () => ({ HandPerception: class {
@@ -40,9 +40,9 @@ async function sensorPhone(port: number, code: string) {
   expect(JSON.parse((await hello)[0].toString())).toEqual({ type: 'sensor-connected' });
   return { phone, sensors };
 }
-async function send(sensors: WebSocket, packet: PhoneSensorFrame) {
+async function send(sensors: WebSocket, packet: PhoneSensorFrame | PhoneSensorVideoFrame) {
   const ack = once(sensors, 'message'); sensors.send(JSON.stringify(packet));
-  expect(JSON.parse((await ack)[0].toString())).toEqual({ type: 'sensor-accepted', seq: packet.seq });
+  expect(JSON.parse((await ack)[0].toString())).toEqual({ type: packet.type === 'sensor-video' ? 'video-accepted' : 'sensor-accepted', seq: packet.seq });
 }
 describe('phone sensor channel', () => {
   it('requires an active paired pose socket and exposes no images on the LAN HTTP listener', async () => {
@@ -76,13 +76,32 @@ describe('phone sensor channel', () => {
     clock.mockReturnValue(10_060); await send(sensors, frame(2));
     perception.analysis = { seq: 1, time: 1 / 15, masks: [], inferenceMs: 8, model: 'sam2.1-tiny' };
     const result = (await request(app).get(`/api/phone/${pairing.id}/sensors`)).body;
-    expect(result.frame.seq).toBe(1); expect(result.analysis.seq).toBe(1); expect(result.frameAgeMs).toBe(60);
+    expect(result.frame.seq).toBe(2); expect(result.analysis.seq).toBe(1); expect(result.analysisFrame.seq).toBe(1);
+    expect(result.frameAgeMs).toBe(0); expect(result.analysisFrameAgeMs).toBe(60);
     clock.mockReturnValue(10_251);
     const newer = (await request(app).get(`/api/phone/${pairing.id}/sensors`)).body;
     expect(newer.frame.seq).toBe(2); expect(newer.analysis).toBeUndefined();
     clock.mockReturnValue(10_311);
     const expired = (await request(app).get(`/api/phone/${pairing.id}/sensors`)).body;
     expect(expired.frame).toBeUndefined(); expect(expired.analysis).toBeUndefined();
+  });
+  it('accepts a 30 Hz independent RGB stream without submitting fabricated landmarks or rewinding tracking', async () => {
+    const { pairing, port, app } = await setup();
+    const { phone, sensors } = await sensorPhone(port, pairing.code);
+    const clock = vi.spyOn(Date, 'now'); clock.mockReturnValue(10_000);
+    await send(sensors, frame());
+    const video = (seq: number): PhoneSensorVideoFrame => ({ type: 'sensor-video', version: 1, seq, time: seq / 30, rgb: frame().rgb });
+    for (let seq = 1; seq <= 30; seq++) await send(sensors, video(seq));
+    await send(sensors, video(1));
+    clock.mockReturnValue(10_100); await send(sensors, frame(2));
+    perception.analysis = { seq: 1, time: 1 / 15, masks: [], inferenceMs: 71, model: 'sam2.1-tiny' };
+    const snapshot = (await request(app).get(`/api/phone/${pairing.id}/sensors`)).body;
+    expect(snapshot.video).toEqual(video(30)); expect(snapshot.videoAgeMs).toBe(100);
+    expect(snapshot.frame.seq).toBe(2); expect(snapshot.analysisFrame.seq).toBe(1);
+    expect(perception.frames).toEqual([frame(), frame(2)]); expect(phone.readyState).toBe(WebSocket.OPEN);
+    clock.mockReturnValue(10_251);
+    const expiredVideo = (await request(app).get(`/api/phone/${pairing.id}/sensors`)).body;
+    expect(expiredVideo.video).toBeUndefined(); expect(expiredVideo.frame.seq).toBe(2);
   });
   it('invalid sensor data closes its worker without disrupting pose control and clears captures on reconnect', async () => {
     const { pairing, port, app } = await setup();

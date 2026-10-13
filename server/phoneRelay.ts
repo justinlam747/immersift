@@ -7,7 +7,8 @@ import type { Express, Response } from 'express';
 import express from 'express';
 import { MAX_PAIRED_PHONES, desktopSignalSchema, phoneMessageSchema, phoneStateSchema, type PhoneEvent, type PhonePairing } from '../src/core/phoneProtocol';
 import { AppError } from './storage';
-import { MAX_SENSOR_FRAME_BYTES, SENSOR_FRAME_MAX_AGE_MS, phoneSensorFrameSchema, type PhoneSensorFrame, type PhoneSensorSnapshot } from '../src/core/phoneSensors';
+import { MAX_SENSOR_FRAME_BYTES, SENSOR_FRAME_MAX_AGE_MS, phoneSensorFrameSchema, phoneSensorVideoSchema,
+  type PhoneSensorFrame, type PhoneSensorSnapshot, type PhoneSensorVideoFrame } from '../src/core/phoneSensors';
 import { HandPerception } from './handPerception';
 
 const reconnectGrace = 60 * 60_000;
@@ -16,6 +17,7 @@ interface Session extends PhonePairing {
   phone?: WebSocket; paired?: boolean; alive?: boolean; lastPing?: number; lastRenewalNotice?: number; previewReady?: boolean; viewers: Set<Response>;
   lastSeq: number; lastTime: number; handSeq: number; handTime: number;
   sensors?: WebSocket; sensorSeq: number; sensorTime: number;
+  sensorVideo?: { frame: PhoneSensorVideoFrame; receivedAt: number };
   sensorFrames: { frame: PhoneSensorFrame; receivedAt: number }[]; perception?: HandPerception;
 }
 export class PhoneRelay {
@@ -93,22 +95,28 @@ export class PhoneRelay {
     });
   }
   private acceptSensors(session: Session, sensors: WebSocket) {
-    session.sensors = sensors; session.sensorSeq = -1; session.sensorTime = -1; session.sensorFrames = [];
+    session.sensors = sensors; session.sensorSeq = -1; session.sensorTime = -1; session.sensorFrames = []; session.sensorVideo = undefined;
     session.perception = new HandPerception();
     sensors.send(JSON.stringify({ type: 'sensor-connected' }));
     let count = 0, start = Date.now();
     sensors.on('message', (data, binary) => {
       if (Date.now() - start > 1000) { count = 0; start = Date.now(); }
-      if (binary || ++count > 20 || this.sessions.get(session.id) !== session || session.sensors !== sensors
+      if (binary || ++count > 80 || this.sessions.get(session.id) !== session || session.sensors !== sensors
         || session.phone?.readyState !== WebSocket.OPEN) { sensors.close(1008, 'Invalid sensor stream'); return; }
       try {
-        const frame = phoneSensorFrameSchema.parse(JSON.parse(data.toString()));
+        const payload = JSON.parse(data.toString());
+        if (payload.type === 'sensor-video') {
+          const frame = phoneSensorVideoSchema.parse(payload), previous = session.sensorVideo?.frame;
+          if (!previous || (frame.seq > previous.seq && frame.time > previous.time)) session.sensorVideo = { frame, receivedAt: Date.now() };
+          sensors.send(JSON.stringify({ type: 'video-accepted', seq: frame.seq })); return;
+        }
+        const frame = phoneSensorFrameSchema.parse(payload);
         if (frame.seq <= session.sensorSeq || frame.time <= session.sensorTime) {
           sensors.send(JSON.stringify({ type: 'sensor-accepted', seq: frame.seq })); return;
         }
         session.sensorSeq = frame.seq; session.sensorTime = frame.time;
         const receivedAt = Date.now();
-        session.sensorFrames = session.sensorFrames.filter(saved => receivedAt - saved.receivedAt <= SENSOR_FRAME_MAX_AGE_MS).slice(-3);
+        session.sensorFrames = session.sensorFrames.filter(saved => receivedAt - saved.receivedAt <= SENSOR_FRAME_MAX_AGE_MS).slice(-7);
         session.sensorFrames.push({ frame, receivedAt });
         session.perception?.submit(frame);
         sensors.send(JSON.stringify({ type: 'sensor-accepted', seq: frame.seq }));
@@ -120,7 +128,7 @@ export class PhoneRelay {
   private clearSensors(session: Session) {
     const sensors = session.sensors; session.sensors = undefined;
     sensors?.terminate(); session.perception?.close(); session.perception = undefined;
-    session.sensorFrames = []; session.sensorSeq = -1; session.sensorTime = -1;
+    session.sensorFrames = []; session.sensorSeq = -1; session.sensorTime = -1; session.sensorVideo = undefined;
   }
   private sensorSnapshot(session: Session): PhoneSensorSnapshot {
     const perception = session.perception?.snapshot() ?? { segmentation: { state: 'disabled' as const, message: 'Waiting for iPhone RGB and depth frames.' } };
@@ -128,9 +136,12 @@ export class PhoneRelay {
     session.sensorFrames = session.sensorFrames.filter(saved => now - saved.receivedAt <= SENSOR_FRAME_MAX_AGE_MS);
     const matched = perception.analysis && session.sensorFrames.find(saved => saved.frame.seq === perception.analysis!.seq
       && saved.frame.time === perception.analysis!.time);
-    const saved = matched || session.sensorFrames.at(-1);
+    const saved = session.sensorFrames.at(-1);
+    const video = session.sensorVideo && now - session.sensorVideo.receivedAt <= SENSOR_FRAME_MAX_AGE_MS ? session.sensorVideo : undefined;
     return { segmentation: perception.segmentation, ...(saved ? { frame: saved.frame, frameAgeMs: now - saved.receivedAt } : {}),
-      ...(matched ? { analysis: perception.analysis } : {}) };
+      ...(matched ? { analysis: perception.analysis, analysisFrameAgeMs: now - matched.receivedAt,
+        ...(matched !== saved ? { analysisFrame: matched.frame } : {}) } : {}),
+      ...(video ? { video: video.frame, videoAgeMs: now - video.receivedAt } : {}) };
   }
   async listen(port = 3003, host = '0.0.0.0') {
     await new Promise<void>((resolve, reject) => {

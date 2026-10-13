@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeSensorDepth, decodeSilhouette, handSilhouetteSchema, phoneSensorFrameSchema, sensorAnalysisSchema,
+import { decodeSensorDepth, decodeSilhouette, handSilhouetteSchema, phoneSensorFrameSchema, phoneSensorVideoSchema, sensorAnalysisSchema,
   type PhoneSensorFrame } from '../src/core/phoneSensors';
 
 function depthBytes(values: number[]) {
@@ -15,6 +15,17 @@ function frame(): PhoneSensorFrame {
     depth: { width: 2, height: 2, metres: depthBytes([.4, .6, 0, 1.2]), confidence: Buffer.from([2, 1, 0, 2]).toString('base64') } };
 }
 describe('synchronized phone sensor protocol', () => {
+  it('validates independent RGB captures without attaching landmarks from another capture', () => {
+    const video = { type: 'sensor-video', version: 1, seq: 20, time: 10.5, rgb: frame().rgb };
+    expect(phoneSensorVideoSchema.parse(video)).toEqual(video);
+    expect(phoneSensorVideoSchema.safeParse({ ...video, hands: frame().hands }).success).toBe(false);
+    expect(phoneSensorVideoSchema.safeParse({ ...video, rgb: { ...video.rgb, jpeg: 'AQIDBA==' } }).success).toBe(false);
+    const camera = { intrinsics: frame().hands.intrinsics, cameraPosition: frame().hands.cameraPosition,
+      cameraQuaternion: frame().hands.cameraQuaternion };
+    expect(phoneSensorVideoSchema.parse({ ...video, camera, depth: frame().depth }).camera).toEqual(camera);
+    expect(phoneSensorVideoSchema.safeParse({ ...video, camera: { ...camera, cameraQuaternion: [0, 0, 0, 2] } }).success).toBe(false);
+    expect(phoneSensorVideoSchema.safeParse({ ...video, depth: { ...frame().depth, width: 3 } }).success).toBe(false);
+  });
   it('decodes little-endian axial depth independently of the host byte order', () => {
     const parsed = phoneSensorFrameSchema.parse(frame()), decoded = decodeSensorDepth(parsed.depth!);
     expect([...decoded.metres]).toEqual([expect.closeTo(.4, 6), expect.closeTo(.6, 6), 0, expect.closeTo(1.2, 6)]);

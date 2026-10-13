@@ -31,10 +31,7 @@ const depthSchema = z.object({
   }
 });
 
-export const phoneSensorFrameSchema = z.object({
-  type: z.literal('sensor-frame'), version: z.literal(1), seq: integer.max(Number.MAX_SAFE_INTEGER),
-  time: z.number().finite().nonnegative(), hands: phoneHandsSchema,
-  rgb: z.object({ width: integer.min(1).max(640), height: integer.min(1).max(640), jpeg: encoded }).strict()
+const rgbSchema = z.object({ width: integer.min(1).max(640), height: integer.min(1).max(640), jpeg: encoded }).strict()
     .superRefine((value, context) => {
       try {
         const bytes = decodeSensorBytes(value.jpeg);
@@ -42,7 +39,20 @@ export const phoneSensorFrameSchema = z.object({
           || bytes[bytes.length - 2] !== 0xff || bytes[bytes.length - 1] !== 0xd9)
           context.addIssue({ code: 'custom', message: 'RGB must contain a JPEG image' });
       } catch { context.addIssue({ code: 'custom', message: 'Invalid encoded RGB' }); }
-    }),
+    });
+
+/** Preview capture has its own sequence; it never invents a matching landmark observation. */
+export const phoneSensorVideoSchema = z.object({
+  type: z.literal('sensor-video'), version: z.literal(1), seq: integer.max(Number.MAX_SAFE_INTEGER),
+  time: z.number().finite().nonnegative(), rgb: rgbSchema, depth: depthSchema.optional(),
+  camera: z.object({ intrinsics: phoneHandsSchema.shape.intrinsics,
+    cameraPosition: phoneHandsSchema.shape.cameraPosition, cameraQuaternion: phoneHandsSchema.shape.cameraQuaternion }).strict().optional(),
+}).strict();
+export type PhoneSensorVideoFrame = z.infer<typeof phoneSensorVideoSchema>;
+
+export const phoneSensorFrameSchema = z.object({
+  type: z.literal('sensor-frame'), version: z.literal(1), seq: integer.max(Number.MAX_SAFE_INTEGER),
+  time: z.number().finite().nonnegative(), hands: phoneHandsSchema, rgb: rgbSchema,
   depth: depthSchema.optional(),
 }).strict().superRefine((value, context) => {
   if (value.seq !== value.hands.seq || value.time !== value.hands.time)
@@ -72,7 +82,12 @@ export interface PerceptionStatus {
 }
 export interface PhoneSensorSnapshot {
   frame?: PhoneSensorFrame;
+  /** Exact historical capture paired with analysis when it differs from the newest frame. */
+  analysisFrame?: PhoneSensorFrame;
   analysis?: SensorAnalysis;
+  video?: PhoneSensorVideoFrame;
   segmentation: PerceptionStatus;
   frameAgeMs?: number;
+  analysisFrameAgeMs?: number;
+  videoAgeMs?: number;
 }
