@@ -35,6 +35,16 @@ recording/review actions add 2 points of horizontal and 12 points of vertical pa
 does not apply a second automatic content inset. Insets come from the device
 rather than a hardcoded phone model. The app retains its landscape orientation.
 
+The **Phone mode** picker at the top of the sidebar switches between **Camera**
+and **POV** without reconnecting or rescanning the QR code. The desktop confirms
+the selected mode and chooses an available scene camera or visible humanoid,
+remembering the previous target for each mode. A successful switch releases the
+old starting pose; tap **Set starting pose** to begin controlling the new target.
+The picker locks during a take, including pauses, and while reviewing a saved
+take. Keep or retry the take before switching. If no suitable target is available,
+the current mode remains active and the phone shows the desktop's explanation.
+An existing secondary scene camera is presented as Camera in the phone picker.
+
 Controls are Motion speed (0.5–10× translation gain), Turn response (10–100%), Zoom (24–70 mm equivalent),
 Depth of field (ƒ/1.4–16), and Set starting pose. Exposure (−2–2 EV), focus
 distance (0.5–10 m), grid, and debug information live in Camera settings.

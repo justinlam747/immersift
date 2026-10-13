@@ -175,6 +175,10 @@ describe('phone relay', () => {
       phones[1].send(JSON.stringify(answer)); expect(await nextEvent[1]()).toEqual(answer);
       phones[0].send(JSON.stringify({ type: 'settings', translationScale: 2 }));
       expect(await nextEvent[0]()).toEqual({ type: 'settings', translationScale: 2 });
+      phones[1].send(JSON.stringify({ type: 'settings', mode: 'pov' }));
+      expect(await nextEvent[1]()).toEqual({ type: 'settings', mode: 'pov' });
+      phones[1].send(JSON.stringify({ type: 'settings', mode: 'camera' }));
+      expect(await nextEvent[1]()).toEqual({ type: 'settings', mode: 'camera' });
     } finally {
       abort.abort(); readers.forEach(reader => { void reader.cancel().catch(() => {}); });
       server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));

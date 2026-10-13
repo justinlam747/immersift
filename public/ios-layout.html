@@ -77,12 +77,14 @@
               </svg>
             </div>
             <div class="grid-overlay" aria-hidden="true"></div><div class="focus-target" aria-hidden="true"></div>
-            <div class="viewfinder-top"><span>Camera A</span><span id="take-status"><i></i> LIVE</span></div>
+            <div class="viewfinder-top"><span id="mode-readout">Camera A</span><span id="take-status"><i></i> LIVE</span></div>
             <div class="viewfinder-bottom"><span id="lens-readout">35 mm</span><span>16:9 <span class="subtle">·</span> <span id="fps-readout">30 fps</span></span><span id="timecode">00:00.0</span></div>
           </div>
         </div>
         <aside class="record-rail" aria-label="Camera settings and recording">
           <div class="sidebar-settings">
+            <label class="field-label capture-mode"><span>Mode</span><select id="role" aria-label="Phone mode"><option value="camera">Camera</option><option value="pov">POV</option></select></label>
+            <div class="alignment-controls"><button id="align" class="origin-button"><svg class="icon"><use href="#i-focus"/></svg><span>Set starting pose</span></button><p id="alignment-note" class="alignment-note" role="status">Set starting pose to start recording.</p></div>
             <div class="speed-control">
               <label for="speed"><svg class="icon"><use href="#i-speed"/></svg> Motion speed <output id="speed-value" for="speed">1×</output></label>
               <input id="speed" type="range" min="0.5" max="10" step="0.5" value="1">
@@ -101,12 +103,11 @@
               <label for="aperture">Depth of field</label><output id="aperture-value" for="aperture">ƒ / 4.0</output>
               <input id="aperture" type="range" min="1.4" max="16" step="0.1" value="4" aria-label="Depth of field aperture">
             </div>
-            <button id="align" class="origin-button"><svg class="icon"><use href="#i-focus"/></svg><span>Set starting pose</span></button>
-            <details class="extra-settings">
+            <details id="camera-settings" class="extra-settings">
               <summary>Camera settings</summary>
               <div class="adjustment" id="exposure-control"><label for="exposure">Exposure</label><output id="exposure-value" for="exposure">0.0 EV</output><input id="exposure" type="range" min="-2" max="2" step="0.1" value="0" aria-label="Exposure compensation"></div>
               <div class="adjustment" id="focus-control"><label for="focus">Focus distance</label><output id="focus-value" for="focus">3.0 m</output><input id="focus" type="range" min="0.5" max="10" step="0.1" value="3" aria-label="Focus distance"></div>
-              <div class="rail-heading"><select id="role" aria-label="Phone role"><option value="camera">Scene camera</option><option value="pov">Character POV</option></select><button id="grid" class="icon-button" aria-label="Toggle composition grid" aria-pressed="true"><svg class="icon"><use href="#i-grid"/></svg></button></div>
+              <button id="grid" class="icon-button" aria-label="Toggle composition grid" aria-pressed="true"><svg class="icon"><use href="#i-grid"/></svg></button>
               <label class="field-label"><span>Horizontal assist</span><select id="horizontal-assist"><option value="on">On</option><option value="off">Off</option></select></label>
             </details>
             <details class="extra-settings">
@@ -147,7 +148,7 @@
         </div>
         <aside class="review-copy" aria-label="Take details and actions">
           <header class="review-heading"><span class="wordmark">immersift</span><span class="connection"><svg class="icon"><use href="#i-check"/></svg> Take captured</span></header>
-          <div class="review-details"><h1>Review take</h1><p id="take-title">Take 01 · Scene camera</p><dl><div><dt>Duration</dt><dd id="summary-duration"></dd></div><div><dt>Lens / aperture</dt><dd id="summary-lens"></dd></div><div><dt>Exposure / motion</dt><dd id="summary-motion"></dd></div></dl></div>
+          <div class="review-details"><h1>Review take</h1><p id="take-title">Take 01 · Scene camera</p><dl><div><dt>Duration</dt><dd id="summary-duration"></dd></div><div id="summary-lens-row"><dt>Lens / aperture</dt><dd id="summary-lens"></dd></div><div><dt id="summary-motion-label">Exposure / motion</dt><dd id="summary-motion"></dd></div></dl></div>
           <div class="review-actions"><button id="keep" class="button primary"><svg class="icon"><use href="#i-check"/></svg> Keep take</button><button id="retake" class="text-button">Try another take <svg class="icon"><use href="#i-arrow"/></svg></button><p id="save-status" role="status"></p></div>
         </aside>
       </section>

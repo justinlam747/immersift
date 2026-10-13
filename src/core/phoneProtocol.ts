@@ -56,7 +56,7 @@ export const phoneDiagnosticsSchema = z.object({ type: z.literal('diagnostics'),
   samples: z.array(milliseconds).max(20), timedOut: z.number().int().min(0).max(20), status: z.string().max(240),
 }).strict();
 export const phoneSettingsMessageSchema = z.object({
-  type: z.literal('settings'), translationScale: translationScaleSchema.optional(), lens: cameraLensSchema.optional(),
+  type: z.literal('settings'), mode: z.enum(['camera', 'pov']).optional(), translationScale: translationScaleSchema.optional(), lens: cameraLensSchema.optional(),
   horizontalAssist: z.boolean().optional(), recordingOptions: cameraRecordingPatchSchema.optional(), preview: phonePreviewPatchSchema.optional(),
   handTracking: z.boolean().optional(), trackedHand: z.enum(handSides).optional(), locomotion: locomotionPatchSchema.optional(),
 }).strict().refine(value => Object.entries(value).some(([key, setting]) => key !== 'type' && setting !== undefined), 'Settings must include a value');

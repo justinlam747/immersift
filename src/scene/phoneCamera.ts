@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { Quaternion, Vector3 } from 'three';
-import { sampleHumanoidPose, CAMERA_ID, HUMANOID_DIMENSIONS, fromQuaternion, getSceneCamera, isSceneCamera, relativePosition, sample, toQuaternion, uid, type AnimationClip, type Project, type Vec3 } from '../core/project';
+import { sampleHumanoidPose, CAMERA_ID, HUMANOID_DIMENSIONS, fromQuaternion, getSceneCamera, isSceneCamera, relativePosition, sample, sceneCameras, toQuaternion, uid, type AnimationClip, type Project, type Vec3 } from '../core/project';
 import { MAX_PAIRED_PHONES, phonePoseSchema, phoneSettingsMessageSchema, translationScaleSchema, type PhoneEvent, type PhonePairing, type PhonePose, type PhoneTake } from '../core/phoneProtocol';
 import { phonePreviewSettingsSchema } from '../core/phoneSettings';
 import { cameraLensSchema, defaultCameraLens, sameCameraLens, type CameraLens } from '../core/cameraOptics';
@@ -101,6 +101,8 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
   let povHipsOffset: Vec3 = [0, 0, 0], testHipsOffset: Vec3 = [0, 0, 0];
   let take: { project: Project; objectId: string; start: number; limit: number; samples: MotionSample[]; povSamples: PovSample[]; pausedSeconds: number; pauseAt?: number; options: CameraRecording; lens: CameraLens; translationScale: number; eyeOffset?: Vec3 } | undefined;
   let review: { clip: AnimationClip; projectId: string; previousLoop: boolean; observed?: AnimationClip; eyeOffset?: Vec3 } | undefined;
+  let targetsProjectId = studio.get().project.id;
+  const rememberedTargets: Partial<Record<'camera' | 'pov', { mode: PhoneCameraState['mode']; targetId: string }>> = {};
   const preview = typeof document === 'undefined' ? undefined : new PhonePreview(value => {
     const changed = value.mode !== state.preview.mode || value.quality !== state.preview.quality || value.fps !== state.preview.fps;
     update({ preview: value }); if (changed) sendState();
@@ -155,6 +157,41 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
     if (!otherTargetOwner(targetId)) return false;
     update({ message: 'Another phone already controls this target or is reviewing its take. Keep or retake that take, or choose a different target.' });
     sendState(); return true;
+  }
+  function rememberTarget() {
+    const project = studio.get().project;
+    if (targetsProjectId !== project.id) {
+      targetsProjectId = project.id; delete rememberedTargets.camera; delete rememberedTargets.pov;
+    }
+    if (state.targetId && (state.mode === 'pov'
+      ? project.objects.some(object => object.id === state.targetId && object.kind === 'humanoid' && !object.hidden)
+      : isSceneCamera(project, state.targetId))) {
+      rememberedTargets[state.mode === 'pov' ? 'pov' : 'camera'] = { mode: state.mode, targetId: state.targetId };
+    }
+  }
+  function requestMode(mode: 'camera' | 'pov') {
+    const s = studio.get();
+    const reject = (message: string) => { update({ message }); return false; };
+    if ([...controllers].some(phone => phone.get().recording)) return reject('Stop recording before switching Camera or POV mode.');
+    if (review || state.lastTake) return reject('Keep or retake the saved take before switching Camera or POV mode.');
+    if (s.exporting || s.preview) return reject('Finish the render or preview before switching Camera or POV mode.');
+    rememberTarget();
+    const targets = mode === 'pov'
+      ? s.project.objects.filter(object => object.kind === 'humanoid' && !object.hidden).map(object => object.id)
+      : sceneCameras(s.project).map(camera => camera.id);
+    const available = (targetId: string | null | undefined): targetId is string => !!targetId && targets.includes(targetId) && !otherTargetOwner(targetId);
+    if ((state.mode === 'pov' ? 'pov' : 'camera') === mode && available(state.targetId)) return true;
+    const remembered = rememberedTargets[mode];
+    const targetId = [remembered?.targetId, s.objectId, ...targets].find(available);
+    if (!targetId) return reject(targets.length
+      ? `Every ${mode === 'pov' ? 'character' : 'camera'} is controlled by another phone or reserved for take review. Release a target in the editor before switching modes.`
+      : mode === 'pov' ? 'Add a visible humanoid in the editor before switching to POV.' : 'Add a scene camera in the editor before switching to Camera.');
+    const nextMode = mode === 'camera' && remembered?.targetId === targetId ? remembered.mode : mode;
+    controller.setLocomotionTest({ enabled: false });
+    if (state.aligned) stopTake('Phone control released for mode change.');
+    if (!controller.setMode(nextMode, targetId)) return reject('Mode could not be changed. Stop phone control in the editor and try again.');
+    update({ message: `${mode === 'pov' ? 'POV' : 'Camera'} mode selected. Set starting pose to begin.` });
+    return true;
   }
   function stopTake(message = 'Take saved. Open Animate to replay and adjust it.') {
     alignmentRevision++; clearHands();
@@ -257,6 +294,7 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
       const settings = parsed.data;
       settingsDepth++;
       try {
+        if (settings.mode !== undefined && !requestMode(settings.mode)) return;
         if (settings.translationScale !== undefined) controller.setTranslationScale(settings.translationScale);
         if (settings.horizontalAssist !== undefined) controller.setHorizontalAssist(settings.horizontalAssist);
         if (settings.recordingOptions !== undefined) controller.configureRecording({ ...state.recordingOptions, ...settings.recordingOptions });
@@ -330,11 +368,13 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
       if (mode === 'secondary' && targetId === CAMERA_ID) return false;
       if (mode === 'pov' && targetId && !studio.get().project.objects.some(object => object.id === targetId && object.kind === 'humanoid' && !object.hidden)) return false;
       if (mode !== 'pov' && targetId && targetId !== CAMERA_ID && !isSceneCamera(studio.get().project, targetId)) return false;
+      rememberTarget();
       alignmentRevision++; clearHands();
       if (review) closeReview();
       const nextTarget = mode === 'camera' ? targetId ?? CAMERA_ID : targetId;
       update({ mode, targetId: nextTarget, translationScale: mode !== state.mode ? mode === 'pov' ? 1 : 5 : state.translationScale,
         ...cameraState(mode, nextTarget), message: mode === 'pov' ? 'Pair your phone, then align POV.' : '' });
+      rememberTarget();
       sendState(); return true;
     },
     configureRecording(options: CameraRecording) {
@@ -504,10 +544,10 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
       if (mode === 'pov') {
         if (!targetId || !povAnchor) { update({ message: 'Select a loaded humanoid for POV.' }); return; }
         try { preparedAnchor = await povAnchor(targetId); }
-        catch (error) { if (current === revision && mode === state.mode && targetId === state.targetId) update({ message: (error as Error).message }); return; }
+        catch (error) { if (current === revision && alignment === alignmentRevision && mode === state.mode && targetId === state.targetId) update({ message: (error as Error).message }); return; }
       } else if (targetId === CAMERA_ID) {
         try { await changeCameraView('shot', CAMERA_ID); }
-        catch (error) { if (current === revision) update({ message: (error as Error).message }); return; }
+        catch (error) { if (current === revision && alignment === alignmentRevision) update({ message: (error as Error).message }); return; }
       } else if (!targetId || !getSceneCamera(studio.get().project, targetId)) {
         update({ message: 'Select a scene camera before setting the starting pose.' }); return;
       }

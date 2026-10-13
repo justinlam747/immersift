@@ -311,7 +311,7 @@ private struct CameraMonitor: View {
                     .padding(.leading, 2 + safeArea.leading).padding(.trailing, 2 + safeArea.trailing).padding(.top, 12 + safeArea.top)
                     Spacer()
                     HStack {
-                        Text(String(format: "%g mm", controller.focalLength))
+                        Text(controller.povMode ? "POV" : String(format: "%g mm", controller.focalLength))
                         Spacer()
                         Text("16:9")
                         Spacer()
@@ -346,6 +346,12 @@ private struct CameraSidebar: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(spacing: 16) {
+                    CameraSettingPicker(title: "Phone mode", value: Binding(get: { controller.povMode ? "pov" : "camera" }, set: controller.setMode), options: [("Camera", "camera"), ("POV", "pov")])
+                        .disabled(!controller.connectionReady || controller.recording || controller.completedTake != nil)
+                        .accessibilityHint("Switch modes without pairing again, then set the starting pose.")
+                    Button { controller.control("align") } label: { Label("Set starting pose", systemImage: "viewfinder") }
+                        .buttonStyle(CameraButtonStyle())
+                        .disabled(!controller.trackingReady || controller.recording)
                     VStack(spacing: 4) {
                         CameraSlider(title: "Motion speed", value: Binding(get: { controller.translationScale }, set: controller.setTranslationScale), range: 0.5...10, step: 0.5, readout: String(format: "%g×", controller.translationScale))
                             .disabled(controller.recording)
@@ -357,19 +363,20 @@ private struct CameraSidebar: View {
                             .accessibilityHint("Lower values soften hand shake. Higher values follow turns faster.")
                         HStack { Text("Smooth"); Spacer(); Text("Direct") }.font(CameraFont.body(10)).foregroundStyle(CameraPalette.muted)
                     }
-                    CameraSlider(title: "Zoom", value: Binding(get: { controller.focalLength }, set: controller.setFocalLength), range: 24...70, step: 1, readout: String(format: "%g mm", controller.focalLength))
-                        .disabled(!controller.lensAvailable || controller.recording)
-                    CameraSlider(title: "Depth of field", value: Binding(get: { controller.aperture }, set: controller.setAperture), range: 1.4...16, step: 0.1, readout: String(format: "ƒ / %.1f", controller.aperture))
-                        .disabled(!controller.lensAvailable || controller.recording)
-                    Button { controller.control("align") } label: { Label("Set starting pose", systemImage: "viewfinder") }
-                        .buttonStyle(CameraButtonStyle())
-                        .disabled(!controller.trackingReady || controller.recording)
+                    if !controller.povMode {
+                        CameraSlider(title: "Zoom", value: Binding(get: { controller.focalLength }, set: controller.setFocalLength), range: 24...70, step: 1, readout: String(format: "%g mm", controller.focalLength))
+                            .disabled(!controller.lensAvailable || controller.recording)
+                        CameraSlider(title: "Depth of field", value: Binding(get: { controller.aperture }, set: controller.setAperture), range: 1.4...16, step: 0.1, readout: String(format: "ƒ / %.1f", controller.aperture))
+                            .disabled(!controller.lensAvailable || controller.recording)
+                    }
                     DisclosureGroup("Camera settings") {
                         VStack(spacing: 16) {
-                            CameraSlider(title: "Exposure", value: Binding(get: { controller.exposure }, set: controller.setExposure), range: -2...2, step: 0.1, readout: String(format: "%+.1f EV", controller.exposure))
-                                .disabled(!controller.lensAvailable || controller.recording)
-                            CameraSlider(title: "Focus distance", value: Binding(get: { controller.focusDistance }, set: controller.setFocusDistance), range: 0.5...10, step: 0.1, readout: String(format: "%.1f m", controller.focusDistance))
-                                .disabled(!controller.lensAvailable || controller.recording)
+                            if !controller.povMode {
+                                CameraSlider(title: "Exposure", value: Binding(get: { controller.exposure }, set: controller.setExposure), range: -2...2, step: 0.1, readout: String(format: "%+.1f EV", controller.exposure))
+                                    .disabled(!controller.lensAvailable || controller.recording)
+                                CameraSlider(title: "Focus distance", value: Binding(get: { controller.focusDistance }, set: controller.setFocusDistance), range: 0.5...10, step: 0.1, readout: String(format: "%.1f m", controller.focusDistance))
+                                    .disabled(!controller.lensAvailable || controller.recording)
+                            }
                             Toggle("Horizontal assist", isOn: Binding(get: { controller.horizontalAssist }, set: controller.setHorizontalAssist))
                                 .disabled(controller.recording)
                             Toggle("Composition grid", isOn: $gridVisible)

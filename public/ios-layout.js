@@ -2,6 +2,7 @@
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 let paired = false;
+let aligned = false;
 let page = 1;
 let recording = false;
 let paused = false;
@@ -33,7 +34,7 @@ const currentDuration = () => elapsed + (recording && !paused ? (performance.now
 function showPage(next) {
   if (!canOpenPage(next)) return;
   stopPlayback();
-  if (next === 1) paired = false;
+  if (next === 1) { paired = false; aligned = false; renderTransport(); }
   page = next;
   $$('.screen').forEach((screen, index) => { screen.hidden = index + 1 !== page; });
   $$('[data-page]').forEach(button => {
@@ -78,11 +79,14 @@ function applyCameraSettings() {
   $('#turn-response-value').textContent = `${Math.round(v.turnResponse * 100)}%`;
   $('#lens-readout').textContent = $('#zoom-value').textContent = `${v.lens} mm`;
   const scene = $('#scene');
-  scene.style.setProperty('--brightness', Math.pow(2, v.exposure * .5));
-  scene.style.setProperty('--zoom', v.lens / 35);
-  scene.style.setProperty('--background-blur', `${Math.max(0, (16 - v.aperture) / 3 * (1 - Math.min(v.focus / 10, 1)))}px`);
-  scene.style.setProperty('--subject-blur', `${Math.abs(v.focus - 3) / v.aperture * 1.5}px`);
-  $('#pov-settings').hidden = v.role !== 'pov';
+  const camera = v.role === 'camera';
+  scene.style.setProperty('--brightness', camera ? Math.pow(2, v.exposure * .5) : 1);
+  scene.style.setProperty('--zoom', camera ? v.lens / 35 : 1);
+  scene.style.setProperty('--background-blur', `${camera ? Math.max(0, (16 - v.aperture) / 3 * (1 - Math.min(v.focus / 10, 1))) : 0}px`);
+  scene.style.setProperty('--subject-blur', `${camera ? Math.abs(v.focus - 3) / v.aperture * 1.5 : 0}px`);
+  ['zoom-control','depth-control','exposure-control','focus-control','lens-readout'].forEach(id => { $(`#${id}`).hidden = !camera; });
+  $('#mode-readout').textContent = camera ? 'Camera A' : 'Character POV';
+  $('#pov-settings').hidden = camera;
   $('#tracked-hand-control').hidden = !v.handTracking;
   $('#preview-fps-control').hidden = v.previewMode !== 'webrtc';
   $('#fps-readout').textContent = `${v.previewMode === 'webrtc' ? v.previewFPS : 6} fps`;
@@ -99,11 +103,13 @@ function renderTransport() {
   $('#take-status').replaceChildren();
   $('#take-status').append(document.createElement('i'), document.createTextNode(recording ? 'REC' : 'LIVE'));
   ['speed','turn-response','zoom','aperture','exposure','focus','align','role','back-pair','horizontal-assist','key-interval','interpolation','hand-tracking','tracked-hand', ...locomotionFields].forEach(id => { $(`#${id}`).disabled = recording; });
+  $('#record').disabled = !recording && (!paired || !aligned);
+  $('#alignment-note').hidden = aligned || recording;
   $$('[data-page]').forEach(button => { button.disabled = !canOpenPage(Number(button.dataset.page)); });
   $('#rail-note').textContent = recording ? paused ? 'Reposition, then resume.' : 'Move your phone to frame the shot.' : '';
 }
 function startRecording() {
-  if (recording) return;
+  if (recording || !paired || !aligned) return;
   recording = true;
   paused = false;
   elapsed = 0;
@@ -144,7 +150,9 @@ function stopRecording() {
   $('#take-title').textContent = `Take ${String(takeNumber).padStart(2,'0')} · ${take.settings.role === 'pov' ? 'Character POV' : 'Scene camera'}`;
   $('#summary-duration').textContent = `${elapsed.toFixed(1)} s`;
   $('#summary-lens').textContent = `${take.settings.lens} mm / ƒ ${take.settings.aperture.toFixed(1)}`;
-  $('#summary-motion').textContent = `${take.settings.exposure.toFixed(1)} EV / ${take.settings.speed}×`;
+  $('#summary-lens-row').hidden = take.settings.role === 'pov';
+  $('#summary-motion-label').textContent = take.settings.role === 'pov' ? 'Motion' : 'Exposure / motion';
+  $('#summary-motion').textContent = take.settings.role === 'pov' ? `${take.settings.speed}×` : `${take.settings.exposure.toFixed(1)} EV / ${take.settings.speed}×`;
   $('#keep').disabled = false;
   $('#keep').lastChild.textContent = ' Keep take';
   $('#save-status').textContent = '';
@@ -164,7 +172,7 @@ function updatePlayhead() {
   $('#scrub').value = take?.duration ? playhead / take.duration * 100 : 0;
   $('#review-time').textContent = timecode(playhead);
   const scene = $('#review-shot .scene');
-  if (scene && take) scene.querySelector('svg').style.transform = `scale(${take.settings.lens / 35 * (1 + .04 * (take.duration ? playhead / take.duration : 0))})`;
+  if (scene && take) scene.querySelector('svg').style.transform = `scale(${(take.settings.role === 'camera' ? take.settings.lens / 35 : 1) * (1 + .04 * (take.duration ? playhead / take.duration : 0))})`;
 }
 $('#sample-qr').onclick = connectPreview;
 $('#sidebar-toggle').onclick = () => { sidebarMinimized = !sidebarMinimized; syncSidebar(); };
@@ -177,7 +185,13 @@ $('#pair-form').onsubmit = event => {
 $$('[data-page]').forEach(button => { button.onclick = () => showPage(Number(button.dataset.page)); });
 $('#back-pair').onclick = () => showPage(1);
 $('#size').onchange = () => { $('.phone').dataset.size = $('#size').value; fitDevice(); };
-['zoom','aperture','exposure','focus','speed','turn-response','role','horizontal-assist','key-interval','interpolation','preview-mode','preview-quality','preview-fps','hand-tracking','tracked-hand', ...locomotionFields].forEach(id => { $(`#${id}`).oninput = applyCameraSettings; });
+['zoom','aperture','exposure','focus','speed','turn-response','horizontal-assist','key-interval','interpolation','preview-mode','preview-quality','preview-fps','hand-tracking','tracked-hand', ...locomotionFields].forEach(id => { $(`#${id}`).oninput = applyCameraSettings; });
+$('#role').onchange = () => {
+  aligned = false;
+  elapsed = 0;
+  applyCameraSettings();
+  renderTransport();
+};
 ['idle-threshold','jog-threshold','run-threshold'].forEach(id => {
   $(`#${id}`).oninput = () => {
     // Keep the simulated locomotion thresholds ordered, as the native settings require.
@@ -193,7 +207,7 @@ $('#grid').onclick = () => {
   $('#grid').setAttribute('aria-pressed', String(enabled));
   $('.grid-overlay').hidden = !enabled;
 };
-$('#align').onclick = () => { $('#rail-note').textContent = 'Starting pose set. You’re ready to move.'; };
+$('#align').onclick = () => { aligned = true; renderTransport(); $('#rail-note').textContent = 'Starting pose set. You’re ready to move.'; };
 $('#record').onclick = () => recording ? pauseRecording() : startRecording();
 $('#finish').onclick = stopRecording;
 $('#retake').onclick = () => { elapsed = 0; $('#timecode').textContent = timecode(0); showPage(2); };

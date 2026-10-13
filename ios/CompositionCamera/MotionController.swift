@@ -374,6 +374,16 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
         send(["type": "control", "action": action], through: task)
     }
 
+    func setMode(_ value: String) {
+        guard connectionReady, !recording, completedTake == nil,
+              ["camera", "pov"].contains(value), let task = socket else { return }
+        guard (value == "pov") != povMode else { return }
+        // Flush settings for the current target before asking the desktop to change its mapping.
+        // The picker follows the desktop's confirmed mode, including rejected requests.
+        flushSettings(through: task)
+        send(["type": "settings", "mode": value], through: task)
+    }
+
     func setTranslationScale(_ value: Double) {
         guard value.isFinite, connectionReady, !recording else { return }
         translationScale = min(10, max(0.5, value))

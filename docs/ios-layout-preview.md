@@ -19,9 +19,15 @@ The interactive prototype has three pages:
    top to bottom. The shot uses aspect fill, so a different pane aspect crops
    some of the displayed image; the saved shot and desktop export remain 16:9.
    Back, camera labels, timecode and sidebar actions sit inside safe-area padding.
-   The sidebar starts with Motion speed, Turn response (10–100%, Smooth to Direct),
-   a 24–70 mm Zoom slider, Depth of field, and Set starting pose. Camera settings
-   holds exposure, focus distance, phone role, horizontal assist and the grid toggle.
+   The sidebar starts with a **Camera / POV** mode selector and Set starting pose,
+   followed by Motion speed, Turn response (10–100%, Smooth to Direct),
+   a 24–70 mm Zoom slider and Depth of field. Camera settings
+   holds exposure, focus distance, horizontal assist and the grid toggle. Lens controls
+   appear only in Camera mode; horizontal assist and the grid toggle remain available
+   in either mode. POV settings appear only in POV mode.
+   Switching modes keeps the connection and settings, clears the starting pose, and
+   requires Set starting pose before recording. The mode selector locks for both active
+   and paused takes; finish the take before switching.
    Recording settings holds Save key every and Interpolation. Preview settings
    offers JPEG/WebRTC, quality and the WebRTC 30/60 fps target. Character POV adds
    hand tracking, tracked hand and locomotion thresholds, step length and playback rates.

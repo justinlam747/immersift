@@ -42,6 +42,7 @@ async function expectCameraLayout(page: Page) {
   const camera = await bounds(page.locator('.camera-main'));
   const rail = await bounds(page.locator('.record-rail'));
   const safe = await metrics(page);
+  await expect(page.getByRole('button', { name: 'Set starting pose', exact: true })).toBeInViewport();
   expect(camera.y).toBeCloseTo(screen.y, 1);
   expect(camera.height).toBeCloseTo(screen.height, 1);
   expect(await bounds(page.locator('#viewfinder'))).toEqual(camera);
@@ -54,7 +55,7 @@ async function expectCameraLayout(page: Page) {
   expect(label.y + label.height / 2).toBeCloseTo(back.y + back.height / 2, 1);
   const bottom = await bounds(page.locator('.viewfinder-bottom'));
   expect(screen.y + screen.height - bottom.y - bottom.height).toBeCloseTo(safe.bottom + 12 * safe.scale, 1);
-  for (const selector of ['#speed', '#turn-response', '#zoom', '#aperture', '#record']) {
+  for (const selector of ['#role', '#speed', '#turn-response', '#zoom', '#aperture', '#record']) {
     const control = await bounds(page.locator(selector));
     expect(control.x).toBeGreaterThanOrEqual(rail.x + 19 * safe.scale);
     expect(control.x + control.width).toBeLessThanOrEqual(screen.x + screen.width - safe.trailing - 19 * safe.scale);
@@ -126,6 +127,7 @@ test('minimizing preserves settings and leaves recording transport usable in the
   await page.getByRole('button', { name: 'Restore sidebar' }).click();
   await setRange(page, 'turn-response', '0.35');
   await expect(page.locator('#turn-response-value')).toHaveText('35%');
+  await page.getByRole('button', { name: 'Set starting pose', exact: true }).click();
   await page.getByRole('button', { name: 'Record take', exact: true }).click();
   await page.getByRole('button', { name: 'Minimize sidebar' }).click();
   await expect(page.locator('.record-rail')).toBeHidden();
@@ -171,6 +173,7 @@ test('recording footer stays pinned and review fills the height with safe playba
   expect(await bounds(page.locator('.recording-controls'))).toEqual(footer);
   await expect(page.locator('#pause')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Finish take' })).toBeHidden();
+  await page.getByRole('button', { name: 'Set starting pose', exact: true }).click();
   await page.getByRole('button', { name: 'Record take', exact: true }).click();
   await page.getByRole('button', { name: 'Stop take', exact: true }).click();
   await page.getByRole('button', { name: 'Finish take', exact: true }).click();
@@ -190,8 +193,7 @@ test('recording footer stays pinned and review fills the height with safe playba
 test('capture settings lock during a take while preview quality remains adjustable', async ({ page }) => {
   await page.goto('/ios-layout.html');
   await pair(page);
-  await page.getByText('Camera settings', { exact: true }).click();
-  await page.getByLabel('Phone role').selectOption('pov');
+  await page.getByLabel('Phone mode').selectOption('pov');
   await page.getByText('POV settings', { exact: true }).click();
   await page.getByLabel('Hand tracking').check();
   await page.getByLabel('Tracked hand').selectOption('Right');
@@ -201,6 +203,7 @@ test('capture settings lock during a take while preview quality remains adjustab
   await page.getByText('Preview settings', { exact: true }).click();
   await page.getByRole('combobox', { name: 'Frame rate', exact: true }).selectOption('60');
   await expect(page.locator('#fps-readout')).toHaveText('60 fps');
+  await page.getByRole('button', { name: 'Set starting pose', exact: true }).click();
   await page.getByRole('button', { name: 'Record take', exact: true }).click();
   for (const id of ['speed','turn-response','zoom','aperture','exposure','focus','role','horizontal-assist','key-interval','interpolation','hand-tracking','tracked-hand','idle-threshold','jog-threshold']) {
     await expect(page.locator(`#${id}`)).toBeDisabled();
@@ -211,11 +214,88 @@ test('capture settings lock during a take while preview quality remains adjustab
   await expect(page.locator('#preview-fps-control')).toBeHidden();
   await expect(page.locator('#fps-readout')).toHaveText('6 fps');
   await page.getByRole('button', { name: 'Stop take', exact: true }).click();
+  await expect(page.getByLabel('Phone mode')).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Set starting pose', exact: true })).toBeDisabled();
   await page.getByRole('button', { name: 'Finish take', exact: true }).click();
   await page.getByRole('button', { name: 'Try another take' }).click();
   await expect(page.locator('#turn-response')).toBeEnabled();
   await expect(page.getByLabel('Save key every')).toHaveValue('5');
   await expect(page.getByLabel('Tracked hand')).toHaveValue('Right');
+});
+
+test('Camera and POV switch in place, require realignment, and retain each mode’s settings', async ({ page }) => {
+  await page.goto('/ios-layout.html');
+  await pair(page);
+  const mode = page.getByLabel('Phone mode');
+  const record = page.getByRole('button', { name: 'Record take', exact: true });
+  const align = page.getByRole('button', { name: 'Set starting pose', exact: true });
+  await expect(mode).toBeVisible();
+  await expect(mode).toHaveCount(1);
+  await expect(record).toBeDisabled();
+  await setRange(page, 'zoom', '52');
+  await setRange(page, 'aperture', '6');
+  await setRange(page, 'speed', '2');
+  await align.click();
+  await expect(record).toBeEnabled();
+
+  await mode.selectOption('pov');
+  await expect(page.locator('#mode-readout')).toHaveText('Character POV');
+  await expect(record).toBeDisabled();
+  await expect(page.locator('#alignment-note')).toBeVisible();
+  await expect(page.locator('#zoom-control')).toBeHidden();
+  await expect(page.locator('#depth-control')).toBeHidden();
+  await expect(page.locator('#camera-settings')).toBeVisible();
+  await page.getByText('Camera settings', { exact: true }).click();
+  await expect(page.locator('#exposure-control')).toBeHidden();
+  await expect(page.locator('#focus-control')).toBeHidden();
+  await expect(page.getByLabel('Horizontal assist')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Toggle composition grid' })).toBeVisible();
+  await expect(page.locator('#pov-settings')).toBeVisible();
+  await expect(page.locator('#lens-readout')).toBeHidden();
+  expect(await page.locator('#scene').evaluate(element => (element as HTMLElement).style.getPropertyValue('--zoom'))).toBe('1');
+  await page.getByText('POV settings', { exact: true }).click();
+  await page.getByLabel('Hand tracking').check();
+  await page.getByLabel('Tracked hand').selectOption('Right');
+  await page.getByRole('button', { name: 'Minimize sidebar' }).click();
+  await page.getByRole('button', { name: 'Restore sidebar' }).click();
+  await expect(mode).toHaveValue('pov');
+  await expect(page.locator('#speed')).toHaveValue('2');
+  await expect(page.getByLabel('Hand tracking')).toBeChecked();
+  await expect(page.getByLabel('Tracked hand')).toHaveValue('Right');
+
+  await mode.selectOption('camera');
+  await expect(page.locator('#mode-readout')).toHaveText('Camera A');
+  await expect(page.locator('#zoom-control')).toBeVisible();
+  await expect(page.locator('#depth-control')).toBeVisible();
+  await expect(page.locator('#camera-settings')).toBeVisible();
+  await expect(page.locator('#exposure-control')).toBeVisible();
+  await expect(page.locator('#focus-control')).toBeVisible();
+  await expect(page.locator('#pov-settings')).toBeHidden();
+  await expect(page.locator('#zoom')).toHaveValue('52');
+  await expect(page.locator('#aperture')).toHaveValue('6');
+  await expect(record).toBeDisabled();
+  await align.click();
+  await expect(record).toBeEnabled();
+
+  await mode.selectOption('pov');
+  await expect(record).toBeDisabled();
+  await expect(page.getByLabel('Hand tracking')).toBeChecked();
+  await expect(page.getByLabel('Tracked hand')).toHaveValue('Right');
+  await align.click();
+  await record.click();
+  await expect(mode).toBeDisabled();
+  await page.getByRole('button', { name: 'Stop take', exact: true }).click();
+  await expect(mode).toBeDisabled();
+  await page.getByRole('button', { name: 'Finish take', exact: true }).click();
+  await expect(page.locator('#take-title')).toHaveText('Take 01 · Character POV');
+  await expect(page.locator('#summary-lens-row')).toBeHidden();
+  await expect(page.locator('#summary-motion')).toHaveText('2×');
+  await page.getByRole('button', { name: 'Try another take' }).click();
+  await expect(mode).toBeEnabled();
+  await expect(mode).toHaveValue('pov');
+  await mode.selectOption('camera');
+  await expect(record).toBeDisabled();
+  await expect(page.locator('#zoom')).toHaveValue('52');
 });
 
 test('manual pairing remains available beside the active scanner', async ({ page }) => {

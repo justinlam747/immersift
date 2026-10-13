@@ -5,6 +5,7 @@ import { defaultLocomotionSettings } from '../src/core/phoneWalk';
 describe('phone settings protocol', () => {
   it('accepts independent partial settings with the existing desktop ranges', () => {
     for (const patch of [
+      { mode: 'camera' }, { mode: 'pov' },
       { horizontalAssist: false }, { recordingOptions: { intervalFrames: 30 } }, { recordingOptions: { ease: 'ease-out' } },
       { preview: { mode: 'jpeg' } }, { preview: { quality: 'high', fps: 60 } }, { handTracking: true }, { trackedHand: 'Right' },
       { locomotion: { stride: 1.4 } }, { locomotion: { playback: { walk: .25 } } },
@@ -12,6 +13,7 @@ describe('phone settings protocol', () => {
   });
   it('rejects empty, unknown and out-of-range settings instead of silently stripping them', () => {
     for (const patch of [
+      { mode: 'secondary' }, { mode: 'orbit' }, { mode: null },
       {}, { horizontalAssist: undefined }, { unknown: 1 }, { horizontalAssist: 'on' }, { recordingOptions: {} },
       { recordingOptions: { intervalFrames: undefined } }, { recordingOptions: { intervalFrames: 0 } },
       { recordingOptions: { intervalFrames: 31 } }, { recordingOptions: { ease: 'cubic' } }, { recordingOptions: { extra: true } },

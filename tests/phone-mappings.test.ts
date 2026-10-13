@@ -48,6 +48,104 @@ afterEach(() => {
 });
 
 describe('phone mappings', () => {
+  it('switches a paired phone between live camera and character POV and remembers both targets', async () => {
+    unregisterAnchor = registerPhonePovAnchor(async () => anchor);
+    const phone = controller(); await pair(phone); await phone.align();
+    const pairing = phone.get().pairing, project = studio.get().project;
+    events(phone).send({ type: 'settings', mode: 'pov', translationScale: 1.5 });
+    expect(phone.get()).toMatchObject({ mode: 'pov', targetId: HUMANOID_ID, aligned: false, connected: true, translationScale: 1.5 });
+    expect(phone.get().pairing).toBe(pairing);
+    expect(phone.pose()).toBeUndefined(); expect(studio.get().phoneControl).toBe(false);
+    expect(studio.get().project).toBe(project);
+    pose(phone, 2); await phone.align(); expect(phone.pov()?.objectId).toBe(HUMANOID_ID);
+    events(phone).send({ type: 'settings', mode: 'camera' });
+    expect(phone.get()).toMatchObject({ mode: 'camera', targetId: CAMERA_ID, aligned: false, translationScale: 5 });
+    expect(phone.pov()).toBeUndefined(); expect(phone.get().pairing).toBe(pairing);
+    events(phone).send({ type: 'settings', mode: 'pov' });
+    expect(phone.get()).toMatchObject({ mode: 'pov', targetId: HUMANOID_ID, aligned: false, translationScale: 1 });
+  });
+  it('treats the secondary role as Camera without losing its live target and restores it after POV', async () => {
+    const phone = controller(); phone.setMode('secondary', 'side-camera'); await pair(phone); await phone.align();
+    const live = phone.pose(); phone.setTranslationScale(2);
+    events(phone).send({ type: 'settings', mode: 'camera' });
+    expect(phone.get()).toMatchObject({ mode: 'secondary', targetId: 'side-camera', aligned: true, translationScale: 2 });
+    expect(phone.pose()).toBe(live);
+    events(phone).send({ type: 'settings', mode: 'pov' });
+    events(phone).send({ type: 'settings', mode: 'camera' });
+    expect(phone.get()).toMatchObject({ mode: 'secondary', targetId: 'side-camera', aligned: false, translationScale: 5 });
+  });
+  it('rejects mode changes during recording and saved-take review without changing settings or releasing ownership', async () => {
+    const phone = controller(); await pair(phone); await phone.align(); phone.record();
+    events(phone).send({ type: 'settings', mode: 'pov', translationScale: 1 });
+    expect(phone.get()).toMatchObject({ mode: 'camera', targetId: CAMERA_ID, aligned: true, recording: true, translationScale: 5 });
+    expect(phone.get().message).toContain('Stop recording');
+    pose(phone, 2); pose(phone, 3); phone.stop();
+    const take = phone.get().lastTake;
+    events(phone).send({ type: 'settings', mode: 'pov' });
+    expect(phone.get()).toMatchObject({ mode: 'camera', targetId: CAMERA_ID, aligned: false });
+    expect(phone.get().message).toContain('Keep or retake');
+    expect(phone.get().lastTake).toBe(take); expect(phone.reviewing()?.targetId).toBe(CAMERA_ID);
+    phone.review('review-keep', take!.id);
+    events(phone).send({ type: 'settings', mode: 'pov' });
+    expect(phone.get().mode).toBe('pov');
+  });
+  it('leaves active control intact when the requested mode has no existing target', async () => {
+    const phone = controller(); await pair(phone); await phone.align();
+    studio.patch({ project: { ...studio.get().project, objects: studio.get().project.objects.map(object => ({ ...object, hidden: true })) } });
+    const project = studio.get().project, live = phone.pose();
+    events(phone).send({ type: 'settings', mode: 'pov' });
+    expect(phone.get()).toMatchObject({ mode: 'camera', targetId: CAMERA_ID, aligned: true });
+    expect(phone.get().message).toContain('Add a visible humanoid');
+    expect(phone.pose()).toBe(live); expect(studio.get().project).toBe(project);
+    expect(studio.get().phoneControl).toBe(true);
+  });
+  it('skips occupied characters and returns to an available camera when the remembered camera is unavailable', async () => {
+    unregisterAnchor = registerPhonePovAnchor(async () => anchor);
+    studio.patch({ project: { ...studio.get().project, objects: [...studio.get().project.objects,
+      { ...studio.get().project.objects.find(object => object.id === HUMANOID_ID)!, id: 'other-character', name: 'Other character' }] } });
+    const owner = controller(), phone = controller(); owner.setMode('pov', HUMANOID_ID); phone.setMode('secondary', 'side-camera');
+    await pair(owner); await pair(phone); await owner.align(); await phone.align();
+    events(phone).send({ type: 'settings', mode: 'pov' });
+    expect(phone.get()).toMatchObject({ mode: 'pov', targetId: 'other-character', aligned: false });
+    expect(owner.get().aligned).toBe(true);
+    owner.stop(); owner.setMode('secondary', 'side-camera'); pose(owner, 2); await owner.align();
+    events(phone).send({ type: 'settings', mode: 'camera' });
+    expect(phone.get()).toMatchObject({ mode: 'camera', targetId: CAMERA_ID, aligned: false });
+    expect(owner.get()).toMatchObject({ mode: 'secondary', targetId: 'side-camera', aligned: true });
+  });
+  it('keeps the current camera live if every character is owned and rejects switching when another phone records', async () => {
+    unregisterAnchor = registerPhonePovAnchor(async () => anchor);
+    const owner = controller(), phone = controller(); owner.setMode('pov', HUMANOID_ID);
+    await pair(owner); await pair(phone); await owner.align(); await phone.align();
+    events(phone).send({ type: 'settings', mode: 'pov' });
+    expect(phone.get()).toMatchObject({ mode: 'camera', aligned: true });
+    expect(phone.get().message).toContain('Every character');
+    owner.record(); events(phone).send({ type: 'settings', mode: 'pov' });
+    expect(phone.get()).toMatchObject({ mode: 'camera', aligned: true });
+    expect(phone.get().message).toContain('Stop recording');
+    expect(owner.get().recording).toBe(true);
+  });
+  it('invalidates pending POV alignment even when a mode round trip restores the same character', async () => {
+    let resolveAnchor!: (value: PovAnchor) => void;
+    unregisterAnchor = registerPhonePovAnchor(() => new Promise(resolve => { resolveAnchor = resolve; }));
+    const phone = controller(); phone.setMode('pov', HUMANOID_ID); await pair(phone);
+    const pending = phone.align();
+    events(phone).send({ type: 'settings', mode: 'camera' });
+    events(phone).send({ type: 'settings', mode: 'pov' });
+    resolveAnchor(anchor); await pending;
+    expect(phone.get()).toMatchObject({ mode: 'pov', targetId: HUMANOID_ID, aligned: false });
+    expect(phone.pose()).toBeUndefined(); expect(studio.get().phoneControl).toBe(false);
+  });
+  it('does not create a scene camera for a remote mode request and keeps a live POV intact on failure', async () => {
+    unregisterAnchor = registerPhonePovAnchor(async () => anchor);
+    const phone = controller(); phone.setMode('pov', HUMANOID_ID); await pair(phone); await phone.align();
+    studio.patch({ project: { ...studio.get().project, camera: undefined, cameras: [] } });
+    const project = studio.get().project;
+    events(phone).send({ type: 'settings', mode: 'camera' });
+    expect(phone.get()).toMatchObject({ mode: 'pov', targetId: HUMANOID_ID, aligned: true });
+    expect(phone.get().message).toContain('Add a scene camera');
+    expect(studio.get().project).toBe(project); expect(phone.pov()).toBeDefined();
+  });
   it('acknowledges each remote settings packet once with its complete result, including no-op and rejected changes', async () => {
     const sent: Record<string, unknown>[] = [], pending: ((response: Response) => void)[] = [];
     vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
