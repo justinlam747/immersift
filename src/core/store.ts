@@ -13,13 +13,14 @@ import { type Axis, type HandleSide, type Influences } from './valueGraph';
 import { objectPosition, translateObject } from './project';
 import { cameraLensSchema, type CameraLens } from './cameraOptics';
 import type { AnimationClip } from './project';
+import { restoreRenderDistance, validRenderDistance, RENDER_DISTANCE_STORAGE } from './renderDistance';
 
 const STORAGE = 'take-one-scene-v1';
 function restore(): Project | undefined { try { const raw = localStorage.getItem(STORAGE); return raw ? parseProject(raw) : undefined; } catch { return undefined; } }
 export interface EditorState {
   project: Project; preview: Project | null; exporting: boolean; objectId: string; time: number; playing: boolean; loop: boolean; selected: string; channel: Channel;
   selectedKey: string | null; mode: 'translate' | 'rotate' | 'scale'; space: 'world' | 'local';
-  showRig: boolean; showGrid: boolean; selectionActive: boolean; camera: 'orbit' | 'shot'; frameRequest: number;
+  showRig: boolean; showGrid: boolean; renderDistance: number; selectionActive: boolean; camera: 'orbit' | 'shot'; frameRequest: number;
   status: string; undoCount: number; redoCount: number;
   selectedClip: string | null; editingClip: string | null;
   phoneControl: boolean;
@@ -32,7 +33,7 @@ let hasDraft = !!draft;
 const restoredProject = draft ?? makeProject();
 let state: EditorState = {
   project: restoredProject, preview: null, exporting: false, objectId: primaryTarget(restoredProject), time: 0, playing: false, loop: true, selected: 'model', channel: 'position', selectedKey: null,
-  mode: 'translate', space: 'world', showRig: false, showGrid: true, selectionActive: false, camera: 'orbit', frameRequest: 0,
+  mode: 'translate', space: 'world', showRig: false, showGrid: true, renderDistance: restoreRenderDistance(), selectionActive: false, camera: 'orbit', frameRequest: 0,
   status: 'Ready. Start with a pose.', undoCount: 0, redoCount: 0,
   selectedClip: null, editingClip: null, phoneControl: false,
   directorPlacement: null, directorPreviewPlacement: null, directorPicking: false,
@@ -177,6 +178,11 @@ export const studio = {
   get: () => state,
   subscribe: (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
   patch: emit,
+  setRenderDistance: (distance: number) => {
+    if (!validRenderDistance(distance)) return;
+    emit({ renderDistance: distance });
+    try { localStorage.setItem(RENDER_DISTANCE_STORAGE, String(distance)); } catch { /* Keep the setting for this session when storage is unavailable. */ }
+  },
   directorBusy: () => !!transaction || state.exporting || state.phoneControl,
   applyDirector: (execution: DirectorExecution) => {
     if (execution.proposal.projectId !== state.project.id) throw new Error('Return to the project that requested these changes.');

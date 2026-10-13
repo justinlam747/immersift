@@ -13,6 +13,7 @@ import Inspector from './components/Inspector';
 import DirectorPanel from './components/DirectorPanel';
 import PhoneCameraPanel from './components/PhoneCameraPanel';
 import OutputPage from './components/OutputPage';
+import { MIN_RENDER_DISTANCE, MAX_RENDER_DISTANCE } from './core/renderDistance';
 
 type Panel = 'scene' | 'animate';
 function hasStoredOutput() {
@@ -27,7 +28,7 @@ function saveFile(name: string, content: string) {
 export default function Editor({ onHome, onOutput, onOutputClose, onKnowledge, outputOpen = false, active = true }: { onHome: () => void; onOutput: () => void; onOutputClose: () => void; onKnowledge: () => void; outputOpen?: boolean; active?: boolean }) {
   useEffect(() => { if (!active) phoneMappings.disconnectAll(); }, [active]);
   useEffect(() => phoneMappings.disconnectAll, []);
-  const s = useStudioFields('preview', 'project', 'objectId', 'status', 'phoneControl', 'exporting', 'undoCount', 'redoCount', 'showRig', 'showGrid', 'selectionActive', 'playing');
+  const s = useStudioFields('preview', 'project', 'objectId', 'status', 'phoneControl', 'exporting', 'undoCount', 'redoCount', 'showRig', 'showGrid', 'renderDistance', 'selectionActive', 'playing');
   const [toolsHost, setToolsHost] = useState<HTMLDivElement | null>(null);
   const [floatingHost, setFloatingHost] = useState<HTMLDivElement | null>(null);
   const [panel, setPanel] = useState<Panel>(() => {
@@ -157,6 +158,11 @@ export default function Editor({ onHome, onOutput, onOutputClose, onKnowledge, o
             <button aria-pressed={panel === 'animate'} onClick={() => choosePanel(panel === 'animate' ? 'scene' : 'animate')}><Film size={16} />Show timeline {panel === 'animate' && <Check className="menu-check" size={14} />}</button>
             <button onClick={() => studio.patch({ showRig: !s.showRig })}><Bone size={16} /> Show skeleton {s.showRig && <Check className="menu-check" size={14} />}</button>
             <button onClick={() => studio.patch({ showGrid: !s.showGrid })}><Shapes size={16} /> Show grid {s.showGrid && <Check className="menu-check" size={14} />}</button>
+            <label className="menu-render-distance">Render distance (m)<input aria-label="Render distance" type="number" min={MIN_RENDER_DISTANCE} max={MAX_RENDER_DISTANCE} step="10" key={s.renderDistance} defaultValue={s.renderDistance} onBlur={event => {
+              const distance = event.target.valueAsNumber;
+              studio.setRenderDistance(distance);
+              event.target.value = String(studio.get().renderDistance);
+            }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }} /></label>
             <div className="menu-separator" />
             <button disabled={!s.project.tracks.some(t => t.keys.length) && !s.project.clips?.length} onClick={() => { setMenu(false); setConfirmClear(true); }}><RotateCcw size={16} /> Clear motion</button>
             <button disabled={!hasPrimaryCharacter(s.project)} onClick={() => { studio.remove(); setMenu(false); }}><Trash2 size={16} /> Remove character</button>

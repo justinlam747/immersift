@@ -34,6 +34,7 @@ import { applyCameraLens, createCameraOpticsRenderer } from './cameraOptics';
 import { samplePhoneReviewCamera } from './phoneReviewCamera';
 import { createViewportShading, type RenderMode } from './renderMode';
 import { applyCharacterLighting } from './sceneTheme';
+import { applyRenderDistance } from './renderDistance';
 
 const RENDER_MODES: { mode: RenderMode; label: string; description: string; icon: string }[] = [
   { icon: 'shading_solid', mode: 'solid', label: 'Solid', description: 'Neutral shaded surfaces' },
@@ -576,6 +577,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       if (disposed || !activeView.current || document.hidden || studio.get().exporting) return false;
       studio.tick(dt);
       const s = studio.get();
+      applyRenderDistance(camera, s.renderDistance);
       viewed = true;
       const phoneReleased = wasPhoneControlled && !s.phoneControl;
       wasPhoneControlled = s.phoneControl;
@@ -733,6 +735,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
         finally { if (model) model.root.visible = wasVisible!; renderer.setScissorTest(false); renderer.setViewport(0, 0, width, height); }
       }
       function lensForView(view: THREE.PerspectiveCamera) {
+        applyRenderDistance(view, s.renderDistance);
         const ownedReview = phoneMappings.get().find(mapping => reviewCameras.get(mapping.id) === view && mapping.controller.reviewing());
         if (ownedReview?.controller.get().lastTake) return ownedReview.controller.get().lastTake!.lens;
         const savedReview = phoneMappings.get().find(mapping => {
@@ -853,6 +856,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       environment.assertPrepared(directorRenderer);
       directorRenderer.setPixelRatio(1); directorRenderer.setSize(768, 432); directorRenderer.toneMapping = renderer.toneMapping; directorRenderer.toneMappingExposure = renderer.toneMappingExposure;
       const view = directorView.copy(current.camera === 'shot' ? selectedCamera().camera : camera); view.aspect = 16 / 9; view.updateProjectionMatrix();
+      applyRenderDistance(view, current.renderDistance);
       const lens = current.camera === 'shot' ? cameraLensAt(current.project, current.time, selectedCameraId()) : undefined;
       const hidden = [grid, placement, transform.getHelper(), ...[...shots.values()].flatMap(view => [view.body, view.helper]), ...[...models.values()].flatMap(model => [model.helper, ...model.markers.values()])];
       const visible = hidden.map(object => object.visible);
@@ -877,6 +881,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       const view = directorView.copy(studio.get().camera === 'shot' ? selectedCamera().camera : camera); view.aspect = 16 / 9; view.updateProjectionMatrix();
       const current = studio.get();
       const lens = current.camera === 'shot' ? cameraLensAt(current.project, current.time, selectedCameraId()) : undefined;
+      applyRenderDistance(view, current.renderDistance);
       await environment.prepare(directorRenderer, view, lens);
     }, () => {
       const current = studio.get(), view = current.camera === 'shot' ? selectedCamera().camera : camera;
@@ -894,6 +899,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
         view.position.fromArray(capturedView.view.position); view.quaternion.copy(toQuaternion(capturedView.view.rotation)); view.fov = capturedView.view.fov;
       }
       view.aspect = 16 / 9; view.updateProjectionMatrix(); view.updateMatrixWorld(true);
+      applyRenderDistance(view, current.renderDistance);
       return captureSurfaceProbes(snapshot.project, snapshot.time, view, environment, selectedId);
     });
     const exportView = () => studio.get().project.camera ? undefined : JSON.stringify([...camera.position.toArray(), ...camera.quaternion.toArray(), camera.fov, camera.aspect].map(value => Number(value.toFixed(5))));
