@@ -601,4 +601,49 @@ describe('phone mappings', () => {
       expect(phone.pov()!.position).toEqual(anchor.position);
     } finally { unregister(); }
   });
+  it('keeps a tripod body reference separate from camera movement and locks its calibration during a take', async () => {
+    unregisterAnchor = registerPhonePovAnchor(async () => anchor);
+    const phone = controller(); phone.setMode('pov', HUMANOID_ID); await pair(phone);
+    expect(phone.get()).toMatchObject({ handMount: 'head', handCameraOffset: [0, 0, 0], handCameraYaw: 0 });
+    expect(phone.setHandMount('tripod')).toBe(true);
+    expect(phone.setHandCameraOffset([.1, -.1, .8])).toBe(true); expect(phone.setHandCameraYaw(Math.PI)).toBe(true);
+    phone.setHandTracking(true); await phone.align();
+    const starting = structuredClone(phone.pov()!);
+    let targets: import('../src/core/phoneHands').HandSnapshot[] = [];
+    const unregister = registerPhoneHandPose((_id, performance, hands) => { targets = hands; return performance.joints!; });
+    try {
+      const palm: Vec3[] = [[0, 0, 0], [-.03, -.02, 0], [-.06, -.04, 0], [-.09, -.06, 0], [-.12, -.08, 0],
+        [-.05, -.08, 0], [-.05, -.13, 0], [-.05, -.18, 0], [-.05, -.22, 0],
+        [0, -.09, 0], [0, -.15, 0], [0, -.2, 0], [0, -.24, 0],
+        [.04, -.08, 0], [.04, -.13, 0], [.04, -.18, 0], [.04, -.22, 0],
+        [.07, -.06, 0], [.07, -.1, 0], [.07, -.14, 0], [.07, -.18, 0]];
+      events(phone).send({ type: 'hands', version: 1, seq: 1, time: .1, status: 'tracking', intrinsics: [1, 1, .5, .5],
+        cameraPosition: [0, 0, 0], cameraQuaternion: [0, 0, 0, 1], hands: ['Left', 'Right'].map((side, index) => ({
+          side, confidence: .95, depth: .4, landmarks: palm.map(point => [point[0] + .4 + index * .2, point[1] + .6, point[2]]),
+        })) });
+      pose(phone, 2); expect(targets).toHaveLength(2);
+      const first = targets.map(target => [...target.target]);
+      expect(first[0][1]).toBeCloseTo(1.56, 2); expect(first[0][2]).toBeCloseTo(.4, 2);
+      events(phone).send({ type: 'pose', version: 1, seq: 3, time: .3, tracking: 'normal', position: [.4, .3, -.2],
+        quaternion: new Quaternion().setFromEuler(new Euler(.4, .7, 0)).toArray() });
+      expect(phone.pov()!.position).toEqual(starting.position); expect(phone.pov()!.view.quaternion).toEqual(starting.view.quaternion);
+      for (let index = 0; index < targets.length; index++) targets[index].target.forEach((value, axis) => expect(value).toBeCloseTo(first[index][axis], 5));
+      phone.record(); expect(phone.get().recording).toBe(true);
+      expect(phone.setHandMount('head')).toBe(false); expect(phone.setHandCameraOffset([0, 0, 0])).toBe(false); expect(phone.setHandCameraYaw(0)).toBe(false);
+      events(phone).send({ type: 'settings', handMount: 'head', handCameraOffset: [0, 0, 0], handCameraYaw: 0 });
+      expect(phone.get()).toMatchObject({ handMount: 'tripod', handCameraOffset: [.1, -.1, .8], handCameraYaw: Math.PI, aligned: true, recording: true });
+    } finally { unregister(); }
+  });
+  it('requires a new alignment after hand reference changes, including an alignment already awaiting a body anchor', async () => {
+    unregisterAnchor = registerPhonePovAnchor(async () => anchor);
+    const phone = controller(); phone.setMode('pov', HUMANOID_ID); await pair(phone); await phone.align();
+    events(phone).send({ type: 'settings', handMount: 'tripod', handCameraOffset: [0, -.2, .8], handCameraYaw: Math.PI });
+    expect(phone.get()).toMatchObject({ aligned: false, connected: true, handMount: 'tripod', handCameraOffset: [0, -.2, .8] });
+    expect(phone.pov()).toBeUndefined(); expect(studio.get().phoneControl).toBe(false);
+    unregisterAnchor(); let resolve!: (value: PovAnchor) => void;
+    unregisterAnchor = registerPhonePovAnchor(() => new Promise(done => { resolve = done; }));
+    const pending = phone.align(); phone.setHandCameraOffset([0, -.1, .8]); resolve(anchor); await pending;
+    expect(phone.get().aligned).toBe(false);
+    expect(phone.setHandCameraOffset([0, 4, 0])).toBe(false); expect(phone.setHandCameraYaw(Infinity)).toBe(false);
+  });
 });

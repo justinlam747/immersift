@@ -1,5 +1,6 @@
-import { ASSUMED_HAND_DEPTH, measuredHandDistance, type HandSide, type PhoneHands } from './phoneHands';
+import { ASSUMED_HAND_DEPTH, measuredHandDistance, measuredHandRange, type HandSide, type PhoneHands } from './phoneHands';
 import { palmSpan } from './handGeometry';
+import type { HandDepthMeasurement } from './handEstimator';
 
 export interface ReachProfile { restSpan: number; reachSpan: number; restDistance: number; reachDistance: number }
 export interface HandCalibrationState {
@@ -10,7 +11,7 @@ interface Measurement { time: number; span: number; x: number; y: number; camera
 
 // Focal-normalized palm width supports an image-size reach estimate, not metric depth sensing.
 function measurement(packet: PhoneHands, side: HandSide, calibrating = true): Measurement | undefined {
-  const hand = packet.hands.find(hand => hand.side === side && hand.confidence >= (calibrating ? .8 : .65));
+  const hand = packet.hands.find(hand => hand.side === side && hand.confidence >= (calibrating ? .8 : 0));
   if (!hand || packet.status !== 'tracking') return;
   const wrist = hand.landmarks[0];
   if (calibrating) {
@@ -76,6 +77,14 @@ export function createHandCalibration() {
         pending = { restSpan, reachSpan: span, restDistance: distances[0], reachDistance: distances[1] };
         update({ step: 'test', progress: 1, message: 'Bend and extend your arm to test the estimated reach. Save if it feels comfortable.' });
       }
+    },
+    // Raw evidence feeds the single world estimator; compatibility distance() retains its older standalone filtering API.
+    range(packet: PhoneHands, side: HandSide): HandDepthMeasurement[] {
+      const profile = state.step === 'test' && state.side === side ? pending : state.profiles[side];
+      const sensor = measuredHandRange(packet, side), point = profile ? measurement(packet, side, false) : undefined;
+      const ranges: HandDepthMeasurement[] = sensor ? [sensor] : [];
+      if (profile && point) ranges.push({ distance: distanceFromSpan(point.span, profile), deviation: .08, source: 'calibrated' });
+      return ranges;
     },
     distance(packet: PhoneHands, side: HandSide) {
       const profile = state.step === 'test' && state.side === side ? pending : state.profiles[side];

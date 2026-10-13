@@ -10,7 +10,7 @@ export default function HandTrackingOverlay({ controller }: { controller: PhoneC
       const surface = canvas.current!, ctx = surface.getContext('2d');
       let debug = controller.handDebug();
       if (debug.paused && frozen) debug = { ...frozen, paused: true }; else frozen = debug;
-      const label = debug.paused ? 'Paused' : `${debug.status} · ${debug.hands.map(hand => `${hand.side}: ${hand.phase}`).join(' · ')}`;
+      const label = debug.paused ? 'Paused' : `${debug.status} · ${debug.hands.map(hand => `${hand.side}: ${hand.phase}${hand.phase === 'resting' ? '' : `, ${hand.depthSource ?? 'assumed'} depth, ±${Math.round((hand.uncertainty ?? 0) * 100)} cm`}`).join(' · ')}`;
       if (label !== lastLabel) { status.current!.textContent = label; lastLabel = label; }
       if (ctx) {
         const w = surface.width, h = surface.height; ctx.clearRect(0, 0, w, h);

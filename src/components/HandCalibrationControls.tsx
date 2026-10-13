@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import type { HandSide, TrackedHand } from '../core/phoneHands';
+import type { HandMount } from '../core/phoneProtocol';
+import type { Vec3 } from '../core/project';
 import type { PhoneCameraController, PhoneCameraState } from '../scene/phoneCamera';
 
 export default function HandCalibrationControls({ controller, phone }: { controller: PhoneCameraController; phone: PhoneCameraState }) {
@@ -10,8 +12,16 @@ export default function HandCalibrationControls({ controller, phone }: { control
   return <section className="phone-recording-settings" aria-label="Hand reach calibration">
     <h3>Calibrate reach</h3>
     <p className="small-copy">Track both hands with a tripod, or select your free hand when holding the phone.</p>
-    <p className="small-copy">Set the starting pose near eye level. Keep your palm facing the camera during calibration. Supported iPhones use measured depth; calibration improves estimated reach when depth is unavailable.</p>
+    <p className="small-copy">Keep your palm facing the camera during reach calibration. Supported iPhones use measured depth; calibration improves estimated reach when depth is unavailable.</p>
     {!active && <>
+      <label className="field-label"><span>Camera placement</span><select aria-label="Hand camera placement" value={phone.handMount} disabled={phone.recording} onChange={event => { controller.setHandMount(event.target.value as HandMount); setError(''); }}><option value="head">Moves with your head</option><option value="tripod">Tripod / independent camera</option></select></label>
+      {phone.handMount === 'head' ? <p className="small-copy">Set the starting pose near eye level. Phone movement controls the character's gaze and walking.</p> : <>
+        <p className="small-copy">Stand at your reference position and enter where the camera is relative to your eyes. Positive values mean to your right, above your eyes, and in front of you. Set the starting pose after changing these settings.</p>
+        {(['right', 'up', 'forward'] as const).map((direction, axis) => <label className="field-label" key={direction}><span>Camera {direction} offset (cm)</span><input aria-label={`Camera ${direction} offset`} type="number" min={-300} max={300} step={1} value={Math.round(phone.handCameraOffset[axis] * 1000) / 10} disabled={phone.recording} onChange={event => { const offset = [...phone.handCameraOffset] as Vec3; offset[axis] = Number(event.target.value) / 100; controller.setHandCameraOffset(offset); }} /></label>)}
+        <label className="field-label"><span>Camera heading relative to you (°)</span><input aria-label="Hand camera heading" type="number" min={-180} max={180} step={5} value={Math.round(phone.handCameraYaw * 1800 / Math.PI) / 10} disabled={phone.recording} onChange={event => controller.setHandCameraYaw(Number(event.target.value) * Math.PI / 180)} /></label>
+        <p className="small-copy">Use 0° when the camera looks in your forward direction, or 180° when it faces you. The character's body and gaze stay at the starting reference; the phone observes your hands independently. Body movement needs its own tracking source.</p>
+        <button className="button secondary" disabled={phone.recording} onClick={() => controller.setHandCameraYaw(Math.PI)}>Camera faces me (180°)</button>
+      </>}
       <label className="field-label"><span>Tracked hands</span><select aria-label="Tracked hands" value={phone.trackedHand} disabled={phone.recording} onChange={event => { controller.setTrackedHand(event.target.value as TrackedHand); setError(''); }}><option value="Both">Both</option><option value="Left">Left</option><option value="Right">Right</option></select></label>
       {phone.trackedHand === 'Both' && <label className="field-label"><span>Calibration hand</span><select aria-label="Calibration hand" value={calibrationSide} disabled={phone.recording} onChange={event => { setCalibrationSide(event.target.value as HandSide); setError(''); }}><option value="Left">Left</option><option value="Right">Right</option></select></label>}
       <label className="field-label"><span>Rest distance from phone (cm)</span><input aria-label="Rest hand distance" type="number" min={15} max={110} value={rest} disabled={phone.recording} onChange={event => setRest(Number(event.target.value))} /></label>

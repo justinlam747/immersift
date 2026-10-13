@@ -5,7 +5,7 @@ import { CAMERA_ID, type Track, type Vec3 } from '../../src/core/project';
 import { Euler, Quaternion, Vector3 } from 'three';
 import { gazeAngles } from '../../src/core/phoneLook';
 import { FINGERS, type FingerName } from '../../src/core/fingerRig';
-import type { HandSnapshot } from '../../src/core/phoneHands';
+import type { HandSnapshot, PhoneHands } from '../../src/core/phoneHands';
 
 function fingerLandmarks(curls: Partial<Record<FingerName, Vec3>> = {}, rotation = new Quaternion()): Vec3[] {
   const roots: Record<FingerName, Vec3> = { thumb: [.04, .025, 0], index: [.035, .08, 0], middle: [0, .085, 0], ring: [-.025, .075, 0], pinky: [-.045, .065, 0] };
@@ -53,20 +53,20 @@ async function pairPov(page: Page, prepare?: () => Promise<void>, targetId = 'hu
   const socket = new WebSocket(`ws://127.0.0.1:${process.env.TEST_PHONE_PORT || 3004}/phone?code=${code}`);
   await once(socket, 'open');
   let sequence = 0, tracking = 'normal', position = [0, 0, 0], quaternion = [0, 0, 0, 1], rawQuaternion: number[] | undefined, velocity = [0, 0, 0];
-  let handData: { side: 'Left' | 'Right'; confidence: number; landmarks: number[][]; depth?: number }[] | null = null;
+  let handData: PhoneHands['hands'] | null = null, handCaptureLag = 0;
   const timer = setInterval(() => {
     position = position.map((value, axis) => value + velocity[axis] / 30);
     if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'pose', version: 1, seq: ++sequence, time: sequence / 30,
       tracking, position, quaternion, rawQuaternion: rawQuaternion ?? quaternion }));
     if (socket.readyState === WebSocket.OPEN && handData && sequence % 2 === 0) socket.send(JSON.stringify({
-      type: 'hands', version: 1, seq: sequence, time: sequence / 30, status: 'tracking',
+      type: 'hands', version: 1, seq: sequence, time: Math.max(0, sequence / 30 - handCaptureLag), status: 'tracking',
       cameraPosition: position, cameraQuaternion: rawQuaternion ?? quaternion, intrinsics: [1, 1, .5, .5], hands: handData,
     }));
   }, 34);
   await expect.poll(async () => (await phoneInfo(page)).state.tracking).toBe('normal');
   const sendControl = (action: 'align' | 'record' | 'stop' | 'pause' | 'resume') => socket.send(JSON.stringify({ type: 'control', action }));
-  const hand = (y: number, side: 'Left' | 'Right', span?: number) => {
-    const landmarks = Array.from({ length: 21 }, (_, index) => [.4 + (index % 4) * .012, y + Math.floor(index / 4) * .008, 0]);
+  const hand = (y: number, side: 'Left' | 'Right', span?: number): PhoneHands['hands'][number] => {
+    const landmarks: Vec3[] = Array.from({ length: 21 }, (_, index) => [.4 + (index % 4) * .012, y + Math.floor(index / 4) * .008, 0]);
     if (span !== undefined) {
       landmarks[5] = [.4 + span / 2, y, 0]; landmarks[17] = [.4 - span / 2, y, 0];
       for (const tip of [8, 12, 16, 20]) { landmarks[tip - 2] = [.4, y - .05, 0]; landmarks[tip] = [.4, y - .2, 0]; }
@@ -81,6 +81,13 @@ async function pairPov(page: Page, prepare?: () => Promise<void>, targetId = 'hu
       handData = [{ ...hand(leftY, 'Left', span), ...(depths ? { depth: depths[0] } : {}) },
         { ...hand(rightY, 'Right', span), ...(depths ? { depth: depths[1] } : {}) }];
     },
+    swapHandLabels: () => {
+      handData = handData?.map(hand => {
+        const side = hand.side === 'Left' ? 'Right' : 'Left';
+        return { ...hand, side, handedness: { side, confidence: .99 } };
+      }) ?? null;
+    },
+    handLag: (seconds: number) => { handCaptureLag = seconds; },
     fingerPose: (curls: Partial<Record<FingerName, Vec3>> = {}, rotation = new Quaternion()) => {
       handData = [
         { side: 'Left', confidence: .95, landmarks: fingerLandmarks(curls, rotation) },
@@ -139,7 +146,7 @@ const gazeForward = ([x, y, z, w]: number[]) => {
   const length = Math.hypot(forward[0], forward[2]);
   return forward.map(value => value / length);
 };
-test('tripod POV tracks and records both hands through raw camera tilt with independent depth', async ({ page }) => {
+test('POV tracks and records both hands through raw camera tilt with independent depth', async ({ page }) => {
   const sender = await pairPov(page);
   const hands = () => phoneHands(page);
   const tilt = (angle: number) => new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), angle).toArray();
@@ -176,6 +183,65 @@ test('tripod POV tracks and records both hands through raw camera tilt with inde
       const track: Track = clip.tracks.find((track: Track) => track.target === `arm.${side}`)!;
       expect(track.keys.some(key => distance(key.value, track.keys[0].value) > 15)).toBe(true);
     }
+  } finally { sender.close(); }
+});
+test('tripod observes both hands independently of body motion and preserves identity through delayed classifier swaps', async ({ page }) => {
+  const sender = await pairPov(page);
+  const placement = page.getByRole('combobox', { name: 'Hand camera placement', exact: true });
+  const forwardOffset = page.getByRole('spinbutton', { name: 'Camera forward offset', exact: true });
+  const heading = page.getByRole('spinbutton', { name: 'Hand camera heading', exact: true });
+  const tilt = (angle: number) => new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), angle).toArray();
+  try {
+    await page.getByRole('checkbox', { name: 'Hand tracking', exact: true }).check();
+    await placement.selectOption('tripod');
+    await forwardOffset.fill('90');
+    await page.getByRole('button', { name: 'Camera faces me (180°)', exact: true }).click();
+    await expect(heading).toHaveValue('180');
+    expect((await phoneInfo(page)).state.handCameraOffset).toEqual([0, 0, .9]);
+    await sender.control('align');
+    const start = (await phoneInfo(page)).pov!;
+    sender.bothHands(.6, .4, undefined, [.55, .55]);
+    await expect.poll(async () => (await phoneHands(page)).every(hand => hand.phase === 'visible' && hand.weight > .99)).toBe(true);
+    const originalHands = await phoneHands(page);
+    originalHands.forEach(hand => {
+      expect(hand.depthSource).toBe('sensor');
+      expect(hand.uncertainty).toBeGreaterThan(0);
+    });
+    sender.swapHandLabels();
+    await expect.poll(async () => (await phoneHands(page)).every((hand, index) => distance(hand.target, originalHands[index].target) < .03)).toBe(true);
+    // Give the real relay several classifier-swapped frames; identities must stay attached to the same wrists.
+    await page.waitForTimeout(250);
+    const swapped = await phoneHands(page);
+    swapped.forEach((hand, index) => {
+      expect(hand.phase).toBe('visible');
+      expect(hand.captureAge).toBeLessThan(.18);
+      expect(distance(hand.target, originalHands[index].target)).toBeLessThan(.03);
+    });
+    const beforeMove = (await phoneInfo(page)).pov!;
+    sender.pose([.1, -.15, 0], tilt(-.55));
+    await expect.poll(async () => (await phoneInfo(page)).positions.received).toEqual([.1, -.15, 0]);
+    await expect.poll(async () => (await phoneHands(page)).every((hand, index) => distance(hand.target, swapped[index].target) > .15)).toBe(true);
+    await expect.poll(async () => {
+      const pose = (await phoneInfo(page)).pov!;
+      return ['L', 'R'].every(side => distance(pose.joints[`arm.${side}`], beforeMove.joints[`arm.${side}`]) > 5);
+    }).toBe(true);
+    const moved = (await phoneInfo(page)).pov!;
+    expect(moved.position).toEqual(start.position);
+    expect(quaternionDistance(moved.quaternion, start.quaternion)).toBeLessThan(1e-7);
+    expect(quaternionDistance(moved.view.quaternion, start.view.quaternion)).toBeLessThan(1e-7);
+    sender.handLag(.22);
+    await expect.poll(async () => (await phoneHands(page)).every(hand => hand.phase === 'holding' && hand.captureAge! >= .2)).toBe(true);
+    sender.handLag(0);
+    await expect.poll(async () => (await phoneHands(page)).every(hand => hand.phase === 'visible' && hand.captureAge! < .18)).toBe(true);
+    await sender.control('record');
+    await expect(placement).toBeDisabled();
+    await expect(forwardOffset).toBeDisabled();
+    await expect(heading).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Camera faces me (180°)', exact: true })).toBeDisabled();
+    sender.handLag(.4);
+    await expect.poll(async () => (await phoneHands(page)).every(hand => hand.phase === 'resting' && hand.weight === 0)).toBe(true);
+    await sender.control('stop');
+    await expect(placement).toBeEnabled();
   } finally { sender.close(); }
 });
 const headingTravel = (from: number[], to: number[], forward: number[]) =>
@@ -760,7 +826,7 @@ test('POV hands drive the loaded arm, show tracking in split view, and record ar
     sender.hands(.7);
     await expect(overlay.getByLabel('Hand tracking status')).toContainText('Left: visible');
     await expect.poll(async () => distance((await phoneInfo(page)).pov!.joints['arm.L'], rest.joints['arm.L'])).toBeGreaterThan(10);
-    await page.screenshot({ path: 'test-results/hand-tracking-split.png' });
+    await page.screenshot({ path: test.info().outputPath('hand-tracking-split.png') });
     const lower = (await phoneInfo(page)).pov!;
     await page.getByRole('button', { name: 'Solid', exact: true }).click();
     sender.hands(.15);

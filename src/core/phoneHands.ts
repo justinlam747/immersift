@@ -2,7 +2,9 @@ import { z } from 'zod';
 import { Quaternion, Vector3 } from 'three';
 import type { Vec3 } from './project';
 import { FINGERS } from './fingerRig';
-import { handArticulation, type HandArticulation } from './handPose';
+import type { HandArticulation } from './handPose';
+import { createWristEstimator, type HandDepthMeasurement } from './handEstimator';
+import { createHandModel, handShape, type HandQuality } from './handModel';
 
 export const handSides = ['Left', 'Right'] as const;
 export type HandSide = typeof handSides[number];
@@ -20,8 +22,11 @@ export const phoneHandsSchema = z.object({
   hands: z.array(z.object({ side: z.enum(handSides), confidence: finite.min(0).max(1), landmarks: z.array(point).length(21),
     // Optional ARKit camera-plane depth in meters, distinct from radial reach and hand-relative geometry.
     depth: finite.min(.15).max(2).optional(),
+    depthQuality: z.object({ support: finite.int().min(1).max(5000), spread: finite.min(0).max(2) }).strict().optional(),
+    handedness: z.object({ side: z.enum(handSides), confidence: finite.min(0).max(1) }).strict().optional(),
+    forearm: z.object({ elbow: z.tuple([finite.min(0).max(1), finite.min(0).max(1)]), confidence: finite.min(0).max(1) }).strict().optional(),
     worldLandmarks: z.array(z.tuple([finite.min(-1).max(1), finite.min(-1).max(1), finite.min(-1).max(1)])).length(21).optional(),
-  }).strict()).max(2)
+  }).strict().refine(hand => hand.depthQuality === undefined || hand.depth !== undefined, 'Depth quality requires measured depth')).max(2)
     .refine(hands => new Set(hands.map(hand => hand.side)).size === hands.length, 'Duplicate hand identity'),
 }).strict().refine(value => value.status !== 'unavailable' || !value.hands.length, 'Unavailable detector cannot report hands');
 export type PhoneHands = z.infer<typeof phoneHandsSchema>;
@@ -29,12 +34,17 @@ export type HandPhase = 'resting' | 'visible' | 'predicting' | 'holding' | 'retu
 export interface HandSnapshot {
   side: HandSide; phase: HandPhase; weight: number; target: Vec3; screen: [number, number]; velocity: [number, number];
   landmarks: Vec3[]; confidence: number; articulation?: HandArticulation;
+  uncertainty?: number; depthSource?: HandDepthMeasurement['source']; captureAge?: number;
+  quality?: HandQuality;
+  forearm?: { direction: Vec3; confidence: number };
 }
 interface Observation {
-  point: Vector3; velocity: Vector3; screenVelocity: [number, number]; packet: PhoneHands;
+  estimator: ReturnType<typeof createWristEstimator>; model: ReturnType<typeof createHandModel>; shape: number[];
+  screenVelocity: [number, number]; packet: PhoneHands;
   landmarks: Vec3[]; confidence: number; seenAt: number; present: boolean; predicts: boolean;
   filtered: Vector3; weight: number; sampledAt: number;
   articulation?: HandArticulation; filteredArticulation?: HandArticulation;
+  quality: NonNullable<HandSnapshot['quality']>; reacquiring: boolean; forearm?: HandSnapshot['forearm']; forearmSeenAt?: number;
 }
 export const ASSUMED_HAND_DEPTH = .45;
 export function handCameraPoint(screen: [number, number], intrinsics: PhoneHands['intrinsics'], distance = ASSUMED_HAND_DEPTH): Vector3 {
@@ -47,6 +57,13 @@ export function measuredHandDistance(packet: PhoneHands, side: HandSide): number
   const wrist = hand.landmarks[0];
   // The sensor measures along camera Z; off-center wrists have a longer radial distance.
   return hand.depth / -handCameraPoint([wrist[0], wrist[1]], packet.intrinsics, 1).z;
+}
+export function measuredHandRange(packet: PhoneHands, side: HandSide): HandDepthMeasurement | undefined {
+  const hand = packet.hands.find(hand => hand.side === side), distance = measuredHandDistance(packet, side);
+  if (!hand || distance === undefined) return;
+  const quality = hand.depthQuality;
+  const axialDeviation = quality ? .008 + quality.spread * 1.5 + .04 / Math.sqrt(quality.support) : .025;
+  return { distance, deviation: axialDeviation * distance / hand.depth!, source: 'sensor' };
 }
 function projectPoint(point: Vector3, camera: Pick<PhoneHands, 'cameraPosition' | 'cameraQuaternion' | 'intrinsics'>): [number, number] {
   const local = point.clone().sub(new Vector3(...camera.cameraPosition)).applyQuaternion(new Quaternion(...camera.cameraQuaternion).invert());
@@ -61,42 +78,91 @@ function smoothArticulation(target: HandArticulation, previous: HandArticulation
   }) as [number, number, number];
   const palmQuaternion = target.palmQuaternion ? new Quaternion(...(previous?.palmQuaternion ?? target.palmQuaternion))
     .slerp(new Quaternion(...target.palmQuaternion), alpha).normalize().toArray() as HandArticulation['palmQuaternion'] : undefined;
-  return { curls, palmQuaternion };
+  return { curls, palmQuaternion, ...(target.trackedFingers ? { trackedFingers: target.trackedFingers } : {}) };
 }
 
 /** Prediction is bounded to 250 ms; holds expire even when the detector stops sending. */
-export function createHandPredictor(distance?: (packet: PhoneHands, side: HandSide) => number) {
+export function createHandPredictor(distance?: (packet: PhoneHands, side: HandSide) => number | HandDepthMeasurement[]) {
   const observations = new Map<HandSide, Observation>();
   let lastSeq = -1, lastTime = -1;
+  function resolve(packet: PhoneHands): PhoneHands {
+    if (!packet.hands.length || !observations.size || packet.time <= lastTime) return packet;
+    const shapes = new Map<PhoneHands['hands'][number], number[]>();
+    const cost = (hand: PhoneHands['hands'][number], side: HandSide) => {
+      const before = observations.get(side), hint = hand.handedness ?? { side: hand.side, confidence: hand.confidence };
+      const labelCost = hint.side === side ? 0 : .018 * hint.confidence;
+      if (!before || packet.time - before.packet.time > .85) return labelCost + .08;
+      const predicted = before.estimator.predict(Math.max(0, packet.time - before.packet.time), true);
+      const screen = projectPoint(predicted, packet), wrist = hand.landmarks[0];
+      const spatial = Math.hypot((wrist[0] - screen[0]) / packet.intrinsics[0], (wrist[1] - screen[1]) / packet.intrinsics[1]);
+      let shape = shapes.get(hand);
+      if (!shape) { shape = handShape(hand, packet.intrinsics); shapes.set(hand, shape); }
+      const measured = measuredHandRange(packet, hand.side), depth = before.estimator.depth();
+      const age = Math.max(0, packet.time - before.packet.time);
+      const rangeCost = measured && depth.source !== 'assumed' && depth.age + age < .5
+        ? Math.min(.1, Math.abs(measured.distance - predicted.distanceTo(new Vector3(...packet.cameraPosition)))
+          / Math.max(.04, measured.deviation + before.estimator.uncertainty(age)) * .02) : 0;
+      let difference = 0, count = 0;
+      shape.forEach((value, index) => { if (value > 0 && before.shape[index] > 0) { difference += Math.min(1, Math.abs(Math.log(value / before.shape[index]))); count++; } });
+      return spatial + rangeCost + labelCost + (count ? difference / count * .04 : 0);
+    };
+    if (packet.hands.length === 1) {
+      const hand = packet.hands[0];
+      // A new empty slot must not steal a moving, correctly labelled sole track.
+      const current = observations.get(hand.side), other = observations.get(hand.side === 'Left' ? 'Right' : 'Left');
+      if (current && packet.time - current.packet.time < .85 && !other) return packet;
+      const left = cost(hand, 'Left'), right = cost(hand, 'Right');
+      return { ...packet, hands: [{ ...hand, side: left <= right ? 'Left' : 'Right' }] };
+    }
+    const [a, b] = packet.hands;
+    const leftFirst = cost(a, 'Left') + cost(b, 'Right') <= cost(a, 'Right') + cost(b, 'Left');
+    return { ...packet, hands: [{ ...a, side: leftFirst ? 'Left' : 'Right' }, { ...b, side: leftFirst ? 'Right' : 'Left' }] };
+  }
   return {
+    resolve,
     reset() { observations.clear(); lastSeq = -1; lastTime = -1; },
-    ingest(packet: PhoneHands, now: number) {
+    ingest(input: PhoneHands, now: number, options: { captureAge?: number; resolved?: boolean } = {}) {
+      const packet = options.resolved ? input : resolve(input), captureAge = Math.max(0, options.captureAge ?? 0);
       if (packet.seq <= lastSeq || packet.time <= lastTime) return false;
+      if (!Number.isFinite(captureAge) || captureAge > .3) return false;
       const previousPacketTime = lastTime;
       lastSeq = packet.seq; lastTime = packet.time;
       for (const observation of observations.values()) observation.present = false;
       for (const hand of packet.hands) {
-        if (hand.confidence < .65) continue;
         const wrist = hand.landmarks[0], previous = observations.get(hand.side);
-        const articulation = handArticulation(hand.landmarks, packet.intrinsics, hand.side, hand.worldLandmarks);
+        const model = previous?.model ?? createHandModel();
+        const dt = previous ? packet.time - previous.packet.time : 0;
+        const fit = model.observe(hand, packet.intrinsics, dt);
+        if (fit.quality.wrist <= 0) continue;
+        const articulation = fit.articulation;
         if (articulation?.palmQuaternion) articulation.palmQuaternion = new Quaternion(...packet.cameraQuaternion)
           .multiply(new Quaternion(...articulation.palmQuaternion)).normalize().toArray() as HandArticulation['palmQuaternion'];
-        const position = handCameraPoint([wrist[0], wrist[1]], packet.intrinsics, distance?.(packet, hand.side) ?? measuredHandDistance(packet, hand.side))
-          .applyQuaternion(new Quaternion(...packet.cameraQuaternion)).add(new Vector3(...packet.cameraPosition));
-        const dt = previous ? packet.time - previous.packet.time : 0;
-        const velocity = new Vector3(), screenVelocity: [number, number] = [0, 0];
+        if (articulation && !articulation.palmQuaternion && previous?.articulation?.palmQuaternion) articulation.palmQuaternion = previous.articulation.palmQuaternion;
+        const camera = new Vector3(...packet.cameraPosition), rotation = new Quaternion(...packet.cameraQuaternion);
+        const ray = handCameraPoint([wrist[0], wrist[1]], packet.intrinsics, 1).applyQuaternion(rotation);
+        const ranges = distance?.(packet, hand.side);
+        const sensor = ranges === undefined ? measuredHandRange(packet, hand.side) : undefined;
+        const measurements = typeof ranges === 'number' ? [{ distance: ranges, deviation: .012, source: 'calibrated' as const }]
+          : ranges ?? (sensor ? [sensor] : []);
+        const estimator = previous?.estimator ?? createWristEstimator();
+        estimator.observe(camera, ray, measurements, packet.time, fit.quality.wrist);
+        const screenVelocity: [number, number] = [0, 0];
         if (previous && previous.packet.time === previousPacketTime && dt > 0 && dt < .18) {
-          velocity.copy(position).sub(previous.point).divideScalar(dt).clampLength(0, 2);
-          velocity.lerp(previous.velocity, .4);
           const old = previous.landmarks[0];
           screenVelocity[0] = (wrist[0] - old[0]) / dt; screenVelocity[1] = (wrist[1] - old[1]) / dt;
         }
         const outward = wrist[0] < .12 && screenVelocity[0] < -.1 || wrist[0] > .88 && screenVelocity[0] > .1
           || wrist[1] < .12 && screenVelocity[1] < -.1 || wrist[1] > .88 && screenVelocity[1] > .1;
-        observations.set(hand.side, { point: position, velocity, screenVelocity, packet, landmarks: hand.landmarks, confidence: hand.confidence,
-          seenAt: now, present: true, predicts: outward && velocity.length() > .08,
-          filtered: previous?.filtered ?? position.clone(), weight: previous?.weight ?? 0, sampledAt: previous?.sampledAt ?? now - 1 / 30,
-          articulation, filteredArticulation: previous?.filteredArticulation });
+        const observedForearm = hand.forearm && hand.forearm.confidence >= .7 ? {
+          direction: handCameraPoint(hand.forearm.elbow, packet.intrinsics, 1).sub(handCameraPoint([wrist[0], wrist[1]], packet.intrinsics, 1)).applyQuaternion(rotation).normalize().toArray() as Vec3,
+          confidence: hand.forearm.confidence,
+        } : undefined;
+        observations.set(hand.side, { estimator, model, shape: fit.shape, screenVelocity, packet, landmarks: hand.landmarks, confidence: fit.quality.wrist,
+          seenAt: now - captureAge, present: true, predicts: outward && estimator.velocity().length() > .08,
+          filtered: previous?.filtered ?? estimator.position(), weight: previous?.weight ?? 0, sampledAt: previous?.sampledAt ?? now - 1 / 30,
+          articulation: articulation ?? previous?.articulation, filteredArticulation: previous?.filteredArticulation,
+          quality: fit.quality, reacquiring: !!previous && (dt > .18 || previous.packet.time !== previousPacketTime),
+          forearm: observedForearm ?? previous?.forearm, forearmSeenAt: observedForearm ? now - captureAge : previous?.forearmSeenAt });
       }
       return true;
     },
@@ -107,13 +173,11 @@ export function createHandPredictor(distance?: (packet: PhoneHands, side: HandSi
         const age = Math.max(0, now - observation.seenAt);
         const visible = observation.present && age < .18;
         const phase: HandPhase = visible ? 'visible' : age < .25 && observation.predicts ? 'predicting' : age < .85 ? 'holding' : age < 1.3 ? 'returning' : 'resting';
-        const target = observation.point.clone();
-        if (!visible && observation.predicts) target.addScaledVector(observation.velocity, (1 - Math.exp(-8 * Math.min(age, .25))) / 8);
+        const target = observation.estimator.predict(visible ? Math.min(.08, age) : age, visible || observation.predicts);
         const dt = Math.max(0, Math.min(.1, now - observation.sampledAt)); observation.sampledAt = now;
-        // Quiet hands get more noise suppression; deliberate world-space movement responds faster.
-        // Reacquisition stays gradual even when its correction is large.
-        const motion = visible && age < .12 ? Math.min(1, observation.velocity.length() / .8) : 0;
-        observation.filtered.lerp(target, 1 - Math.exp(-dt / (.085 - .06 * motion)));
+        // The estimator handles measurement noise. This short display interpolation only bridges capture frames and reacquisition.
+        observation.filtered.lerp(target, 1 - Math.exp(-dt / (observation.reacquiring ? .06 : .016)));
+        if (observation.filtered.distanceTo(target) < .005) observation.reacquiring = false;
         observation.filteredArticulation = observation.articulation
           ? smoothArticulation(observation.articulation, observation.filteredArticulation, 1 - Math.exp(-dt / .06)) : undefined;
         const fade = Math.max(0, Math.min(1, (1.3 - age) / .45));
@@ -125,7 +189,11 @@ export function createHandPredictor(distance?: (packet: PhoneHands, side: HandSi
         return { side, phase, weight: observation.weight, target: observation.filtered.toArray() as Vec3, screen,
           velocity: visible || phase === 'predicting' ? observation.screenVelocity : [0, 0],
           landmarks: visible ? observation.landmarks : [], confidence: observation.confidence,
-          articulation: observation.filteredArticulation } as HandSnapshot;
+          articulation: observation.filteredArticulation, quality: observation.quality,
+          uncertainty: observation.estimator.uncertainty(age), depthSource: observation.estimator.depth().source, captureAge: age,
+          ...(visible && observation.forearm && now - (observation.forearmSeenAt ?? -Infinity) < .6 ? {
+            forearm: { ...observation.forearm, confidence: observation.forearm.confidence * Math.exp(-(now - observation.forearmSeenAt!) / .4) },
+          } : {}) } as HandSnapshot;
       });
     },
   };

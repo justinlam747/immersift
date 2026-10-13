@@ -55,6 +55,28 @@ it('keeps reach at body scale while horizontal locomotion follows the virtual ch
   const result = map([target([0, .2, -.4])], { ...camera, cameraPosition: [1, 0, 0] }, { ...view, position: [0, 1.7, -5] })[0];
   expect(result.target).toEqual([-2, 2.1, -5.8]);
 });
+it('uses a separate tripod camera origin and heading for both hands at body scale', () => {
+  const map = createHandWorldMapper(camera, view, 2, { mount: 'tripod', cameraOffset: [.2, -.3, .8], cameraYaw: Math.PI });
+  const targets = [target([-.1, -.1, -.4]), { ...target([.1, -.1, -.4]), side: 'Right' as const }];
+  const mapped = map(targets, camera, view);
+  expect(mapped[0].target[0]).toBeCloseTo(.6); expect(mapped[1].target[0]).toBeCloseTo(.2);
+  expect(mapped.every(hand => Math.abs(hand.target[1] - .9) < 1e-8)).toBe(true);
+  expect(mapped.every(hand => Math.abs(hand.target[2] + .8) < 1e-8)).toBe(true);
+});
+it('holds a tripod world hand when camera or virtual gaze moves without a new hand observation', () => {
+  const map = createHandWorldMapper(camera, view, 1, { mount: 'tripod', cameraOffset: [0, 0, .8], cameraYaw: Math.PI });
+  const stationary = { ...target([.05, -.12, -.4]), phase: 'holding' as const };
+  const first = map([stationary], camera, view)[0];
+  const next = map([stationary], { cameraPosition: [.2, .4, .3], cameraQuaternion: new Quaternion().setFromEuler(new Euler(.5, .8, .1)).toArray() },
+    { ...view, position: [3, 1.7, -5], quaternion: new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), .7).toArray() })[0];
+  expect(next.target).toEqual(first.target);
+});
+it('anchors tripod offsets to the body direction even when its initial head looks sideways', () => {
+  const turnedView = { ...view, quaternion: new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI / 2).toArray() };
+  const map = createHandWorldMapper(camera, turnedView, 1, { mount: 'tripod', cameraOffset: [0, .1, .8], cameraYaw: Math.PI, bodyQuaternion: q });
+  const mapped = map([target([0, 0, -.4])], camera, turnedView)[0];
+  expect(mapped.target[0]).toBeCloseTo(0); expect(mapped.target[1]).toBeCloseTo(1.8); expect(mapped.target[2]).toBeCloseTo(.4);
+});
 it('keeps physical height vertical when the initial phone has pitch and roll but the virtual gaze is level', () => {
   const rotation = new Quaternion().setFromEuler(new Euler(.5, .4, .3, 'YXZ'));
   const origin = { ...camera, cameraQuaternion: rotation.toArray() };

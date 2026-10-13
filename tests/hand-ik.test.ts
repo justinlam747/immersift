@@ -82,6 +82,23 @@ it('raises and lowers both real rig wrists with raw camera pitch while preservin
   } finally { rig.dispose(); }
 });
 
+it('applies observed palm rotation without opening fingers that have never been visible', async () => {
+  const rig = await model();
+  try {
+    const performance = armPerformance();
+    for (const finger of FINGER_JOINTS.filter(joint => joint.side === 'L')) performance.joints[finger.id] = [.2, .1, -.1];
+    const pose = { ...articulation(), palmQuaternion: [0, 0, 0, 1] as [number, number, number, number], trackedFingers: [] };
+    const changed = rig.handRetarget.apply('L', pose);
+    expect(changed).toEqual(['hand.L']);
+    const target: HandSnapshot = { side: 'Left', phase: 'visible', weight: 1, target: [.2, 1.4, .3], screen: [.5, .5], velocity: [0, 0], landmarks: [], confidence: .95, articulation: pose };
+    const joints = applyHandIk(rig, performance, [target]);
+    for (const finger of FINGER_JOINTS.filter(joint => joint.side === 'L')) {
+      expect(joints[finger.id]).toEqual(performance.joints[finger.id]);
+      expect(toQuaternion(rig.readJointPose(finger.id)).angleTo(toQuaternion(performance.joints[finger.id]))).toBeLessThan(.00001);
+    }
+  } finally { rig.dispose(); }
+});
+
 it('keeps both real rig wrists stationary when camera motion changes their image positions', async () => {
   const rig = await model();
   try {

@@ -50,6 +50,8 @@ export function applyHandIk(model: Mannequin, performance: PovSample & { scale: 
     const upper = model.bones.get(`arm.${side}`)!, lower = model.bones.get(`forearm.${side}`)!, hand = model.bones.get(`hand.${side}`)!;
     const shoulder = upper.getWorldPosition(new Vector3()), elbow = lower.getWorldPosition(new Vector3()), wrist = hand.getWorldPosition(new Vector3());
     const preferred = new Vector3(side === 'L' ? .6 : -.6, -1, -.15).applyQuaternion(model.root.quaternion);
+    // A visible elbow supplies only an image-plane bend cue; it does not measure hidden forearm depth.
+    if (target.forearm) preferred.normalize().lerp(new Vector3(...target.forearm.direction), Math.min(.45, target.forearm.confidence * .45));
     const previous = history.poles.get(side)?.clone().applyQuaternion(model.root.quaternion);
     const pole = continuousElbowPole(new Vector3(...target.target).sub(shoulder), preferred, previous, dt);
     history.poles.set(side, pole.clone().applyQuaternion(model.root.quaternion.clone().invert()));

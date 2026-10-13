@@ -79,6 +79,7 @@ export function createHandRetargeter(bones: ReadonlyMap<string, Bone>) {
         changed.push(`hand.${side}`);
       }
       for (const joint of frame.fingers) {
+        if (pose.trackedFingers && !pose.trackedFingers.includes(joint.finger)) continue;
         joint.bone.quaternion.copy(joint.open).multiply(new Quaternion().setFromAxisAngle(joint.hinge, pose.curls[joint.finger][joint.index]));
         changed.push(joint.id);
       }

@@ -7,6 +7,10 @@ export const MAX_PAIRED_PHONES = 8;
 
 const coordinate = z.number().finite().min(-1000).max(1000);
 export const translationScaleSchema = z.number().finite().min(.5).max(10);
+export const handMountSchema = z.enum(['head', 'tripod']);
+export const handCameraOffsetSchema = z.tuple([z.number().finite().min(-3).max(3), z.number().finite().min(-3).max(3), z.number().finite().min(-3).max(3)]);
+export const handCameraYawSchema = z.number().finite().min(-Math.PI).max(Math.PI);
+export type HandMount = z.infer<typeof handMountSchema>;
 const takeId = z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/);
 export const phoneTakeSchema = z.object({ id: takeId, duration: z.number().finite().min(1 / 30).max(10),
   lens: cameraLensSchema, mode: z.enum(['camera', 'pov']), name: z.string().min(1).max(120), translationScale: translationScaleSchema.optional() }).strict();
@@ -14,6 +18,7 @@ export const phoneStateSchema = z.object({ aligned: z.boolean(), recording: z.bo
   mode: z.enum(['camera', 'pov', 'secondary']).optional(),
   handTracking: z.boolean().optional(),
   trackedHand: z.enum(trackedHands).optional(), horizontalAssist: z.boolean().optional(),
+  handMount: handMountSchema.optional(), handCameraOffset: handCameraOffsetSchema.optional(), handCameraYaw: handCameraYawSchema.optional(),
   recordingOptions: cameraRecordingSchema.optional(), preview: phonePreviewSettingsSchema.optional(), locomotion: locomotionSettingsSchema.optional(),
   paused: z.boolean().optional(), translationScale: translationScaleSchema.optional(),
   lens: cameraLensSchema.optional(), lensAvailable: z.boolean().optional(),
@@ -59,6 +64,7 @@ export const phoneSettingsMessageSchema = z.object({
   type: z.literal('settings'), mode: z.enum(['camera', 'pov']).optional(), translationScale: translationScaleSchema.optional(), lens: cameraLensSchema.optional(),
   horizontalAssist: z.boolean().optional(), recordingOptions: cameraRecordingPatchSchema.optional(), preview: phonePreviewPatchSchema.optional(),
   handTracking: z.boolean().optional(), trackedHand: z.enum(trackedHands).optional(), locomotion: locomotionPatchSchema.optional(),
+  handMount: handMountSchema.optional(), handCameraOffset: handCameraOffsetSchema.optional(), handCameraYaw: handCameraYawSchema.optional(),
 }).strict().refine(value => Object.entries(value).some(([key, setting]) => key !== 'type' && setting !== undefined), 'Settings must include a value');
 export const phoneMessageSchema = z.union([phonePoseSchema, phoneHandsSchema, phoneSignalSchema, phoneDiagnosticsSchema,
   z.object({ type: z.literal('preview-ready'), version: z.literal(1) }).strict(),
