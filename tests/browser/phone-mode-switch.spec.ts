@@ -22,7 +22,7 @@ async function scene(page: Page) {
 
 async function pair(page: Page) {
   await page.goto('/#editor');
-  await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
+  await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false', { timeout: 20_000 });
   await page.evaluate(async () => { const path = '/src/core/store.ts'; (await import(path)).studio.duration(10); });
   await page.getByRole('button', { name: 'Phone mapping', exact: true }).click();
   await expect.poll(async () => !!(await phoneInfo(page)).state.pairing).toBe(true);

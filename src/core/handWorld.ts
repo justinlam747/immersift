@@ -14,37 +14,38 @@ export interface HandWorldOptions {
   bodyQuaternion?: [number, number, number, number];
 }
 
-/** A fixed AR-world basis preserves hand motion when the floor-locked POV camera omits phone height. */
+/** Share one camera-to-eye frame for wrist position, palm orientation, and forearm direction. */
 export function createHandWorldMapper(camera: CameraPose, view: MotionSample, scale: number, options: HandWorldOptions = {}) {
   const tripod = options.mount === 'tripod';
   const physicalOrigin = new Vector3(...camera.cameraPosition), virtualOrigin = new Vector3(...view.position);
   const viewHeading = tripod && options.bodyQuaternion ? gazeAngles(new Quaternion(...options.bodyQuaternion)).heading + Math.PI : gazeAngles(new Quaternion(...view.quaternion)).heading;
-  const positionBasis = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0),
+  const headingBasis = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0),
     viewHeading - gazeAngles(new Quaternion(...camera.cameraQuaternion)).heading + (tripod ? options.cameraYaw ?? 0 : 0));
-  const basis = tripod ? positionBasis : new Quaternion(...view.quaternion).multiply(new Quaternion(...camera.cameraQuaternion).invert()).normalize();
+  const referenceBasis = tripod ? headingBasis : new Quaternion(...view.quaternion).multiply(new Quaternion(...camera.cameraQuaternion).invert()).normalize();
   if (tripod) {
     const [right, up, forward] = options.cameraOffset ?? [0, 0, 0];
     virtualOrigin.add(new Vector3(right, up, -forward).applyAxisAngle(new Vector3(0, 1, 0), viewHeading).multiplyScalar(scale));
   }
-  const offsets = new Map<HandSnapshot['side'], Vector3>();
   return (targets: HandSnapshot[], currentCamera: CameraPose, currentView: MotionSample): HandSnapshot[] => {
-    // Horizontal travel remains head-steered and uses the movement-speed slider. Hand reach uses body scale.
+    // World reconstruction stays in AR space. Correct it into the current eye frame only at retargeting,
+    // so reduced head response cannot change which side of a palm the humanoid sees.
+    const basis = tripod ? referenceBasis : new Quaternion(...currentView.quaternion)
+      .multiply(new Quaternion(...currentCamera.cameraQuaternion).invert()).normalize();
+    const sourceOrigin = tripod ? physicalOrigin : new Vector3(...currentCamera.cameraPosition);
+    const mappedOrigin = virtualOrigin.clone();
     const travel = new Vector3();
     if (!tripod) {
-      const cameraInWorld = new Vector3(...currentCamera.cameraPosition).sub(physicalOrigin).applyQuaternion(positionBasis).multiplyScalar(scale).add(virtualOrigin);
+      const cameraInWorld = new Vector3(...currentCamera.cameraPosition).sub(physicalOrigin).applyQuaternion(referenceBasis).multiplyScalar(scale).add(virtualOrigin);
       travel.copy(new Vector3(...currentView.position).sub(cameraInWorld)); travel.y = 0;
+      // The character's floor-locked eye omits phone height; retain that measured height in the reach.
+      // Horizontal travel remains head-steered and uses the movement-speed slider; reach uses body scale.
+      mappedOrigin.copy(cameraInWorld).add(travel);
+      mappedOrigin.y += currentView.position[1] - virtualOrigin.y;
     }
     return targets.map(target => {
-      let offset = offsets.get(target.side);
-      if (!offset) {
-        // Align the first observed reach to the virtual gaze while keeping subsequent world motion gravity-aligned.
-        const reach = new Vector3(...target.target).sub(new Vector3(...currentCamera.cameraPosition));
-        offset = tripod ? new Vector3() : reach.clone().applyQuaternion(basis).sub(reach.applyQuaternion(positionBasis)).multiplyScalar(scale);
-        offsets.set(target.side, offset);
-      }
       return { ...target,
-        target: new Vector3(...target.target).sub(physicalOrigin).applyQuaternion(positionBasis).multiplyScalar(scale).add(virtualOrigin).add(travel).add(offset).toArray() as Vec3,
-        ...(target.forearm ? { forearm: { ...target.forearm, direction: new Vector3(...target.forearm.direction).applyQuaternion(positionBasis).toArray() as Vec3 } } : {}),
+        target: new Vector3(...target.target).sub(sourceOrigin).applyQuaternion(basis).multiplyScalar(scale).add(mappedOrigin).toArray() as Vec3,
+        ...(target.forearm ? { forearm: { ...target.forearm, direction: new Vector3(...target.forearm.direction).applyQuaternion(basis).toArray() as Vec3 } } : {}),
         ...(target.articulation ? { articulation: { ...target.articulation,
           ...(target.articulation.palmQuaternion ? { palmQuaternion: basis.clone().multiply(new Quaternion(...target.articulation.palmQuaternion)).normalize().toArray() } : {}),
         } } : {}),

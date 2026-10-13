@@ -138,6 +138,11 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
     private var sensorReady = false
     private var sensorSending = false
     private var sensorSequence = -1
+    private var sensorAcknowledgement = "sensor-accepted"
+    private var videoSequence = 0
+    private var lastSensorWasAnalysis = false
+    private var pendingSensor: (images: [String: Any], hands: [String: Any])?
+    private var pendingVideo: (images: [String: Any], time: TimeInterval)?
     private var sensorDeadline: DispatchWorkItem?
     private let session = ARSession()
     private var socket: URLSessionWebSocketTask?
@@ -350,6 +355,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
                             }
                             self.trackingSessionRunning = true
                             self.session.run(configuration, options: [.resetTracking, .removeExistingAnchors])
+                            self.updateSensorConnection()
                             UIApplication.shared.isIdleTimerDisabled = true
                             self.message = "Move slowly to find room features, then set your starting pose."
                         } else if ["preview-config", "signal", "render-stats"].contains(event["type"] as? String ?? "") {
@@ -615,12 +621,20 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
 
     func session(_ session: ARSession, didUpdate frame: ARFrame) {
         guard foreground, trackingSessionRunning, connectionReady else { return }
+        if sensorReady {
+            let current = generation
+            handTracker.submitVideo(frame) { [weak self] images in
+                guard let self, current == self.generation, self.sensorReady else { return }
+                self.pendingVideo = (images, frame.timestamp)
+                self.flushSensor()
+            }
+        }
         if handTrackingEnabled && povMode && aligned && !paused && trackingReady && !handSending, let task = socket {
             let current = generation
             let rawPose = frame.camera.viewMatrix(for: .landscapeRight).inverse
             let p = rawPose.columns.3, q = simd_normalize(simd_quatf(rawPose)).vector
             let intrinsics = frame.camera.intrinsics, size = frame.camera.imageResolution
-            handTracker.submit(frame, captureSensors: sensorReady && !sensorSending) { [weak self, weak task] hands, error, images in
+            handTracker.submit(frame, captureSensors: sensorReady) { [weak self, weak task] hands, error, images in
                 guard let self, let task, current == self.generation, self.socket === task,
                       self.handTrackingEnabled, self.aligned, !self.paused, !self.handSending else { return }
                 self.handSequence += 1; self.handSending = true
@@ -682,8 +696,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
 
     /// Separate socket and receiver acknowledgements bound image transport without delaying camera/hand metadata.
     private func updateSensorConnection() {
-        guard connectionReady, povMode, handTrackingEnabled, aligned, !paused,
-              let endpoint = socket?.originalRequest?.url else { closeSensorConnection(); return }
+        guard connectionReady, let endpoint = socket?.originalRequest?.url else { closeSensorConnection(); return }
         guard sensorSocket == nil else { return }
         var components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false)!
         components.path = "/sensors"
@@ -705,9 +718,10 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
                 case .success(.string(let text)):
                     if let data = text.data(using: .utf8), let message = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
                         if message["type"] as? String == "sensor-connected" { self.sensorReady = true }
-                        if message["type"] as? String == "sensor-accepted", message["seq"] as? Int == self.sensorSequence {
+                        if message["type"] as? String == self.sensorAcknowledgement, message["seq"] as? Int == self.sensorSequence {
                             self.sensorSending = false
                             self.sensorDeadline?.cancel(); self.sensorDeadline = nil
+                            self.flushSensor()
                         }
                     }
                 default: break
@@ -718,13 +732,34 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
     }
 
     private func sendSensor(_ images: [String: Any], hands: [String: Any]) {
+        pendingSensor = (images, hands)
+        flushSensor()
+    }
+
+    /// One acknowledged packet in flight, one latest tracking capture and one latest RGB capture.
+    /// Alternate when both are pending so neither tracking nor live RGB can starve on a slow receiver.
+    private func flushSensor() {
         guard sensorReady, !sensorSending, let task = sensorSocket else { return }
-        var payload = images
-        payload["type"] = "sensor-frame"; payload["version"] = 1
-        payload["seq"] = hands["seq"]; payload["time"] = hands["time"]; payload["hands"] = hands
+        var payload: [String: Any], acknowledgement: String
+        if let pending = pendingSensor, pendingVideo == nil || !lastSensorWasAnalysis {
+            pendingSensor = nil
+            guard let time = pending.hands["time"] as? Double, ProcessInfo.processInfo.systemUptime - time < 0.25 else { flushSensor(); return }
+            payload = pending.images
+            payload["type"] = "sensor-frame"; payload["version"] = 1
+            payload["seq"] = pending.hands["seq"]; payload["time"] = time; payload["hands"] = pending.hands
+            acknowledgement = "sensor-accepted"
+        } else if let pending = pendingVideo {
+            pendingVideo = nil
+            guard ProcessInfo.processInfo.systemUptime - pending.time < 0.25 else { flushSensor(); return }
+            videoSequence += 1
+            payload = pending.images
+            payload["type"] = "sensor-video"; payload["version"] = 1; payload["seq"] = videoSequence; payload["time"] = pending.time
+            acknowledgement = "video-accepted"
+        } else { return }
         guard let data = try? JSONSerialization.data(withJSONObject: payload), data.count <= 700_000,
-              let text = String(data: data, encoding: .utf8), let seq = hands["seq"] as? Int else { return }
-        sensorSending = true; sensorSequence = seq
+              let text = String(data: data, encoding: .utf8), let seq = payload["seq"] as? Int else { flushSensor(); return }
+        sensorSending = true; sensorSequence = seq; sensorAcknowledgement = acknowledgement
+        lastSensorWasAnalysis = acknowledgement == "sensor-accepted"
         let deadline = DispatchWorkItem { [weak self, weak task] in
             guard let self, let task, self.sensorSocket === task, self.sensorSending, self.sensorSequence == seq else { return }
             self.retrySensorConnection()
@@ -745,6 +780,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
         let previous = sensorSocket; sensorSocket = nil
         previous?.cancel(with: .goingAway, reason: nil)
         sensorReady = false; sensorSending = false; sensorSequence = -1
+        pendingSensor = nil; pendingVideo = nil; lastSensorWasAnalysis = false
     }
 
     private func retrySensorConnection() {
@@ -838,7 +874,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
         connectionReady = false; connecting = hasPairing; lensAvailable = false
         completedTake = nil
         reviewPlaying = false; reviewTime = 0; elapsed = 0; cameraName = "Camera A"
-        handTracker.reset(); handSending = false; handSequence = 0; handTrackingEnabled = false; handTrackingStatus = "Hand tracking off"
+        handTracker.reset(); handSending = false; handSequence = 0; videoSequence = 0; handTrackingEnabled = false; handTrackingStatus = "Hand tracking off"
         active = false; aligned = false; recording = false; paused = false; trackingReady = false; sending = false
         sequence = 0; lastSent = -1
         positionReadoutAt = -1; outgoingPosition = nil; positionReadout = "Waiting for ARKit position…"

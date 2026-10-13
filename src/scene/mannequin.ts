@@ -9,6 +9,7 @@ import { CHARACTER_BONES, mapCharacterBones } from '../core/characterRig';
 import { FINGERS, FINGER_JOINTS, mapFingerBones } from '../core/fingerRig';
 import { createHandRetargeter } from './handRetarget';
 import { disposeModel, loadModel } from './modelAsset';
+import { createPovBodyVisibility } from './povBodyVisibility';
 
 let sourceAsset: Promise<THREE.Group> | undefined;
 async function loadSourceAsset() {
@@ -133,8 +134,10 @@ export function buildMannequin(asset: THREE.Group, custom?: { assetId: string; r
   const appearance = createHumanoidAppearance(meshes);
   const ownedTextures = new Set<THREE.Texture>();
   if (custom) for (const mesh of renderMeshes) for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) for (const value of Object.values(material)) if (value instanceof THREE.Texture) ownedTextures.add(value);
+  const povBody = createPovBodyVisibility({ bones, meshes, renderMeshes, markers, helper });
   return {
     root, bones, meshes, renderMeshes, markers, helper, assetId: custom?.assetId,
+    povBody,
     handRetarget: createHandRetargeter(bones),
     appearance,
     highlightJoint: createSelectionHighlighter(meshes, majorJoint),
@@ -187,6 +190,7 @@ export function buildMannequin(asset: THREE.Group, custom?: { assetId: string; r
       return [...scores].sort((a, b) => b[1] - a[1])[0]?.[0];
     },
     dispose() {
+      povBody.dispose();
       appearance.dispose();
       ownedTextures.forEach(texture => { texture.dispose(); const data = texture.source.data; if (typeof ImageBitmap !== 'undefined' && data instanceof ImageBitmap) data.close(); });
       const geometries = new Set(renderMeshes.map(mesh => mesh.geometry));

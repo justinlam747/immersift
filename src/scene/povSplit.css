@@ -30,6 +30,17 @@
 .hand-fusion-stages li { padding: 3px 0; }
 .hand-fusion-stages b { display: block; font-weight: 600; }
 .hand-fusion-stages span { color: var(--muted); }
+.viewport-feeds-toolbar { position: absolute; left: 12px; top: 64px; z-index: 4; display: flex; flex-wrap: wrap; gap: 5px; max-width: calc(var(--editor-width, 100%) - 24px); }
+.viewport-feeds-toolbar button, .viewport-feeds-toolbar select { display: flex; align-items: center; gap: 4px; padding: 4px 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); font: 10px/1.4 var(--font); }
+.viewport-feeds-toolbar button[aria-pressed=true] { border-color: var(--accent); color: var(--text); }
+.viewport-feed-heading { position: absolute; top: 108px; z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; padding: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; font: 11px/1.4 var(--font); transition: left 180ms ease, width 180ms ease; }
+.viewport-feed-heading span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.viewport-feed-heading button { display: grid; place-items: center; width: 24px; height: 24px; flex-shrink: 0; }
+.viewport-mapping-pane { position: absolute; top: 144px; height: calc(var(--editor-height, 100%) - 144px); z-index: 3; padding: 8px; overflow-y: auto; background: var(--panel); border-left: 1px solid var(--line); transition: translate 180ms ease, opacity 180ms ease, visibility 0s; }
+.viewport-mapping-pane.closed { opacity: 0; translate: 100% 0; visibility: hidden; pointer-events: none; transition: translate 180ms ease, opacity 180ms ease, visibility 0s 180ms; }
+.mapping-feed-content { position: static; width: 100%; padding: 0; border: 0; border-radius: 0; pointer-events: auto; }
+.desktop-pov-hint { position: absolute; left: 12px; bottom: 78px; z-index: 3; padding: 5px 8px; border-radius: 6px; background: var(--panel); font: 10px/1.4 var(--font); }
+@media (prefers-reduced-motion: reduce) { .viewport-mapping-pane, .viewport-mapping-pane.closed, .viewport-feed-heading { transition: none; } }
 
 .split-active .shot-frame { box-shadow: none; }
 .split-active .camera-frame-toggle { top: 152px; }

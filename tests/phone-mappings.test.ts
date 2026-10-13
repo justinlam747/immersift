@@ -56,6 +56,73 @@ afterEach(() => {
 });
 
 describe('phone mappings', () => {
+  it('keeps camera RGB available before alignment and during pause without enabling humanoid hands', async () => {
+    vi.useFakeTimers();
+    let videoSequence = 0;
+    vi.mocked(fetch).mockImplementation(async (url, init) => String(url).endsWith('/sensors')
+      ? Response.json({ video: { type: 'sensor-video', version: 1, seq: ++videoSequence, time: videoSequence / 30,
+        rgb: { width: 320, height: 180, jpeg: Buffer.from([255, 216, 255, 217]).toString('base64') } }, videoAgeMs: 0,
+        segmentation: { state: 'disabled', message: 'Hand tracking off' } })
+      : init?.method === 'POST' ? Response.json({ id: `session-${++session}`, code: String(10000000 + session), addresses: ['192.168.1.2:3003'], expiresAt: Date.now() + 600000 })
+        : new Response(null, { status: 204 }));
+    const phone = controller(); await pair(phone);
+    await vi.advanceTimersByTimeAsync(34);
+    expect(phone.get()).toMatchObject({ mode: 'camera', aligned: false, handTracking: false });
+    expect(phone.handDebug().sensors.video?.seq).toBe(1);
+    expect(phone.handDebug().hands.every(hand => hand.weight === 0)).toBe(true);
+    await phone.align(); phone.pause(); expect(phone.get().paused).toBe(true);
+    await vi.advanceTimersByTimeAsync(34);
+    expect(phone.handDebug().sensors.video?.seq).toBe(2);
+    expect(phone.handDebug().hands.every(hand => hand.weight === 0)).toBe(true);
+  });
+  it('uses live RGB optics only for eyes POV and falls back to fresh hand intrinsics without an image', async () => {
+    vi.useFakeTimers();
+    const intrinsics: [number, number, number, number] = [.8, 1.4, .44, .55];
+    vi.mocked(fetch).mockImplementation(async (url, init) => String(url).endsWith('/sensors')
+      ? Response.json({ video: { type: 'sensor-video', version: 1, seq: 1, time: .1,
+        rgb: { width: 640, height: 480, jpeg: Buffer.from([255, 216, 255, 217]).toString('base64') },
+        camera: { intrinsics, cameraPosition: [0, 0, 0], cameraQuaternion: [0, 0, 0, 1] } }, videoAgeMs: 0,
+        segmentation: { state: 'disabled', message: 'Hand tracking off' } })
+      : init?.method === 'POST' ? Response.json({ id: `session-${++session}`, code: String(10000000 + session), addresses: ['192.168.1.2:3003'], expiresAt: Date.now() + 600000 })
+        : new Response(null, { status: 204 }));
+    unregisterAnchor = registerPhonePovAnchor(async () => anchor);
+    const phone = controller(); phone.setMode('pov', HUMANOID_ID); await pair(phone);
+    expect(phone.povOptics()).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(34);
+    expect(phone.povOptics()).toEqual({ intrinsics, aspect: 4 / 3 });
+    phone.setHandMount('tripod'); expect(phone.povOptics()).toBeUndefined();
+    phone.setHandMount('head'); phone.setHandTracking(true); await phone.align();
+    // Alignment clears stale imagery. Fresh metadata still gives the optical ray projection.
+    events(phone).send({ type: 'hands', version: 1, seq: 1, time: .1, status: 'tracking', intrinsics,
+      cameraPosition: [0, 0, 0], cameraQuaternion: [0, 0, 0, 1],
+      hands: [{ side: 'Left', confidence: .95, landmarks: Array.from({ length: 21 }, () => [.5, .5, 0]) }] });
+    expect(phone.povOptics()).toEqual({ intrinsics, aspect: 1.4 / .8 });
+    phone.disconnect(); expect(phone.povOptics()).toBeUndefined();
+  });
+  it('retains optical calibration through sensor dropout while poses stay fresh, then updates it from a new RGB capture', async () => {
+    vi.useFakeTimers();
+    let now = 100, imagery = true, sequence = 1;
+    vi.stubGlobal('performance', { now: () => now });
+    vi.mocked(fetch).mockImplementation(async (url, init) => String(url).endsWith('/sensors')
+      ? imagery ? Response.json({ video: { type: 'sensor-video', version: 1, seq: sequence, time: sequence / 10,
+        rgb: { width: 640, height: sequence === 1 ? 480 : 360, jpeg: Buffer.from([255, 216, 255, 217]).toString('base64') },
+        camera: { intrinsics: sequence === 1 ? [.8, 1.4, .44, .55] : [.95, 1.65, .46, .53], cameraPosition: [0, 0, 0], cameraQuaternion: [0, 0, 0, 1] } }, videoAgeMs: 0,
+        segmentation: { state: 'disabled', message: 'Hand tracking off' } }) : new Response(null, { status: 204 })
+      : init?.method === 'POST' ? Response.json({ id: `session-${++session}`, code: String(10000000 + session), addresses: ['192.168.1.2:3003'], expiresAt: Date.now() + 600000 })
+        : new Response(null, { status: 204 }));
+    unregisterAnchor = registerPhonePovAnchor(async () => anchor);
+    const phone = controller(); phone.setMode('pov', HUMANOID_ID); await pair(phone); await phone.align();
+    await vi.advanceTimersByTimeAsync(34);
+    const optics = phone.povOptics(); expect(optics?.aspect).toBe(4 / 3);
+    imagery = false; now += 1000; pose(phone, 2); await vi.advanceTimersByTimeAsync(34);
+    expect(phone.get()).toMatchObject({ aligned: true, connected: true, tracking: 'normal' });
+    expect(phone.handDebug().sensors.video).toBeUndefined(); expect(phone.povOptics()).toEqual(optics);
+    expect(phone.handDebug().hands.every(hand => hand.weight === 0)).toBe(true);
+    imagery = true; sequence = 2; await vi.advanceTimersByTimeAsync(34);
+    expect(phone.povOptics()).toEqual({ intrinsics: [.95, 1.65, .46, .53], aspect: 16 / 9 });
+    phone.stop(); await phone.align(); expect(phone.povOptics()?.aspect).toBe(16 / 9);
+    phone.stop(); phone.setMode('camera'); phone.setMode('pov', HUMANOID_ID); expect(phone.povOptics()).toBeUndefined();
+  });
   it('retains pairing through a transient event-stream outage and saves the captured take without replaying stale poses', async () => {
     const phone = controller(); await pair(phone); await phone.align(); phone.record();
     pose(phone, 2, [0, 0, -.1]); pose(phone, 3, [0, 0, -.2]);
@@ -677,13 +744,13 @@ describe('phone mappings', () => {
     expect(replacement.name).toBe(second.name); expect(replacement.name).not.toBe(third.name);
     const names = phoneMappings.get().map(mapping => mapping.name); expect(new Set(names).size).toBe(names.length);
   });
-  it('keeps the starting hand frame when tracking is enabled or reset after looking down or up', async () => {
+  it('keeps the camera-to-eye hand frame across selection and resets, including reduced head response', async () => {
     unregisterAnchor = registerPhonePovAnchor(async () => anchor);
     const phone = controller(); phone.setMode('pov', HUMANOID_ID); await pair(phone); await phone.align();
     let targets: import('../src/core/phoneHands').HandSnapshot[] = [];
     const unregister = registerPhoneHandPose((_id, performance, hands) => { targets = hands; return performance.joints!; });
-    const look = (seq: number, pitch: number) => events(phone).send({ type: 'pose', version: 1, seq, time: seq / 10,
-      tracking: 'normal', position: [0, 0, 0], quaternion: [0, 0, 0, 1],
+    const look = (seq: number, pitch: number, response = 1) => events(phone).send({ type: 'pose', version: 1, seq, time: seq / 10,
+      tracking: 'normal', position: [0, 0, 0], quaternion: new Quaternion().setFromEuler(new Euler(pitch * response, 0, 0)).toArray(),
       rawQuaternion: new Quaternion().setFromEuler(new Euler(pitch, 0, 0)).toArray() });
     const detect = (seq: number, pitch: number) => events(phone).send({ type: 'hands', version: 1, seq, time: seq / 10,
       status: 'tracking', cameraPosition: [0, 0, 0], cameraQuaternion: new Quaternion().setFromEuler(new Euler(pitch, 0, 0)).toArray(),
@@ -695,6 +762,9 @@ describe('phone mappings', () => {
       expect(targets[0].target[1]).toBeGreaterThan(1.95);
       phone.setTrackedHand('Right'); phone.setTrackedHand('Left'); detect(7, .7); look(8, .7);
       expect(targets[0].target[1]).toBeGreaterThan(1.95);
+      phone.setHandTracking(false); look(9, -.6, 0); phone.setHandTracking(true); look(10, -.6, 0); detect(10, -.6); look(11, -.6, 0);
+      // A camera-centered wrist stays centered in the avatar's level eyes when head response holds that gaze.
+      expect(targets[0].target[1]).toBeCloseTo(phone.pov()!.view.position[1]);
       expect(phone.pov()!.position).toEqual(anchor.position);
     } finally { unregister(); }
   });

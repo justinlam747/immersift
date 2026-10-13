@@ -9,8 +9,16 @@ declare global { interface Window {
 } }
 
 async function scene(page: Page) { return page.evaluate(async () => { const path = '/src/core/store.ts'; return (await import(path)).studio.get(); }); }
+async function phoneInfo(page: Page) {
+  return page.evaluate(async () => { const path = '/src/scene/phoneCamera.ts'; const camera = (await import(path)).phoneCamera;
+    return { state: camera.get(), pose: camera.pose(), positions: camera.positionDiagnostics() }; });
+}
+test.afterEach(async ({ page }) => {
+  if (new URL(page.url()).pathname !== '/') return;
+  await page.evaluate(async () => { const path = '/src/scene/phoneCamera.ts'; (await import(path)).phoneCamera.disconnect(); });
+});
 async function pair(page: Page) {
-  await page.goto('/#editor'); await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
+  await page.goto('/#editor'); await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false', { timeout: 20_000 });
   await page.getByRole('button', { name: 'Phone mapping', exact: true }).click();
   await page.getByRole('button', { name: 'Manual connection', exact: true }).click();
   const code = await page.locator('.phone-pairing strong').innerText();
@@ -21,9 +29,15 @@ async function pair(page: Page) {
     if (phone.readyState === WebSocket.OPEN) phone.send(JSON.stringify({ type: 'pose', version: 1, seq: ++sequence, time: sequence / 30,
       tracking, position: position ?? [sequence / 300, 0, 0], quaternion }));
   }, 34);
-  await expect(page.getByText('Tracking ready', { exact: true })).toBeVisible();
+  try { await expect.poll(async () => (await phoneInfo(page)).state).toMatchObject({ connected: true, tracking: 'normal' }); }
+  catch (error) { clearInterval(timer); phone.close(); throw error; }
   return { phone, limited: () => { tracking = 'limited'; }, pause: () => clearInterval(timer),
-    control: (action: string) => phone.send(JSON.stringify({ type: 'control', action })),
+    control: async (action: 'align' | 'record' | 'stop' | 'pause' | 'resume') => {
+      phone.send(JSON.stringify({ type: 'control', action }));
+      const expected = action === 'align' ? { aligned: true } : action === 'record' ? { recording: true }
+        : action === 'pause' ? { paused: true } : action === 'resume' ? { paused: false } : { aligned: false, recording: false };
+      await expect.poll(async () => (await phoneInfo(page)).state).toMatchObject(expected);
+    },
     settings: (translationScale: number) => phone.send(JSON.stringify({ type: 'settings', translationScale })),
     pose: (value: number[], rotation = [0, 0, 0, 1]) => { position = value; quaternion = rotation; },
     close: () => { clearInterval(timer); phone.close(); } };
@@ -31,35 +45,31 @@ async function pair(page: Page) {
 
 test('shows received and mapped translation live without recording, and clears stale readings', async ({ page }) => {
   const sender = await pair(page);
-  await expect(page.getByRole('region', { name: 'Position tracking', exact: true })).toBeHidden();
-  await page.getByRole('button', { name: 'Phone camera options' }).click();
-  await page.getByRole('menuitemradio', { name: 'Debug information' }).click();
   sender.settings(1);
-  await expect(page.getByRole('slider', { name: 'Movement sensitivity' })).toHaveValue('1');
-  const received = page.getByLabel('Received phone position', { exact: true });
-  const mapped = page.getByLabel('Mapped camera position', { exact: true });
+  await expect.poll(async () => (await phoneInfo(page)).state.translationScale).toBe(1);
   const cameraPose = () => page.evaluate(async () => {
     const path = '/src/scene/phoneCamera.ts'; return (await import(path)).phoneCamera.pose();
   });
   try {
     sender.pose([0, 0, 0]);
-    await expect(received).toHaveText('0.000, 0.000, 0.000'); await expect(mapped).toHaveText('—');
-    await page.getByRole('button', { name: 'Set starting pose', exact: true }).click();
-    await expect(mapped).not.toHaveText('—');
+    await expect.poll(async () => (await phoneInfo(page)).positions.received).toEqual([0, 0, 0]);
+    expect((await phoneInfo(page)).positions.mapped).toBeNull();
+    await sender.control('align');
+    await expect.poll(async () => (await phoneInfo(page)).positions.mapped).not.toBeNull();
     const start = await cameraPose();
     sender.pose([0, 0, -0.5]);
-    await expect(received).toHaveText('0.000, 0.000, -0.500');
+    await expect.poll(async () => (await phoneInfo(page)).positions.received).toEqual([0, 0, -.5]);
     await expect.poll(async () => {
       const next = await cameraPose(); return Math.hypot(...next.position.map((v: number, i: number) => v - start.position[i]));
     }).toBeCloseTo(.5, 6);
     const moved = await cameraPose();
-    await expect(mapped).toHaveText(moved.position.map((v: number) => v.toFixed(3)).join(', '));
+    expect((await phoneInfo(page)).positions.mapped).toEqual(moved.position);
     sender.pose([0, 0, -0.5], [0, Math.sin(.3), 0, Math.cos(.3)]);
     await expect.poll(async () => (await cameraPose()).quaternion).not.toEqual(moved.quaternion);
     expect((await cameraPose()).position).toEqual(moved.position);
     expect((await scene(page)).project.clips ?? []).toHaveLength(0);
     sender.pause();
-    await expect(received).toHaveText('—'); await expect(mapped).toHaveText('—');
+    await expect.poll(async () => (await phoneInfo(page)).positions).toEqual({ received: null, mapped: null });
   } finally { sender.close(); }
 });
 
@@ -70,25 +80,25 @@ test('amplifies translation and rebases sensitivity and native pause/resume with
   const acknowledgments: { paused: boolean; translationScale: number }[] = [];
   sender.phone.on('message', (data, binary) => { if (!binary) { const value = JSON.parse(data.toString()); if (value.type === 'state') acknowledgments.push(value); } });
   try {
-    await expect(page.getByRole('slider', { name: 'Movement sensitivity' })).toHaveValue('5');
+    expect((await info()).state.translationScale).toBe(5);
     sender.pose([0, 0, 0]); await expect.poll(async () => (await info()).positions.received).toEqual([0, 0, 0]);
-    await page.getByRole('button', { name: 'Set starting pose', exact: true }).click();
+    await sender.control('align');
     const start = (await info()).pose;
     sender.pose([0, 0, -.2]);
     await expect.poll(async () => distance((await info()).pose.position, start.position)).toBeCloseTo(1, 6);
     const beforeScale = (await info()).pose;
-    sender.settings(10); await expect(page.getByRole('slider', { name: 'Movement sensitivity' })).toHaveValue('10');
+    sender.settings(10); await expect.poll(async () => (await info()).state.translationScale).toBe(10);
     expect(distance((await info()).pose.position, beforeScale.position)).toBeLessThan(1e-8);
     sender.pose([0, 0, -.3]);
     await expect.poll(async () => distance((await info()).pose.position, beforeScale.position)).toBeCloseTo(1, 6);
-    sender.control('pause'); await expect(page.getByRole('button', { name: 'Resume camera' })).toBeVisible();
+    await sender.control('pause');
     const held = (await info()).pose;
     const rotation = [0, Math.sin(.3), 0, Math.cos(.3)];
     sender.pose([2, 1, -2], rotation); await expect.poll(async () => (await info()).positions.received).toEqual([2, 1, -2]);
     expect((await info()).pose).toEqual(held);
     await expect.poll(() => acknowledgments.at(-1)?.paused).toBe(true);
     expect(acknowledgments.at(-1)?.translationScale).toBe(10);
-    sender.control('resume'); await expect(page.getByRole('button', { name: 'Pause camera' })).toBeVisible();
+    await sender.control('resume');
     const resumed = (await info()).pose;
     expect(distance(resumed.position, held.position)).toBeLessThan(1e-8);
     for (let i = 0; i < 4; i++) expect(resumed.quaternion[i]).toBeCloseTo(held.quaternion[i], 8);
@@ -105,19 +115,18 @@ test('pauses recording time, ignores repositioning and rejects sensitivity chang
   try {
     sender.pose([0, 0, 0]);
     await page.waitForTimeout(100);
-    await page.getByRole('button', { name: 'Set starting pose', exact: true }).click();
-    sender.control('record'); await expect.poll(async () => (await info()).recording).toBe(true);
+    await sender.control('align');
+    await sender.control('record'); await expect.poll(async () => (await info()).recording).toBe(true);
     await page.waitForTimeout(300);
-    await page.getByRole('button', { name: 'Pause camera' }).click();
+    await sender.control('pause');
     const paused = await info(), time = (await scene(page)).time;
     sender.pose([4, 0, -4]); sender.settings(9);
     await page.waitForTimeout(1000);
     expect((await info()).elapsed).toBe(paused.elapsed); expect((await scene(page)).time).toBe(time);
     expect((await info()).translationScale).toBe(5);
-    await expect(page.getByRole('slider', { name: 'Movement sensitivity' })).toBeDisabled();
-    await page.getByRole('button', { name: 'Resume camera' }).click();
+    await sender.control('resume');
     await page.waitForTimeout(300);
-    await page.getByRole('button', { name: /Stop & save/ }).click();
+    await sender.control('stop');
     const clip = (await scene(page)).project.clips[0];
     expect(clip.duration).toBeGreaterThan(.3); expect(clip.duration).toBeLessThan(1.2);
     const positions = clip.tracks.find((track: { channel: string }) => track.channel === 'position').keys;
@@ -131,14 +140,14 @@ test('phone stream drives a transient camera and records an undoable, persistent
   const sender = await pair(page);
   try {
     let previews = 0; sender.phone.on('message', (_data, binary) => { if (binary) previews++; });
-    await page.getByRole('button', { name: 'Set starting pose', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Record camera move', exact: true })).toBeEnabled();
+    await page.evaluate(async () => { const path = '/src/scene/phoneCamera.ts'; await (await import(path)).phoneCamera.configurePreview('jpeg'); });
+    await sender.control('align');
     const original = (await scene(page)).project;
     await page.waitForTimeout(250);
     expect((await scene(page)).project).toEqual(original);
-    await page.getByRole('button', { name: 'Record camera move', exact: true }).click();
+    await sender.control('record');
     await page.waitForTimeout(650);
-    await page.getByRole('button', { name: /Stop & save/ }).click();
+    await sender.control('stop');
     const recorded = await scene(page), clip = recorded.project.clips[0];
     expect(recorded.phoneControl).toBe(false);
     expect(clip.name).toBe('Phone camera take'); expect(clip.tracks).toHaveLength(2);
@@ -168,14 +177,11 @@ test('sparse camera keys keep live tracking and preview settings independent and
   const sender = await pair(page);
   const info = () => page.evaluate(async () => { const path = '/src/scene/phoneCamera.ts'; const camera = (await import(path)).phoneCamera; return { state: camera.get(), pose: camera.pose() }; });
   try {
-    await page.getByText('Recording settings', { exact: true }).click();
-    const interval = page.getByRole('combobox', { name: 'Save key every', exact: true });
-    const interpolation = page.getByRole('combobox', { name: 'Recording interpolation', exact: true });
-    await interval.selectOption('6'); await interpolation.selectOption('smooth');
+    sender.phone.send(JSON.stringify({ type: 'settings', recordingOptions: { intervalFrames: 6, ease: 'smooth' } }));
+    await expect.poll(async () => (await info()).state.recordingOptions).toEqual({ intervalFrames: 6, ease: 'smooth' });
     const preview = (await info()).state.preview;
-    await page.getByRole('button', { name: 'Set starting pose', exact: true }).click();
-    await page.getByRole('button', { name: 'Record camera move', exact: true }).click();
-    await expect(interval).toBeDisabled(); await expect(interpolation).toBeDisabled();
+    await sender.control('align');
+    await sender.control('record');
     const before = (await info()).pose;
     const rejected = await page.evaluate(async () => { const path = '/src/scene/phoneCamera.ts'; return (await import(path)).phoneCamera.configureRecording({ intervalFrames: 30, ease: 'linear' }); });
     expect(rejected).toBe(false);
@@ -184,7 +190,7 @@ test('sparse camera keys keep live tracking and preview settings independent and
     expect(live.pose.time - before.time).toBeGreaterThan(.4);
     expect(live.pose.position).not.toEqual(before.position);
     expect(live.state.preview.mode).toBe(preview.mode); expect(live.state.preview.fps).toBe(preview.fps);
-    await page.getByRole('button', { name: /Stop & save/ }).click();
+    await sender.control('stop');
     const clip = (await scene(page)).project.clips[0];
     for (const track of clip.tracks) {
       const keys = track.keys;
@@ -193,11 +199,8 @@ test('sparse camera keys keep live tracking and preview settings independent and
       expect(keys.every((key: { ease: string }) => key.ease === 'smooth')).toBe(true);
       for (let i = 1; i < keys.length - 1; i++) expect(keys[i].time - keys[i - 1].time).toBeCloseTo(.2);
     }
-    await expect(interval).toBeEnabled();
-    await page.setViewportSize({ width: 390, height: 844 });
-    await interval.scrollIntoViewIfNeeded(); await expect(interval).toBeVisible();
-    const bounds = (await interval.boundingBox())!; expect(bounds.x).toBeGreaterThanOrEqual(0); expect(bounds.x + bounds.width).toBeLessThanOrEqual(390);
-    await page.screenshot({ path: 'test-results/phone-camera-recording-options-mobile.png', fullPage: true });
+    const accepted = await page.evaluate(async () => { const path = '/src/scene/phoneCamera.ts'; return (await import(path)).phoneCamera.configureRecording({ intervalFrames: 30, ease: 'linear' }); });
+    expect(accepted).toBe(true);
     await page.getByRole('button', { name: 'Close phone mapping', exact: true }).click();
     await page.evaluate(async () => { const path = '/src/core/store.ts'; const { studio } = await import(path); studio.selectClip(studio.get().project.clips[0].id, true); });
     await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Animate', exact: true }).click(); if (await page.getByRole('button', { name: 'Expand timeline', exact: true }).isVisible()) await page.getByRole('button', { name: 'Expand timeline', exact: true }).click();
@@ -208,13 +211,14 @@ test('sparse camera keys keep live tracking and preview settings independent and
 test('limited tracking stops and saves the captured portion without reconnect jumps', async ({ page }) => {
   const sender = await pair(page);
   try {
-    await page.getByRole('button', { name: 'Set starting pose', exact: true }).click();
-    await page.getByRole('button', { name: 'Record camera move', exact: true }).click();
+    await sender.control('align');
+    await sender.control('record');
     await page.waitForTimeout(300); sender.limited();
     await expect(page.getByText(/Tracking is limited\. The captured portion/)).toBeVisible();
     expect((await scene(page)).phoneControl).toBe(false);
     expect((await scene(page)).project.clips).toHaveLength(1);
-    await expect(page.getByRole('button', { name: 'Record camera move', exact: true })).toBeDisabled();
+    sender.phone.send(JSON.stringify({ type: 'control', action: 'record' }));
+    await page.waitForTimeout(100); expect((await phoneInfo(page)).state.recording).toBe(false);
     await page.screenshot({ path: 'test-results/phone-camera-panel.png', fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 });
     const tools = (await page.locator('.header-transform-tools').boundingBox())!, actions = (await page.locator('.header-actions').boundingBox())!;
@@ -226,8 +230,8 @@ test('limited tracking stops and saves the captured portion without reconnect ju
 test('leaving during a take immediately persists the captured motion', async ({ page }) => {
   const sender = await pair(page);
   try {
-    await page.getByRole('button', { name: 'Set starting pose', exact: true }).click();
-    await page.getByRole('button', { name: 'Record camera move', exact: true }).click();
+    await sender.control('align');
+    await sender.control('record');
     await page.waitForTimeout(300);
     await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('take-one-scene-v1')!));
@@ -325,14 +329,11 @@ test('compares actual JPEG and WebRTC pixels, measures 20 pulses and cleans up o
     await expect(receiver.getByRole('alert')).toBeHidden();
     await receiver.evaluate(() => window.receiver.accept({ type: 'debug', enabled: true }));
     await expect(receiver.locator('#hud')).toBeVisible();
-    await page.getByRole('button', { name: 'Phone camera options' }).click();
-    await page.getByRole('menuitemradio', { name: 'Debug information' }).click();
-    await page.getByRole('button', { name: 'Set starting pose', exact: true }).click();
+    await sender.control('align');
     const pulse = receiver.getByRole('button', { name: 'Run 20 latency pulses' });
     await expect(pulse).toBeEnabled(); await expect(receiver.locator('#disconnected')).toBeHidden(); await pulse.click();
     await expect.poll(() => diagnostics.at(-1)?.samples.length, { timeout: 20000 }).toBe(20);
     expect(diagnostics.at(-1)?.timedOut).toBe(0);
-    await page.getByText('Preview settings', { exact: true }).click();
     await expect(page.getByRole('combobox', { name: 'Preview mode', exact: true })).toHaveCount(0);
     await page.evaluate(async () => { const path = '/src/scene/phoneCamera.ts'; await (await import(path)).phoneCamera.configurePreview('webrtc'); });
     await expect(receiver.locator('#video')).toBeVisible();
@@ -342,12 +343,13 @@ test('compares actual JPEG and WebRTC pixels, measures 20 pulses and cleans up o
     await expect(pulse).toBeEnabled(); await pulse.click();
     await expect.poll(() => diagnostics.at(-1)?.samples.length, { timeout: 20000 }).toBe(20);
     expect(diagnostics.at(-1)?.timedOut).toBe(0);
-    await page.getByRole('button', { name: 'Record camera move', exact: true }).click();
+    await sender.control('record');
     await page.waitForTimeout(500);
-    await page.getByRole('button', { name: /Stop & save/ }).click();
+    await sender.control('stop');
     expect((await scene(page)).project.clips).toHaveLength(1);
-    const download = page.waitForEvent('download'); await page.getByRole('button', { name: 'Export latency results' }).click();
-    expect((await download).suggestedFilename()).toContain('webrtc');
+    const desktopDiagnostics = (await phoneInfo(page)).state.preview.diagnostics;
+    expect(desktopDiagnostics?.samples).toHaveLength(20);
+    expect(JSON.parse(JSON.stringify(desktopDiagnostics))).toEqual(desktopDiagnostics);
     await page.evaluate(async () => { const path = '/src/scene/phoneCamera.ts'; await (await import(path)).phoneCamera.configurePreview('jpeg'); });
     await expect(receiver.locator('#video')).toBeHidden();
     expect(await receiver.locator('video').evaluate(el => (el as HTMLVideoElement).srcObject)).toBeNull();

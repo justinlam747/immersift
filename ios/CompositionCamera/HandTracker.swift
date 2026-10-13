@@ -9,12 +9,16 @@ import simd
 /// Shares ARKit's rear-camera frames; inference and YUV conversion never block POV updates.
 final class HandTracker {
     private let queue = DispatchQueue(label: "composition.hand-tracker", qos: .userInitiated)
+    private let videoQueue = DispatchQueue(label: "composition.sensor-video", qos: .userInitiated)
     private let context = CIContext(options: [.cacheIntermediates: false])
+    private let videoContext = CIContext(options: [.cacheIntermediates: false])
     private var detector: HandLandmarker?
     // Submission and lifecycle bookkeeping belongs to the main queue.
     private var busy = false
     private var lastSubmitted: TimeInterval = -1
     private var lastSensorSubmitted: TimeInterval = -1
+    private var videoBusy = false
+    private var lastVideoSubmitted: TimeInterval = -1
     private var revision = 0
     private var processingSeconds: TimeInterval = 1.0 / 20
     // Detector, recyclable buffers, and identity history belong to the serial inference queue.
@@ -50,11 +54,44 @@ final class HandTracker {
 
     func reset() {
         dispatchPrecondition(condition: .onQueue(.main))
-        revision += 1; lastSubmitted = -1; lastSensorSubmitted = -1; processingSeconds = 1.0 / 20
+        revision += 1; lastSubmitted = -1; lastSensorSubmitted = -1; lastVideoSubmitted = -1; processingSeconds = 1.0 / 20
         // An old inference keeps its slot until it finishes; resets cannot build a frame backlog.
         queue.async {
             self.detector = nil; self.pixelPool = nil; self.poolWidth = 0; self.poolHeight = 0
             self.identityTracks.removeAll(); self.lastForearmAt = -1
+        }
+    }
+
+    /// RGB preview has its own encoder slot and cadence; MediaPipe and SAM never gate its captures.
+    func submitVideo(_ frame: ARFrame, completion: @escaping ([String: Any]) -> Void) {
+        dispatchPrecondition(condition: .onQueue(.main))
+        let thermal = ProcessInfo.processInfo.thermalState
+        let cadence: Double = thermal == .nominal ? 30 : thermal == .fair ? 22 : 15
+        // AR timestamps can straddle a nominal 30 Hz boundary by fractions of a millisecond.
+        guard !videoBusy, frame.timestamp - lastVideoSubmitted >= 1.0 / cadence - 0.001 else { return }
+        videoBusy = true; lastVideoSubmitted = frame.timestamp
+        let current = revision, pixels = frame.capturedImage
+        videoQueue.async {
+            let sourceWidth = CVPixelBufferGetWidth(pixels), sourceHeight = CVPixelBufferGetHeight(pixels)
+            let scale = min(1.0, 640.0 / Double(sourceWidth))
+            let image = CIImage(cvPixelBuffer: pixels).transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+            let compression = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
+            let jpeg = self.videoContext.jpegRepresentation(of: image, colorSpace: CGColorSpaceCreateDeviceRGB(), options: [compression: 0.6])
+            let rawPose = frame.camera.viewMatrix(for: .landscapeRight).inverse
+            let p = rawPose.columns.3, q = simd_normalize(simd_quatf(rawPose)).vector
+            let intrinsics = frame.camera.intrinsics, size = frame.camera.imageResolution
+            var images: [String: Any] = ["rgb": ["width": Int(Double(sourceWidth) * scale), "height": Int(Double(sourceHeight) * scale),
+                "jpeg": jpeg?.base64EncodedString() ?? ""],
+                "camera": ["cameraPosition": [p.x, p.y, p.z], "cameraQuaternion": [q.x, q.y, q.z, q.w],
+                    "intrinsics": [Double(intrinsics.columns.0.x) / Double(size.width), Double(intrinsics.columns.1.y) / Double(size.height),
+                                   Double(intrinsics.columns.2.x) / Double(size.width), Double(intrinsics.columns.2.y) / Double(size.height)]]]
+            if let depth = self.sensorDepth(frame) { images["depth"] = depth }
+            let captured = images
+            DispatchQueue.main.async {
+                self.videoBusy = false
+                guard current == self.revision, let jpeg, jpeg.count < 400_000 else { return }
+                completion(captured)
+            }
         }
     }
 

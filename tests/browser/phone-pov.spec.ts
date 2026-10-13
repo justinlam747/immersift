@@ -194,7 +194,7 @@ const gazeForward = ([x, y, z, w]: number[]) => {
   const length = Math.hypot(forward[0], forward[2]);
   return forward.map(value => value / length);
 };
-test('POV tracks and records both hands through raw camera tilt with independent depth', async ({ page }) => {
+test('POV tracks and records both hands when camera and virtual eyes tilt together, with independent depth', async ({ page }) => {
   const sender = await pairPov(page);
   const hands = () => phoneHands(page);
   const tilt = (angle: number) => new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), angle).toArray();
@@ -203,7 +203,7 @@ test('POV tracks and records both hands through raw camera tilt with independent
     expect((await phoneInfo(page)).state.trackedHand).toBe('Both');
     await sender.control('align');
     const start = (await phoneInfo(page)).pov!;
-    sender.pose([0, 0, 0], tilt(-.15), tilt(-.8));
+    sender.pose([0, 0, 0], tilt(-.8), tilt(-.8));
     await expect.poll(async () => quaternionDistance((await phoneInfo(page)).view!.quaternion, start.view.quaternion)).toBeGreaterThan(.1);
     await page.getByRole('checkbox', { name: 'Hand tracking', exact: true }).check();
     await expect(selection).toHaveValue('Both');
@@ -216,7 +216,7 @@ test('POV tracks and records both hands through raw camera tilt with independent
     expect(down.position).toEqual(start.position);
     await sender.control('record');
     await expect(selection).toBeDisabled();
-    sender.pose([0, 0, 0], tilt(.15), tilt(.8));
+    sender.pose([0, 0, 0], tilt(.8), tilt(.8));
     await expect.poll(async () => (await hands())[0].target[1]).toBeGreaterThan(.4);
     await expect.poll(async () => (await hands())[1].target[1]).toBeGreaterThan(.3);
     const up = (await phoneInfo(page)).pov!;

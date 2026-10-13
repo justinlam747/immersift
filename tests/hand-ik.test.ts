@@ -7,7 +7,7 @@ import { FINGERS, FINGER_JOINTS } from '../src/core/fingerRig';
 import type { HandArticulation } from '../src/core/handPose';
 import { BONES, toQuaternion, type Vec3 } from '../src/core/project';
 import { alignPhonePov } from '../src/core/phonePov';
-import { createHandPredictor, type HandSnapshot, type PhoneHands } from '../src/core/phoneHands';
+import { createHandPredictor, measuredHandDistance, type HandSnapshot, type PhoneHands } from '../src/core/phoneHands';
 import { createHandWorldMapper } from '../src/core/handWorld';
 import { buildMannequin } from '../src/scene/mannequin';
 import { applyHandIk, continuousElbowPole } from '../src/scene/handIk';
@@ -49,7 +49,7 @@ function expectWristReaches(rig: Awaited<ReturnType<typeof model>>, target: Hand
   return wrist;
 }
 
-it('raises and lowers both real rig wrists with raw camera pitch while preserving the body and level virtual gaze', async () => {
+it('raises and lowers both real rig wrists with matching camera and eye pitch while preserving the body', async () => {
   const rig = await model();
   try {
     const initial = handPacket(1, new Quaternion(), [[.15, .5], [.85, .5]]);
@@ -62,7 +62,8 @@ it('raises and lowers both real rig wrists with raw camera pitch while preservin
       for (let frame = 0; frame < 24; frame++) {
         const packet = handPacket(++seq, new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), pitch), [[.15, .5], [.85, .5]]);
         predictor.ingest(packet, packet.time);
-        targets = mapper(predictor.sample(packet.time + .01).map(target => ({ ...target, weight: 1 })), packet, view);
+        const currentView = { ...view, quaternion: new Quaternion(...view.quaternion).multiply(new Quaternion(...packet.cameraQuaternion)).toArray() };
+        targets = mapper(predictor.sample(packet.time + .01).map(target => ({ ...target, weight: 1 })), packet, currentView);
         const joints = applyHandIk(rig, { ...performance, time: packet.time }, targets);
         for (const id of ['hips', 'spine', 'chest', 'neck', 'head']) {
           expect(joints[id]).toEqual(performance.joints[id]);
@@ -119,7 +120,8 @@ it('keeps both real rig wrists stationary when camera motion changes their image
       });
       const packet = handPacket(frame + 1, rotation, screens, position);
       predictor.ingest(packet, packet.time);
-      const targets = mapper(predictor.sample(packet.time + .01).map(target => ({ ...target, weight: 1 })), packet, view);
+      const currentView = { ...view, quaternion: new Quaternion(...view.quaternion).multiply(rotation).toArray() };
+      const targets = mapper(predictor.sample(packet.time + .01).map(target => ({ ...target, weight: 1 })), packet, currentView);
       applyHandIk(rig, { ...performance, time: packet.time }, targets);
       const wrists = targets.map(target => expectWristReaches(rig, target));
       first ??= wrists; firstScreen ??= screens;
@@ -147,6 +149,61 @@ function palmFrame(rig: Awaited<ReturnType<typeof model>>, side: 'L' | 'R') {
   const y = rig.bones.get(`finger.middle.1.${side}`)!.getWorldPosition(new Vector3()).sub(wrist); y.addScaledVector(x, -y.dot(x)).normalize();
   return new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(x, y, new Vector3().crossVectors(x, y)));
 }
+it.each([false, true])('matches the physical camera view of both real rig hands, palm facing eyes: %s', async facingEyes => {
+  const rig = await model();
+  try {
+    const initialRaw = new Quaternion().setFromEuler(new Euler(.45, -.3, .2, 'YXZ'));
+    const eye = { time: 0, position: [0, 1.7, 0] as Vec3, quaternion: new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI).toArray() };
+    const initial = handPacket(1, initialRaw, [[.15, .5], [.85, .5]]);
+    const mapper = createHandWorldMapper(initial, eye, 1);
+    const performance = armPerformance();
+    const roots: Record<string, Vec3> = { thumb: [.04, .025, 0], index: [.035, .065, 0], middle: [0, .07, 0], ring: [-.025, .06, 0], pinky: [-.04, .05, 0] };
+    let sequence = 0;
+    for (const angles of [[-.6, .8, -.2], [.5, -.7, .3], [0, .4, 0]]) {
+      const predictor = createHandPredictor((packet, side) => measuredHandDistance(packet, side)!);
+      const raw = new Quaternion().setFromEuler(new Euler(...angles as [number, number, number], 'YXZ'));
+      // A damped virtual head intentionally turns less than the phone. Both wrist and palm must still use its eye frame.
+      const view = { ...eye, quaternion: new Quaternion(...eye.quaternion).multiply(new Quaternion().setFromEuler(new Euler(angles[0] * .2, angles[1] * .7, 0, 'YXZ'))).toArray() };
+      const localWrists = [new Vector3(-.12, -.17, -.28), new Vector3(.12, -.17, -.28)];
+      const palmTurn = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), facingEyes ? Math.PI : 0);
+      const packet = handPacket(1, raw, [[.15, .5], [.85, .5]]);
+      packet.intrinsics = [.7, .7, .5, .5];
+      packet.hands.forEach((hand, index) => {
+        const relative = [new Vector3()];
+        for (const finger of FINGERS) {
+          const root = new Vector3(...roots[finger]); if (index === 1) root.x *= -1;
+          const direction = root.clone().normalize();
+          for (let joint = 0; joint < 4; joint++) relative.push(root.clone().addScaledVector(direction, joint * .018).applyQuaternion(palmTurn));
+        }
+        hand.worldLandmarks = relative.map(point => [point.x, -point.y, -point.z]);
+        hand.landmarks = relative.map(point => {
+          const p = point.clone().add(localWrists[index]);
+          return [.5 + .7 * p.x / -p.z, .5 - .7 * p.y / -p.z, -point.z];
+        });
+        hand.depth = -localWrists[index].z;
+      });
+      let targets: HandSnapshot[] = [];
+      for (let frame = 0; frame < 40; frame++) {
+        packet.seq = ++sequence; packet.time = sequence / 30;
+        predictor.ingest(packet, packet.time);
+        targets = mapper(predictor.sample(packet.time + .01).map(target => ({ ...target, weight: 1 })), packet, view);
+        applyHandIk(rig, { ...performance, time: packet.time }, targets);
+      }
+      const inverseEye = new Quaternion(...view.quaternion).invert();
+      for (let index = 0; index < targets.length; index++) {
+        const side = index === 0 ? 'L' : 'R';
+        const wrist = expectWristReaches(rig, targets[index]);
+        const wristFromEye = wrist.clone().sub(new Vector3(...view.position)).applyQuaternion(inverseEye);
+        expect(wristFromEye.distanceTo(localWrists[index])).toBeLessThan(.001);
+        const observedNormal = new Vector3(0, 0, -1).applyQuaternion(palmTurn);
+        const avatarNormal = new Vector3(0, 0, side === 'L' ? -1 : 1).applyQuaternion(palmFrame(rig, side)).applyQuaternion(inverseEye);
+        expect(avatarNormal.angleTo(observedNormal)).toBeLessThan(.001);
+        const visibleSurface = avatarNormal.dot(wristFromEye.clone().negate().normalize());
+        expect(facingEyes ? visibleSurface : -visibleSurface).toBeGreaterThan(.8);
+      }
+    }
+  } finally { rig.dispose(); }
+});
 it.each(['L', 'R'] as const)('straightens open fingers and bends each %s finger toward its palm', async side => {
   const rig = await model();
   try {

@@ -15,6 +15,7 @@ import { changeCameraView } from './cameraNavigation';
 import { PhonePreview, initialPreviewState, type PreviewState } from './phonePreview';
 import { PhoneSensors } from './phoneSensors';
 import type { PhoneSensorSnapshot } from '../core/phoneSensors';
+import { phonePovOptics, type PhonePovOptics } from './phonePovProjection';
 
 export interface PhoneCameraState {
   mode: 'camera' | 'pov' | 'secondary'; targetId: string | null;
@@ -54,7 +55,8 @@ export interface PhoneCameraController {
   startHandCalibration(side: HandSide, restDistance: number, reachDistance: number): boolean;
   saveHandCalibration(): boolean;
   cancelHandCalibration(): void;
-  handDebug(): { hands: HandSnapshot[]; status: string; paused: boolean; sensors: PhoneSensorSnapshot };
+  handDebug(): { hands: HandSnapshot[]; status: string; paused: boolean; sensors: PhoneSensorSnapshot; sensorEpoch: number };
+  povOptics(): PhonePovOptics | undefined;
   setLens(value: CameraLens): boolean;
   reviewing(): { targetId: string; mode: 'camera' | 'pov'; eyeOffset?: Vec3 } | undefined;
   review(action: 'review-play' | 'review-pause' | 'review-seek' | 'review-keep' | 'review-retake', takeId: string, time?: number): boolean;
@@ -103,12 +105,18 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
   const hands = createHandPredictor(calibration.range);
   let tripodOrigin: PhonePose | undefined;
   let handWorld: ReturnType<typeof createHandWorldMapper> | undefined;
+  let cachedPovOptics: PhonePovOptics | undefined;
   let handPacket: PhoneHands | undefined, handStatus = 'Waiting for hand detector', handReceivedAt = -Infinity;
   const sensors = new PhoneSensors(snapshot => {
     if (!snapshot.frame || state.mode !== 'pov' || !state.handTracking || !state.aligned || state.paused || !latest || latest.tracking !== 'normal') return false;
     const age = Math.max(0, latest.time - snapshot.frame.time + (performance.now() - receivedAt) / 1000);
     if (age > .25 || snapshot.frame.time - latest.time > .1) return false;
-    return hands.enrich(snapshot.frame, snapshot.analysis, performance.now() / 1000);
+    const now = performance.now() / 1000;
+    const analysisFrame = snapshot.analysisFrame ?? snapshot.frame;
+    const sameCapture = analysisFrame.seq === snapshot.frame.seq && analysisFrame.time === snapshot.frame.time;
+    const rawAccepted = hands.enrich(snapshot.frame, sameCapture ? snapshot.analysis : undefined, now);
+    const analysisAccepted = snapshot.analysis && !sameCapture ? hands.enrich(analysisFrame, snapshot.analysis, now) : false;
+    return snapshot.analysis && !sameCapture ? analysisAccepted : rawAccepted;
   });
   const clearHands = (resetWorld = false) => { hands.reset(); sensors.reset(); if (resetWorld) handWorld = undefined; handPacket = undefined; handReceivedAt = -Infinity; handStatus = 'Waiting for hand detector'; calibration.cancel(); if (state.handCalibration !== calibration.get()) update({ handCalibration: calibration.get() }); };
   let povModelScale: Vec3 = [1, 1, 1];
@@ -262,6 +270,7 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
   function changeHandReference(patch: Partial<Pick<PhoneCameraState, 'handMount' | 'handCameraOffset' | 'handCameraYaw'>>) {
     if (take) { sendState(); return false; }
     if (Object.entries(patch).every(([key, value]) => JSON.stringify(value) === JSON.stringify(state[key as keyof PhoneCameraState]))) { sendState(); return true; }
+    cachedPovOptics = undefined;
     if (state.aligned) stopTake('Hand camera reference changed. Set the starting pose again.');
     else { alignmentRevision++; clearHands(true); }
     update({ ...patch, message: 'Hand camera reference changed. Set the starting pose again.' }); sendState(); return true;
@@ -272,6 +281,8 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
     if (livePov?.joints) {
       const relativeOffset = livePov.hipsOffset ?? [0, 0, 0];
       livePov.hipsOffset = relativeOffset.map((value, axis) => value + povHipsOffset[axis]) as Vec3;
+      const offset = new Vector3(...relativeOffset).multiply(new Vector3(...povScale)).applyQuaternion(new Quaternion(...livePov.quaternion));
+      livePov.view = { ...livePov.view, position: new Vector3(...livePov.view.position).add(offset).toArray() };
       // Keep the starting camera frame even when hands are enabled or selected later.
       if (latest && !handWorld) {
         handWorld = createHandWorldMapper({ cameraPosition: latest.position, cameraQuaternion: latest.rawQuaternion ?? latest.quaternion },
@@ -291,8 +302,6 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
       const head = new Quaternion(...livePov.quaternion).multiply(parent).invert().multiply(new Quaternion(...livePov.view.quaternion))
         .multiply(new Quaternion(0, 1, 0, 0)).normalize();
       livePov.headQuaternion = head.toArray(); livePov.headRotation = fromQuaternion(head);
-      const offset = new Vector3(...relativeOffset).multiply(new Vector3(...povScale)).applyQuaternion(new Quaternion(...livePov.quaternion));
-      livePov.view = { ...livePov.view, position: new Vector3(...livePov.view.position).add(offset).toArray() };
     }
     live = livePov?.view;
   }
@@ -305,7 +314,7 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
       if (event.connected && !state.connected && state.pairing) preview?.connect(state.pairing.id);
       update({ connected: event.connected });
       if (event.connected) sendState();
-      if (!event.connected) { calibration.reset(); preview?.disconnect(); loseTracking('Phone disconnected. Any captured motion was saved; reconnect and set the starting pose again.'); }
+      if (!event.connected) { cachedPovOptics = undefined; calibration.reset(); preview?.disconnect(); loseTracking('Phone disconnected. Any captured motion was saved; reconnect and set the starting pose again.'); }
       return;
     }
     if (event.type === 'preview-ready') { preview?.receiverReady(); return; }
@@ -409,6 +418,7 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
       if (mode === 'pov' && targetId && !studio.get().project.objects.some(object => object.id === targetId && object.kind === 'humanoid' && !object.hidden)) return false;
       if (mode !== 'pov' && targetId && targetId !== CAMERA_ID && !isSceneCamera(studio.get().project, targetId)) return false;
       rememberTarget();
+      cachedPovOptics = undefined;
       alignmentRevision++; clearHands(true);
       if (review) closeReview();
       const nextTarget = mode === 'camera' ? targetId ?? CAMERA_ID : targetId;
@@ -448,7 +458,19 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
     cancelHandCalibration() { if (take) return; clearHands(); },
     handDebug() {
       return { hands: hands.sample(performance.now() / 1000, latest ? { cameraPosition: latest.position, cameraQuaternion: latest.rawQuaternion ?? latest.quaternion } : undefined),
-        status: !state.handTracking ? 'Hand tracking off' : performance.now() - handReceivedAt > 500 && handPacket?.status !== 'unavailable' ? 'Waiting for hand detector' : handStatus, paused: state.paused, sensors: sensors.snapshot() };
+        status: !state.handTracking ? 'Hand tracking off' : performance.now() - handReceivedAt > 500 && handPacket?.status !== 'unavailable' ? 'Waiting for hand detector' : handStatus, paused: state.paused, sensors: sensors.snapshot(), sensorEpoch: sensors.captureEpoch };
+    },
+    povOptics() {
+      if (state.mode !== 'pov' || state.handMount !== 'head' || !state.connected) return;
+      const { video, frame } = sensors.snapshot();
+      let optics: PhonePovOptics | undefined;
+      if (video?.camera && (!frame || video.time >= frame.time)) optics = phonePovOptics(video.camera.intrinsics, video.rgb);
+      else if (frame) optics = phonePovOptics(frame.hands.intrinsics, frame.rgb);
+      else if (handPacket?.status === 'tracking' && performance.now() - handReceivedAt <= 500) optics = phonePovOptics(handPacket.intrinsics,
+        cachedPovOptics && { width: cachedPovOptics.aspect, height: 1 });
+      // Optical calibration stays valid when images briefly drop; observation freshness remains independent.
+      if (optics) cachedPovOptics = optics;
+      return cachedPovOptics;
     },
     setLocomotion(value) {
       const parsed = locomotionSettingsSchema.safeParse(value);
@@ -592,7 +614,7 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
           if (latest && performance.now() - receivedAt > 500) loseTracking('No fresh tracking data. Any captured motion was saved. Set the starting pose after tracking returns.');
         }, 100);
         sensorWatch = setInterval(() => {
-          if (state.connected && state.mode === 'pov' && state.handTracking && state.aligned && !state.paused) void sensors.poll(pairing.id);
+          if (state.connected) void sensors.poll(pairing.id);
         }, 33);
       } catch (error) { if (current === revision) update({ message: (error as Error).message }); }
     },
@@ -665,6 +687,7 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
     },
     stop: () => stopTake(take ? undefined : 'Phone control released. Saved motion is unchanged.'),
     disconnect() {
+      cachedPovOptics = undefined;
       const projectChanged = targetsProjectId !== studio.get().project.id;
       targetsProjectId = studio.get().project.id;
       delete rememberedTargets.camera; delete rememberedTargets.pov;

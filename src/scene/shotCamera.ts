@@ -7,15 +7,15 @@ export const SHOT_FOV = 38;
 export const MIN_PREVIEW_SCALE = .35;
 
 // Match the on-screen gate to the exported image, independently of panel sizes.
-export function cameraFrame(width: number, height: number) {
+export function cameraFrame(width: number, height: number, aspect = SHOT_ASPECT) {
   const padding = Math.min(16, width * .03), vertical = Math.min(44, height * .1);
-  const w = Math.max(1, Math.min(width - padding * 2, (height - vertical * 2) * SHOT_ASPECT));
-  const h = w / SHOT_ASPECT;
+  const w = Math.max(1, Math.min(width - padding * 2, (height - vertical * 2) * aspect));
+  const h = w / aspect;
   return { x: (width - w) / 2, y: (height - h) / 2, width: w, height: h };
 }
 
-export function cameraPreviewFrame(width: number, height: number, scale: number, offsetX = 0, offsetY = 0) {
-  const frame = cameraFrame(width, height);
+export function cameraPreviewFrame(width: number, height: number, scale: number, offsetX = 0, offsetY = 0, aspect = SHOT_ASPECT) {
+  const frame = cameraFrame(width, height, aspect);
   const previewScale = Math.max(MIN_PREVIEW_SCALE, Math.min(1, scale));
   const previewWidth = frame.width * previewScale, previewHeight = frame.height * previewScale;
   const centeredX = (width - previewWidth) / 2, centeredY = (height - previewHeight) / 2;

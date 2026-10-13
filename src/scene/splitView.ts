@@ -1,4 +1,4 @@
-import { cameraPreviewFrame } from './shotCamera';
+import { cameraPreviewFrame, SHOT_ASPECT } from './shotCamera';
 
 export const MIN_POV_RATIO = .3;
 export const MAX_POV_RATIO = .7;
@@ -24,7 +24,7 @@ export function splitViewPanes(width: number, height: number, povRatio: number) 
   return { pov: { x: 0, y: 0, width: edge, height }, camera: { x: edge, y: 0, width: width - edge, height } };
 }
 
-export function cameraFrameInPane(pane: ViewPane, scale = 1, offsetX = 0, offsetY = 0) {
-  const frame = cameraPreviewFrame(pane.width, pane.height, scale, offsetX, offsetY);
+export function cameraFrameInPane(pane: ViewPane, scale = 1, offsetX = 0, offsetY = 0, aspect = SHOT_ASPECT) {
+  const frame = cameraPreviewFrame(pane.width, pane.height, scale, offsetX, offsetY, aspect);
   return { ...frame, x: frame.x + pane.x, y: frame.y + pane.y };
 }
