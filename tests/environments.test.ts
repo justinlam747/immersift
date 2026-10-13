@@ -20,6 +20,45 @@ const dirs: string[] = [];
 async function store() { const dir = await mkdtemp(path.join(os.tmpdir(), 'environment-test-')); dirs.push(dir); const store = new FileStore(dir); await store.init(); return store; }
 afterEach(async () => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true }))); });
 const input = { name: 'Workshop', prompt: 'A detailed workshop', quality: 'standard' as const };
+
+it('observes saved progress without submitting again and exposes downloading before assets finish', async () => {
+  const fs = await store(), provider = mockWorlds();
+  const submit = vi.fn(provider.submit); provider.submit = submit;
+  provider.poll = vi.fn(async () => ({ done: false, metadata: { progress: { percentage: 42, status: 'IN_PROGRESS' } } }));
+  const service = new Environments(fs, provider);
+  const first = await service.create('progress-job', 'project', input);
+  await service.create('progress-job', 'project', input);
+  await service.refresh(first.id);
+  const saved = await service.get(first.id);
+  expect(saved.monitor).toMatchObject({ stage: 'generating', progressPercent: 42, providerStatus: 'IN_PROGRESS' });
+  expect(saved.operationId).toBe(first.operationId); expect(submit).toHaveBeenCalledTimes(1); expect(provider.poll).toHaveBeenCalledTimes(1);
+  const { app } = await createApp({ dataDir: fs.root, providers: mockProviders, worlds: provider });
+  const status = await request(app).get(`/api/environment-jobs/${first.id}/status`).expect(200);
+  expect(status.body.monitor.progressPercent).toBe(42);
+  expect(provider.poll).toHaveBeenCalledTimes(1); expect(submit).toHaveBeenCalledTimes(1);
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  provider.poll = async () => ({ done: true, response: { world_id: 'world', assets: { splats: { spz_urls: { full_res: 'full' } } } } });
+  provider.download = async () => { await gate; return splatFixture(); };
+  const finish = service.refresh(first.id);
+  try { await vi.waitFor(async () => expect((await service.get(first.id)).monitor?.stage).toBe('downloading')); }
+  finally { release(); }
+  expect((await finish).monitor).toMatchObject({ stage: 'ready' });
+  expect(submit).toHaveBeenCalledTimes(1);
+});
+
+it('estimates generation from comparable completed jobs and ignores invalid progress', async () => {
+  const fs = await store(), provider = mockWorlds();
+  for (const [index, ms] of [60000, 90000, 120000].entries()) await fs.put('environments', `history-${index}`, {
+    ...input, id: `history-${index}`, projectId: 'project', status: 'completed', createdAt: new Date(0).toISOString(),
+    monitor: { stage: 'ready', model: environmentCost(input.quality).model, submittedAt: new Date(0).toISOString(), providerCompletedAt: new Date(ms).toISOString() },
+  });
+  const service = new Environments(fs, provider), job = await service.create('estimate-job', 'project', input);
+  expect(job.monitor).toMatchObject({ estimateMinMs: 60000, estimateMaxMs: 120000 });
+  provider.poll = async () => ({ done: false, metadata: { progress: { percentage: 120 } } });
+  expect((await service.refresh(job.id)).monitor?.progressPercent).toBeUndefined();
+  expect((await service.create('draft-job', 'project', { ...input, quality: 'draft' })).monitor?.estimateMaxMs).toBeUndefined();
+});
 const environment = environmentSchema.parse({ assetId: 'world-splat', name: 'Workshop', position: [0, 0, 0], rotation: [0, 0, 0], scale: 1,
   provenance: { ...input, worldId: 'world', model: 'marble-1.1' } });
 

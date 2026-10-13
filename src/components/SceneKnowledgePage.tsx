@@ -7,6 +7,7 @@ import { environmentCost, environmentSourceIds, type EnvironmentRequest } from '
 import { directorSession, useDirector } from '../core/directorSession';
 import { canConditionScene, canConnectSceneInput, sceneNodeKinds, sceneGraph, sceneInputs, compileScenePrompt, sceneAnalysisSignature, sceneConditioningIds, sceneEnvironmentRequest, sceneGenerationPending, sceneKnowledgeSignature, type SceneKnowledge, type SceneSource, type SceneNodeKind } from '../core/sceneKnowledge';
 import { sceneKnowledgeSession, useSceneKnowledge } from '../core/sceneKnowledgeSession';
+import SceneGenerationProgress from './SceneGenerationProgress';
 import { saveCurrentProject } from '../core/projectSession';
 import { makeCamera } from '../core/project';
 import { projectPreview } from '../core/projectPreview';
@@ -140,7 +141,7 @@ function RequestNode() {
     <details className="knowledge-disclosure"><summary>Inspect provider request</summary><div><p className="knowledge-help">This is the provider payload. Asset IDs represent the uploaded image bytes.</p><pre>{request ? JSON.stringify(worldRequestPreview(request), null, 2) : 'Fix the input issues below to preview the request.'}</pre></div></details>
     {validationError && <p className={knowledge.sources.length || knowledge.brief.trim() || knowledge.promptOverride.trim() ? 'knowledge-error' : 'knowledge-help'} role={knowledge.sources.length || knowledge.brief.trim() || knowledge.promptOverride.trim() ? 'alert' : 'status'}>{validationError}</p>}
     {error && <p className="knowledge-error" role="alert">{error}</p>}
-    {status && <p className="knowledge-status" role="status">{busy ? <RefreshCw size={14} /> : <Check size={14} />}{status}</p>}
+    {run?.job ? <SceneGenerationProgress key={run.id} job={run.job} /> : status && <p className="knowledge-status" role="status">{busy ? <RefreshCw size={14} /> : <Check size={14} />}{status}</p>}
     {resume ? <button className="button secondary" disabled={busy !== null} onClick={() => void sceneKnowledgeSession.refresh()}><RefreshCw size={14} />{busy === 'generate' ? 'Checking generation…' : pendingApply ? 'Apply generated scene' : recovery ? 'Check saved generation' : 'Check generation progress'}</button> : <button className="button primary" disabled={busy !== null || !request || !!directorRequest} onClick={() => void sceneKnowledgeSession.generate()}><WandSparkles size={14} />Generate scene</button>}
     <p className="knowledge-help">Generate saves these inputs. Later edits are used for the next generation.</p>
   </NodeFrame>;

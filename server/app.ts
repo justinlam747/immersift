@@ -112,6 +112,7 @@ export async function createApp(options: { dataDir?: string; providers?: (store:
     res.status(202).json(await environments.create(id, projectId, input));
   });
   app.get('/api/environment-jobs/:id', async (req, res) => res.json(await environments.refresh(req.params.id)));
+  app.get('/api/environment-jobs/:id/status', async (req, res) => res.json(await environments.get(req.params.id)));
   app.post('/api/environment-mesh-jobs', async (req, res) => {
     const input = z.object({ project: z.unknown() }).strict().parse(req.body);
     res.status(202).json(await environmentMeshes.create(parseProject(JSON.stringify(input.project))));

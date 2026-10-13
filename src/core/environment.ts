@@ -37,7 +37,15 @@ export function validateEnvironmentInput(input: EnvironmentRequest) {
   if (input.sourceAssetIds && (!sources.length || sources.length > MAX_ENVIRONMENT_REFERENCES || new Set(sources).size !== sources.length)) throw new Error('Choose one to eight distinct reference images.');
   if (!sources.length && (!input.prompt.trim() || input.referenceMode === 'follow')) throw new Error('Choose a reference image or describe the environment.');
 }
+export const environmentMonitorSchema = z.object({
+  stage: z.enum(['submitting', 'generating', 'downloading', 'ready', 'failed']),
+  model: z.string().max(100).optional(),
+  submittedAt: z.string().optional(), providerCompletedAt: z.string().optional(), finishedAt: z.string().optional(), lastCheckedAt: z.string().optional(),
+  progressPercent: z.number().finite().min(0).max(100).optional(), providerStatus: z.string().max(200).optional(),
+  estimateMinMs: z.number().finite().positive().optional(), estimateMaxMs: z.number().finite().positive().optional(),
+}).strict();
 export interface EnvironmentJob extends EnvironmentRequest {
+  monitor?: z.infer<typeof environmentMonitorSchema>;
   id: string; projectId: string; status: 'submitting' | 'running' | 'completed' | 'failed';
   assets?: { splat?: string; collider?: string; thumbnail?: string };
   createdAt: string; operationId?: string; environment?: Environment; error?: string; terminalFailure?: boolean;

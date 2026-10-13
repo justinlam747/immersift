@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { environmentRequestSchema, environmentSchema, environmentSourceIds, validateEnvironmentInput, type Environment, type EnvironmentJob, type EnvironmentRequest } from './environment';
+import { environmentMonitorSchema, environmentRequestSchema, environmentSchema, environmentSourceIds, validateEnvironmentInput, type Environment, type EnvironmentJob, type EnvironmentRequest } from './environment';
 
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/);
 export const sceneNodeKinds = ['brief', 'understanding', 'look', 'request', 'world'] as const;
@@ -15,6 +15,7 @@ export const sceneFactSchema = z.object({
   certainty: z.enum(['observed', 'inferred', 'unknown']), locked: z.boolean(),
 }).strict();
 const environmentJobSchema = environmentRequestSchema.extend({
+  monitor: environmentMonitorSchema.optional(),
   id, projectId: id, status: z.enum(['submitting', 'running', 'completed', 'failed']), createdAt: z.string().max(100),
   operationId: id.optional(), error: z.string().max(4000).optional(), environment: environmentSchema.optional(),
   terminalFailure: z.boolean().optional(),

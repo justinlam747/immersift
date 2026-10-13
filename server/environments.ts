@@ -21,7 +21,7 @@ export interface WorldMeshProvider {
 }
 export interface WorldProvider extends WorldMeshProvider {
   submit(input: EnvironmentRequest): Promise<string>;
-  poll(id: string): Promise<{ done: boolean; error?: { message?: string } | null; response?: WorldResult }>;
+  poll(id: string): Promise<{ done: boolean; error?: { message?: string } | null; response?: WorldResult; metadata?: { progress?: { percentage?: number; status?: string } } }>;
 }
 export function worldProvider(store: FileStore): WorldProvider {
   async function request(route: string, body?: unknown) {
@@ -107,9 +107,14 @@ export class Environments {
       } catch (error) { if (!(error instanceof AppError && error.status === 404)) throw error; }
       const references = await Promise.all(environmentSourceIds(input).map(id => this.store.requireAsset(id, 'reference')));
       validateReferenceImages(references);
-      const job: EnvironmentJob = { ...input, id, projectId, createdAt: new Date().toISOString(), status: 'submitting' };
+      const model = environmentCost(input.quality).model;
+      const samples = (await this.store.list<EnvironmentJob>('environments')).filter(job => job.status === 'completed' && job.quality === input.quality && job.monitor?.model === model && job.monitor.submittedAt && job.monitor.providerCompletedAt)
+        .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)).slice(0, 20)
+        .map(job => Date.parse(job.monitor!.providerCompletedAt!) - Date.parse(job.monitor!.submittedAt!)).filter(ms => Number.isFinite(ms) && ms > 0).sort((a, b) => a - b);
+      const estimates = samples.length >= 3 ? { estimateMinMs: samples[Math.floor((samples.length - 1) * .25)], estimateMaxMs: samples[Math.ceil((samples.length - 1) * .75)] } : {};
+      const job: EnvironmentJob = { ...input, id, projectId, createdAt: new Date().toISOString(), status: 'submitting', monitor: { stage: 'submitting', model, ...estimates } };
       await this.store.put('environments', id, job);
-      try { job.operationId = await this.provider.submit(input); job.status = 'running'; }
+      try { job.operationId = await this.provider.submit(input); job.status = 'running'; job.monitor = { ...job.monitor, stage: 'generating', submittedAt: new Date().toISOString() }; }
       catch (error) { job.status = 'failed'; job.error = (error as Error).message; }
       await this.store.put('environments', id, job); return job;
     });
@@ -120,9 +125,15 @@ export class Environments {
       if (job.status === 'completed' || job.terminalFailure || !job.operationId) return job;
       try {
         const operation = await this.provider.poll(job.operationId);
+        const progress = operation.metadata?.progress;
+        job.monitor = { ...job.monitor, stage: operation.done ? 'downloading' : 'generating', lastCheckedAt: new Date().toISOString(),
+          progressPercent: typeof progress?.percentage === 'number' && Number.isFinite(progress.percentage) && progress.percentage >= 0 && progress.percentage <= 100 ? progress.percentage : undefined,
+          providerStatus: typeof progress?.status === 'string' ? progress.status.slice(0, 200) : undefined };
         if (operation.error) { job.terminalFailure = true; throw new Error(operation.error.message || 'World generation failed.'); }
         if (!operation.done) { job.status = 'running'; job.error = undefined; }
         else {
+          job.monitor.providerCompletedAt ??= new Date().toISOString();
+          await this.store.put('environments', id, job);
           const world = operation.response;
           const urls = [...new Set(['full_res', '500k', '100k'].map(tier => world?.assets?.splats?.spz_urls?.[tier]).filter((url): url is string => Boolean(url)))];
           if (!world || !urls.length) throw new Error('World Labs returned no SPZ environment.');
@@ -155,8 +166,9 @@ export class Environments {
             metricScale: world.assets.splats.semantics_metadata?.metric_scale_factor ?? 1, groundOffset: world.assets.splats.semantics_metadata?.ground_plane_offset ?? 0,
             provenance: { name: job.name, prompt: job.prompt, sourceAssetId: job.sourceAssetId, sourceAssetIds: job.sourceAssetIds, referenceMode: job.referenceMode, quality: job.quality, worldId: world.world_id ?? world.id, model: environmentCost(job.quality).model } });
           job.status = 'completed'; job.error = undefined;
+          job.monitor = { ...job.monitor, stage: 'ready', finishedAt: new Date().toISOString() };
         }
-      } catch (error) { job.status = 'failed'; job.error = (error as Error).message; }
+      } catch (error) { job.status = 'failed'; job.error = (error as Error).message; job.monitor = { ...job.monitor, stage: 'failed' }; }
       await this.store.put('environments', id, job); return job;
     });
   }

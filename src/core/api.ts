@@ -53,6 +53,7 @@ export const api = {
   importEnvironment: (file: File, signal?: AbortSignal) => request<Environment>(`/environment-imports?filename=${encodeURIComponent(file.name)}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file, signal }),
   createEnvironmentJob: (id: string, projectId: string, input: EnvironmentRequest) => request<EnvironmentJob>('/environment-jobs', json({ id, projectId, ...input })),
   environmentJob: (id: string, signal?: AbortSignal) => request<EnvironmentJob>(`/environment-jobs/${encodeURIComponent(id)}`, { signal }),
+  environmentJobStatus: (id: string, signal?: AbortSignal) => request<EnvironmentJob>(`/environment-jobs/${encodeURIComponent(id)}/status`, { signal }),
   sets: () => request<SavedSet[]>('/sets'),
   saveSet: (name: string, project: Project) => request<SavedSet>('/sets', json({ name, project })),
   shotFromSet: (id: string) => request<Project>(`/sets/${encodeURIComponent(id)}/shots`, json({})),
