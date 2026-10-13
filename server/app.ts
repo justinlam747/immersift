@@ -9,6 +9,9 @@ import { CharacterJobs } from './characterJobs';
 import { characterJobInputSchema } from '../src/core/characterGeneration';
 import { objectJobInputSchema } from '../src/core/objectGeneration';
 import express from 'express';
+import { unlink } from 'node:fs/promises';
+import { exportSceneFile, importSceneFile } from './sceneFiles';
+import { MAX_SCENE_FILE_BYTES } from '../src/core/sceneFile';
 import { saveSkybox } from './skybox';
 import path from 'node:path';
 import { z } from 'zod';
@@ -86,7 +89,18 @@ export async function createApp(options: { dataDir?: string; providers?: (store:
   app.get('/api/assets/:id', async (req, res) => res.json(await store.requireAsset(req.params.id)));
   app.get('/api/assets/:id/first-frame', async (req, res) => res.json(await firstFrame(store, req.params.id)));
   app.get('/api/assets/:id/last-frame', async (req, res) => res.json(await lastFrame(store, req.params.id)));
+  app.post('/api/scene-files/import', express.raw({ type: 'application/octet-stream', limit: MAX_SCENE_FILE_BYTES }), async (req, res) => {
+    if (!Buffer.isBuffer(req.body)) throw new AppError(400, 'INVALID_SCENE_FILE', 'Upload an .immersift scene package.');
+    res.status(201).json(await importSceneFile(store, req.body));
+  });
   app.use(express.json({ limit: '8mb' }));
+  app.post('/api/scene-files/export', async (req, res, next) => {
+    const { file, name } = await exportSceneFile(store, parseProject(JSON.stringify(req.body)));
+    res.download(file, name, error => {
+      void unlink(file).catch(next);
+      if (error && !res.headersSent) next(error);
+    });
+  });
   app.post('/api/scene-knowledge/analyze', async (req, res) => {
     const input = z.object({ knowledge: sceneKnowledgeSchema }).strict().parse(req.body);
     res.json(await (options.sceneAnalyzer ?? analyzeSceneKnowledge)(store, input.knowledge));

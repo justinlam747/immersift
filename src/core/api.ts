@@ -39,6 +39,15 @@ function saveProject(project: Project) {
   return saving;
 }
 export const api = {
+  importSceneFile: (file: File) => request<Project>('/scene-files/import', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file }),
+  exportSceneFile: async (project: Project) => {
+    const response = await fetch('/api/scene-files/export', { ...json(project), signal: AbortSignal.timeout(180_000) });
+    if (!response.ok) {
+      const body = await response.json().catch(() => null);
+      throw new ApiError(response.status, body?.error?.code ?? 'REQUEST_FAILED', body?.error?.message ?? 'Could not save the scene file.');
+    }
+    return response.blob();
+  },
   analyzeSceneKnowledge: (knowledge: SceneKnowledge, signal?: AbortSignal) => request<SceneFact[]>('/scene-knowledge/analyze', { ...json({ knowledge }), signal }),
   uploadSceneVideo: (file: Blob) => request<SceneVideoUpload>('/scene-knowledge/video', { method: 'POST', headers: { 'Content-Type': file.type || 'application/octet-stream' }, body: file }),
   importEnvironment: (file: File, signal?: AbortSignal) => request<Environment>(`/environment-imports?filename=${encodeURIComponent(file.name)}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file, signal }),

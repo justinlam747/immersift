@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { makeCamera, makeObject, makeProject, putKey } from '../../src/core/project';
+import { readFile } from 'node:fs/promises';
+import { referencePng } from '../fixtures/providers';
 
 async function scene(page: Page) {
   return page.evaluate(async () => { const path = '/src/core/store.ts'; return structuredClone((await import(path)).studio.get().project); });
@@ -10,6 +12,40 @@ async function create(page: Page, name: string) {
   await page.getByRole('button', { name: 'Create project', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
 }
+
+test('device scene download restores assets from the file and preserves the original project', async ({ page, request }) => {
+  await page.goto('/'); await create(page, 'Device scene');
+  const uploaded = await request.post('/api/assets?role=reference', { headers: { 'Content-Type': 'image/png' }, data: referencePng });
+  expect(uploaded.ok()).toBeTruthy(); const asset = await uploaded.json();
+  await page.evaluate(async assetId => {
+    const module = '/src/core/store.ts'; const { studio } = await import(module);
+    studio.patch({ objectId: 'humanoid' }); studio.object({ referenceAssetIds: [assetId] });
+  }, asset.id);
+  const original = await scene(page);
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click();
+  await page.getByRole('button', { name: 'Save scene', exact: true }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe('Device-scene.immersift');
+  const downloadedFile = await download.path(); expect(downloadedFile).toBeTruthy();
+  const bytes = await readFile(downloadedFile!);
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click();
+  await page.getByRole('button', { name: 'All projects', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible();
+  const file = { name: download.suggestedFilename(), mimeType: 'application/octet-stream', buffer: bytes };
+  const chooserPromise = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Open scene', exact: true }).click();
+  await (await chooserPromise).setFiles(file);
+  await expect(page).toHaveURL(/#editor$/);
+  await expect.poll(async () => (await scene(page)).id).not.toBe(original.id);
+  const imported = await scene(page);
+  expect(imported).toEqual({ ...original, id: imported.id });
+  expect(await (await request.get(`/api/assets/${asset.id}/file`)).body()).toEqual(referencePng);
+  expect(await (await request.get(`/api/projects/${original.id}`)).json()).toEqual(original);
+  await page.getByLabel('Import scene file').setInputFiles({ name: 'broken.immersift', mimeType: 'application/octet-stream', buffer: Buffer.from('broken') });
+  await expect(page.locator('.status-message')).toContainText('invalid');
+  expect(await scene(page)).toEqual(imported);
+});
 
 test('home creates, names, saves and reopens independent projects in a fresh browser', async ({ page, request, browser }) => {
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
@@ -95,8 +131,9 @@ test('importing scene JSON preserves the current project before opening the impo
   await page.getByRole('button', { name: 'Add box', exact: true }).click();
   const original = await scene(page);
   const incoming = { ...makeProject(), name: 'Imported scene' };
-  await page.getByLabel('Import scene JSON').setInputFiles({ name: 'scene.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(incoming)) });
-  await expect.poll(() => scene(page)).toEqual(incoming);
+  await page.getByLabel('Import scene file').setInputFiles({ name: 'scene.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(incoming)) });
+  await expect.poll(() => scene(page)).toEqual({ ...incoming, id: expect.any(String) });
+  expect((await scene(page)).id).not.toBe(incoming.id);
   expect(await (await request.get(`/api/projects/${original.id}`)).json()).toEqual(original);
   await page.getByRole('button', { name: 'Scene menu', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();

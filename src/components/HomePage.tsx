@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowDownWideNarrow, ArrowRight, ChevronDown, Clock3, Film, FolderOpen, HardDrive, LayoutGrid, MoreHorizontal, Plus, Search, Shapes, Trash2 } from 'lucide-react';
 import { api, type ProjectSummary } from '../core/api';
-import { createProject, deleteSavedProject, openSavedProject } from '../core/projectSession';
+import { createProject, deleteSavedProject, openSavedProject, openSceneFile } from '../core/projectSession';
+import { SCENE_FILE_ACCEPT } from '../core/sceneFile';
 import { studio } from '../core/store';
 import ProjectNameDialog from './ProjectNameDialog';
 import ProjectPreviewImage from './ProjectPreviewImage';
@@ -23,6 +24,7 @@ export default function HomePage({ onOpen, onOutput }: { onOpen: () => void; onO
   const [opening, setOpening] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<ProjectSummary | null>(null);
   const newProjectButton = useRef<HTMLButtonElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
   const draft = studio.getDraft();
 
   useEffect(() => {
@@ -60,6 +62,14 @@ export default function HomePage({ onOpen, onOutput }: { onOpen: () => void; onO
     <aside className="home-sidebar" aria-label="Workspace sidebar">
       <div className="brand home-brand"><span>immersift<span className="brand-period">.</span></span></div>
       <button ref={newProjectButton} className="button primary new-project-button" disabled={!!opening} onClick={() => setCreating(true)}><Plus size={17} />New project</button>
+      <button className="button secondary new-project-button open-scene-button" aria-label="Open scene" title="Open scene" disabled={!!opening || creating} onClick={() => fileInput.current?.click()}><FolderOpen size={17} />Open scene</button>
+      <input ref={fileInput} hidden type="file" accept={SCENE_FILE_ACCEPT} aria-label="Import scene file" onChange={async event => {
+        const file = event.target.files?.[0]; event.target.value = ''; if (!file || opening) return;
+        setOpening('scene-file'); setError('');
+        try { await openSceneFile(file); onOpen(); }
+        catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not open this scene file.'); }
+        finally { setOpening(null); }
+      }} />
       <nav className="home-navigation" aria-label="Project collections"><span className="sidebar-label">WORKSPACE</span>{collections.map(item => <button key={item.id} aria-label={item.label} title={item.label} aria-current={collection === item.id ? 'page' : undefined} onClick={() => { setCollection(item.id); setQuery(''); }}><item.icon size={17} strokeWidth={1.6} /><span>{item.label}</span>{!loading && <small>{item.count}</small>}</button>)}</nav>
       {quickProjects.length > 0 && <nav className="sidebar-project-links" aria-label="Quick access projects">{quickProjects.map(project => <a key={project.id} href="#editor" title={project.name} aria-disabled={!!opening} onClick={event => { event.preventDefault(); if (!opening) void open(project.id); }}>{project.name}</a>)}</nav>}
       <div className="sidebar-storage"><span className="storage-icon"><HardDrive size={17} /></span><div><strong>Local workspace</strong><span>Saved on this computer</span></div><span className="saved-dot" /></div>

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Bone, Check, Diamond, Download, Eye, Film, FolderOpen, HelpCircle, Mic, MoreHorizontal, Pencil, Redo2, RotateCcw, Save, Shapes, Smartphone, Trash2, Undo2, X, Workflow } from 'lucide-react';
-import { importProject, openSavedProject, saveCurrentProject } from './core/projectSession';
+import { openSceneFile, saveSceneFile, openSavedProject, saveCurrentProject } from './core/projectSession';
+import { SCENE_FILE_ACCEPT } from './core/sceneFile';
 import ProjectNameDialog from './components/ProjectNameDialog';
 import { CAMERA_ID, hasPrimaryCharacter, hasTarget, sceneCameras } from './core/project';
 import ObjectsPanel from './components/ObjectsPanel';
@@ -18,11 +19,6 @@ import { MIN_RENDER_DISTANCE, MAX_RENDER_DISTANCE } from './core/renderDistance'
 type Panel = 'scene' | 'animate';
 function hasStoredOutput() {
   try { return !!localStorage.getItem('immersift-output-session-v1'); } catch { return false; }
-}
-function saveFile(name: string, content: string) {
-  const url = URL.createObjectURL(new Blob([content], { type: 'application/json' }));
-  const anchor = document.createElement('a'); anchor.href = url; anchor.download = name; anchor.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export default function Editor({ onHome, onOutput, onOutputClose, onKnowledge, outputOpen = false, active = true }: { onHome: () => void; onOutput: () => void; onOutputClose: () => void; onKnowledge: () => void; outputOpen?: boolean; active?: boolean }) {
@@ -44,6 +40,14 @@ export default function Editor({ onHome, onOutput, onOutputClose, onKnowledge, o
   useEffect(() => { if (outputOpen || s.project.generation) setOutputMounted(true); }, [outputOpen, s.project.generation]);
   useEffect(() => { if (outputOpen) setSidePanel(null); }, [outputOpen]);
   const [saving, setSaving] = useState(false);
+  async function downloadScene() {
+    if (saving) return;
+    setSaving(true); setMenu(false);
+    studio.patch({ playing: false, status: 'Packing scene and assets…' });
+    try { await saveSceneFile(); }
+    catch (error) { studio.patch({ status: `Could not save scene file. ${(error as Error).message}` }); }
+    finally { setSaving(false); }
+  }
   const [naming, setNaming] = useState(false);
   async function save(goHome = false) {
     if (saving) return;
@@ -153,7 +157,7 @@ export default function Editor({ onHome, onOutput, onOutputClose, onKnowledge, o
             <button onClick={() => void save(true)}><FolderOpen size={16} />All projects</button>
             <button onClick={() => toggleSide('projects')}><FolderOpen size={16} />Open saved project</button>
             <button onClick={() => { fileInput.current?.click(); setMenu(false); }}><FolderOpen size={16} /> Open scene</button>
-            <button onClick={() => { saveFile(`${s.project.name.replace(/[^a-z0-9_-]/gi, '-') || 'scene'}.json`, JSON.stringify(s.project, null, 2)); setMenu(false); studio.patch({ status: 'Scene saved to a JSON file.' }); }}><Download size={16} /> Save scene</button>
+            <button disabled={saving} onClick={() => void downloadScene()}><Download size={16} /> Save scene</button>
             <div className="menu-separator" />
             <button aria-pressed={panel === 'animate'} onClick={() => choosePanel(panel === 'animate' ? 'scene' : 'animate')}><Film size={16} />Show timeline {panel === 'animate' && <Check className="menu-check" size={14} />}</button>
             <button onClick={() => studio.patch({ showRig: !s.showRig })}><Bone size={16} /> Show skeleton {s.showRig && <Check className="menu-check" size={14} />}</button>
@@ -170,10 +174,10 @@ export default function Editor({ onHome, onOutput, onOutputClose, onKnowledge, o
           </div>}
         </div>
       </div>
-      <input ref={fileInput} hidden type="file" accept=".json,application/json" aria-label="Import scene JSON" onChange={async e => {
+      <input ref={fileInput} hidden type="file" accept={SCENE_FILE_ACCEPT} aria-label="Import scene file" onChange={async e => {
         const file = e.target.files?.[0]; if (!file) return;
         setSaving(true); studio.patch({ playing: false });
-        try { if (file.size > 8_000_000) throw new Error('Scene files must be smaller than 8 MB.'); await importProject(await file.text()); }
+        try { await openSceneFile(file); }
         catch (error) { studio.patch({ status: error instanceof Error ? error.message : 'Could not load this scene.' }); }
         finally { setSaving(false); e.target.value = ''; }
       }} />
