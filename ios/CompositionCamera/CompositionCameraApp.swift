@@ -301,8 +301,10 @@ private struct CameraMonitor: View {
                         Spacer()
                         HStack(spacing: 6) {
                             Circle().fill(controller.recording ? CameraPalette.recordRed : .white).frame(width: 5, height: 5)
-                            Text(controller.paused ? "PAUSED" : controller.recording ? "REC" : "LIVE")
+                            Text(controller.recording ? "REC" : "LIVE")
                         }
+                        .opacity(controller.paused ? 0 : 1)
+                        .accessibilityHidden(controller.paused)
                         CameraSidebarToggle(collapsed: $sidebarCollapsed)
                     }
                     .font(CameraFont.body(10, weight: .semibold))
@@ -319,11 +321,6 @@ private struct CameraMonitor: View {
                     .padding(.leading, 2 + safeArea.leading).padding(.trailing, 2 + safeArea.trailing)
                     .padding(.bottom, (sidebarCollapsed ? 100 : 12) + safeArea.bottom)
                 }.foregroundStyle(.white).shadow(color: .black.opacity(0.25), radius: 2, y: 1)
-                if controller.paused {
-                    Text("Take paused").font(CameraFont.body(11)).padding(12)
-                        .background(CameraPalette.panel, in: RoundedRectangle(cornerRadius: 12))
-                        .allowsHitTesting(false)
-                }
                 if sidebarCollapsed {
                     VStack {
                         Spacer()

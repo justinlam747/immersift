@@ -94,10 +94,10 @@ function renderTransport() {
   $('#record').setAttribute('title', recording ? paused ? 'Resume recording' : 'Stop recording (pause take)' : 'Record take');
   $('#record').classList.toggle('recording', recording && !paused);
   $('#finish').hidden = !recording || !paused;
-  $('.pause-overlay').hidden = !paused;
+  $('#take-status').hidden = paused;
   $('#take-status').classList.toggle('recording', recording);
   $('#take-status').replaceChildren();
-  $('#take-status').append(document.createElement('i'), document.createTextNode(recording ? paused ? 'PAUSED' : 'REC' : 'LIVE'));
+  $('#take-status').append(document.createElement('i'), document.createTextNode(recording ? 'REC' : 'LIVE'));
   ['speed','turn-response','zoom','aperture','exposure','focus','align','role','back-pair','horizontal-assist','key-interval','interpolation','hand-tracking','tracked-hand', ...locomotionFields].forEach(id => { $(`#${id}`).disabled = recording; });
   $$('[data-page]').forEach(button => { button.disabled = !canOpenPage(Number(button.dataset.page)); });
   $('#rail-note').textContent = recording ? paused ? 'Reposition, then resume.' : 'Move your phone to frame the shot.' : '';

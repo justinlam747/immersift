@@ -136,13 +136,15 @@ test('minimizing preserves settings and leaves recording transport usable in the
   expect(screen.x + screen.width - transport.x - transport.width).toBeCloseTo(safe.trailing + 12, 1);
   expect(screen.y + screen.height - transport.y - transport.height).toBeCloseTo(safe.bottom + 12, 1);
   await page.getByRole('button', { name: 'Stop take', exact: true }).click();
-  await expect(page.locator('#take-status')).toHaveText('PAUSED');
+  await expect(page.locator('#take-status')).toBeHidden();
+  await expect(page.getByText('Take paused', { exact: true })).toHaveCount(0);
   const frozenTime = await page.locator('#timecode').textContent();
   await page.waitForTimeout(300);
   await expect(page.locator('#timecode')).toHaveText(frozenTime!);
   await expect(page.locator('#speed')).toBeDisabled();
   expect(await bounds(page.locator('.recording-controls'))).toEqual(transport);
   await page.getByRole('button', { name: 'Resume take', exact: true }).click();
+  await expect(page.locator('#take-status')).toBeVisible();
   await expect(page.locator('#take-status')).toHaveText('REC');
   await expect(page.locator('#timecode')).not.toHaveText(frozenTime!);
   await page.getByRole('button', { name: 'Stop take', exact: true }).click();
