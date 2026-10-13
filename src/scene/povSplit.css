@@ -23,6 +23,13 @@
 .hand-tracking-legend span:first-child { color: #238b60; }
 .hand-tracking-legend span:last-child { color: #ce791e; }
 .hand-tracking-overlay p { color: var(--muted); margin: 5px 0 0; }
+.hand-signal-views { display: flex; gap: 5px; margin-bottom: 7px; pointer-events: auto; }
+.hand-signal-views button { border: 1px solid var(--line); border-radius: 5px; padding: 3px 6px; font-size: 10px; }
+.hand-signal-views button[aria-pressed=true] { color: var(--text); background: var(--bg); border-color: var(--accent); }
+.hand-fusion-stages { margin: 8px 0; padding-left: 16px; }
+.hand-fusion-stages li { padding: 3px 0; }
+.hand-fusion-stages b { display: block; font-weight: 600; }
+.hand-fusion-stages span { color: var(--muted); }
 
 .split-active .shot-frame { box-shadow: none; }
 .split-active .camera-frame-toggle { top: 152px; }

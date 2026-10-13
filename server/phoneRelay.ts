@@ -7,10 +7,17 @@ import type { Express, Response } from 'express';
 import express from 'express';
 import { MAX_PAIRED_PHONES, desktopSignalSchema, phoneMessageSchema, phoneStateSchema, type PhoneEvent, type PhonePairing } from '../src/core/phoneProtocol';
 import { AppError } from './storage';
+import { MAX_SENSOR_FRAME_BYTES, SENSOR_FRAME_MAX_AGE_MS, phoneSensorFrameSchema, type PhoneSensorFrame, type PhoneSensorSnapshot } from '../src/core/phoneSensors';
+import { HandPerception } from './handPerception';
 
 const reconnectGrace = 60 * 60_000;
 const pingInterval = 30_000;
-interface Session extends PhonePairing { phone?: WebSocket; paired?: boolean; alive?: boolean; lastPing?: number; lastRenewalNotice?: number; previewReady?: boolean; viewers: Set<Response>; lastSeq: number; lastTime: number; handSeq: number; handTime: number }
+interface Session extends PhonePairing {
+  phone?: WebSocket; paired?: boolean; alive?: boolean; lastPing?: number; lastRenewalNotice?: number; previewReady?: boolean; viewers: Set<Response>;
+  lastSeq: number; lastTime: number; handSeq: number; handTime: number;
+  sensors?: WebSocket; sensorSeq: number; sensorTime: number;
+  sensorFrames: { frame: PhoneSensorFrame; receivedAt: number }[]; perception?: HandPerception;
+}
 export class PhoneRelay {
   private sessions = new Map<string, Session>();
   private server = createServer(async (req, res) => {
@@ -27,6 +34,7 @@ export class PhoneRelay {
     } catch { res.writeHead(503).end(); }
   });
   private sockets = new WebSocketServer({ noServer: true, maxPayload: 70_000, perMessageDeflate: false });
+  private sensorSockets = new WebSocketServer({ noServer: true, maxPayload: MAX_SENSOR_FRAME_BYTES, perMessageDeflate: false });
   private timer?: ReturnType<typeof setInterval>;
   private port = 0;
   constructor() {
@@ -37,6 +45,13 @@ export class PhoneRelay {
       try { url = new URL(req.url ?? '/', 'http://localhost'); }
       catch { socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n'); return; }
       const session = this.findCode(url.searchParams.get('code'));
+      if (url.pathname === '/sensors') {
+        if (++attempts > 30 || req.headers.origin || !session || session.phone?.readyState !== WebSocket.OPEN || session.sensors) {
+          socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n'); return;
+        }
+        this.sensorSockets.handleUpgrade(req, socket, head, sensors => this.acceptSensors(session, sensors));
+        return;
+      }
       // This dedicated listener exposes no project files or paid-provider API.
       if (++attempts > 30 || req.headers.origin || url.pathname !== '/phone' || !session || session.phone) { socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n'); return; }
       this.sockets.handleUpgrade(req, socket, head, phone => {
@@ -70,11 +85,52 @@ export class PhoneRelay {
           if (session.phone !== phone) return;
           session.phone = undefined;
           session.previewReady = false;
+          this.clearSensors(session);
           session.expiresAt = Date.now() + reconnectGrace;
           if (this.sessions.get(session.id) === session) this.emit(session, { type: 'connection', connected: false, expiresAt: session.expiresAt });
         });
       });
     });
+  }
+  private acceptSensors(session: Session, sensors: WebSocket) {
+    session.sensors = sensors; session.sensorSeq = -1; session.sensorTime = -1; session.sensorFrames = [];
+    session.perception = new HandPerception();
+    sensors.send(JSON.stringify({ type: 'sensor-connected' }));
+    let count = 0, start = Date.now();
+    sensors.on('message', (data, binary) => {
+      if (Date.now() - start > 1000) { count = 0; start = Date.now(); }
+      if (binary || ++count > 20 || this.sessions.get(session.id) !== session || session.sensors !== sensors
+        || session.phone?.readyState !== WebSocket.OPEN) { sensors.close(1008, 'Invalid sensor stream'); return; }
+      try {
+        const frame = phoneSensorFrameSchema.parse(JSON.parse(data.toString()));
+        if (frame.seq <= session.sensorSeq || frame.time <= session.sensorTime) {
+          sensors.send(JSON.stringify({ type: 'sensor-accepted', seq: frame.seq })); return;
+        }
+        session.sensorSeq = frame.seq; session.sensorTime = frame.time;
+        const receivedAt = Date.now();
+        session.sensorFrames = session.sensorFrames.filter(saved => receivedAt - saved.receivedAt <= SENSOR_FRAME_MAX_AGE_MS).slice(-3);
+        session.sensorFrames.push({ frame, receivedAt });
+        session.perception?.submit(frame);
+        sensors.send(JSON.stringify({ type: 'sensor-accepted', seq: frame.seq }));
+      } catch { sensors.close(1008, 'Invalid sensor frame'); }
+    });
+    sensors.on('error', () => sensors.terminate());
+    sensors.on('close', () => { if (session.sensors === sensors) this.clearSensors(session); });
+  }
+  private clearSensors(session: Session) {
+    const sensors = session.sensors; session.sensors = undefined;
+    sensors?.terminate(); session.perception?.close(); session.perception = undefined;
+    session.sensorFrames = []; session.sensorSeq = -1; session.sensorTime = -1;
+  }
+  private sensorSnapshot(session: Session): PhoneSensorSnapshot {
+    const perception = session.perception?.snapshot() ?? { segmentation: { state: 'disabled' as const, message: 'Waiting for iPhone RGB and depth frames.' } };
+    const now = Date.now();
+    session.sensorFrames = session.sensorFrames.filter(saved => now - saved.receivedAt <= SENSOR_FRAME_MAX_AGE_MS);
+    const matched = perception.analysis && session.sensorFrames.find(saved => saved.frame.seq === perception.analysis!.seq
+      && saved.frame.time === perception.analysis!.time);
+    const saved = matched || session.sensorFrames.at(-1);
+    return { segmentation: perception.segmentation, ...(saved ? { frame: saved.frame, frameAgeMs: now - saved.receivedAt } : {}),
+      ...(matched ? { analysis: perception.analysis } : {}) };
   }
   async listen(port = 3003, host = '0.0.0.0') {
     await new Promise<void>((resolve, reject) => {
@@ -115,7 +171,8 @@ export class PhoneRelay {
     let code: string;
     do { code = String(randomInt(10_000_000, 100_000_000)); } while (this.findCode(code));
     const session: Session = { id: randomBytes(24).toString('hex'), code,
-      addresses: hosts.map(host => `${host}:${this.port}`), expiresAt: Date.now() + 10 * 60_000, viewers: new Set(), lastSeq: -1, lastTime: -1, handSeq: -1, handTime: -1 };
+      addresses: hosts.map(host => `${host}:${this.port}`), expiresAt: Date.now() + 10 * 60_000, viewers: new Set(),
+      lastSeq: -1, lastTime: -1, handSeq: -1, handTime: -1, sensorSeq: -1, sensorTime: -1, sensorFrames: [] };
     this.sessions.set(session.id, session);
     return { id: session.id, code: session.code, addresses: session.addresses, expiresAt: session.expiresAt };
   }
@@ -151,6 +208,9 @@ export class PhoneRelay {
   }
   routes(app: Express) {
     app.post('/api/phone/session', (_req, res) => res.status(201).json(this.pair()));
+    app.get('/api/phone/:id/sensors', (req, res) => {
+      res.setHeader('Cache-Control', 'no-store'); res.json(this.sensorSnapshot(this.require(req.params.id)));
+    });
     app.get('/api/phone/:id/events', (req, res) => {
       const session = this.require(req.params.id);
       if (session.viewers.size >= 2) throw new AppError(409, 'PHONE_VIEWERS_FULL', 'This phone session is already open.');
@@ -185,11 +245,11 @@ export class PhoneRelay {
     const sessions = id ? [this.sessions.get(id)].filter((session): session is Session => !!session) : [...this.sessions.values()];
     for (const session of sessions) {
       this.emit(session, { type: 'ended' }); this.sessions.delete(session.id);
-      session.viewers.forEach(res => res.end()); session.viewers.clear(); session.phone?.terminate();
+      session.viewers.forEach(res => res.end()); session.viewers.clear(); this.clearSensors(session); session.phone?.terminate();
     }
   }
   async close() {
-    this.end(); clearInterval(this.timer); this.sockets.close();
+    this.end(); clearInterval(this.timer); this.sockets.close(); this.sensorSockets.close();
     if (this.server.listening) await new Promise<void>(resolve => this.server.close(() => resolve()));
   }
 }

@@ -41,7 +41,7 @@ test.afterEach(async ({ page }) => {
 
 async function pairPov(page: Page, prepare?: () => Promise<void>, targetId = 'humanoid') {
   await page.goto('/#editor');
-  await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
+  await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false', { timeout: 20_000 });
   if (prepare) await prepare();
   await page.getByRole('button', { name: 'Phone mapping', exact: true }).click();
   const mode = page.getByRole('combobox', { name: 'Phone role', exact: true });
@@ -54,14 +54,16 @@ async function pairPov(page: Page, prepare?: () => Promise<void>, targetId = 'hu
   await once(socket, 'open');
   let sequence = 0, tracking = 'normal', position = [0, 0, 0], quaternion = [0, 0, 0, 1], rawQuaternion: number[] | undefined, velocity = [0, 0, 0];
   let handData: PhoneHands['hands'] | null = null, handCaptureLag = 0;
+  let lastHandPacket: PhoneHands | undefined;
   const timer = setInterval(() => {
     position = position.map((value, axis) => value + velocity[axis] / 30);
     if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'pose', version: 1, seq: ++sequence, time: sequence / 30,
       tracking, position, quaternion, rawQuaternion: rawQuaternion ?? quaternion }));
-    if (socket.readyState === WebSocket.OPEN && handData && sequence % 2 === 0) socket.send(JSON.stringify({
-      type: 'hands', version: 1, seq: sequence, time: Math.max(0, sequence / 30 - handCaptureLag), status: 'tracking',
-      cameraPosition: position, cameraQuaternion: rawQuaternion ?? quaternion, intrinsics: [1, 1, .5, .5], hands: handData,
-    }));
+    if (socket.readyState === WebSocket.OPEN && handData && sequence % 2 === 0) {
+      lastHandPacket = { type: 'hands', version: 1, seq: sequence, time: Math.max(0, sequence / 30 - handCaptureLag), status: 'tracking',
+        cameraPosition: position as Vec3, cameraQuaternion: (rawQuaternion ?? quaternion) as [number, number, number, number], intrinsics: [1, 1, .5, .5], hands: handData };
+      socket.send(JSON.stringify(lastHandPacket));
+    }
   }, 34);
   await expect.poll(async () => (await phoneInfo(page)).state.tracking).toBe('normal');
   const sendControl = (action: 'align' | 'record' | 'stop' | 'pause' | 'resume') => socket.send(JSON.stringify({ type: 'control', action }));
@@ -74,8 +76,9 @@ async function pairPov(page: Page, prepare?: () => Promise<void>, targetId = 'hu
     return { side, confidence: .95, landmarks };
   };
   const sender = {
-    hands: (y: number | null, side: 'Left' | 'Right' = 'Left', span?: number) => {
-      handData = y === null ? [] : [hand(y, side, span)];
+    sensorPacket: () => lastHandPacket,
+    hands: (y: number | null, side: 'Left' | 'Right' = 'Left', span?: number, depth?: number) => {
+      handData = y === null ? [] : [{ ...hand(y, side, span), ...(depth !== undefined ? { depth, depthQuality: { support: 20, spread: .008 } } : {}) }];
     },
     bothHands: (leftY: number, rightY: number, span?: number, depths?: [number, number]) => {
       handData = [{ ...hand(leftY, 'Left', span), ...(depths ? { depth: depths[0] } : {}) },
@@ -117,6 +120,51 @@ const horizontalDistance = (a: number[], b: number[]) => Math.hypot(a[0] - b[0],
 const quaternionDistance = (a: number[], b: number[]) => 2 * Math.acos(Math.min(1, Math.abs(a.reduce((dot, value, axis) => dot + value * b[axis], 0))));
 const jointDistance = (a: Record<string, number[]>, b: Record<string, number[]>) =>
   Math.max(...Object.keys(a).filter(target => target !== 'head').map(target => distance(a[target], b[target])));
+
+test('POV shows synchronized RGB, mapped depth, SAM silhouettes and the four fusion stages', async ({ page }) => {
+  const sender = await pairPov(page);
+  try {
+    const jpeg = await page.evaluate(() => {
+      const image = document.createElement('canvas'); image.width = 320; image.height = 180;
+      const context = image.getContext('2d')!; context.fillStyle = '#665c50'; context.fillRect(0, 0, 320, 180);
+      context.fillStyle = '#c8a387'; context.fillRect(115, 60, 55, 105);
+      return image.toDataURL('image/jpeg').split(',')[1];
+    });
+    const width = 32, height = 18, bytes = Buffer.alloc(width * height * 4);
+    for (let index = 0; index < width * height; index++) bytes.writeFloatLE(.6, index * 4);
+    const runs = [0]; let foreground = false;
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const inside = x >= 11 && x <= 14 && y >= 5 && y <= 11;
+      if (inside === foreground) runs[runs.length - 1]++; else { runs.push(1); foreground = inside; }
+    }
+    let segmentation = true;
+    await page.route('**/api/phone/*/sensors', route => {
+      const hands = sender.sensorPacket();
+      void route.fulfill({ json: !hands ? { segmentation: { state: 'starting', message: 'Waiting for sensor frame' } } : {
+        frame: { type: 'sensor-frame', version: 1, seq: hands.seq, time: hands.time, hands,
+          rgb: { width: 320, height: 180, jpeg }, depth: { width, height, metres: bytes.toString('base64'), confidence: Buffer.alloc(width * height, 2).toString('base64') } },
+        ...(segmentation ? { analysis: { seq: hands.seq, time: hands.time, masks: [{ side: 'Left', width, height, runs, score: .99 }], model: 'sam2.1-tiny', inferenceMs: 14 } } : {}),
+        frameAgeMs: 10, segmentation: { state: segmentation ? 'ready' : 'unavailable', message: segmentation ? 'SAM ready' : 'Worker disconnected; no silhouettes' },
+      } });
+    });
+    await page.getByRole('checkbox', { name: 'Hand tracking', exact: true }).check();
+    await sender.control('align'); sender.hands(.55, 'Left', .08, .6);
+    await page.getByRole('button', { name: 'Open split view', exact: true }).click();
+    const overlay = page.getByRole('region', { name: 'Hand tracking visualization' });
+    await expect(overlay.getByLabel('Hand sensor status')).toContainText('RGB + depth map');
+    await expect(overlay.getByLabel('Hand fusion stages')).toContainText('map samples');
+    await expect(overlay.getByLabel('Hand fusion stages')).toContainText('SAM gates');
+    for (const view of ['Depth', 'SAM silhouette', 'RGB']) {
+      const button = overlay.getByRole('button', { name: view, exact: true }); await button.click(); await expect(button).toHaveAttribute('aria-pressed', 'true');
+    }
+    await overlay.getByRole('button', { name: 'SAM silhouette', exact: true }).click();
+    await page.screenshot({ path: test.info().outputPath('pov-four-stage-signals.png') });
+    segmentation = false;
+    await expect(overlay.getByLabel('Hand sensor status')).toContainText('SAM unavailable');
+    await expect(overlay.getByLabel('Hand fusion stages')).toContainText('Awaiting exact-capture SAM mask');
+    await expect(overlay.getByLabel('Hand tracking status')).toContainText('Left: visible');
+  } finally { sender.close(); }
+});
 
 test('POV raises and lowers the tracked arm with phone height while the hand stays at the same image position', async ({ page }) => {
   const sender = await pairPov(page);

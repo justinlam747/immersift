@@ -1,5 +1,6 @@
 import ARKit
 import CoreImage
+import ImageIO
 import MediaPipeTasksVision
 import UIKit
 import Vision
@@ -13,6 +14,7 @@ final class HandTracker {
     // Submission and lifecycle bookkeeping belongs to the main queue.
     private var busy = false
     private var lastSubmitted: TimeInterval = -1
+    private var lastSensorSubmitted: TimeInterval = -1
     private var revision = 0
     private var processingSeconds: TimeInterval = 1.0 / 20
     // Detector, recyclable buffers, and identity history belong to the serial inference queue.
@@ -48,7 +50,7 @@ final class HandTracker {
 
     func reset() {
         dispatchPrecondition(condition: .onQueue(.main))
-        revision += 1; lastSubmitted = -1; processingSeconds = 1.0 / 20
+        revision += 1; lastSubmitted = -1; lastSensorSubmitted = -1; processingSeconds = 1.0 / 20
         // An old inference keeps its slot until it finishes; resets cannot build a frame backlog.
         queue.async {
             self.detector = nil; self.pixelPool = nil; self.poolWidth = 0; self.poolHeight = 0
@@ -56,18 +58,21 @@ final class HandTracker {
         }
     }
 
-    func submit(_ frame: ARFrame, completion: @escaping ([[String: Any]], String?) -> Void) {
+    func submit(_ frame: ARFrame, captureSensors: Bool = false,
+                completion: @escaping ([[String: Any]], String?, [String: Any]?) -> Void) {
         dispatchPrecondition(condition: .onQueue(.main))
         let thermal = ProcessInfo.processInfo.thermalState
         let thermalLimit: Double = thermal == .nominal ? 30 : thermal == .fair ? 22 : 15
         let cadence = min(thermalLimit, max(15, 1.0 / max(1.0 / 30, processingSeconds * 1.35)))
         guard !busy, frame.timestamp - lastSubmitted >= 1.0 / cadence else { return }
         busy = true; lastSubmitted = frame.timestamp
+        let capture = captureSensors && frame.timestamp - lastSensorSubmitted >= 1.0 / 15
+        if capture { lastSensorSubmitted = frame.timestamp }
         let current = revision, pixels = frame.capturedImage, timestamp = Int(frame.timestamp * 1000)
         let allowForearm = thermal == .nominal && processingSeconds < 0.04
         queue.async {
             let started = ProcessInfo.processInfo.systemUptime
-            var hands: [[String: Any]] = [], failure: String?
+            var hands: [[String: Any]] = [], failure: String?, sensorImages: [String: Any]?
             do {
                 if self.detector == nil {
                     guard let path = Bundle.main.path(forResource: "hand_landmarker", ofType: "task") else {
@@ -149,15 +154,59 @@ final class HandTracker {
                     self.lastForearmAt = frame.timestamp
                     self.attachForearms(to: &hands, pixels: output)
                 }
+                if capture { sensorImages = self.sensorImages(frame, pixels: output) }
             } catch { failure = String(error.localizedDescription.prefix(200)) }
             let elapsed = ProcessInfo.processInfo.systemUptime - started
             DispatchQueue.main.async {
                 self.busy = false
                 guard current == self.revision else { return }
                 self.processingSeconds += (min(0.25, max(0.001, elapsed)) - self.processingSeconds) * 0.15
-                completion(hands, failure)
+                completion(hands, failure, sensorImages)
             }
         }
+    }
+
+    /// Encode the exact frame used for landmarks, on the serial inference queue. No rotated or mirrored preview pixels.
+    private func sensorImages(_ frame: ARFrame, pixels: CVPixelBuffer) -> [String: Any]? {
+        let compression = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
+        guard let jpeg = context.jpegRepresentation(of: CIImage(cvPixelBuffer: pixels), colorSpace: CGColorSpaceCreateDeviceRGB(),
+            options: [compression: 0.6]), jpeg.count < 400_000 else { return nil }
+        var images: [String: Any] = ["rgb": ["width": CVPixelBufferGetWidth(pixels), "height": CVPixelBufferGetHeight(pixels),
+            "jpeg": jpeg.base64EncodedString()]]
+        if let depth = sensorDepth(frame) { images["depth"] = depth }
+        return images
+    }
+
+    /// Zero is an invalid depth sentinel; every other sample is finite metres with its ARKit confidence.
+    private func sensorDepth(_ frame: ARFrame) -> [String: Any]? {
+        guard let data = frame.sceneDepth, let confidence = data.confidenceMap else { return nil }
+        let depth = data.depthMap, sourceWidth = CVPixelBufferGetWidth(depth), sourceHeight = CVPixelBufferGetHeight(depth)
+        guard sourceWidth > 0, sourceHeight > 0, CVPixelBufferGetPixelFormatType(depth) == kCVPixelFormatType_DepthFloat32,
+              CVPixelBufferGetPixelFormatType(confidence) == kCVPixelFormatType_OneComponent8,
+              CVPixelBufferGetWidth(confidence) == sourceWidth, CVPixelBufferGetHeight(confidence) == sourceHeight,
+              CVPixelBufferLockBaseAddress(depth, .readOnly) == kCVReturnSuccess else { return nil }
+        defer { CVPixelBufferUnlockBaseAddress(depth, .readOnly) }
+        guard CVPixelBufferLockBaseAddress(confidence, .readOnly) == kCVReturnSuccess else { return nil }
+        defer { CVPixelBufferUnlockBaseAddress(confidence, .readOnly) }
+        guard let depthBase = CVPixelBufferGetBaseAddress(depth), let confidenceBase = CVPixelBufferGetBaseAddress(confidence) else { return nil }
+        let scale = min(1, min(96.0 / Double(sourceWidth), 72.0 / Double(sourceHeight)))
+        let width = max(1, Int(Double(sourceWidth) * scale)), height = max(1, Int(Double(sourceHeight) * scale))
+        let depthStride = CVPixelBufferGetBytesPerRow(depth), confidenceStride = CVPixelBufferGetBytesPerRow(confidence)
+        var distances = Data(capacity: width * height * 4), levels = Data(capacity: width * height)
+        for row in 0..<height {
+            let sourceRow = min(sourceHeight - 1, Int((Double(row) + 0.5) * Double(sourceHeight) / Double(height)))
+            let values = depthBase.advanced(by: sourceRow * depthStride).assumingMemoryBound(to: Float.self)
+            let confidences = confidenceBase.advanced(by: sourceRow * confidenceStride).assumingMemoryBound(to: UInt8.self)
+            for column in 0..<width {
+                let sourceColumn = min(sourceWidth - 1, Int((Double(column) + 0.5) * Double(sourceWidth) / Double(width)))
+                let value = values[sourceColumn], confidence = min(2, confidences[sourceColumn])
+                let valid = value.isFinite && value > 0 && value <= 20 && confidence > 0
+                var bits = (valid ? value : Float(0)).bitPattern.littleEndian
+                withUnsafeBytes(of: &bits) { distances.append(contentsOf: $0) }
+                levels.append(valid ? confidence : 0)
+            }
+        }
+        return ["width": width, "height": height, "metres": distances.base64EncodedString(), "confidence": levels.base64EncodedString()]
     }
 
     private func rounded(_ value: Double) -> Double { (value * 10000).rounded() / 10000 }

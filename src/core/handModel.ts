@@ -16,6 +16,11 @@ export interface HandModelObservation {
   /** Twenty learned bone lengths divided by palm width, in FINGERS/chain order. Zero means unobserved. */
   shape: number[];
 }
+export interface HandGeometryEvidence { wrist?: number; palm?: number; fingers?: Partial<Record<FingerName, number>> }
+export interface HandModelState {
+  lengths: Partial<Record<FingerName, number[]>>; trackedFingers: FingerName[];
+  heldCurls: HandArticulation['curls']; hasArticulation: boolean;
+}
 
 function finitePoint(point: Vec3 | undefined): point is Vec3 {
   return !!point && point.length === 3 && point.every(Number.isFinite);
@@ -73,7 +78,14 @@ export function createHandModel() {
   let heldCurls = clearCurls(), hasArticulation = false;
   return {
     reset() { lengths.clear(); trackedFingers.clear(); heldCurls = clearCurls(); hasArticulation = false; },
-    observe(hand: PhoneHands['hands'][number], intrinsics: PhoneHands['intrinsics'], dt: number): HandModelObservation {
+    snapshot(): HandModelState { return { lengths: Object.fromEntries([...lengths].map(([finger, values]) => [finger, [...values]])),
+      trackedFingers: [...trackedFingers], heldCurls: structuredClone(heldCurls), hasArticulation }; },
+    restore(saved: HandModelState) {
+      lengths.clear(); FINGERS.forEach(finger => { const values = saved.lengths[finger]; if (values) lengths.set(finger, [...values]); });
+      trackedFingers.clear(); saved.trackedFingers.forEach(finger => trackedFingers.add(finger));
+      heldCurls = structuredClone(saved.heldCurls); hasArticulation = saved.hasArticulation;
+    },
+    observe(hand: PhoneHands['hands'][number], intrinsics: PhoneHands['intrinsics'], dt: number, evidence?: HandGeometryEvidence): HandModelObservation {
       const quality: HandQuality = { wrist: 0, palm: 0, fingers: Object.fromEntries(FINGERS.map(finger => [finger, 0])) as HandQuality['fingers'] };
       const wrist = hand.landmarks[0];
       const validWrist = !!wrist && Number.isFinite(wrist[0]) && Number.isFinite(wrist[1])
@@ -82,15 +94,16 @@ export function createHandModel() {
       const signature = () => FINGERS.flatMap(finger => lengths.get(finger) ?? [0, 0, 0, 0]);
       if (!validWrist || !validIntrinsics) return { quality, shape: signature() };
       // A visible wrist remains useful even if every finger chain collapses.
-      quality.wrist = inFrame(wrist) ? .55 : .2;
+      quality.wrist = (inFrame(wrist) ? .55 : .2) * (evidence?.wrist ?? 1);
       const { points, frame, metric } = observationGeometry(hand, intrinsics);
       if (!frame) return { articulation: hasArticulation ? { curls: structuredClone(heldCurls), trackedFingers: [...trackedFingers] } : undefined, quality, shape: signature() };
-      quality.wrist = inFrame(wrist) ? .95 : .35;
-      quality.palm = [0, 5, 9, 17].every(index => inFrame(hand.landmarks[index])) ? (metric ? .95 : .8) : .35;
+      quality.wrist = (inFrame(wrist) ? .95 : .35) * (evidence?.wrist ?? 1);
+      quality.palm = ([0, 5, 9, 17].every(index => inFrame(hand.landmarks[index])) ? (metric ? .95 : .8) : .35) * (evidence?.palm ?? 1);
       const palmNormal = frame.z.clone().multiplyScalar(hand.side === 'Left' ? -1 : 1);
       const curls = structuredClone(heldCurls);
       for (const finger of FINGERS) {
         const chain = FINGER_LANDMARK_CHAINS[finger];
+        if (quality.palm < .4 || (evidence?.fingers?.[finger] ?? 1) < .5) continue;
         if (chain.some(index => !inFrame(hand.landmarks[index]))) continue;
         const segments = chain.slice(1).map((index, segment) => points[index].clone().sub(points[chain[segment]]));
         const ratios = segments.map(segment => segment.length() / frame.width);
@@ -103,7 +116,7 @@ export function createHandModel() {
         const flexion = fingerFlexion(finger, segments, palmNormal);
         if (!flexion) continue;
         curls[finger] = flexion;
-        quality.fingers[finger] = quality.palm * Math.max(.15, 1 - error / .4);
+        quality.fingers[finger] = quality.palm * Math.max(.15, 1 - error / .4) * (evidence?.fingers?.[finger] ?? 1);
         // Learn only strong observations. Slow adaptation preserves identity through noisy bone estimates.
         if (quality.fingers[finger] >= .75) {
           const alpha = 1 - Math.exp(-Math.max(0, Math.min(.2, Number.isFinite(dt) ? dt : 0)) / 8);
@@ -113,7 +126,7 @@ export function createHandModel() {
       }
       heldCurls = curls;
       hasArticulation = true;
-      const palmQuaternion = new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(frame.x, frame.y, frame.z)).normalize().toArray() as HandArticulation['palmQuaternion'];
+      const palmQuaternion = quality.palm >= .4 ? new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(frame.x, frame.y, frame.z)).normalize().toArray() as HandArticulation['palmQuaternion'] : undefined;
       return { articulation: { curls: structuredClone(curls), palmQuaternion, trackedFingers: [...trackedFingers] }, quality, shape: signature() };
     },
   };

@@ -13,7 +13,9 @@
     "test:performance": "npm run build && tsx scripts/performance.ts",
     "dev:web": "vite --host 127.0.0.1",
     "dev:server": "tsx watch server/index.ts",
-    "start": "tsx server/index.ts"
+    "start": "tsx server/index.ts",
+    "perception:setup": "powershell -NoProfile -ExecutionPolicy Bypass -File perception/setup.ps1",
+    "perception:start": "powershell -NoProfile -ExecutionPolicy Bypass -File perception/run.ps1"
   },
   "dependencies": {
     "@fal-ai/client": "^1.10.1",

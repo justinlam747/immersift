@@ -134,6 +134,11 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
     private let handTracker = HandTracker()
     private var handSequence = 0
     private var handSending = false
+    private var sensorSocket: URLSessionWebSocketTask?
+    private var sensorReady = false
+    private var sensorSending = false
+    private var sensorSequence = -1
+    private var sensorDeadline: DispatchWorkItem?
     private let session = ARSession()
     private var socket: URLSessionWebSocketTask?
     // Pairing is kept only in memory. Suspension drops the transport, not the pairing.
@@ -419,6 +424,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
         }
         message = (event["message"] as? String).flatMap { $0.isEmpty ? nil : $0 }
             ?? cameraGuidance
+        updateSensorConnection()
     }
 
     private func decode<Value: Decodable>(_ type: Value.Type, from value: Any?) -> Value? {
@@ -525,6 +531,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
         guard connectionReady, povMode, !recording else { return }
         handTrackingEnabled = value; handTracker.reset()
         handTrackingStatus = value ? "Waiting for hand detection" : "Hand tracking off"
+        updateSensorConnection()
         queueSettings(["handTracking": value])
     }
 
@@ -613,7 +620,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
             let rawPose = frame.camera.viewMatrix(for: .landscapeRight).inverse
             let p = rawPose.columns.3, q = simd_normalize(simd_quatf(rawPose)).vector
             let intrinsics = frame.camera.intrinsics, size = frame.camera.imageResolution
-            handTracker.submit(frame) { [weak self, weak task] hands, error in
+            handTracker.submit(frame, captureSensors: sensorReady && !sensorSending) { [weak self, weak task] hands, error, images in
                 guard let self, let task, current == self.generation, self.socket === task,
                       self.handTrackingEnabled, self.aligned, !self.paused, !self.handSending else { return }
                 self.handSequence += 1; self.handSending = true
@@ -626,6 +633,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
                                    Double(intrinsics.columns.2.x) / Double(size.width), Double(intrinsics.columns.2.y) / Double(size.height)]]
                 if let error { payload["message"] = error }
                 self.send(payload, through: task, hands: true)
+                if let images { self.sendSensor(images, hands: payload) }
             }
         }
         let quality: String
@@ -670,6 +678,82 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
         send(["type": "pose", "version": 1, "seq": sequence, "time": frame.timestamp,
               "tracking": quality, "position": [position.x, position.y, position.z],
               "quaternion": [q.x, q.y, q.z, q.w], "rawQuaternion": [rawQ.x, rawQ.y, rawQ.z, rawQ.w]], through: task, pose: true)
+    }
+
+    /// Separate socket and receiver acknowledgements bound image transport without delaying camera/hand metadata.
+    private func updateSensorConnection() {
+        guard connectionReady, povMode, handTrackingEnabled, aligned, !paused,
+              let endpoint = socket?.originalRequest?.url else { closeSensorConnection(); return }
+        guard sensorSocket == nil else { return }
+        var components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false)!
+        components.path = "/sensors"
+        guard let url = components.url else { return }
+        let task = URLSession.shared.webSocketTask(with: URLRequest(url: url, timeoutInterval: 8))
+        task.maximumMessageSize = 4096
+        sensorSocket = task; sensorReady = false; sensorSending = false; sensorSequence = -1
+        task.resume(); receiveSensor(task)
+    }
+
+    private func receiveSensor(_ task: URLSessionWebSocketTask) {
+        task.receive { [weak self, weak task] result in
+            DispatchQueue.main.async {
+                guard let self, let task, self.sensorSocket === task else { return }
+                switch result {
+                case .failure:
+                    self.retrySensorConnection()
+                    return
+                case .success(.string(let text)):
+                    if let data = text.data(using: .utf8), let message = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+                        if message["type"] as? String == "sensor-connected" { self.sensorReady = true }
+                        if message["type"] as? String == "sensor-accepted", message["seq"] as? Int == self.sensorSequence {
+                            self.sensorSending = false
+                            self.sensorDeadline?.cancel(); self.sensorDeadline = nil
+                        }
+                    }
+                default: break
+                }
+                self.receiveSensor(task)
+            }
+        }
+    }
+
+    private func sendSensor(_ images: [String: Any], hands: [String: Any]) {
+        guard sensorReady, !sensorSending, let task = sensorSocket else { return }
+        var payload = images
+        payload["type"] = "sensor-frame"; payload["version"] = 1
+        payload["seq"] = hands["seq"]; payload["time"] = hands["time"]; payload["hands"] = hands
+        guard let data = try? JSONSerialization.data(withJSONObject: payload), data.count <= 700_000,
+              let text = String(data: data, encoding: .utf8), let seq = hands["seq"] as? Int else { return }
+        sensorSending = true; sensorSequence = seq
+        let deadline = DispatchWorkItem { [weak self, weak task] in
+            guard let self, let task, self.sensorSocket === task, self.sensorSending, self.sensorSequence == seq else { return }
+            self.retrySensorConnection()
+        }
+        sensorDeadline = deadline
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: deadline)
+        task.send(.string(text)) { [weak self, weak task] error in
+            DispatchQueue.main.async {
+                guard let self, let task, self.sensorSocket === task else { return }
+                // Success waits for the desktop acknowledgement, rather than queuing another large image locally.
+                if error != nil { self.retrySensorConnection() }
+            }
+        }
+    }
+
+    private func closeSensorConnection() {
+        sensorDeadline?.cancel(); sensorDeadline = nil
+        let previous = sensorSocket; sensorSocket = nil
+        previous?.cancel(with: .goingAway, reason: nil)
+        sensorReady = false; sensorSending = false; sensorSequence = -1
+    }
+
+    private func retrySensorConnection() {
+        closeSensorConnection()
+        let current = generation
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+            guard let self, current == self.generation else { return }
+            self.updateSensorConnection()
+        }
     }
 
     private func smoothOrientation(_ target: simd_quatf, at time: TimeInterval, tracking: Bool) -> simd_quatf {
@@ -736,6 +820,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
         awaitingCameraPermission = false
         reconnect?.cancel(); reconnect = nil
         connectionDeadline?.cancel(); connectionDeadline = nil
+        closeSensorConnection()
         settingsUpdate?.cancel(); settingsUpdate = nil
         pendingSettings.removeAll()
         lensUpdate?.cancel(); lensUpdate = nil

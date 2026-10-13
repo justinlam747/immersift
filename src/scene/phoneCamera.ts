@@ -13,6 +13,8 @@ import { createHandWorldMapper } from '../core/handWorld';
 import { studio } from '../core/store';
 import { changeCameraView } from './cameraNavigation';
 import { PhonePreview, initialPreviewState, type PreviewState } from './phonePreview';
+import { PhoneSensors } from './phoneSensors';
+import type { PhoneSensorSnapshot } from '../core/phoneSensors';
 
 export interface PhoneCameraState {
   mode: 'camera' | 'pov' | 'secondary'; targetId: string | null;
@@ -52,7 +54,7 @@ export interface PhoneCameraController {
   startHandCalibration(side: HandSide, restDistance: number, reachDistance: number): boolean;
   saveHandCalibration(): boolean;
   cancelHandCalibration(): void;
-  handDebug(): { hands: HandSnapshot[]; status: string; paused: boolean };
+  handDebug(): { hands: HandSnapshot[]; status: string; paused: boolean; sensors: PhoneSensorSnapshot };
   setLens(value: CameraLens): boolean;
   reviewing(): { targetId: string; mode: 'camera' | 'pov'; eyeOffset?: Vec3 } | undefined;
   review(action: 'review-play' | 'review-pause' | 'review-seek' | 'review-keep' | 'review-retake', takeId: string, time?: number): boolean;
@@ -92,6 +94,7 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
   const defaults = structuredClone(state);
   const listeners = new Set<() => void>();
   let events: EventSource | undefined, watch: ReturnType<typeof setInterval> | undefined;
+  let sensorWatch: ReturnType<typeof setInterval> | undefined;
   let recoveryTimer: ReturnType<typeof setTimeout> | undefined;
   let latest: PhonePose | undefined, receivedAt = 0, revision = 0, alignmentRevision = 0;
   let mapPose: ReturnType<typeof alignPhone> | undefined, live: MotionSample | undefined;
@@ -101,7 +104,13 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
   let tripodOrigin: PhonePose | undefined;
   let handWorld: ReturnType<typeof createHandWorldMapper> | undefined;
   let handPacket: PhoneHands | undefined, handStatus = 'Waiting for hand detector', handReceivedAt = -Infinity;
-  const clearHands = (resetWorld = false) => { hands.reset(); if (resetWorld) handWorld = undefined; handPacket = undefined; handReceivedAt = -Infinity; handStatus = 'Waiting for hand detector'; calibration.cancel(); if (state.handCalibration !== calibration.get()) update({ handCalibration: calibration.get() }); };
+  const sensors = new PhoneSensors(snapshot => {
+    if (!snapshot.frame || state.mode !== 'pov' || !state.handTracking || !state.aligned || state.paused || !latest || latest.tracking !== 'normal') return false;
+    const age = Math.max(0, latest.time - snapshot.frame.time + (performance.now() - receivedAt) / 1000);
+    if (age > .25 || snapshot.frame.time - latest.time > .1) return false;
+    return hands.enrich(snapshot.frame, snapshot.analysis, performance.now() / 1000);
+  });
+  const clearHands = (resetWorld = false) => { hands.reset(); sensors.reset(); if (resetWorld) handWorld = undefined; handPacket = undefined; handReceivedAt = -Infinity; handStatus = 'Waiting for hand detector'; calibration.cancel(); if (state.handCalibration !== calibration.get()) update({ handCalibration: calibration.get() }); };
   let povModelScale: Vec3 = [1, 1, 1];
   let walk: ReturnType<typeof createPovWalk> | undefined;
   let testWalk: ReturnType<typeof createPovWalk> | undefined, testProject: string | undefined;
@@ -439,7 +448,7 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
     cancelHandCalibration() { if (take) return; clearHands(); },
     handDebug() {
       return { hands: hands.sample(performance.now() / 1000, latest ? { cameraPosition: latest.position, cameraQuaternion: latest.rawQuaternion ?? latest.quaternion } : undefined),
-        status: !state.handTracking ? 'Hand tracking off' : performance.now() - handReceivedAt > 500 && handPacket?.status !== 'unavailable' ? 'Waiting for hand detector' : handStatus, paused: state.paused };
+        status: !state.handTracking ? 'Hand tracking off' : performance.now() - handReceivedAt > 500 && handPacket?.status !== 'unavailable' ? 'Waiting for hand detector' : handStatus, paused: state.paused, sensors: sensors.snapshot() };
     },
     setLocomotion(value) {
       const parsed = locomotionSettingsSchema.safeParse(value);
@@ -582,6 +591,9 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
         watch = setInterval(() => {
           if (latest && performance.now() - receivedAt > 500) loseTracking('No fresh tracking data. Any captured motion was saved. Set the starting pose after tracking returns.');
         }, 100);
+        sensorWatch = setInterval(() => {
+          if (state.connected && state.mode === 'pov' && state.handTracking && state.aligned && !state.paused) void sensors.poll(pairing.id);
+        }, 33);
       } catch (error) { if (current === revision) update({ message: (error as Error).message }); }
     },
     async align() {
@@ -660,6 +672,7 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
       controller.setLocomotionTest({ enabled: false });
       preview?.disconnect();
       revision++; events?.close(); events = undefined; clearInterval(watch); watch = undefined;
+      clearInterval(sensorWatch); sensorWatch = undefined;
       clearTimeout(recoveryTimer); recoveryTimer = undefined;
       stateRequest?.abort(); stateRequest = undefined; stateSending = false; stateDirty = false; lastProgressSent = 0;
       const id = state.pairing?.id;
