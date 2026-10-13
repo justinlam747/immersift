@@ -7,7 +7,7 @@ import type { DirectorAction, DirectorExecution, DirectorProposal } from '../src
 const mocks = vi.hoisted(() => ({ current: {} as any, turn: vi.fn(), decision: vi.fn(), execution: vi.fn(), apply: vi.fn(), project: vi.fn(), clearConversation: vi.fn(), assess: vi.fn(), busy: false }));
 vi.mock('../src/core/store', () => ({ studio: { get: () => mocks.current, patch: vi.fn(), persistNow: vi.fn(), clearDirectorStage: vi.fn(), directorBusy: () => mocks.busy, applyDirector: mocks.apply } }));
 vi.mock('../src/core/api', () => ({ api: { directorTurn: mocks.turn, directorDecision: mocks.decision, directorExecution: mocks.execution, directorAgentProject: mocks.project, directorClearConversation: mocks.clearConversation, directorAssessTake: mocks.assess } }));
-vi.mock('../src/scene/directorCapture', () => ({ captureDirectorView: () => undefined, prepareDirectorFrame: async () => {}, renderDirectorSnapshot: async (_scene: unknown, camera: any) => ({ image: 'data:image/jpeg;base64,YQ==', view: camera.view }), captureDirectorFrame: () => ({ image: 'data:image/jpeg;base64,YQ==', view: { position: [0, 0, 0], rotation: [0, 0, 0], fov: 45 } }) }));
+vi.mock('../src/scene/directorCapture', () => ({ captureDirectorSurfaceProbes: () => undefined, captureDirectorView: () => undefined, prepareDirectorFrame: async () => {}, renderDirectorSnapshot: async (_scene: unknown, camera: any) => ({ image: 'data:image/jpeg;base64,YQ==', view: camera.view }), captureDirectorFrame: () => ({ image: 'data:image/jpeg;base64,YQ==', view: { position: [0, 0, 0], rotation: [0, 0, 0], fov: 45 } }) }));
 
 beforeEach(() => {
   vi.clearAllMocks(); vi.useFakeTimers();

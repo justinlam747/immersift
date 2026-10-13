@@ -7,6 +7,7 @@ import { SHOT_ASPECT, SHOT_FOV } from './shotCamera';
 import { createEnvironmentController } from './environment';
 import { createSkyboxController } from './skybox';
 import { applyCameraLens, createCameraOpticsRenderer } from './cameraOptics';
+import { applyCharacterLighting } from './sceneTheme';
 
 function createPreviewRenderer() {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -17,7 +18,7 @@ function createPreviewRenderer() {
   const content = new THREE.Group(); scene.add(content);
   const camera = new THREE.PerspectiveCamera(SHOT_FOV, SHOT_ASPECT, .05, 500);
   const optics = createCameraOpticsRenderer(renderer);
-  scene.add(new THREE.HemisphereLight('#ffffff', '#b5b2a9', 2.1));
+  const ambient = new THREE.HemisphereLight('#ffffff', '#b5b2a9', 2.1); scene.add(ambient);
   const light = new THREE.DirectionalLight('#fff2db', 3.4); light.position.set(3, 6, 4); light.castShadow = true;
   light.shadow.mapSize.set(1024, 1024); light.shadow.camera.left = light.shadow.camera.bottom = -12;
   light.shadow.camera.right = light.shadow.camera.top = 12; light.shadow.bias = -.0004; scene.add(light);
@@ -31,6 +32,7 @@ function createPreviewRenderer() {
 
   return {
     async capture(preview: ProjectPreview, fov = SHOT_FOV) {
+      applyCharacterLighting({ ambient, key: light, rim }, preview.characterLighting);
       await skybox.ready(preview.environment ? undefined : preview.skybox);
       await environment.ready(preview.environment);
       props.forEach(prop => prop.dispose()); props = [];
@@ -74,7 +76,7 @@ function createPreviewRenderer() {
       }
       camera.updateProjectionMatrix();
       await environment.prepare(renderer, camera, preview.camera?.lens);
-      optics.render(camera, preview.camera?.lens, () => environment.render(renderer, camera, preview.camera?.lens));
+      optics.render(camera, preview.camera?.lens, () => environment.render(renderer, camera, preview.camera?.lens), preview.sceneTheme, !!preview.environment);
       return renderer.domElement.toDataURL('image/jpeg', .85);
     },
     dispose() {

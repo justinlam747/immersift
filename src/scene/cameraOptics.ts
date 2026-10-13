@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import type { CameraLens } from '../core/cameraOptics';
+import type { SceneTheme } from '../core/sceneTheme';
+import { hasSceneTheme, sceneThemeShaderDeclarations, sceneThemeShaderTransform, sceneThemeUniforms, updateSceneThemeUniforms } from './sceneTheme';
 
 export const BASE_CAMERA_EXPOSURE = 1.1;
 
@@ -36,6 +38,7 @@ const fragmentShader = /* glsl */`
   uniform float focusDistance;
   uniform float blurScale;
   uniform vec2 imageSize;
+  ${sceneThemeShaderDeclarations}
   void main() {
     float depth = texture2D(depthImage, vUv).r;
     // Splats use Spark's own depth-of-field projection. They do not write mesh
@@ -57,6 +60,7 @@ const fragmentShader = /* glsl */`
     gl_FragColor = color;
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
+    ${sceneThemeShaderTransform}
   }
 `;
 
@@ -65,19 +69,24 @@ const fragmentShader = /* glsl */`
 // the same pass, including the owned guide-export scene.
 export function createCameraOpticsRenderer(renderer: THREE.WebGLRenderer) {
   const images = new Map<THREE.Camera, THREE.WebGLRenderTarget>();
+  const themeUniforms = sceneThemeUniforms();
   const material = new THREE.ShaderMaterial({ vertexShader, fragmentShader, depthTest: false, depthWrite: false, uniforms: {
     colorImage: { value: null }, depthImage: { value: null }, nearClip: { value: .05 }, farClip: { value: 60 },
     focusDistance: { value: 3 }, blurScale: { value: 0 }, imageSize: { value: new THREE.Vector2() },
+    ...themeUniforms,
   } });
   const scene = new THREE.Scene(), screen = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
   scene.add(screen);
   const screenCamera = new THREE.Camera();
   function release(camera: THREE.Camera) { images.get(camera)?.dispose(); images.delete(camera); }
   return {
-    render(camera: THREE.PerspectiveCamera, lens: CameraLens | undefined, draw: () => void) {
+    // Gaussian environments use the same linear composite even at strength 0:
+    // Spark writes baked sRGB directly to a canvas but linear colors to a
+    // framebuffer. Keeping that path stable makes theme strength continuous.
+    render(camera: THREE.PerspectiveCamera, lens: CameraLens | undefined, draw: () => void, theme?: SceneTheme, forceComposite = false) {
       const exposure = renderer.toneMappingExposure;
-      renderer.toneMappingExposure = BASE_CAMERA_EXPOSURE * 2 ** (lens?.exposure ?? 0);
-      if (!lens) { try { draw(); } finally { renderer.toneMappingExposure = exposure; } return; }
+      renderer.toneMappingExposure = BASE_CAMERA_EXPOSURE * 2 ** ((lens?.exposure ?? 0) + (theme?.exposure ?? 0) * (theme?.strength ?? 0));
+      if (!lens && !hasSceneTheme(theme) && !forceComposite) { try { draw(); } finally { renderer.toneMappingExposure = exposure; } return; }
       const target = renderer.getRenderTarget(), viewport = renderer.getViewport(new THREE.Vector4());
       const scissor = renderer.getScissor(new THREE.Vector4()), scissorTest = renderer.getScissorTest(), autoClear = renderer.autoClear;
       const ratio = target ? 1 : renderer.getPixelRatio();
@@ -93,9 +102,10 @@ export function createCameraOpticsRenderer(renderer: THREE.WebGLRenderer) {
         draw();
         material.uniforms.colorImage.value = image.texture; material.uniforms.depthImage.value = image.depthTexture;
         material.uniforms.nearClip.value = camera.near; material.uniforms.farClip.value = camera.far;
-        material.uniforms.focusDistance.value = lens.focusDistance;
-        material.uniforms.blurScale.value = lensBlurScale(lens, camera.getFilmWidth());
+        material.uniforms.focusDistance.value = lens?.focusDistance ?? 3;
+        material.uniforms.blurScale.value = lens ? lensBlurScale(lens, camera.getFilmWidth()) : 0;
         material.uniforms.imageSize.value.set(width, height);
+        updateSceneThemeUniforms(themeUniforms, theme);
         renderer.setRenderTarget(target); renderer.setViewport(viewport); renderer.setScissor(scissor); renderer.setScissorTest(scissorTest);
         renderer.autoClear = false; renderer.render(scene, screenCamera);
       } finally {

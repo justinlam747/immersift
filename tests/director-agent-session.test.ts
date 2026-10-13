@@ -7,10 +7,10 @@ import { sceneSignature } from '../src/core/proposals';
 import { environmentCost, type Environment } from '../src/core/environment';
 import { makeSceneKnowledge } from '../src/core/sceneKnowledge';
 
-const mocks = vi.hoisted(() => ({ current: {} as any, turn: vi.fn(), decision: vi.fn(), execution: vi.fn(), apply: vi.fn(), project: vi.fn(), clear: vi.fn(), assess: vi.fn(), remember: vi.fn(), forget: vi.fn(), feedback: vi.fn(), upload: vi.fn(), prepare: vi.fn(), capture: vi.fn(), render: vi.fn(), setEnvironment: vi.fn() }));
+const mocks = vi.hoisted(() => ({ current: {} as any, turn: vi.fn(), decision: vi.fn(), execution: vi.fn(), apply: vi.fn(), project: vi.fn(), clear: vi.fn(), assess: vi.fn(), remember: vi.fn(), forget: vi.fn(), feedback: vi.fn(), upload: vi.fn(), prepare: vi.fn(), capture: vi.fn(), render: vi.fn(), setEnvironment: vi.fn(), probes: vi.fn(), view: vi.fn() }));
 vi.mock('../src/core/store', () => ({ studio: { get: () => mocks.current, patch: vi.fn(), persistNow: vi.fn(), clearDirectorStage: vi.fn(), directorBusy: () => false, applyDirector: mocks.apply, setEnvironment: mocks.setEnvironment } }));
 vi.mock('../src/core/api', () => ({ api: { directorTurn: mocks.turn, directorDecision: mocks.decision, directorExecution: mocks.execution, directorAgentProject: mocks.project, directorClearConversation: mocks.clear, directorAssessTake: mocks.assess, directorRemember: mocks.remember, directorForget: mocks.forget, directorTakeFeedback: mocks.feedback, upload: mocks.upload } }));
-vi.mock('../src/scene/directorCapture', () => ({ captureDirectorView: () => undefined, prepareDirectorFrame: mocks.prepare, captureDirectorFrame: mocks.capture, renderDirectorSnapshot: mocks.render }));
+vi.mock('../src/scene/directorCapture', () => ({ captureDirectorSurfaceProbes: mocks.probes, captureDirectorView: mocks.view, prepareDirectorFrame: mocks.prepare, captureDirectorFrame: mocks.capture, renderDirectorSnapshot: mocks.render }));
 
 let saved = new Map<string, string>(), sequence = 0;
 const sessions = new Set<DirectorSession>();
@@ -43,6 +43,31 @@ beforeEach(() => {
 afterEach(() => { for (const session of sessions) session.setActive(false); sessions.clear(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe('Director project memory and exploration', () => {
+  it('forces an assessment request to Explore without changing saved mode and cancels an unexpected server proposal', async () => {
+    const plan = proposal(); mocks.turn.mockResolvedValueOnce({ message: 'Unexpected edit.', proposal: plan });
+    const s = session(); await s.send('Assess this look without changing anything.', true);
+    expect(mocks.turn.mock.calls[0][0].agent.mode).toBe('explore');
+    expect(s.get().agentSettings.mode).toBe('generate');
+    expect(mocks.apply).not.toHaveBeenCalled();
+    expect(mocks.decision.mock.calls.map(call => call[1])).toEqual(['cancel']);
+    expect(s.get().proposal).toBeNull();
+    expect(s.get().messages.some(message => message.text.includes('read-only'))).toBe(true);
+  });
+
+  it('uses the frozen image camera for probes that become available after delayed rendering', async () => {
+    const frozen = { view: frame.view }, rendered = deferred<typeof frame>();
+    mocks.capture.mockImplementationOnce(() => { throw new Error('Loading scene'); });
+    mocks.view.mockReturnValue(frozen); mocks.render.mockReturnValueOnce(rendered.promise);
+    mocks.probes.mockImplementation((scene, _selected, camera) => camera ? { projectId: scene.project.id, signature: sceneSignature(scene.project), time: scene.time,
+      probes: [{ id: 'view_middle_center', label: 'Center', origin: camera.view.position, direction: [0, 0, -1], hit: null }] } : undefined);
+    const s = session(), pending = s.send('Probe the scene');
+    await flush(); mocks.view.mockReturnValue({ view: { ...frame.view, position: [9, 9, 9] } });
+    rendered.resolve(frame); await pending;
+    const input = mocks.turn.mock.calls[0][0];
+    expect(input.context.view).toEqual(frozen.view);
+    expect(input.surfaceProbes.probes[0].origin).toEqual(frozen.view.position);
+    expect(mocks.probes.mock.calls.at(-1)?.[2]?.view).toEqual(frozen.view);
+  });
   it('restores durable conversation without overwriting a newly started chat', async () => {
     mocks.project.mockResolvedValueOnce({ messages: [{ role: 'user', text: 'Remember oak.' }, { role: 'assistant', text: 'I will remember oak.' }] });
     const restored = session(); await flush();

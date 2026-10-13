@@ -4,11 +4,34 @@ import { CAMERA_ID, makeObject, makeProject, putKey, sample, type AnimationAsset
 import { deskGeometry } from '../src/core/propGeometry';
 import { sceneSignature } from '../src/core/proposals';
 import { studio } from '../src/core/store';
+import { defaultCharacterLighting, makeSceneTheme } from '../src/core/sceneTheme';
 
 export const deskAction = (): DirectorAction => ({ kind: 'create_object', objectId: 'desk', spec: { kind: 'box', name: 'Desk', dimensions: [1.4, .75, .7], geometry: deskGeometry(), referenceAssetIds: [] }, position: [2, 0, 1], rotation: [0, 0, 0] });
 export const waveAsset = (): AnimationAsset => ({ id: 'wave', name: 'Wave', kind: 'humanoid', source: 'ai', duration: 2, tracks: [{ objectId: 'humanoid', target: 'arm.L', channel: 'rotation', keys: [{ id: 'wave0', time: 0, value: [0, 0, 0], ease: 'linear' }, { id: 'wave1', time: 2, value: [0, 0, 90], ease: 'linear' }] }] });
 
 describe('director commands', () => {
+  it('applies and resets themes and character lighting atomically while preserving geometry and motion', () => {
+    const project = putKey(makeProject(), 'arm.L', 'rotation', 1, [0, 0, 35]);
+    const theme = makeSceneTheme('gritty_realistic', .7), lighting = { ...defaultCharacterLighting(), keyIntensity: 2.4 };
+    const next = applyDirectorActions(project, [{ kind: 'set_scene_theme', theme }, { kind: 'set_character_lighting', lighting }]);
+    expect(next.sceneTheme).toEqual(theme); expect(next.characterLighting).toEqual(lighting);
+    const { sceneTheme: _theme, characterLighting: _lighting, ...preserved } = next; expect(preserved).toEqual(project);
+    expect(project.sceneTheme).toBeUndefined(); expect(project.characterLighting).toBeUndefined();
+    const restored = applyDirectorActions(next, [{ kind: 'set_scene_theme', theme: null }, { kind: 'set_character_lighting', lighting: null }]);
+    expect(restored).toEqual(project);
+    expect(() => applyDirectorActions(project, [{ kind: 'set_scene_theme', theme }, { kind: 'delete_object', objectId: 'missing' }])).toThrow();
+    expect(project.sceneTheme).toBeUndefined();
+  });
+  it('uses the normal Director undo path for appearance changes', () => {
+    const project = makeProject(); studio.openProject(project);
+    const actions: DirectorAction[] = [{ kind: 'set_scene_theme', theme: makeSceneTheme('cartoon') }, { kind: 'set_character_lighting', lighting: defaultCharacterLighting() }];
+    const execution: DirectorExecution = { id: 'theme', status: 'ready', animations: {}, proposal: { id: 'theme', sessionId: 'test', projectId: project.id, status: 'approved', baseSignature: sceneSignature(project), revision: 1, summary: 'Match appearance', actions } };
+    studio.applyDirector(execution); expect(studio.get().project.sceneTheme?.preset).toBe('cartoon'); expect(studio.get().project.objects).toEqual(project.objects);
+    studio.undo(); expect(studio.get().project).toEqual(project);
+    studio.redo(); expect(studio.get().project.characterLighting).toEqual(defaultCharacterLighting());
+    expect(directorSceneContext(studio.get().project, { objectId: null, clipId: null, placement: null, time: 0 })).toMatchObject({ sceneTheme: makeSceneTheme('cartoon'), characterLighting: defaultCharacterLighting() });
+    studio.openProject(makeProject());
+  });
   const marker = (objectId = 'humanoid', time = 0): DirectorAction => ({ kind: 'set_placement', location: { kind: 'relative', objectId, offset: [5, 0, 0], time } });
   it('places a floor marker relative to the animated pose without changing the project', () => {
     const project = applyDirectorActions(makeProject(), [{ kind: 'animate', objectId: 'humanoid', name: 'Travel', start: 0, duration: 2, tracks: [{ target: 'model', channel: 'position', keys: [{ time: 0, value: [1, 3, 2], ease: 'linear' }, { time: 2, value: [5, 3, 4], ease: 'linear' }] }] }]);

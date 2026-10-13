@@ -9,6 +9,9 @@ import { makeProject } from '../src/core/project';
 import { defaultDirectorAgentSettings, type DirectorAssessment } from '../src/core/directorAgent';
 import { makeSceneKnowledge } from '../src/core/sceneKnowledge';
 import type { DirectorInput } from '../src/core/director';
+import { defaultCharacterLighting, makeSceneTheme } from '../src/core/sceneTheme';
+import { sceneSignature } from '../src/core/proposals';
+import type { SurfaceProbeSnapshot } from '../src/core/surfaceProbes';
 
 const directories: string[] = [];
 async function context(overrides: Partial<DirectorInput> = {}, signal?: AbortSignal) {
@@ -22,10 +25,92 @@ async function context(overrides: Partial<DirectorInput> = {}, signal?: AbortSig
 }
 afterEach(async () => { await Promise.all(directories.splice(0).map(directory => rm(directory, { recursive: true, force: true }))); });
 const world = { name: 'Café', prompt: 'A café with a central table and warm lights.', quality: 'draft' as const };
+it.each([
+  { kind: 'generate_character', objectId: 'replacement', name: 'Replacement', prompt: 'A cartoon character', position: [0, 0, 0], rotation: [0, 0, 0] },
+  { kind: 'generate_object', objectId: 'replacement', name: 'Replacement', prompt: 'A cartoon prop', dimensions: [1, 1, 1], position: [0, 0, 0], rotation: [0, 0, 0] },
+  { kind: 'generate_motion', prompt: 'Wave', start: 0, duration: 2 },
+])('blocks $kind under the lighting button blanket generation ban', async action => {
+  const { tools, input } = await context({ text: 'Match the character lighting to the current environment using the captured view. Preserve geometry, animation and assets; do not regenerate anything.' });
+  const original = structuredClone(input.project);
+  await expect(tools.execute('apply_scene_actions', { actions: [action] })).rejects.toMatchObject({ code: 'DIRECTOR_GENERATION_INTENT' });
+  expect(tools.actions).toEqual([]); expect(input.project).toEqual(original);
+});
+it('allows a requested new character together with a theme when generation is not prohibited', async () => {
+  const { tools } = await context({ text: 'Generate a new cartoon character and apply the cartoon theme.' });
+  await tools.execute('apply_scene_theme', { preset: 'cartoon' });
+  await expect(tools.execute('apply_scene_actions', { actions: [{ kind: 'generate_character', objectId: 'new-character', name: 'New character', prompt: 'A cartoon character', position: [0, 0, 0], rotation: [0, 0, 0] }] })).resolves.toMatchObject({ status: 'planned' });
+  expect(tools.actions.map(action => action.kind)).toEqual(['set_scene_theme', 'generate_character']);
+});
+it.each(['Make this scene gritty realistic. Preserve geometry and do not regenerate anything.', 'Generate a scene but do not regenerate anything.', 'Create a cartoon world without regeneration.'])('does not submit a negated regeneration request: %s', async text => {
+  const { tools } = await context({ text });
+  await expect(tools.execute('generate_world', world)).rejects.toMatchObject({ code: 'DIRECTOR_GENERATION_INTENT' });
+  expect(tools.actions).toEqual([]);
+});
 const assessment = (viewId = 'main-view'): DirectorAssessment => ({ summary: 'The central product is visible.', confidence: 'medium',
   criteria: [{ criterion: 'composition', score: 4, evidence: 'The main view keeps the product centered.', viewIds: [viewId] }], suggestions: ['Increase fill light.'] });
+const snapshot = (project = makeProject()): SurfaceProbeSnapshot => ({ projectId: project.id, signature: sceneSignature(project), time: 0,
+  probes: [{ id: 'camera-center', label: 'Camera center', origin: [0, 2, 4], direction: [0, 0, -1], hit: { position: [0, 2, 0], distance: 4, normal: [0, 0, 1], source: 'collider', approximate: false } },
+    { id: 'selected-down', label: 'Selected character downward', origin: [0, 1, 0], direction: [0, -1, 0], hit: null }] });
 
 describe('Director agent tools', () => {
+  it('stages a shader theme and character lighting through the existing command path without generation', async () => {
+    const { tools, input, memory } = await context({ text: 'Make this scene gritty realistic and match the character lighting.' });
+    const before = structuredClone(input.project), lighting = { ...defaultCharacterLighting(), keyIntensity: 2.4, keyColor: '#ddeeff' };
+    expect(await tools.execute('apply_scene_theme', { preset: 'gritty_realistic', strength: .7, overrides: { exposure: -.3, contrast: 1.25 } })).toMatchObject({ status: 'planned', limitation: expect.stringContaining('baked lighting') });
+    expect(await tools.execute('match_character_lighting', { lighting, reason: 'The current view has cool illumination from the right.' })).toMatchObject({ status: 'planned', reason: expect.stringContaining('cool illumination') });
+    expect(tools.actions).toEqual([{ kind: 'set_scene_theme', theme: { ...makeSceneTheme('gritty_realistic', .7), exposure: -.3, contrast: 1.25 } }, { kind: 'set_character_lighting', lighting }]);
+    expect(input.project).toEqual(before); expect(tools.actions.some(action => action.kind.startsWith('generate_'))).toBe(false);
+    const saved = await memory.get(input.project.id); expect(saved.takes).toEqual([]);
+    expect(tools.details.trace.map(trace => trace.name)).toEqual(['apply_scene_theme', 'match_character_lighting']);
+  });
+
+  it('resets appearance settings and forbids shader/lighting mutation in Explore', async () => {
+    const { tools } = await context();
+    await tools.execute('apply_scene_theme', { preset: 'neutral' });
+    await tools.execute('match_character_lighting', { lighting: null, reason: 'Reset the character lights.' });
+    expect(tools.actions).toEqual([{ kind: 'set_scene_theme', theme: null }, { kind: 'set_character_lighting', lighting: null }]);
+    const explore = await context({ agent: { ...defaultDirectorAgentSettings(), mode: 'explore' } });
+    await expect(explore.tools.execute('apply_scene_theme', { preset: 'cartoon' })).rejects.toMatchObject({ code: 'DIRECTOR_EXPLORE_ONLY' });
+    await expect(explore.tools.execute('match_character_lighting', { lighting: defaultCharacterLighting(), reason: 'Match the view.' })).rejects.toMatchObject({ code: 'DIRECTOR_EXPLORE_ONLY' });
+    await expect(explore.tools.execute('apply_scene_actions', { actions: [{ kind: 'set_scene_theme', theme: makeSceneTheme('cartoon') }] })).rejects.toMatchObject({ code: 'DIRECTOR_EXPLORE_ONLY' });
+    expect(explore.tools.actions).toEqual([]);
+  });
+
+  it.each([
+    ['apply_scene_theme', { preset: 'photoreal' }], ['apply_scene_theme', { preset: 'cartoon', strength: 1.1 }],
+    ['apply_scene_theme', { preset: 'cartoon', overrides: { exposure: 3 } }], ['apply_scene_theme', { preset: 'cartoon', overrides: { geometry: 'regenerate' } }],
+    ['match_character_lighting', { lighting: { ...defaultCharacterLighting(), keyIntensity: 11 }, reason: 'Match the view.' }],
+    ['match_character_lighting', { lighting: { ...defaultCharacterLighting(), keyPosition: [101, 0, 0] }, reason: 'Match the view.' }],
+  ])('rejects invalid appearance arguments before staging: %s', async (name, args) => {
+    const { tools } = await context(); await expect(tools.execute(name as string, args)).rejects.toThrow(); expect(tools.actions).toEqual([]);
+  });
+
+  it('reads captured ray probes and assesses appearance in Explore without altering the scene', async () => {
+    const project = makeProject(), surfaceProbes = snapshot(project);
+    const { tools } = await context({ project, surfaceProbes, agent: { ...defaultDirectorAgentSettings(), mode: 'explore' }, agentViews: [{ id: 'main-view', label: 'Main', image: 'data:image/jpeg;base64,YQ==' }] });
+    expect(await tools.execute('inspect_scene', {})).toMatchObject({ surfaceProbes: { status: 'available', probes: [{ id: 'camera-center' }, { id: 'selected-down' }] } });
+    expect(await tools.execute('probe_scene_surface', { probeId: 'camera-center' })).toMatchObject({ projectId: project.id, probes: [surfaceProbes.probes[0]], limitation: expect.stringContaining('Raycasting is not ray tracing') });
+    expect(await tools.execute('probe_scene_surface', {})).toMatchObject({ probes: surfaceProbes.probes });
+    expect(await tools.execute('assess_scene_style', { assessment: assessment() })).toMatchObject({ status: 'assessed', limitation: expect.stringContaining('baked lighting') });
+    await expect(tools.execute('assess_scene_style', { assessment: assessment('invented-view') })).rejects.toMatchObject({ code: 'DIRECTOR_ASSESSMENT_EVIDENCE' });
+    expect(tools.details.assessment).toEqual(assessment()); expect(tools.actions).toEqual([]);
+    await expect(tools.execute('probe_scene_surface', { probeId: 'invented' })).rejects.toMatchObject({ code: 'DIRECTOR_PROBE_UNKNOWN' });
+  });
+
+  it('rejects missing, malformed and stale ray evidence for another scene or playhead', async () => {
+    const project = makeProject(), valid = snapshot(project);
+    const missing = await context({ project }); await expect(missing.tools.execute('probe_scene_surface', {})).rejects.toMatchObject({ code: 'DIRECTOR_PROBES_MISSING' });
+    for (const surfaceProbes of [{ ...valid, projectId: 'other-project' }, { ...valid, signature: 'old-signature' }, { ...valid, time: 1 }]) {
+      const { tools } = await context({ project, surfaceProbes });
+      await expect(tools.execute('probe_scene_surface', {})).rejects.toMatchObject({ code: 'DIRECTOR_PROBES_STALE' });
+      expect(await tools.execute('inspect_scene', {})).toMatchObject({ surfaceProbes: { status: 'unavailable', code: 'DIRECTOR_PROBES_STALE' } });
+    }
+    for (const surfaceProbes of [{ ...valid, probes: [valid.probes[0], valid.probes[0]] }, { ...valid, probes: [{ ...valid.probes[0], direction: [0, 0, -2] }] }, { ...valid, probes: [{ ...valid.probes[0], hit: { ...valid.probes[0].hit!, distance: -1 } }] }]) {
+      const { tools } = await context({ project, surfaceProbes: surfaceProbes as SurfaceProbeSnapshot });
+      await expect(tools.execute('probe_scene_surface', {})).rejects.toMatchObject({ code: 'DIRECTOR_PROBES_INVALID' });
+    }
+  });
+
   it('lets Explore inspect and refine while forbidding world or scene mutations', async () => {
     const { tools } = await context({ agent: { ...defaultDirectorAgentSettings(), mode: 'explore' } });
     expect(await tools.execute('inspect_scene', {})).toHaveProperty('scene.projectId');
@@ -45,7 +130,8 @@ describe('Director agent tools', () => {
     expect((await memory.get(input.project.id)).takes).toEqual([]);
   });
 
-  it.each(['Do not generate a world; just refine', 'Generate a prompt for this scene', 'Generate a scene prompt', 'Create a detailed prompt for the room', 'Create a scene description', 'Create a caption for this scene', 'How expensive to generate a world?'])(
+  it.each(['Do not generate a world; just refine', 'Generate a prompt for this scene', 'Generate a scene prompt', 'Create a detailed prompt for the room', 'Create a scene description', 'Create a caption for this scene', 'How expensive to generate a world?',
+    'Make scene more cartoonish', 'Make this scene gritty realistic', 'Make this scene more cartoonish', 'Make the current scene gritty', 'Make my scene neon noir', 'Make the world look cartoonish', 'Can you make the room lighting match the character?'])(
     'rejects negated and discussion-only generation intent: %s', async text => {
       const { tools } = await context({ text });
       await expect(tools.execute('generate_world', world)).rejects.toMatchObject({ code: 'DIRECTOR_GENERATION_INTENT' });
@@ -53,7 +139,7 @@ describe('Director agent tools', () => {
     },
   );
 
-  it.each(['Can you generate a café scene with warm light?', 'Generate an oak room', 'Create a warm interior', 'Remember my lighting preference, then generate a scene', 'Generate a scene using this prompt: An oak interior.', 'Generate a scene with warm light based on my prompt.'])(
+  it.each(['Make a more cartoonish scene', 'Make a gritty scene', 'Can you generate a café scene with warm light?', 'Generate an oak room', 'Create a warm interior', 'Remember my lighting preference, then generate a scene', 'Generate a scene using this prompt: An oak interior.', 'Generate a scene with warm light based on my prompt.'])(
     'recognizes a direct request to generate a scene: %s', async text => {
       const { tools } = await context({ text });
       expect(await tools.execute('generate_world', world)).toMatchObject({ status: 'planned' });

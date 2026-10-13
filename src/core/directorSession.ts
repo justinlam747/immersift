@@ -7,11 +7,11 @@ import { sceneSignature } from './proposals';
 import { studio } from './store';
 import { hasTarget, uid } from './project';
 import { directorSceneContext, explicitDirectorDecision, type DirectorReference, type DirectorContext, type DirectorExecution, type DirectorMessage, type DirectorProposal, type DirectorTurn, type DirectorInput } from './director';
-import { captureDirectorFrame, captureDirectorView, renderDirectorSnapshot, prepareDirectorFrame, type DirectorFrame, type DirectorCaptureView } from '../scene/directorCapture';
+import { captureDirectorFrame, captureDirectorView, captureDirectorSurfaceProbes, renderDirectorSnapshot, prepareDirectorFrame, type DirectorFrame, type DirectorCaptureView } from '../scene/directorCapture';
 import { DirectorVoice, type VoiceEvent, type VoiceStatus } from './directorVoice';
 
 export interface ChatMessage extends DirectorMessage { id: string; pending?: boolean; working?: boolean; stage?: string; startedAt?: number; elapsedMs?: number; queryId?: string }
-interface RequestScene { project: ReturnType<typeof studio.get>['project']; context: DirectorContext; frame?: DirectorFrame; camera?: DirectorCaptureView; agentTask?: DirectorInput['agentTask'] }
+interface RequestScene { project: ReturnType<typeof studio.get>['project']; context: DirectorContext; frame?: DirectorFrame; camera?: DirectorCaptureView; agentTask?: DirectorInput['agentTask']; surfaceProbes?: DirectorInput['surfaceProbes']; readOnly?: boolean }
 interface ReferenceSelection { references: DirectorReference[]; environmentQuality: 'standard' | 'draft' }
 interface DirectorState extends ReferenceSelection { uploading: boolean; referenceBytes: Record<string, number>; messages: ChatMessage[]; proposal: DirectorProposal | null; execution: DirectorExecution | null; busy: boolean; error: string; voice: VoiceStatus; microphoneMuted: boolean; targetObjectId: string | null;
   agentSettings: DirectorAgentSettings; agentDetails?: DirectorTurn['agent']; agentRefresh: number; iterationActive: boolean;
@@ -206,12 +206,14 @@ export class DirectorSession {
     const project = this.current().project, context = this.context();
     let frame: DirectorFrame | undefined;
     try { frame = captureDirectorFrame({ project, time: context.time }); } catch { /* Warm up the captured scene before retrying its image capture. */ }
-    return { project, context, frame, camera: captureDirectorView() };
+    const surfaceProbes = captureDirectorSurfaceProbes({ project, time: context.time }, context.objectId ?? undefined);
+    return { project, context, frame, camera: captureDirectorView(), surfaceProbes };
   }
   private input(text: string, selection: ReferenceSelection, snapshot: RequestScene) {
     const frame = snapshot.frame ?? captureDirectorFrame({ project: snapshot.project, time: snapshot.context.time });
-    const settings = this.iteration ? { ...this.iteration.settings, maxCostUsd: Math.max(.2, this.iteration.settings.maxCostUsd - this.iteration.spent) } : this.state.agentSettings;
-    return { ...selection, agent: settings, ...(snapshot.agentTask ? { agentTask: snapshot.agentTask } : {}), sessionId: this.id, project: snapshot.project, context: { ...snapshot.context, view: frame.view }, messages: this.history(), text, image: frame.image, ...(this.state.execution?.status === 'running' ? { executionId: this.state.execution.id } : {}) };
+    const configured = this.iteration ? { ...this.iteration.settings, maxCostUsd: Math.max(.2, this.iteration.settings.maxCostUsd - this.iteration.spent) } : this.state.agentSettings;
+    const settings = snapshot.readOnly ? { ...configured, mode: 'explore' as const } : configured;
+    return { ...selection, agent: settings, ...(snapshot.agentTask ? { agentTask: snapshot.agentTask } : {}), ...(snapshot.surfaceProbes ? { surfaceProbes: snapshot.surfaceProbes } : {}), sessionId: this.id, project: snapshot.project, context: { ...snapshot.context, view: frame.view }, messages: this.history(), text, image: frame.image, ...(this.state.execution?.status === 'running' ? { executionId: this.state.execution.id } : {}) };
   }
   private voiceContext() {
     const current = this.current(), scene = directorSceneContext(current.project, this.context());
@@ -221,13 +223,13 @@ export class DirectorSession {
     if (!this.voice || !this.active) return;
     try { this.voice.send({ type: 'context', context: this.voiceContext(), ...(withImage ? { image: captureDirectorFrame().image } : {}) }); } catch { /* A capture can be temporarily unavailable during editing. */ }
   }
-  async send(text: string) {
+  async send(text: string, readOnly = false) {
     const clean = text.trim() || (this.state.references.length ? 'Create an environment following the reference image' : ''); if (!clean || this.state.busy || this.state.uploading) return;
     if (this.iteration || this.assessmentAbort) this.stopIteration();
     if (this.state.voice === 'speaking') { this.update({ error: 'Wait for Director to finish speaking before sending another message.' }); return; }
     if (this.state.voice !== 'off') {
       this.voiceInputRevision++;
-      const requestId = uid(); this.typedVoiceReferences.set(requestId, this.referenceSelection()); this.typedVoiceScenes.set(requestId, this.sceneSnapshot());
+      const requestId = uid(); this.typedVoiceReferences.set(requestId, this.referenceSelection()); this.typedVoiceScenes.set(requestId, { ...this.sceneSnapshot(), readOnly });
       this.typedVoiceStarts.set(requestId, Date.now());
       if (this.typedVoiceReferences.size > 32) { const oldest = this.typedVoiceReferences.keys().next().value!; this.typedVoiceReferences.delete(oldest); this.typedVoiceScenes.delete(oldest); this.typedVoiceStarts.delete(oldest); }
       if (!this.voice?.send({ type: 'text', text: clean, requestId })) { this.typedVoiceReferences.delete(requestId); this.typedVoiceScenes.delete(requestId); this.typedVoiceStarts.delete(requestId); this.update({ error: 'Voice is connecting. Wait a moment, or stop voice to type.' }); }
@@ -242,8 +244,8 @@ export class DirectorSession {
     this.requestMessageId = userId;
     try {
       const decision = explicitDirectorDecision(clean);
-      if (decision && this.state.proposal) { await this.decide(decision); return; }
-      if (/^(retry|try again|check progress|status)$/i.test(clean) && this.state.execution) {
+      if (!readOnly && decision && this.state.proposal) { await this.decide(decision); return; }
+      if (!readOnly && /^(retry|try again|check progress|status)$/i.test(clean) && this.state.execution) {
         if (this.state.execution.status === 'failed') await this.decide('approve');
         else {
           const pendingId = uid(), stopEpoch = this.stopEpoch;
@@ -256,7 +258,7 @@ export class DirectorSession {
         }
         return;
       }
-      await this.plan(clean, () => true, selection);
+      await this.plan(clean, () => true, selection, { ...this.sceneSnapshot(), readOnly });
     } catch (error) { this.update({ error: (error as Error).message || 'Director could not complete this request. Please try again.' }); }
     finally {
       if (this.state.messages.some(message => message.id === userId) && !this.state.messages.some(message => message.queryId === userId && !message.pending)) this.reply('Request stopped before I could finish. Please try again.', 'Stopped');
@@ -289,6 +291,7 @@ export class DirectorSession {
         if (snapshot.camera) snapshot.frame = await renderDirectorSnapshot({ project: snapshot.project, time: snapshot.context.time }, snapshot.camera);
         else { await prepareDirectorFrame(); snapshot.frame = captureDirectorFrame(); }
       }
+      snapshot.surfaceProbes ??= captureDirectorSurfaceProbes({ project: snapshot.project, time: snapshot.context.time }, snapshot.context.objectId ?? undefined, { view: snapshot.frame.view, lens: snapshot.camera?.lens });
       const request = this.input(text, selection, snapshot);
       if (controller.signal.aborted || studio.get().project.id !== this.projectId) return { message: 'Request stopped.' };
       this.update({ messages: this.state.messages.map(message => message.id === pendingId ? { ...message, text: 'Thinking… Planning your scene…', stage: 'Planning' } : message) });
@@ -297,6 +300,11 @@ export class DirectorSession {
       if (controller.signal.aborted || !this.active || studio.get().project.id !== this.projectId || !stillAuthorized()) {
         if (result.proposal) void api.directorDecision(result.proposal, 'cancel', request.project).catch(() => {});
         return { message: 'Request stopped.' };
+      }
+      if (request.agent.mode === 'explore' && result.proposal) {
+        void api.directorDecision(result.proposal, 'cancel', request.project).catch(() => {});
+        delete result.proposal;
+        result.message += ' This request is read-only; no scene changes were applied.';
       }
       this.update({ agentDetails: result.agent, agentRefresh: this.state.agentRefresh + 1 });
       const world = result.proposal?.actions.find(action => action.kind === 'generate_environment');

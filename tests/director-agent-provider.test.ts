@@ -8,6 +8,8 @@ import { makeProject } from '../src/core/project';
 import { defaultDirectorAgentSettings, type DirectorAgentContext, type DirectorView } from '../src/core/directorAgent';
 import type { DirectorInput } from '../src/core/director';
 import { referencePng } from './fixtures/providers';
+import { defaultCharacterLighting } from '../src/core/sceneTheme';
+import { sceneSignature } from '../src/core/proposals';
 
 const store = new FileStore('unused');
 const input = (): DirectorInput => ({ sessionId: 'test', project: makeProject(), context: { time: 0, objectId: null, clipId: null, placement: null }, messages: [], text: 'Assess the room' });
@@ -30,12 +32,29 @@ describe('bounded live Director agent (transport mocked, no paid calls)', () => 
     expect(request.generationConfig.responseMimeType).toBeUndefined();
     expect(fetchMock.mock.calls[0][1].headers['x-goog-api-key']).toBe('test-only');
     const actions = directorAgentToolDeclarations.find(tool => tool.name === 'apply_scene_actions');
-    for (const kind of ['generate_environment', 'generate_character', 'pose_character', 'generate_object', 'set_placement', 'animate', 'retime_clip']) expect(JSON.stringify(actions)).toContain(kind);
+    for (const kind of ['generate_environment', 'generate_character', 'pose_character', 'generate_object', 'set_placement', 'animate', 'retime_clip', 'set_scene_theme', 'set_character_lighting']) expect(JSON.stringify(actions)).toContain(kind);
     expect(JSON.stringify(actions)).not.toContain('prefixItems');
     expect(request.systemInstruction.parts[0].text).toContain('ANY visible humanoid');
     expect(request.systemInstruction.parts[0].text).toContain('Tripo H3.1');
     expect(request.systemInstruction.parts[0].text).toContain('Explore is read-only');
     expect(request.systemInstruction.parts[0].text).toContain('Generation requires an explicit request');
+    for (const name of ['apply_scene_theme', 'match_character_lighting', 'probe_scene_surface', 'assess_scene_style']) expect(directorAgentToolDeclarations.some(tool => tool.name === name)).toBe(true);
+    expect(request.systemInstruction.parts[0].text).toContain('never regenerate a world, character or texture by default');
+    expect(request.systemInstruction.parts[0].text).toContain('Baked splat lighting');
+  });
+
+  it('provides current probe IDs and forwards bounded appearance calls without world generation', async () => {
+    const request = input(); request.text = 'Match this scene and character with a cartoon theme.';
+    request.surfaceProbes = { projectId: request.project.id, signature: sceneSignature(request.project), time: request.context.time,
+      probes: [{ id: 'camera-center', label: 'Camera center', origin: [0, 2, 4], direction: [0, 0, -1], hit: null }] };
+    const fetchMock = vi.fn().mockResolvedValueOnce(model([toolPart('apply_scene_theme', { preset: 'cartoon', strength: .6 }),
+      toolPart('match_character_lighting', { lighting: defaultCharacterLighting(), reason: 'The view shows a warm key light.' })])).mockResolvedValueOnce(finish('The shared cartoon look is planned.'));
+    vi.stubGlobal('fetch', fetchMock); const execute = vi.fn().mockResolvedValue({ status: 'planned' });
+    await runDirectorAgent(store, request, context(), execute);
+    expect(execute.mock.calls.map(call => call[0])).toEqual(['apply_scene_theme', 'match_character_lighting']);
+    const payload = JSON.parse(body(fetchMock).contents[0].parts[0].text);
+    expect(payload.surfaceProbes).toMatchObject({ status: 'available', probes: [{ id: 'camera-center', label: 'Camera center' }] });
+    expect(payload.surfaceProbes.probes[0].origin).toBeUndefined();
   });
 
   it('forwards complete raw model contents and actual tool evidence across rounds', async () => {
@@ -149,6 +168,9 @@ describe('bounded live Director agent (transport mocked, no paid calls)', () => 
     ['unknown tool', () => model([toolPart('delete_project')])],
     ['invalid argument', () => model([toolPart('generate_world', { name: 'Room', prompt: 'test', quality: 'ultra' })])],
     ['extra argument', () => model([toolPart('inspect_scene', { secretlyGenerate: true })])],
+    ['shader strength outside bounds', () => model([toolPart('apply_scene_theme', { preset: 'cartoon', strength: 2 })])],
+    ['shader override outside bounds', () => model([toolPart('apply_scene_theme', { preset: 'cartoon', overrides: { contrast: 3 } })])],
+    ['arbitrary server ray', () => model([toolPart('probe_scene_surface', { origin: [0, 0, 0], direction: [0, 0, -1] })])],
     ['overlong message', () => finish('a'.repeat(3001))],
     ['finish alongside mutation', () => model([toolPart('update_memory', { text: 'oak' }), toolPart('finish', { message: 'Saved.' })])],
   ])('rejects %s before executing any tool', async (_, response) => {

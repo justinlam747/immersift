@@ -11,4 +11,6 @@ These local studio routes share project-scoped persistent memory and take record
 | PATCH | `/api/director/projects/:id/takes/:takeId` | Save rating and feedback | AF |
 | POST | `/api/director/projects/:id/takes/:takeId/assessment` | Assess captured views of an applied saved take | AF |
 
-`POST /api/director/turns` additionally accepts optional agent settings and rendered view evidence. It runs bounded tools, returns activity and prompt/assessment results, and stages scene changes through validated proposals. Secrets remain on the server.
+`POST /api/director/turns` additionally accepts optional agent settings, rendered view evidence and project/signature/time-bound surface probe snapshots. It runs bounded tools, returns activity and prompt/assessment results, and stages scene changes through validated proposals. Secrets remain on the server.
+
+Appearance tools `apply_scene_theme` and `match_character_lighting` stage the undoable `set_scene_theme` and `set_character_lighting` commands, also used by manual scene look controls. `assess_scene_style` validates rendered evidence IDs. Read-only `probe_scene_surface` returns captured camera-grid or selected-object downward ray intersections, rejects stale or unavailable snapshots and identifies approximate splat/ground results. None of these tools submits generation. Tool calls emit bounded success/failure audit events through the existing Director runtime.

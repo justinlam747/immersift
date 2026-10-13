@@ -4,7 +4,7 @@ import { sceneKnowledgeSchema, seedSceneKnowledge, sceneKnowledgeSignature, type
 import { environmentSourceIds } from './environment';
 import { type AnimationAsset, type Channel, type Project, type Vec3, type ShotCamera, CAMERA_ID, MAX_SCENE_CAMERAS, clipAt, clipSceneTime, clipSourceTime, getSceneCamera, hasTarget, isSceneCamera, sceneCameras, primaryTarget, makeCamera, HUMANOID_ID, makeObject, validateProject, type SceneObject, type Generation, makeProject, moveKey, parseProject, sample, snapTime, clipTimelineTime, clipTimelineSceneTime, motionTime, motionSceneTime, uid } from './project';
 import { applyProposal, sceneSignature, type Proposal } from './proposals';
-import { prepareDirectorActions, type DirectorExecution } from './director';
+import { prepareDirectorActions, type DirectorExecution, type DirectorAction } from './director';
 import { simplifyRotationPath } from './rotationPath';
 import { editTransformKey } from './keyEditing';
 import { clipPreview, clipProject, insertClip, replaceClipTracks, saveUnblockedKeyframes, splitClip, transformClip } from './clips';
@@ -131,6 +131,13 @@ function tryClipEdit(operation: () => Project, message: string) {
   catch (error) { emit({ status: (error as Error).message }); return false; }
 }
 export const studio = {
+  applySceneLook: (actions: Extract<DirectorAction, { kind: 'set_scene_theme' | 'set_character_lighting' }>[]) => {
+    if (studio.directorBusy() || state.preview) throw new Error('Finish capture, dragging or preview before changing the scene look.');
+    if (!actions.length || actions.some(action => action.kind !== 'set_scene_theme' && action.kind !== 'set_character_lighting')) throw new Error('Choose a theme or lighting adjustment.');
+    const project = prepareDirectorActions(state.project, actions).project;
+    if (sceneSignature(project) === sceneSignature(state.project)) return;
+    commit(project, 'Scene look updated. Geometry and animation preserved.');
+  },
   setSceneKnowledge: (knowledge: SceneKnowledge) => {
     const parsed = sceneKnowledgeSchema.parse(knowledge);
     if (JSON.stringify(parsed) === JSON.stringify(state.project.sceneKnowledge)) return;

@@ -9,6 +9,7 @@ import { sceneConditioningIds } from '../core/sceneKnowledge';
 import DirectorReferences from './DirectorReferences';
 import DirectorMessage from './DirectorMessage';
 import DirectorAgentOptions from './DirectorAgentOptions';
+import SceneLookControls from './SceneLookControls';
 import './director.css';
 
 export default function DirectorPanel({ open, active, onOpen, onClose }: { open: boolean; active: boolean; onOpen: () => void; onClose: () => void }) {
@@ -35,11 +36,11 @@ export default function DirectorPanel({ open, active, onOpen, onClose }: { open:
   const targetId = state.targetObjectId && hasTarget(editor.project, state.targetObjectId) ? state.targetObjectId : '';
   const voiceOn = state.voice !== 'off', micOn = voiceOn && !state.microphoneMuted, speechLocked = state.voice === 'speaking';
   const thinking = state.messages.some(message => message.pending);
-  async function send(value = text) {
+  async function send(value = text, readOnly = false) {
     if (state.uploading || state.busy || speechLocked) return;
     if (!value.trim() && !state.references.length) return;
     setText('');
-    try { await session.send(value); } catch { /* The session presents actionable errors. */ }
+    try { await session.send(value, readOnly); } catch { /* The session presents actionable errors. */ }
   }
   function pick() {
     studio.patch({ directorPicking: !editor.directorPicking, preview: null, playing: false, selectionActive: false, camera: 'orbit' });
@@ -85,6 +86,7 @@ export default function DirectorPanel({ open, active, onOpen, onClose }: { open:
       <textarea ref={input} aria-label="Message director" placeholder={speechLocked ? 'Wait for Director to finish speaking...' : 'Describe your scene or next change...'} value={text} maxLength={4000} onChange={event => setText(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} disabled={state.busy || speechLocked} rows={2} />
       <details className="director-options"><summary>Options</summary><div className="director-options-content">
         <DirectorAgentOptions projectId={editor.project.id} settings={state.agentSettings} onSettings={session.setAgentSettings} disabled={state.busy || state.uploading || speechLocked} onApplyTake={session.applyTake} refreshKey={String(state.agentRefresh)} />
+        <SceneLookControls disabled={state.busy || state.uploading || speechLocked || working || state.iterationActive} onRequest={(value, readOnly) => void send(value, readOnly)} />
     <div className="director-target"><label>Target object<select aria-label="Director target object" value={targetId} disabled={state.busy || working || speechLocked} onChange={event => session.setTarget(event.target.value || null)}><option value="">Automatic — match the request</option>{objects.map(object => <option key={object.id} value={object.id}>{object.name}{object.kind === 'humanoid' ? ' · Character' : ' · Object'}</option>)}{sceneCameras(editor.project).map(camera => <option key={camera.id} value={camera.id}>{camera.name}</option>)}</select></label>{targetId && state.messages.length > 0 && !working && execution?.status !== 'applied' && <button type="button" className="button secondary" disabled={state.busy || speechLocked} onClick={() => void session.useTarget()}>Use for this request</button>}</div>
     <div className="director-context"><button type="button" className={editor.directorPicking ? 'is-picking' : ''} onClick={pick} disabled={editor.exporting || editor.phoneControl}><MapPin size={14} />{editor.directorPicking ? 'Click the floor...' : editor.directorPlacement ? 'Placement point set' : 'Pick placement point'}</button>{editor.directorPlacement && <button type="button" aria-label="Clear placement point" onClick={() => studio.patch({ directorPlacement: null, directorPicking: false })}><X size={13} /></button>}</div>
         <label className="director-quality">Environment quality<select aria-label="Director environment quality" value={environmentQuality} disabled={state.busy || state.uploading || speechLocked} onChange={event => session.setEnvironmentQuality(event.target.value as 'standard' | 'draft')}><option value="standard">Standard</option><option value="draft">Draft</option></select><span>${environmentCost(environmentQuality, conditioningCount).usd.toFixed(2)} / environment</span></label>

@@ -5,7 +5,7 @@ import { DirectorSession } from '../src/core/directorSession';
 const mocks = vi.hoisted(() => ({ current: {} as any, turn: vi.fn(), upload: vi.fn(), prepare: vi.fn(), patch: vi.fn(), project: vi.fn(), clearConversation: vi.fn(), assess: vi.fn() }));
 vi.mock('../src/core/store', () => ({ studio: { get: () => mocks.current, patch: mocks.patch, persistNow: vi.fn() } }));
 vi.mock('../src/core/api', () => ({ api: { directorTurn: mocks.turn, upload: mocks.upload, directorAgentProject: mocks.project, directorClearConversation: mocks.clearConversation, directorAssessTake: mocks.assess } }));
-vi.mock('../src/scene/directorCapture', () => ({ captureDirectorView: () => undefined, prepareDirectorFrame: mocks.prepare, renderDirectorSnapshot: async (_scene: unknown, camera: any) => ({ image: 'data:image/jpeg;base64,YQ==', view: camera.view }), captureDirectorFrame: () => ({ image: 'data:image/jpeg;base64,YQ==', view: { position: [0, 0, 0], rotation: [0, 0, 0], fov: 45 } }) }));
+vi.mock('../src/scene/directorCapture', () => ({ captureDirectorSurfaceProbes: () => undefined, captureDirectorView: () => undefined, prepareDirectorFrame: mocks.prepare, renderDirectorSnapshot: async (_scene: unknown, camera: any) => ({ image: 'data:image/jpeg;base64,YQ==', view: camera.view }), captureDirectorFrame: () => ({ image: 'data:image/jpeg;base64,YQ==', view: { position: [0, 0, 0], rotation: [0, 0, 0], fov: 45 } }) }));
 
 beforeEach(() => {
   vi.clearAllMocks();

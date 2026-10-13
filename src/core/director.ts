@@ -7,8 +7,15 @@ import { applyProposal, objectFromSpec, objectSpecSchema, sceneSignature } from 
 import { clipProject, insertClip, replaceClipTracks, saveUnblockedKeyframes, transformClip, validateAnimation } from './clips';
 import { propGeometrySchema } from './propGeometry';
 import { editTransformKey } from './keyEditing';
+import { characterLightingSchema, sceneThemePresetSchema, sceneThemeSchema } from './sceneTheme';
+import { surfaceProbeSnapshotSchema } from './surfaceProbes';
 
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/);
+export const applySceneThemeArgsSchema = z.object({ preset: sceneThemePresetSchema, strength: sceneThemeSchema.shape.strength.optional(),
+  overrides: sceneThemeSchema.omit({ preset: true, strength: true }).partial().optional() }).strict();
+export const matchCharacterLightingArgsSchema = z.object({ lighting: characterLightingSchema.nullable(), reason: z.string().trim().min(1).max(1000) }).strict();
+export const probeSceneSurfaceArgsSchema = z.object({ probeId: id.optional() }).strict();
+
 const vector = z.tuple([z.number().finite().min(-10000).max(10000), z.number().finite().min(-10000).max(10000), z.number().finite().min(-10000).max(10000)]);
 const dimensions = objectSpecSchema.shape.dimensions;
 const time = z.number().finite().min(0).max(10);
@@ -18,6 +25,8 @@ const floorOffset = z.tuple([z.number().finite().min(-40).max(40), z.literal(0),
 const tracks = z.array(z.object({ target: z.string().max(40), channel: z.enum(['position', 'rotation', 'scale']), keys: z.array(z.object({ time, value: vector, ease: z.enum(['linear', 'smooth']) }).strict()).min(2).max(60) }).strict()).min(1).max(40);
 export const directorActionSchema = z.discriminatedUnion('kind', [
   environmentRequestSchema.extend({ kind: z.literal('generate_environment') }),
+  z.object({ kind: z.literal('set_scene_theme'), theme: sceneThemeSchema.nullable() }).strict(),
+  z.object({ kind: z.literal('set_character_lighting'), lighting: characterLightingSchema.nullable() }).strict(),
   z.object({ kind: z.literal('set_placement'), location: z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('absolute'), position: floorPoint }).strict(),
     z.object({ kind: z.literal('relative'), objectId: id, offset: floorOffset, time }).strict(),
@@ -52,6 +61,7 @@ export const directorContextSchema = z.object({
 export type DirectorContext = z.infer<typeof directorContextSchema>;
 export const directorInputSchema = z.object({ sessionId: id, project: z.unknown(), context: directorContextSchema,
   agent: directorAgentSettingsSchema.optional(), agentViews: z.array(directorViewSchema).max(4).optional(),
+  surfaceProbes: surfaceProbeSnapshotSchema.optional(),
   agentTask: z.object({ kind: z.enum(['assessment', 'iteration']), brief: z.string().max(4000), prompt: z.string().max(4000) }).strict().optional(),
   executionId: id.optional(),
   references: z.array(directorReferenceSchema).max(MAX_ENVIRONMENT_REFERENCES).optional(), environmentQuality: z.enum(['standard', 'draft']).optional(),
@@ -88,7 +98,8 @@ export function explicitDirectorDecision(text: string): 'approve' | 'cancel' | u
 }
 
 export function directorSceneContext(project: Project, context: DirectorContext) {
-  return { environment: project.environment, projectId: project.id, signature: sceneSignature(project), duration: project.duration, ...context,
+  return { environment: project.environment, sceneTheme: project.sceneTheme, characterLighting: project.characterLighting,
+    projectId: project.id, signature: sceneSignature(project), duration: project.duration, ...context,
     humanoidControls: BONES.map(({ id, name, rest }) => ({ id, name, rest })),
     objects: project.objects.filter(o => !o.hidden).map(o => ({ ...o, position: sample(project, 'model', 'position', context.time, o.id), rotation: sample(project, 'model', 'rotation', context.time, o.id), scale: sample(project, 'model', 'scale', context.time, o.id),
       ...(o.kind === 'humanoid' ? { jointPose: Object.fromEntries(BONES.map(bone => [bone.id, sample(project, bone.id, 'rotation', context.time, o.id)])) } : {}) })),
@@ -114,6 +125,12 @@ export function prepareDirectorActions(project: Project, actions: DirectorAction
       const environment = generatedObjects[index]?.environment;
       if (!environment && !allowPending) throw new Error('The environment is not ready yet.');
       if (environment) next.environment = environmentSchema.parse(environment);
+    } else if (action.kind === 'set_scene_theme') {
+      if (action.theme) next.sceneTheme = action.theme;
+      else delete next.sceneTheme;
+    } else if (action.kind === 'set_character_lighting') {
+      if (action.lighting) next.characterLighting = action.lighting;
+      else delete next.characterLighting;
     } else if (action.kind === 'set_placement') {
       const location = action.location;
       if (snapshot?.placements[index]) placement = snapshot.placements[index];

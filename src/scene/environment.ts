@@ -7,6 +7,7 @@ import { MAX_ENVIRONMENT_MESH_BYTES, MAX_ENVIRONMENT_SPLATS, type Environment } 
 import type { CameraLens } from '../core/cameraOptics';
 import { splatLensSettings } from './cameraOptics';
 import { createViewportShading, type RenderMode } from './renderMode';
+import type { SurfaceProbe } from '../core/surfaceProbes';
 
 // Spark sorting is view-specific. Each camera needs its own state even when two
 // viewports share a WebGL renderer.
@@ -116,8 +117,30 @@ export function createEnvironmentController(scene: THREE.Scene, ground: THREE.Ob
     renderers.delete(renderer);
     await Promise.all([...views.values()].map(disposeView));
   }
+  function probe(ray: THREE.Raycaster): SurfaceProbe['hit'] {
+    if (disposed || error || settings && !loaded || !ray.ray.origin.toArray().every(Number.isFinite) || !ray.ray.direction.toArray().every(Number.isFinite) || !Number.isFinite(ray.near) || ray.near < 0 || ray.far <= ray.near || ray.ray.direction.lengthSq() < .999 || ray.ray.direction.lengthSq() > 1.001) return null;
+    root.updateWorldMatrix(true, true);
+    for (const [object, source] of [[collider, 'collider'], [visualMesh, 'mesh'], [splats, 'splat']] as const) {
+      if (!object) continue;
+      const hits = ray.intersectObject(object, true);
+      for (const hit of hits) {
+        const distance = hit.point.distanceTo(ray.ray.origin);
+        if (!Number.isFinite(distance) || distance < ray.near || distance > ray.far || !hit.point.toArray().every(Number.isFinite)) continue;
+        const normal = source !== 'splat' && hit.face?.normal.clone().applyMatrix3(new THREE.Matrix3().getNormalMatrix(hit.object.matrixWorld)).normalize();
+        return { position: hit.point.toArray(), distance, source, approximate: source === 'splat',
+          ...(normal && normal.lengthSq() > .999 && normal.toArray().every(Number.isFinite) ? { normal: normal.toArray() } : {}) };
+      }
+    }
+    // A synthetic floor is only meaningful in an ordinary scene. A missed world
+    // ray is missing evidence, not proof of a flat surface under the world.
+    if (settings) return null;
+    const point = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
+    if (!point) return null;
+    const distance = point.distanceTo(ray.ray.origin);
+    return distance >= ray.near && distance <= ray.far ? { position: point.toArray(), distance, normal: [0, 1, 0], source: 'ground', approximate: true } : null;
+  }
   return {
-    update, assertReady,
+    update, assertReady, probe,
     usesSplats: (mode: RenderMode = 'rendered') => !!splats && loaded && (mode === 'rendered' || !colliderMeshes.length),
     isReady: () => !disposed && !error && (!settings || loaded),
     async ready(next?: Environment) { update(next); const token = epoch; await pending; if (token !== epoch) throw new Error('Environment changed while loading.'); assertReady(next); },

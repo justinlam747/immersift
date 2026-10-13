@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { createProp, propSignature } from './prop';
-import { registerDirectorCapture } from './directorCapture';
+import { registerDirectorCapture, registerDirectorSurfaceProbes } from './directorCapture';
+import { captureSurfaceProbes } from './surfaceProbes';
+import { sceneSignature } from '../core/proposals';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
@@ -31,6 +33,7 @@ import { cameraFrameInPane, clampPovRatio, splitViewPanes, visibleEditorSize } f
 import { applyCameraLens, createCameraOpticsRenderer } from './cameraOptics';
 import { samplePhoneReviewCamera } from './phoneReviewCamera';
 import { createViewportShading, type RenderMode } from './renderMode';
+import { applyCharacterLighting } from './sceneTheme';
 
 const RENDER_MODES: { mode: RenderMode; label: string; description: string; icon: string }[] = [
   { icon: 'shading_solid', mode: 'solid', label: 'Solid', description: 'Neutral shaded surfaces' },
@@ -172,10 +175,11 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       studio.cameraPose(editorPose(), studio.get().objectId); studio.end();
       enterCamera();
     };
-    scene.add(new THREE.HemisphereLight('#ffffff', '#b5b2a9', 2.1));
+    const ambient = new THREE.HemisphereLight('#ffffff', '#b5b2a9', 2.1); scene.add(ambient);
     const keyLight = new THREE.DirectionalLight('#fff2db', 3.4); keyLight.position.set(3, 6, 4); keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(2048, 2048); keyLight.shadow.camera.left = -7; keyLight.shadow.camera.right = 7; keyLight.shadow.camera.top = 7; keyLight.shadow.camera.bottom = -7; keyLight.shadow.bias = -.0004; scene.add(keyLight);
     const rim = new THREE.DirectionalLight('#b0c7ba', 2); rim.position.set(-3, 3, -3); scene.add(rim);
+    const sceneLights = { ambient, key: keyLight, rim };
     const groundGeometry = new THREE.PlaneGeometry(80, 80);
     const groundMaterial = new THREE.MeshStandardMaterial({ color: '#e6e4df', roughness: 1 });
     const ground = new THREE.Mesh(groundGeometry, groundMaterial); ground.rotation.x = -Math.PI / 2; ground.position.y = -.015; ground.receiveShadow = true; scene.add(ground);
@@ -578,6 +582,9 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       if (editSource !== s.project || editId !== s.editingClip) { editSource = s.project; editId = s.editingClip; editView = clipPreview(s.project, s.editingClip); }
       const project = s.preview ?? editView ?? s.project;
       const mode = renderModeRef.current;
+      const theme = mode === 'rendered' ? project.sceneTheme : undefined;
+      const forceComposite = mode === 'rendered' && !!project.environment;
+      applyCharacterLighting(sceneLights, mode === 'rendered' ? project.characterLighting : undefined);
       const inShot = s.camera === 'shot';
       const marker = s.preview ? s.directorPreviewPlacement : s.directorPlacement;
       placement.visible = !!marker;
@@ -722,7 +729,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
         const wasVisible = model?.root.visible;
         if (model) model.root.visible = false;
         const lens = lensForView(view);
-        try { optics.render(view, mode === 'rendered' ? lens : undefined, () => drawView(view, lens)); }
+        try { optics.render(view, mode === 'rendered' ? lens : undefined, () => drawView(view, lens), theme, forceComposite); }
         finally { if (model) model.root.visible = wasVisible!; renderer.setScissorTest(false); renderer.setViewport(0, 0, width, height); }
       }
       function lensForView(view: THREE.PerspectiveCamera) {
@@ -804,14 +811,14 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
           const x = width - (w + 8) * (index + 1) - 8;
           renderer.setViewport(x, 16, w, h); renderer.setScissor(x, 16, w, h); renderer.setScissorTest(true);
           const lens = lensForView(view.camera);
-          optics.render(view.camera, mode === 'rendered' ? lens : undefined, () => drawView(view.camera, lens));
+          optics.render(view.camera, mode === 'rendered' ? lens : undefined, () => drawView(view.camera, lens), theme, forceComposite);
         });
         renderer.setScissorTest(false); renderer.setViewport(0, 0, width, height);
       } else if (inShot) {
         const frame = cameraPreviewFrame(width, height, previewScale, previewOffsetX, previewOffsetY);
         renderFrame(selectedCamera().camera, frame);
         for (const mapping of phoneMappings.get()) if (!mapping.controller.reviewing() && skybox.isReady() && environment.isReady()) mapping.controller.preview(renderer.domElement, frame, width);
-      } else drawView(camera);
+      } else optics.render(camera, undefined, () => drawView(camera), theme, forceComposite);
       // Phone preview delivery and splat internals currently need continuous
       // frames. Ordinary scenes settle after OrbitControls finishes damping.
       const connectedPreview = phoneMappings.get().some(mapping => mapping.controller.get().connected && (inShot || mapping.controller.reviewing()));
@@ -852,9 +859,14 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       try {
         syncObjects(current.project, current.time); hidden.forEach(object => { object.visible = false; }); models.forEach(model => model.highlightJoint(null));
         props.forEach(prop => prop.highlight(false));
-        directorOptics.render(view, lens, () => environment.render(directorRenderer!, view, lens));
+        applyCharacterLighting(sceneLights, current.project.characterLighting);
+        directorOptics.render(view, lens, () => environment.render(directorRenderer!, view, lens), current.project.sceneTheme, !!current.project.environment);
         return { image: directorRenderer.domElement.toDataURL('image/jpeg', .75), view: { position: view.position.toArray() as Vec3, rotation: fromQuaternion(view.quaternion), fov: view.fov } };
-      } finally { hidden.forEach((object, index) => { object.visible = visible[index]; }); lastProject = null; invalidate(); }
+      } finally {
+        hidden.forEach((object, index) => { object.visible = visible[index]; });
+        applyCharacterLighting(sceneLights, renderModeRef.current === 'rendered' ? current.project.characterLighting : undefined);
+        lastProject = null; invalidate();
+      }
     }, async () => {
       const snapshot = studio.get().project;
       await environment.ready(snapshot.environment);
@@ -870,6 +882,19 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       const current = studio.get(), view = current.camera === 'shot' ? selectedCamera().camera : camera;
       return { view: { position: view.position.toArray() as Vec3, rotation: fromQuaternion(view.quaternion), fov: view.fov },
         lens: current.camera === 'shot' ? cameraLensAt(current.project, current.time, selectedCameraId()) : undefined };
+    });
+    const unregisterSurfaceProbes = registerDirectorSurfaceProbes((snapshot, selectedId, capturedView) => {
+      const current = studio.get();
+      if (disposed || !activeView.current || dragging || current.preview || current.exporting || current.phoneControl ||
+        current.project.id !== snapshot.project.id || current.time !== snapshot.time || sceneSignature(current.project) !== sceneSignature(snapshot.project)) return undefined;
+      environment.update(current.project.environment);
+      if (!environment.isReady()) return undefined;
+      const view = directorView.copy(current.camera === 'shot' ? selectedCamera().camera : camera);
+      if (capturedView) {
+        view.position.fromArray(capturedView.view.position); view.quaternion.copy(toQuaternion(capturedView.view.rotation)); view.fov = capturedView.view.fov;
+      }
+      view.aspect = 16 / 9; view.updateProjectionMatrix(); view.updateMatrixWorld(true);
+      return captureSurfaceProbes(snapshot.project, snapshot.time, view, environment, selectedId);
     });
     const exportView = () => studio.get().project.camera ? undefined : JSON.stringify([...camera.position.toArray(), ...camera.quaternion.toArray(), camera.fov, camera.aspect].map(value => Number(value.toFixed(5))));
     const unregisterExport = registerGuideExporter(async options => {
@@ -887,7 +912,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       // Save the phone take before applying any deferred desktop camera pose.
       phoneMappings.stopAll();
       blur(); flushCameraDrafts(); cameraDrafts.clear(); desktopCameraRef.current = null;
-      disposed = true; scheduler?.dispose(); wakeViewport.current = () => {}; unsubscribeStudio(); unsubscribePhones(); void environment.dispose().then(() => { directorOptics?.dispose(); optics.dispose(); shading.dispose(); directorRenderer?.dispose(); renderer.dispose(); }); skybox.dispose(); unregisterNavigation(); unregisterPov(); unregisterHands(); unregisterExport(); unregisterDirector(); placement.geometry.dispose(); placement.material.dispose(); resize.disconnect(); overlayResize.disconnect(); overlayChanges.disconnect(); shots.forEach(view => view.dispose()); povCameras.clear(); reviewCameras.clear();
+      disposed = true; scheduler?.dispose(); wakeViewport.current = () => {}; unsubscribeStudio(); unsubscribePhones(); void environment.dispose().then(() => { directorOptics?.dispose(); optics.dispose(); shading.dispose(); directorRenderer?.dispose(); renderer.dispose(); }); skybox.dispose(); unregisterNavigation(); unregisterPov(); unregisterHands(); unregisterExport(); unregisterDirector(); unregisterSurfaceProbes(); placement.geometry.dispose(); placement.material.dispose(); resize.disconnect(); overlayResize.disconnect(); overlayChanges.disconnect(); shots.forEach(view => view.dispose()); povCameras.clear(); reviewCameras.clear();
       renderer.domElement.removeEventListener('pointerdown', pointerDown); renderer.domElement.removeEventListener('pointermove', pointerMove); renderer.domElement.removeEventListener('pointerup', pointerUp); renderer.domElement.removeEventListener('pointercancel', blur);
       renderer.domElement.removeEventListener('wheel', wheel);
       window.removeEventListener('keydown', keyDown); window.removeEventListener('keyup', keyUp); window.removeEventListener('blur', blur); document.removeEventListener('visibilitychange', visibility);

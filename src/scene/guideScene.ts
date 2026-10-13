@@ -9,6 +9,7 @@ import { SHOT_ASPECT, SHOT_FOV } from './shotCamera';
 import { createGuideEncoder } from './guideEncoder';
 import { renderGuideFrames } from './guideFrames';
 import { recordCanvas, type GuideExportOptions } from './guideExport';
+import { applyCharacterLighting } from './sceneTheme';
 
 export type GuideSceneObjects = { models: Map<string, Mannequin>; props: Map<string, ReturnType<typeof createProp>> };
 
@@ -61,11 +62,12 @@ export async function renderGuideSnapshot(source: Project, fallbackCamera: THREE
   const optics = createCameraOpticsRenderer(renderer);
   const width = Math.min(1280, Math.round(720 * camera.aspect)), height = Math.min(720, Math.round(1280 / camera.aspect));
   renderer.setViewport((1280 - width) / 2, (720 - height) / 2, width, height);
-  scene.add(new THREE.HemisphereLight('#ffffff', '#b5b2a9', 2.1));
+  const ambient = new THREE.HemisphereLight('#ffffff', '#b5b2a9', 2.1); scene.add(ambient);
   const keyLight = new THREE.DirectionalLight('#fff2db', 3.4); keyLight.position.set(3, 6, 4); keyLight.castShadow = true;
   keyLight.shadow.mapSize.set(2048, 2048); keyLight.shadow.camera.left = -7; keyLight.shadow.camera.right = 7;
   keyLight.shadow.camera.top = 7; keyLight.shadow.camera.bottom = -7; keyLight.shadow.bias = -.0004; scene.add(keyLight);
   const rim = new THREE.DirectionalLight('#b0c7ba', 2); rim.position.set(-3, 3, -3); scene.add(rim);
+  applyCharacterLighting({ ambient, key: keyLight, rim }, project.characterLighting);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshStandardMaterial({ color: '#e6e4df', roughness: 1 }));
   ground.rotation.x = -Math.PI / 2; ground.position.y = -.015; ground.receiveShadow = true; scene.add(ground);
   const skybox = createSkyboxController(scene, ground), environment = createEnvironmentController(scene, ground);
@@ -99,7 +101,7 @@ export async function renderGuideSnapshot(source: Project, fallbackCamera: THREE
     const draw = (time: number) => {
       sampleGuideScene(project, time, { models, props }, camera);
       const lens = project.camera ? cameraLensAt(project, time, CAMERA_ID) : undefined;
-      optics.render(camera, lens, () => environment.render(renderer, camera, lens));
+      optics.render(camera, lens, () => environment.render(renderer, camera, lens), project.sceneTheme, !!project.environment);
     };
     const drawFrame = async (time: number) => {
       sampleGuideScene(project, time, { models, props }, camera);
@@ -108,7 +110,7 @@ export async function renderGuideSnapshot(source: Project, fallbackCamera: THREE
       if (project.environment && preparedView !== view) {
         await awaitWithAbort(environment.prepare(renderer, camera, lens), options.signal); preparedView = view;
       }
-      options.signal?.throwIfAborted(); optics.render(camera, lens, () => environment.render(renderer, camera, lens));
+      options.signal?.throwIfAborted(); optics.render(camera, lens, () => environment.render(renderer, camera, lens), project.sceneTheme, !!project.environment);
     };
     const encoder = await createGuideEncoder(renderer.domElement, options.signal);
     let blob: Blob;

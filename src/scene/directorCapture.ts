@@ -2,6 +2,7 @@ import { uid, type Project } from '../core/project';
 import { projectPreview } from '../core/projectPreview';
 import type { CameraLens } from '../core/cameraOptics';
 import type { DirectorContext } from '../core/director';
+import type { SurfaceProbeSnapshot } from '../core/surfaceProbes';
 export interface DirectorFrame { image: string; view: NonNullable<DirectorContext['view']> }
 export interface DirectorCaptureScene { project: Project; time: number }
 export interface DirectorCaptureView { view: DirectorFrame['view']; lens?: CameraLens }
@@ -9,6 +10,12 @@ let prepare: ((scene?: DirectorCaptureScene) => Promise<void>) | undefined;
 let camera: (() => DirectorCaptureView) | undefined;
 let capture: ((scene?: DirectorCaptureScene) => DirectorFrame) | undefined;
 let workspace: { capture: (scene?: DirectorCaptureScene) => DirectorFrame; prepare: () => Promise<void>; view: () => DirectorCaptureView } | undefined;
+let surfaceProbes: ((scene: DirectorCaptureScene, selectedId?: string, view?: DirectorCaptureView) => SurfaceProbeSnapshot | undefined) | undefined;
+export function registerDirectorSurfaceProbes(callback: NonNullable<typeof surfaceProbes>) {
+  surfaceProbes = callback;
+  return () => { if (surfaceProbes === callback) surfaceProbes = undefined; };
+}
+export function captureDirectorSurfaceProbes(scene: DirectorCaptureScene, selectedId?: string, view?: DirectorCaptureView) { return surfaceProbes?.(scene, selectedId, view); }
 export function registerDirectorWorkspaceCapture(value: NonNullable<typeof workspace>) {
   workspace = value;
   return () => { if (workspace === value) workspace = undefined; };

@@ -2,6 +2,8 @@ import { skinSettings } from './humanoidAppearance';
 import { sampleHumanoidPose, CAMERA_ID, cameraLensAt, sample, type Project, type SceneObject, type SceneCamera, type ShotCamera, type Vec3 } from './project';
 
 export interface ProjectPreview {
+  sceneTheme?: Project['sceneTheme'];
+  characterLighting?: Project['characterLighting'];
   environment?: Project['environment'];
   skybox?: Project['skybox'];
   objects: Pick<SceneObject, 'id' | 'kind' | 'dimensions' | 'position' | 'rotation' | 'scale' | 'appearance' | 'geometry' | 'modelAssetId'>[];
@@ -13,6 +15,8 @@ export interface ProjectPreview {
 // A small first-frame snapshot keeps full animation tracks out of the project list.
 export function projectPreview(project: Project, time = 0): ProjectPreview {
   return {
+    ...(project.sceneTheme ? { sceneTheme: project.sceneTheme } : {}),
+    ...(project.characterLighting ? { characterLighting: project.characterLighting } : {}),
     ...(project.environment ? { environment: project.environment } : {}),
     ...(project.skybox ? { skybox: project.skybox } : {}),
     objects: project.objects.filter(object => !object.hidden).map(object => ({
