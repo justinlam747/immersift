@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import WebKit
 import AVFoundation
 import VisionKit
@@ -114,15 +115,27 @@ private struct CameraScreen: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay {
+                ScannerReticle().stroke(.white.opacity(0.9), lineWidth: 2)
+                    .frame(width: 196, height: 196).allowsHitTesting(false).accessibilityHidden(true)
+            }
+            .overlay(alignment: .bottom) {
+                Label(controller.connecting ? "Connecting…" : scanning ? "Scanning…" : "Camera scanner", systemImage: "qrcode.viewfinder")
+                    .font(CameraFont.body(11)).foregroundStyle(.white)
+                    .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
+                    .padding(.bottom, 12 + safeArea.bottom)
+                    .padding(.leading, safeArea.leading)
+                    .allowsHitTesting(false)
+            }
             if !sidebarCollapsed { ScrollView {
                 VStack(spacing: 20) {
-                    Text("immersift").font(CameraFont.body(24, weight: .bold)).foregroundStyle(CameraPalette.accent)
-                    VStack(spacing: 8) {
-                        Label(controller.connecting ? "Connecting…" : scanning ? "Scanning…" : "Camera scanner", systemImage: "qrcode.viewfinder")
-                            .font(CameraFont.body(14, weight: .semibold))
-                        Text("Point at the code on your desktop.")
-                            .font(CameraFont.body(12)).foregroundStyle(CameraPalette.muted)
+                    Text("immersift").font(CameraFont.body(22, weight: .bold)).tracking(-0.8).foregroundStyle(CameraPalette.accent)
+                    VStack(spacing: 14) {
+                        Image(systemName: "qrcode.viewfinder").font(.system(size: 28, weight: .light))
+                        Text("Point at the QR on your desktop.")
+                            .font(CameraFont.body(12)).multilineTextAlignment(.center)
                     }
+                    .foregroundStyle(CameraPalette.muted)
                     VStack(spacing: 6) {
                         if !scanning && !scanMessage.isEmpty && !controller.connecting {
                             Button("Retry camera", action: scanPairingCode)
@@ -145,7 +158,8 @@ private struct CameraScreen: View {
                     }
                 }.frame(minHeight: max(0, size.height - safeArea.top - safeArea.bottom - 24))
             }
-            .padding(.horizontal, 2)
+            .scrollIndicators(.hidden)
+            .padding(.horizontal, 12)
             .padding(.top, 12 + safeArea.top)
             .padding(.bottom, 12 + safeArea.bottom)
             .padding(.trailing, safeArea.trailing)
@@ -155,7 +169,7 @@ private struct CameraScreen: View {
         }
         .overlay(alignment: .topTrailing) {
             CameraSidebarToggle(collapsed: $sidebarCollapsed)
-                .padding(.top, 12 + safeArea.top).padding(.trailing, 2 + safeArea.trailing)
+                .padding(.top, 12 + safeArea.top).padding(.trailing, 12 + safeArea.trailing)
         }
     }
 
@@ -266,25 +280,25 @@ private struct CameraMonitor: View {
                 VStack {
                     HStack { Spacer(); CameraSidebarToggle(collapsed: $sidebarCollapsed) }
                     Spacer()
-                }.padding(.top, 12 + safeArea.top).padding(.trailing, 2 + safeArea.trailing)
+                }.padding(.top, 12 + safeArea.top).padding(.trailing, 12 + safeArea.trailing)
                 Button {
                     controller.toggleReviewPlayback()
                 } label: {
                     Image(systemName: controller.reviewPlaying ? "pause" : "play")
-                        .frame(width: 44, height: 44)
+                        .frame(width: 40, height: 40)
                 }
                 .buttonStyle(CameraOverlayButtonStyle())
                 .accessibilityLabel(controller.reviewPlaying ? "Pause take preview" : "Play take preview")
                 VStack {
                     Spacer()
                     HStack(spacing: 10) {
-                        Slider(value: Binding(get: { controller.reviewTime }, set: {
+                        CameraRangeSlider(value: Binding(get: { controller.reviewTime }, set: {
                             controller.seekReview(to: $0)
-                        }), in: 0...max(controller.completedTake?.duration ?? 0, 0.001))
+                        }), range: 0...max(controller.completedTake?.duration ?? 0, 0.001), step: 0.01)
                         .accessibilityLabel("Preview playhead")
                         Text(cameraTimecode(controller.reviewTime)).font(CameraFont.body(10, weight: .semibold)).monospacedDigit()
                     }
-                    .padding(.leading, 2 + safeArea.leading).padding(.trailing, 2 + safeArea.trailing)
+                    .padding(.leading, 12 + safeArea.leading).padding(.trailing, 12 + safeArea.trailing)
                     .padding(.bottom, 12 + safeArea.bottom)
                 }.foregroundStyle(.white)
             } else {
@@ -292,7 +306,7 @@ private struct CameraMonitor: View {
                 VStack {
                     HStack(spacing: 12) {
                         Button { controller.disconnect() } label: {
-                            Image(systemName: "chevron.left").frame(width: 44, height: 44)
+                            Image(systemName: "chevron.left").frame(width: 32, height: 32)
                         }
                         .buttonStyle(CameraOverlayButtonStyle(round: true))
                         .disabled(controller.recording)
@@ -308,18 +322,21 @@ private struct CameraMonitor: View {
                         CameraSidebarToggle(collapsed: $sidebarCollapsed)
                     }
                     .font(CameraFont.body(10, weight: .semibold))
-                    .padding(.leading, 2 + safeArea.leading).padding(.trailing, 2 + safeArea.trailing).padding(.top, 12 + safeArea.top)
+                    .padding(.leading, 12 + safeArea.leading).padding(.trailing, 12 + safeArea.trailing).padding(.top, 12 + safeArea.top)
                     Spacer()
                     HStack {
-                        Text(controller.povMode ? "POV" : String(format: "%g mm", controller.focalLength))
-                        Spacer()
-                        Text("16:9")
+                        if !controller.povMode {
+                            Text(String(format: "%g mm", controller.focalLength))
+                            Spacer()
+                        }
+                        Text("16:9 · \(controller.previewMode == "webrtc" ? controller.previewFPS : 6) fps")
                         Spacer()
                         Text(cameraTimecode(controller.elapsed)).monospacedDigit()
                     }
                     .font(CameraFont.body(10, weight: .semibold))
-                    .padding(.leading, 2 + safeArea.leading).padding(.trailing, 2 + safeArea.trailing)
-                    .padding(.bottom, (sidebarCollapsed ? 100 : 12) + safeArea.bottom)
+                    .padding(.leading, 12 + safeArea.leading)
+                    .padding(.trailing, (sidebarCollapsed ? 264 : 12) + safeArea.trailing)
+                    .padding(.bottom, 12 + safeArea.bottom)
                 }.foregroundStyle(.white).shadow(color: .black.opacity(0.25), radius: 2, y: 1)
                 if sidebarCollapsed {
                     VStack {
@@ -327,11 +344,10 @@ private struct CameraMonitor: View {
                         HStack {
                             Spacer()
                             CameraTransport(controller: controller, showMessage: false)
-                                .padding(10).frame(width: 244)
-                                .background(CameraPalette.panel, in: RoundedRectangle(cornerRadius: 16))
+                                .frame(width: 240)
                         }
                     }
-                    .padding(.trailing, 2 + safeArea.trailing).padding(.bottom, 12 + safeArea.bottom)
+                    .padding(.trailing, 12 + safeArea.trailing).padding(.bottom, 12 + safeArea.bottom)
                 }
             }
         }.clipped()
@@ -346,12 +362,18 @@ private struct CameraSidebar: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(spacing: 16) {
-                    CameraSettingPicker(title: "Phone mode", value: Binding(get: { controller.povMode ? "pov" : "camera" }, set: controller.setMode), options: [("Camera", "camera"), ("POV", "pov")])
+                    CameraSettingPicker(title: "Mode", value: Binding(get: { controller.povMode ? "pov" : "camera" }, set: controller.setMode), options: [("Camera", "camera"), ("POV", "pov")], accented: true)
                         .disabled(!controller.connectionReady || controller.recording || controller.completedTake != nil)
+                        .accessibilityLabel("Phone mode")
                         .accessibilityHint("Switch modes without pairing again, then set the starting pose.")
-                    Button { controller.control("align") } label: { Label("Set starting pose", systemImage: "viewfinder") }
-                        .buttonStyle(CameraButtonStyle())
-                        .disabled(!controller.trackingReady || controller.recording)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Button { controller.control("align") } label: { Label("Set starting pose", systemImage: "viewfinder") }
+                            .buttonStyle(CameraButtonStyle(compact: true))
+                            .disabled(!controller.trackingReady || controller.recording)
+                        if !controller.aligned && !controller.recording {
+                            Text("Set starting pose to start recording.").font(CameraFont.body(10)).foregroundStyle(CameraPalette.muted)
+                        }
+                    }
                     VStack(spacing: 4) {
                         CameraSlider(title: "Motion speed", value: Binding(get: { controller.translationScale }, set: controller.setTranslationScale), range: 0.5...10, step: 0.5, readout: String(format: "%g×", controller.translationScale))
                             .disabled(controller.recording)
@@ -377,9 +399,15 @@ private struct CameraSidebar: View {
                                 CameraSlider(title: "Focus distance", value: Binding(get: { controller.focusDistance }, set: controller.setFocusDistance), range: 0.5...10, step: 0.1, readout: String(format: "%.1f m", controller.focusDistance))
                                     .disabled(!controller.lensAvailable || controller.recording)
                             }
-                            Toggle("Horizontal assist", isOn: Binding(get: { controller.horizontalAssist }, set: controller.setHorizontalAssist))
+                            Button { gridVisible.toggle() } label: {
+                                Image(systemName: "square.grid.3x3").frame(width: 36, height: 36)
+                                    .foregroundStyle(gridVisible ? CameraPalette.accent : CameraPalette.muted)
+                            }
+                            .buttonStyle(CameraOverlayButtonStyle())
+                            .accessibilityLabel("Toggle composition grid").accessibilityValue(gridVisible ? "On" : "Off")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            CameraSettingPicker(title: "Horizontal assist", value: Binding(get: { controller.horizontalAssist }, set: controller.setHorizontalAssist), options: [("On", true), ("Off", false)])
                                 .disabled(controller.recording)
-                            Toggle("Composition grid", isOn: $gridVisible)
                             if controller.povMode && controller.handTrackingEnabled {
                                 Text(controller.handTrackingStatus).frame(maxWidth: .infinity, alignment: .leading)
                             }
@@ -391,47 +419,53 @@ private struct CameraSidebar: View {
                         }.padding(.top, 16)
                     }
                     .cameraSettingsGroup()
-                    DisclosureGroup("Recording") {
+                    DisclosureGroup("Recording settings") {
                         VStack(spacing: 16) {
-                            CameraSlider(title: "Key spacing", value: Binding(get: { Double(controller.recordingIntervalFrames) }, set: { controller.setRecordingIntervalFrames(Int($0)) }), range: 1...30, step: 1, readout: "\(controller.recordingIntervalFrames) frames")
+                            CameraSettingPicker(title: "Save key every", value: Binding(get: { controller.recordingIntervalFrames }, set: controller.setRecordingIntervalFrames), options: [1, 2, 3, 5, 10, 15, 30].map { ("\($0) \($0 == 1 ? "frame" : "frames")", $0) })
                             CameraSettingPicker(title: "Interpolation", value: Binding(get: { controller.recordingEase }, set: controller.setRecordingEase), options: [("Linear", "linear"), ("Smooth", "smooth"), ("Ease in", "ease-in"), ("Ease out", "ease-out")])
                         }.padding(.top, 16).disabled(controller.recording)
                     }.cameraSettingsGroup()
-                    DisclosureGroup("Preview") {
+                    DisclosureGroup("Preview settings") {
                         VStack(spacing: 16) {
-                            CameraSettingPicker(title: "Transport", value: Binding(get: { controller.previewMode }, set: controller.setPreviewMode), options: [("WebRTC", "webrtc"), ("JPEG", "jpeg")])
-                            CameraSettingPicker(title: "Quality", value: Binding(get: { controller.previewQuality }, set: controller.setPreviewQuality), options: [("Low", "low"), ("Standard", "standard"), ("High", "high")])
-                            CameraSettingPicker(title: "Frame rate", value: Binding(get: { controller.previewFPS }, set: controller.setPreviewFPS), options: [("30 fps", 30), ("60 fps", 60)])
-                                .disabled(controller.previewMode != "webrtc")
+                            CameraSettingPicker(title: "Preview", value: Binding(get: { controller.previewMode }, set: controller.setPreviewMode), options: [("WebRTC", "webrtc"), ("JPEG", "jpeg")])
+                            CameraSettingPicker(title: "Quality", value: Binding(get: { controller.previewQuality }, set: controller.setPreviewQuality), options: [("Low · 360p", "low"), ("Standard · 540p", "standard"), ("High · 720p", "high")])
+                            if controller.previewMode == "webrtc" {
+                                CameraSettingPicker(title: "Frame rate", value: Binding(get: { controller.previewFPS }, set: controller.setPreviewFPS), options: [("30 fps", 30), ("60 fps", 60)])
+                            }
                         }.padding(.top, 16)
                     }.cameraSettingsGroup()
                     if controller.povMode {
-                        DisclosureGroup("POV hands") {
+                        DisclosureGroup("POV settings") {
                             VStack(spacing: 16) {
                                 Toggle("Hand tracking", isOn: Binding(get: { controller.handTrackingEnabled }, set: controller.setHandTrackingEnabled))
-                                CameraSettingPicker(title: "Tracked hand", value: Binding(get: { controller.trackedHand }, set: controller.setTrackedHand), options: [("Left", "Left"), ("Right", "Right")])
-                                    .disabled(!controller.handTrackingEnabled)
+                                if controller.handTrackingEnabled {
+                                    CameraSettingPicker(title: "Tracked hand", value: Binding(get: { controller.trackedHand }, set: controller.setTrackedHand), options: [("Left", "Left"), ("Right", "Right")])
+                                }
                                 Text(controller.handTrackingStatus).frame(maxWidth: .infinity, alignment: .leading)
-                            }.padding(.top, 16).disabled(controller.recording)
-                        }.cameraSettingsGroup()
-                        DisclosureGroup("Walking") {
-                            VStack(spacing: 16) {
-                                CameraSlider(title: "Step length", value: Binding(get: { controller.locomotion.stride }, set: { controller.setLocomotionValue($0, at: \.stride) }), range: 0.4...1.4, step: 0.05, readout: String(format: "%.2f×", controller.locomotion.stride))
-                                CameraSlider(title: "Idle threshold", value: Binding(get: { controller.locomotion.idleThreshold }, set: { controller.setLocomotionValue($0, at: \.idleThreshold) }), range: 0.03...max(controller.locomotion.idleThreshold, min(0.5, (controller.locomotion.jogThreshold - 0.1).nextDown)), step: 0.01, readout: String(format: "%.2f m/s", controller.locomotion.idleThreshold))
-                                CameraSlider(title: "Jog threshold", value: Binding(get: { controller.locomotion.jogThreshold }, set: { controller.setLocomotionValue($0, at: \.jogThreshold) }), range: min(controller.locomotion.jogThreshold, max(0.3, (controller.locomotion.idleThreshold + 0.1).nextUp))...max(controller.locomotion.jogThreshold, min(4, (controller.locomotion.runThreshold - 0.2).nextDown)), step: 0.05, readout: String(format: "%.2f m/s", controller.locomotion.jogThreshold))
-                                CameraSlider(title: "Run threshold", value: Binding(get: { controller.locomotion.runThreshold }, set: { controller.setLocomotionValue($0, at: \.runThreshold) }), range: min(controller.locomotion.runThreshold, max(0.6, (controller.locomotion.jogThreshold + 0.2).nextUp))...8, step: 0.05, readout: String(format: "%.2f m/s", controller.locomotion.runThreshold))
-                                ForEach(["idle", "walk", "jog", "run"], id: \.self) { mode in
-                                    CameraSlider(title: "\(mode.capitalized) playback", value: Binding(get: { playbackValue(mode) }, set: { controller.setLocomotionPlayback($0, mode: mode) }), range: 0.25...2, step: 0.05, readout: String(format: "%.2f×", playbackValue(mode)))
+                                DisclosureGroup("Locomotion") {
+                                    VStack(spacing: 16) {
+                                        CameraSlider(title: "Step length", value: Binding(get: { controller.locomotion.stride }, set: { controller.setLocomotionValue($0, at: \.stride) }), range: 0.4...1.4, step: 0.05, readout: String(format: "%.2f×", controller.locomotion.stride))
+                                        CameraSlider(title: "Idle threshold", value: Binding(get: { controller.locomotion.idleThreshold }, set: { controller.setLocomotionValue($0, at: \.idleThreshold) }), range: 0.03...max(controller.locomotion.idleThreshold, min(0.5, (controller.locomotion.jogThreshold - 0.1).nextDown)), step: 0.01, readout: String(format: "%.2f m/s", controller.locomotion.idleThreshold))
+                                        CameraSlider(title: "Jog threshold", value: Binding(get: { controller.locomotion.jogThreshold }, set: { controller.setLocomotionValue($0, at: \.jogThreshold) }), range: min(controller.locomotion.jogThreshold, max(0.3, (controller.locomotion.idleThreshold + 0.1).nextUp))...max(controller.locomotion.jogThreshold, min(4, (controller.locomotion.runThreshold - 0.2).nextDown)), step: 0.05, readout: String(format: "%.2f m/s", controller.locomotion.jogThreshold))
+                                        CameraSlider(title: "Run threshold", value: Binding(get: { controller.locomotion.runThreshold }, set: { controller.setLocomotionValue($0, at: \.runThreshold) }), range: min(controller.locomotion.runThreshold, max(0.6, (controller.locomotion.jogThreshold + 0.2).nextUp))...8, step: 0.05, readout: String(format: "%.2f m/s", controller.locomotion.runThreshold))
+                                        ForEach(["idle", "walk", "jog", "run"], id: \.self) { mode in
+                                            CameraSlider(title: "\(mode.capitalized) playback", value: Binding(get: { playbackValue(mode) }, set: { controller.setLocomotionPlayback($0, mode: mode) }), range: 0.25...2, step: 0.05, readout: String(format: "%.2f×", playbackValue(mode)))
+                                        }
+                                    }.padding(.top, 16)
                                 }
                             }.padding(.top, 16).disabled(controller.recording)
                         }.cameraSettingsGroup()
                     }
-                }.padding(.horizontal, 2).padding(.vertical, 12)
+                }.padding(20)
             }
+            .scrollIndicators(.hidden)
             CameraTransport(controller: controller)
-                .padding(.horizontal, 2).padding(.top, 12).padding(.bottom, 12)
+                .padding(.horizontal, 20).padding(.vertical, 12)
                 .overlay(alignment: .top) { CameraPalette.line.frame(height: 1) }
         }.background(CameraPalette.panel)
+            .toggleStyle(CameraCheckboxStyle())
+            .disclosureGroupStyle(CameraDisclosureStyle())
+            .overlay(alignment: .leading) { CameraPalette.line.frame(width: 1) }
     }
 
     private func playbackValue(_ mode: String) -> Double {
@@ -451,16 +485,54 @@ private extension View {
     }
 }
 
+private struct CameraDisclosureStyle: DisclosureGroupStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button { configuration.isExpanded.toggle() } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold))
+                        .rotationEffect(.degrees(configuration.isExpanded ? 90 : 0))
+                    configuration.label
+                    Spacer()
+                }.contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(configuration.isExpanded ? "Expanded" : "Collapsed")
+            if configuration.isExpanded { configuration.content }
+        }
+    }
+}
+
 private struct CameraSettingPicker<Value: Hashable>: View {
     let title: String
     @Binding var value: Value
     let options: [(String, Value)]
+    var accented = false
+    @Environment(\.isEnabled) private var enabled
     var body: some View {
-        Picker(title, selection: $value) {
-            ForEach(options.indices, id: \.self) { index in
-                Text(options[index].0).tag(options[index].1)
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(CameraFont.body(11)).foregroundStyle(CameraPalette.muted)
+            Menu {
+                Picker(title, selection: $value) {
+                    ForEach(options.indices, id: \.self) { index in
+                        Text(options[index].0).tag(options[index].1)
+                    }
+                }
+            } label: {
+                HStack {
+                    Text(options.first(where: { $0.1 == value })?.0 ?? "\(value)")
+                    Spacer()
+                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .medium))
+                }
+                .font(CameraFont.body(12, weight: accented ? .semibold : .regular))
+                .foregroundStyle(accented ? CameraPalette.accent : CameraPalette.text)
+                .padding(.horizontal, 12).frame(minHeight: 40)
+                .background(CameraPalette.panel, in: RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(CameraPalette.line, lineWidth: 1))
             }
-        }.pickerStyle(.menu).font(CameraFont.body(12)).frame(minHeight: 44).accessibilityLabel(title)
+            .buttonStyle(.plain).accessibilityLabel(title)
+            .accessibilityValue(options.first(where: { $0.1 == value })?.0 ?? "\(value)")
+        }.opacity(enabled ? 1 : 0.34)
     }
 }
 
@@ -468,7 +540,7 @@ private struct CameraSidebarToggle: View {
     @Binding var collapsed: Bool
     var body: some View {
         Button { collapsed.toggle() } label: {
-            Image(systemName: collapsed ? "sidebar.right" : "chevron.right").frame(width: 44, height: 44)
+            Image(systemName: "sidebar.right").frame(width: 32, height: 32)
         }
         .buttonStyle(CameraOverlayButtonStyle(round: true))
         .accessibilityLabel(collapsed ? "Show sidebar" : "Minimize sidebar")
@@ -484,40 +556,47 @@ private struct CameraTransport: View {
     private var canFinish: Bool { controller.recording && controller.paused }
 
     var body: some View {
-        VStack(spacing: 8) {
-            ZStack(alignment: .trailing) {
-                Button {
-                    controller.control(controller.recording ? controller.paused ? "resume" : "pause" : "record")
-                } label: {
-                    ZStack {
-                        Circle().stroke(CameraPalette.recordRed, lineWidth: 2).frame(width: 62, height: 62)
-                        if controller.recording && !controller.paused {
-                            RoundedRectangle(cornerRadius: 5).fill(CameraPalette.recordRed).frame(width: 24, height: 24)
-                        } else {
-                            Circle().fill(CameraPalette.recordRed).frame(width: 52, height: 52)
-                        }
-                    }.frame(width: 64, height: 64)
-                }
-                .buttonStyle(.plain)
-                .disabled(!controller.recording && !controller.aligned)
-                .accessibilityLabel(recordingLabel)
-                .accessibilityHint(controller.recording && !controller.paused ? "Pauses this take. Tap again to resume." : "")
-                .frame(maxWidth: .infinity)
+        ZStack(alignment: .trailing) {
+            Button {
+                controller.control(controller.recording ? controller.paused ? "resume" : "pause" : "record")
+            } label: {
+                ZStack {
+                    Circle().stroke(CameraPalette.recordRed, lineWidth: 2).frame(width: 62, height: 62)
+                    if controller.recording && !controller.paused {
+                        RoundedRectangle(cornerRadius: 5).fill(CameraPalette.recordRed).frame(width: 24, height: 24)
+                    } else {
+                        Circle().fill(CameraPalette.recordRed).frame(width: 52, height: 52)
+                    }
+                }.frame(width: 64, height: 64)
+            }
+            .buttonStyle(.plain)
+            .disabled(!controller.recording && !controller.aligned)
+            .opacity(!controller.recording && !controller.aligned ? 0.34 : 1)
+            .accessibilityLabel(recordingLabel)
+            .accessibilityHint(controller.recording && !controller.paused ? "Pauses this take. Tap again to resume." : "")
+            .frame(maxWidth: .infinity)
 
-                Button("Finish") { controller.control("stop") }
-                    .font(CameraFont.body(11, weight: .semibold))
-                    .frame(width: 64, height: 44)
-                    .background(CameraPalette.panel, in: RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(CameraPalette.line, lineWidth: 1))
-                    .buttonStyle(.plain)
-                    .opacity(canFinish ? 1 : 0)
-                    .disabled(!canFinish)
-                    .accessibilityHidden(!canFinish)
-                    .accessibilityLabel("Finish take")
-            }.frame(height: 64)
-            if showMessage {
-                Text(controller.cameraNotice ?? "").font(CameraFont.body(10)).foregroundStyle(CameraPalette.muted)
-                    .multilineTextAlignment(.center).lineLimit(2).frame(height: 28, alignment: .top)
+            Button("Finish") { controller.control("stop") }
+                .font(CameraFont.body(11, weight: .semibold))
+                .frame(width: 64, height: 44)
+                .background(CameraPalette.panel, in: RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(CameraPalette.line, lineWidth: 1))
+                .buttonStyle(.plain)
+                .opacity(canFinish ? 1 : 0)
+                .disabled(!canFinish)
+                .accessibilityHidden(!canFinish)
+                .accessibilityLabel("Finish take")
+        }
+        .frame(height: 64)
+        .overlay(alignment: .bottom) {
+            if showMessage, let notice = controller.cameraNotice {
+                Text(notice).font(CameraFont.body(10)).foregroundStyle(CameraPalette.text)
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    .padding(8).frame(maxWidth: .infinity)
+                    .background(CameraPalette.panel, in: RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(CameraPalette.line, lineWidth: 1))
+                    .offset(y: -72)
+                    .accessibilityAddTraits(.updatesFrequently)
             }
         }
     }
@@ -528,14 +607,13 @@ private struct ReviewSidebar: View {
     let take: CameraTake
 
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: 16) {
+            HStack {
+                Text("immersift").font(CameraFont.body(16, weight: .bold)).foregroundStyle(CameraPalette.accent)
+                Spacer()
+                Label("Take captured", systemImage: "checkmark").font(CameraFont.body(10)).foregroundStyle(CameraPalette.muted)
+            }.padding(.horizontal, 12).padding(.top, 12)
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    HStack {
-                        Text("immersift").font(CameraFont.body(16, weight: .bold)).foregroundStyle(CameraPalette.accent)
-                        Spacer()
-                        Label("Take captured", systemImage: "checkmark").font(CameraFont.body(10)).foregroundStyle(CameraPalette.muted)
-                    }
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Review take").font(CameraFont.body(22, weight: .semibold))
                         Text(take.name ?? (take.mode == "pov" ? "Character POV" : "Scene camera"))
@@ -550,8 +628,9 @@ private struct ReviewSidebar: View {
                             }
                         }.padding(.top, 12)
                     }
-                }.padding(.horizontal, 2).padding(.top, 12).padding(.bottom, 12)
+                    .padding(.horizontal, 12)
             }
+            .scrollIndicators(.hidden)
             VStack(spacing: 6) {
                 Button { controller.keepTake() } label: { Label("Keep take", systemImage: "checkmark") }
                     .buttonStyle(CameraButtonStyle(primary: true))
@@ -559,7 +638,7 @@ private struct ReviewSidebar: View {
                     .buttonStyle(CameraTextButtonStyle())
                 Text(controller.message).font(CameraFont.body(10)).foregroundStyle(CameraPalette.muted)
                     .multilineTextAlignment(.center).lineLimit(2)
-            }.padding(.horizontal, 2).padding(.top, 12).padding(.bottom, 12)
+            }.padding(.horizontal, 12).padding(.bottom, 12)
         }.background(CameraPalette.panel)
     }
 }
@@ -585,14 +664,103 @@ private struct CameraSlider: View {
     let readout: String
 
     var body: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 8) {
             HStack {
                 Text(title).foregroundStyle(CameraPalette.muted)
                 Spacer()
                 Text(readout).fontWeight(.semibold).monospacedDigit()
             }.font(CameraFont.body(12))
-            Slider(value: $value, in: range, step: step).accessibilityLabel(title).accessibilityValue(readout)
+            CameraRangeSlider(value: $value, range: range, step: step).accessibilityLabel(title).accessibilityValue(readout)
         }
+    }
+}
+
+// Keep native slider gestures and VoiceOver adjustment, with the prototype's track and thumb.
+private struct CameraRangeSlider: UIViewRepresentable {
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    let step: Double
+    @Environment(\.isEnabled) private var enabled
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> UISlider {
+        let slider = UISlider()
+        let thumb = UIGraphicsImageRenderer(size: CGSize(width: 15, height: 15)).image { context in
+            UIColor.white.setFill()
+            context.cgContext.fillEllipse(in: CGRect(x: 1, y: 1, width: 13, height: 13))
+            UIColor(CameraPalette.accent).setStroke()
+            context.cgContext.setLineWidth(2)
+            context.cgContext.strokeEllipse(in: CGRect(x: 1, y: 1, width: 13, height: 13))
+        }
+        let track = UIGraphicsImageRenderer(size: CGSize(width: 3, height: 3)).image { context in
+            UIColor(CameraPalette.line).setFill()
+            context.cgContext.fill(CGRect(x: 0, y: 0, width: 3, height: 3))
+        }.resizableImage(withCapInsets: UIEdgeInsets(top: 0, left: 1, bottom: 0, right: 1))
+        slider.setThumbImage(thumb, for: .normal)
+        slider.setThumbImage(thumb, for: .highlighted)
+        slider.setMinimumTrackImage(track, for: .normal)
+        slider.setMaximumTrackImage(track, for: .normal)
+        slider.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .valueChanged)
+        slider.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        return slider
+    }
+
+    func updateUIView(_ slider: UISlider, context: Context) {
+        context.coordinator.parent = self
+        slider.minimumValue = Float(range.lowerBound)
+        slider.maximumValue = Float(range.upperBound)
+        slider.value = Float(value)
+        slider.isEnabled = enabled
+        slider.alpha = enabled ? 1 : 0.34
+    }
+
+    final class Coordinator: NSObject {
+        var parent: CameraRangeSlider
+        init(_ parent: CameraRangeSlider) { self.parent = parent }
+        @objc func changed(_ slider: UISlider) {
+            let offset = (Double(slider.value) - parent.range.lowerBound) / parent.step
+            let snapped = min(parent.range.upperBound, max(parent.range.lowerBound, parent.range.lowerBound + offset.rounded() * parent.step))
+            slider.value = Float(snapped)
+            if abs(parent.value - snapped) > 0.000001 { parent.value = snapped }
+        }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UISlider, context: Context) -> CGSize? {
+        CGSize(width: proposal.width ?? 240, height: 24)
+    }
+}
+
+private struct CameraCheckboxStyle: ToggleStyle {
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        Button { configuration.isOn.toggle() } label: {
+            HStack {
+                configuration.label
+                Spacer()
+                RoundedRectangle(cornerRadius: 3)
+                    .fill(configuration.isOn ? CameraPalette.accent : CameraPalette.panel)
+                    .overlay(RoundedRectangle(cornerRadius: 3).stroke(configuration.isOn ? CameraPalette.accent : CameraPalette.line, lineWidth: 1))
+                    .overlay { if configuration.isOn { Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(.white) } }
+                    .frame(width: 18, height: 18)
+            }.frame(minHeight: 44)
+        }
+        .buttonStyle(.plain).opacity(enabled ? 1 : 0.34)
+        .accessibilityValue(configuration.isOn ? "On" : "Off")
+        .accessibilityAddTraits(configuration.isOn ? .isSelected : [])
+    }
+}
+
+private struct ScannerReticle: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        for (x, y, dx, dy) in [(rect.minX, rect.minY, CGFloat(1), CGFloat(1)), (rect.maxX, rect.minY, -1, 1), (rect.minX, rect.maxY, 1, -1), (rect.maxX, rect.maxY, -1, -1)] {
+            path.move(to: CGPoint(x: x + dx * 26, y: y))
+            path.addLine(to: CGPoint(x: x + dx * 12, y: y))
+            path.addQuadCurve(to: CGPoint(x: x, y: y + dy * 12), control: CGPoint(x: x, y: y))
+            path.addLine(to: CGPoint(x: x, y: y + dy * 26))
+        }
+        return path
     }
 }
 
@@ -614,10 +782,11 @@ private enum CameraPalette {
     static let background = Color.white
     static let panel = Color.white
     static let preview = Color(red: 0.95, green: 0.94, blue: 0.92)
-    static let line = Color(red: 224 / 255, green: 224 / 255, blue: 219 / 255)
-    static let text = Color(red: 51 / 255, green: 45 / 255, blue: 35 / 255)
-    static let muted = Color(red: 117 / 255, green: 104 / 255, blue: 84 / 255)
-    static let accent = Color(red: 180 / 255, green: 81 / 255, blue: 34 / 255)
+    // sRGB equivalents of the OKLCH tokens in public/ios-layout.css.
+    static let line = Color(red: 226 / 255, green: 225 / 255, blue: 222 / 255)
+    static let text = Color(red: 49 / 255, green: 42 / 255, blue: 31 / 255)
+    static let muted = Color(red: 105 / 255, green: 95 / 255, blue: 79 / 255)
+    static let accent = Color(red: 173 / 255, green: 73 / 255, blue: 18 / 255)
     static let recordRed = Color(red: 229 / 255, green: 57 / 255, blue: 53 / 255)
 }
 
@@ -629,11 +798,12 @@ private enum CameraFont {
 
 private struct CameraButtonStyle: ButtonStyle {
     var primary = false
+    var compact = false
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(CameraFont.body(12, weight: .semibold))
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .foregroundStyle(primary ? CameraPalette.panel : CameraPalette.text)
+        configuration.label.font(CameraFont.body(compact ? 11 : 12, weight: .semibold))
+            .frame(maxWidth: .infinity, minHeight: compact ? 40 : 44)
+            .foregroundStyle(primary ? CameraPalette.panel : compact ? CameraPalette.muted : CameraPalette.text)
             .background(primary ? CameraPalette.accent : CameraPalette.panel, in: RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(primary ? CameraPalette.accent : CameraPalette.line, lineWidth: 1))
             .opacity(enabled ? configuration.isPressed ? 0.75 : 1 : 0.34)
@@ -653,6 +823,7 @@ private struct CameraOverlayButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(CameraFont.body(12, weight: .semibold)).foregroundStyle(CameraPalette.text)
             .background(CameraPalette.panel, in: RoundedRectangle(cornerRadius: round ? 16 : 12))
+            .contentShape(Rectangle().inset(by: round ? -6 : 0))
             .opacity(enabled ? configuration.isPressed ? 0.75 : 1 : 0.34)
     }
 }
@@ -723,7 +894,7 @@ private struct PairingScanner: UIViewControllerRepresentable {
 private final class PairingScannerController: UIViewController, DataScannerViewControllerDelegate {
     private let scanner = DataScannerViewController(recognizedDataTypes: [.barcode(symbologies: [.qr])], qualityLevel: .balanced,
         recognizesMultipleItems: false, isHighFrameRateTrackingEnabled: false, isPinchToZoomEnabled: true,
-        isGuidanceEnabled: true, isHighlightingEnabled: true)
+        isGuidanceEnabled: false, isHighlightingEnabled: true)
     private let onScan: (CameraPairingCode) -> Void
     private let onError: (String, Bool) -> Void
     private let onStopped: () -> Void

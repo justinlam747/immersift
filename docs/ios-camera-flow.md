@@ -18,7 +18,8 @@ opens after the desktop confirms pairing, and connection errors remain visible.
 ## Camera
 
 The camera pane fills the height beside a separate 280-point white sidebar. Back, the
-camera name, and LIVE/REC/PAUSED share one row. The composition grid stays within
+camera name, and LIVE/REC share one row. Paused capture has no badge or center label.
+The composition grid stays within
 the preview and is toggled under Camera settings. Both live and recorded images
 fill the full-height pane with a centered aspect-fill crop. The displayed grid
 follows that visible viewport. Captured clips and exports retain their original
@@ -73,6 +74,16 @@ it becomes a red square; tapping it pauses the same take. Tapping the circle
 again resumes. Finish appears only while paused and completes capture for review.
 The elapsed time comes from the desktop and excludes pauses. Set the starting
 pose again after finishing or retrying a take.
+
+The native controls follow the HTML preview: camera settings use 20-point padding,
+pairing and review use 12 points, and the sidebar keeps 280 usable points plus
+the device's trailing safe inset. Menus have full-width bordered fields, sliders
+have thin neutral tracks and outlined thumbs, and the footer holds a centered
+64-point red record circle without an empty status row. Actionable notices appear
+above the footer without moving it. Scroll indicators stay hidden. Camera/POV,
+alignment, mode-specific settings and capture locks continue using confirmed
+desktop state. Rebuild `ios/CompositionCamera.xcodeproj` in Xcode to install changes;
+the HTML preview does not update an installed native app.
 
 ## Review
 
