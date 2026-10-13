@@ -46,8 +46,9 @@ Try another take are immediately available. Review can also be minimized and res
 Edit `public/ios-layout.html` for markup and copy, `public/ios-layout.css` for
 layout and visual styling, and `public/ios-layout.js` for the local flow. Refresh
 after saving. The toolbar offers 852 × 393, 932 × 430 and 956 × 440 landscape
-phone sizes. Desktop previews have no simulated hardware insets and use balanced
-12px control margins. The sidebar is 280px wide across Pair, Camera, and Review;
+phone sizes. Desktop previews have no simulated hardware insets. Camera settings
+have 20px inner padding; recording buttons share their horizontal alignment.
+Camera overlays use 12px margins. The sidebar is 280px wide across Pair, Camera, and Review;
 its controls use that available width without a reserved strip at the right edge.
 On narrower desktop windows, the complete preview scales to fit its available
 width so the sidebar remains visible. Its internal settings width and device

@@ -56,8 +56,8 @@ async function expectCameraLayout(page: Page) {
   expect(screen.y + screen.height - bottom.y - bottom.height).toBeCloseTo(safe.bottom + 12 * safe.scale, 1);
   for (const selector of ['#speed', '#turn-response', '#zoom', '#aperture', '#record', '#pause']) {
     const control = await bounds(page.locator(selector));
-    expect(control.x).toBeGreaterThanOrEqual(rail.x + 11 * safe.scale);
-    expect(control.x + control.width).toBeLessThanOrEqual(screen.x + screen.width - safe.trailing - 11 * safe.scale);
+    expect(control.x).toBeGreaterThanOrEqual(rail.x + 19 * safe.scale);
+    expect(control.x + control.width).toBeLessThanOrEqual(screen.x + screen.width - safe.trailing - 19 * safe.scale);
     if (selector === '#record' || selector === '#pause') continue;
     const leadingGap = control.x - rail.x;
     const trailingGap = screen.x + screen.width - safe.trailing - control.x - control.width;
