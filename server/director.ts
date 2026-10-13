@@ -169,7 +169,7 @@ export class Director {
         }
         if (this.assets && job?.status === 'completed' && job.modelAssetId) continue;
         if (this.assets && this.providers.configured.fal && (job?.pipeline === LEGACY_FAL_CHARACTER_PIPELINE || job?.pipeline === CHARACTER_PIPELINE && job.stage === 'rig')) continue;
-        throw new AppError(503, 'CHARACTERS_NOT_CONFIGURED', 'Configure FAL_KEY and TRIPO_API_KEY to generate, optimize and rig characters.');
+        throw new AppError(503, 'CHARACTERS_NOT_CONFIGURED', 'Configure FAL_KEY to generate and rig characters.');
       }
       if (proposal.actions.some(a => a.kind === 'generate_object') && (!this.assets || !this.providers.configured.stableFast3d)) throw new AppError(503, 'STABILITY_NOT_CONFIGURED', 'Configure STABILITY_API_KEY to generate 3D object meshes.');
       if (proposal.actions.some(a => a.kind === 'generate_object' && !a.sourceAssetId) && !this.providers.configured.gemini) throw new AppError(503, 'GEMINI_NOT_CONFIGURED', 'Configure GEMINI_API_KEY to generate object concepts.');

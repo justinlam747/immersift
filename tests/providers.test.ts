@@ -14,10 +14,10 @@ describe('live provider request contracts (transport mocked, no paid calls)', ()
   let store: FileStore, directory: string;
   beforeEach(async () => { vi.clearAllMocks(); vi.stubEnv('GEMINI_API_KEY', 'test-only-gemini-key'); vi.stubEnv('FAL_KEY', 'test-only-fal-key'); directory = await mkdtemp(path.join(os.tmpdir(), 'composition-provider-test-')); store = new FileStore(directory); await store.init(); });
   afterEach(async () => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); const resolved = path.resolve(directory); if (resolved.startsWith(path.join(os.tmpdir(), 'composition-provider-test-'))) await rm(resolved, { recursive: true, force: true }); });
-  it('requires both keys for new characters while keeping the fal adapter available for legacy recovery', () => {
+  it('requires only fal for new characters', () => {
     vi.stubEnv('TRIPO_API_KEY', '');
     const legacy = liveProviders(store);
-    expect(legacy.configured.characters).toBe(false); expect(legacy.characters).toBeDefined();
+    expect(legacy.configured.characters).toBe(true); expect(legacy.characters).toBeDefined();
     vi.stubEnv('TRIPO_API_KEY', 'test-tripo-key'); expect(liveProviders(store).configured.characters).toBe(true);
     vi.stubEnv('FAL_KEY', ''); expect(liveProviders(store).configured.characters).toBe(false);
   });

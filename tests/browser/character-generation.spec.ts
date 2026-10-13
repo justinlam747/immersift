@@ -10,7 +10,7 @@ async function open(page: Page) {
   return page.getByRole('region', { name: 'Generate character', exact: true });
 }
 
-test('requires Tripo configuration for new characters while allowing saved fal jobs to resume', async ({ page }) => {
+test('shows fal configuration guidance when new character generation is unavailable', async ({ page }) => {
   await page.route('**/api/capabilities', async route => {
     const response = await route.fetch(); await route.fulfill({ json: { ...await response.json(), characters: false, fal: true } });
   });
@@ -20,7 +20,7 @@ test('requires Tripo configuration for new characters while allowing saved fal j
   }] }));
   const panel = await open(page);
   await expect(panel.getByRole('button', { name: 'Generate rigged character', exact: true })).toBeDisabled();
-  await expect(panel).toContainText('Add FAL_KEY and TRIPO_API_KEY on the server');
+  await expect(panel).toContainText('Add FAL_KEY on the server');
   await expect(panel.getByRole('button', { name: 'Resume character request', exact: true })).toBeEnabled();
 });
 test('generates a rigged character, preserves animation when replacing, and survives capture, undo and reload', async ({ page }, testInfo) => {

@@ -28,7 +28,7 @@ export function falCharacterProvider(): CharacterProvider {
   const fal = createFalClient({ credentials: process.env.FAL_KEY, retry: { maxRetries: 0 }, fetch: (input, init) => fetch(input, { ...init, redirect: 'error', signal: init?.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(60_000)]) : AbortSignal.timeout(60_000) }) });
   const configured = () => { if (!process.env.FAL_KEY) throw new AppError(503, 'FAL_NOT_CONFIGURED', 'Add FAL_KEY to the server .env file and restart the server.'); };
   return {
-    validateGeneration() { configured(); requireTripoKey(); },
+    validateGeneration() { configured(); },
     validateStage(stage) { if (stage === 'optimize') requireTripoKey(); else configured(); },
     async prepareRig(modelUrl) {
       configured();

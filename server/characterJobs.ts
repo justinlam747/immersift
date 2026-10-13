@@ -56,7 +56,7 @@ export class CharacterJobs {
     if (!project) await this.store.get<ProjectRecord>('projects', input.projectId);
     if (!this.provider) throw new AppError(503, 'FAL_NOT_CONFIGURED', 'Add FAL_KEY to the server .env file and restart the server.');
     this.provider.validateGeneration?.();
-    const job: StoredCharacterJob = { ...input, directorExecutionId, pipeline: CHARACTER_PIPELINE, status: 'running', stage: 'generate', progress: 0, taskIds: {}, createdAt: new Date().toISOString() };
+    const job: StoredCharacterJob = { ...input, directorExecutionId, pipeline: LEGACY_FAL_CHARACTER_PIPELINE, status: 'running', stage: 'generate', progress: 0, taskIds: {}, createdAt: new Date().toISOString() };
     await this.store.put('character-jobs', job.id, job); this.start(job); return job;
   }
   private start(job: StoredCharacterJob) {

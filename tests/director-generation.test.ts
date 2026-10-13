@@ -46,7 +46,7 @@ describe('Director generated models and imported rigs', () => {
     await Promise.all([context.director.decide(proposal.id, decision(proposal, project)), context.director.decide(proposal.id, decision(proposal, project))]);
     await vi.waitFor(async () => expect((await context.director.get(proposal.id)).status).toBe('ready'), { timeout: 10000 });
     const result = await context.director.get(proposal.id);
-    expect(mesh).toHaveBeenCalledTimes(1); expect(rig).toHaveBeenCalledTimes(3); expect(generateMotion).toHaveBeenCalledTimes(1);
+    expect(mesh).toHaveBeenCalledTimes(1); expect(rig).toHaveBeenCalledTimes(2); expect(generateMotion).toHaveBeenCalledTimes(1);
     const generatedActor = generateMotion.mock.calls[0][0].objects.find(object => object.id === character.objectId)!;
     expect(generatedActor.modelAssetId).toBeTruthy(); expect(generateMotion.mock.calls[0][1].objectId).toBe(character.objectId);
     expect(await context.store.list('projects')).toEqual([]);
@@ -67,7 +67,7 @@ describe('Director generated models and imported rigs', () => {
     const refreshed = await context.director.decide(proposal.id, decision(proposal, changed, 'refresh'));
     await context.director.decide(proposal.id, decision(refreshed.proposal, changed));
     await vi.waitFor(async () => expect((await context.director.get(proposal.id)).status).toBe('ready'));
-    expect(mesh).toHaveBeenCalledTimes(1); expect(rig).toHaveBeenCalledTimes(3); expect(generateMotion).toHaveBeenCalledTimes(1);
+    expect(mesh).toHaveBeenCalledTimes(1); expect(rig).toHaveBeenCalledTimes(2); expect(generateMotion).toHaveBeenCalledTimes(1);
     expect(refreshed.generatedObjects).toEqual(result.generatedObjects);
   }, 15000);
 
@@ -117,7 +117,7 @@ describe('Director generated models and imported rigs', () => {
     expect(submits).not.toHaveBeenCalled(); expect((await context.director.get(proposal.id)).generatedObjects?.[0]?.modelAssetId).toBeTruthy();
   });
 
-  it.each(['generate', 'optimize'] as const)('cancels during %s before the next paid stage, preserving completed work for explicit resume', async stage => {
+  it.each(['generate'] as const)('cancels during %s before the next paid stage, preserving completed work for explicit resume', async stage => {
     let finish!: () => void;
     const pending = new Promise<void>(resolve => { finish = resolve; }), submits = vi.fn(), polls = vi.fn();
     const context = await createApp({ dataDir: directory, providers: store => {
@@ -134,11 +134,11 @@ describe('Director generated models and imported rigs', () => {
     finish();
     const [job] = await context.store.list<CharacterJob>('character-jobs');
     await vi.waitFor(async () => expect(await context.store.get<CharacterJob>('character-jobs', job.id)).toMatchObject({ status: 'failed', errorCode: 'CHARACTER_CANCELLED', recoverable: true }));
-    expect(submits.mock.calls.map(call => call[0])).toEqual(stage === 'generate' ? ['generate'] : ['generate', 'optimize']);
+    expect(submits.mock.calls.map(call => call[0])).toEqual(['generate']);
     expect((await context.store.get<CharacterJob>('character-jobs', job.id)).generatedModelUrl).toBeTruthy();
     await request(context.app).post(`/api/character-jobs/${job.id}/resume`).send({}).expect(202);
     await vi.waitFor(async () => expect((await context.store.get<CharacterJob>('character-jobs', job.id)).status).toBe('completed'));
-    expect(submits.mock.calls.map(call => call[0])).toEqual(['generate', 'optimize', 'rig']);
+    expect(submits.mock.calls.map(call => call[0])).toEqual(['generate', 'rig']);
     expect((await context.director.get(proposal.id)).status).toBe('cancelled');
     expect(await context.store.list('projects')).toEqual([]);
     // Allow Director's polling loop to observe cancellation before test storage is removed.
@@ -160,7 +160,7 @@ describe('Director generated models and imported rigs', () => {
     expect((await context.director.get(proposal.id)).errorCode).toBe('DOWNLOAD_FAILED');
     await context.director.decide(proposal.id, decision(proposal, project));
     await vi.waitFor(async () => expect((await context.director.get(proposal.id)).status).toBe('ready'), { timeout: 5000 });
-    expect(submits).toHaveBeenCalledTimes(3); expect(downloads).toHaveBeenCalledTimes(2);
+    expect(submits).toHaveBeenCalledTimes(2); expect(downloads).toHaveBeenCalledTimes(2);
     expect(await context.store.list('character-jobs')).toHaveLength(1);
   });
 
