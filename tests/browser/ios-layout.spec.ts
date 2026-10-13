@@ -29,8 +29,8 @@ async function expectPairingLayout(page: Page) {
   expect(sidebar.width).toBeCloseTo(280 * safe.scale + safe.trailing, 1);
   for (const selector of ['.pairing-content .wordmark', '.pairing-instruction', '#manual']) {
     const control = await bounds(page.locator(selector));
-    expect(control.x).toBeGreaterThanOrEqual(sidebar.x + 1 * safe.scale);
-    expect(control.x + control.width).toBeLessThanOrEqual(screen.x + screen.width - safe.trailing - 1 * safe.scale);
+    expect(control.x).toBeGreaterThanOrEqual(sidebar.x + 11 * safe.scale);
+    expect(control.x + control.width).toBeLessThanOrEqual(screen.x + screen.width - safe.trailing - 11 * safe.scale);
   }
   expect((await bounds(page.locator('#manual'))).height).toBeCloseTo(44 * safe.scale, 1);
   await expect(page.getByRole('button', { name: 'Scan code', exact: true })).toHaveCount(0);
@@ -49,16 +49,23 @@ async function expectCameraLayout(page: Page) {
   expect(camera.x + camera.width).toBeCloseTo(rail.x, 1);
   expect(rail.width).toBeCloseTo(280 * safe.scale + safe.trailing, 1);
   const back = await bounds(page.getByRole('button', { name: 'Back to pairing' }));
-  expect(back.x - screen.x).toBeCloseTo(safe.leading + 2 * safe.scale, 1);
+  expect(back.x - screen.x).toBeCloseTo(safe.leading + 12 * safe.scale, 1);
   const label = await bounds(page.locator('.viewfinder-top'));
   expect(label.y + label.height / 2).toBeCloseTo(back.y + back.height / 2, 1);
   const bottom = await bounds(page.locator('.viewfinder-bottom'));
   expect(screen.y + screen.height - bottom.y - bottom.height).toBeCloseTo(safe.bottom + 12 * safe.scale, 1);
   for (const selector of ['#speed', '#turn-response', '#zoom', '#aperture', '#record', '#pause']) {
     const control = await bounds(page.locator(selector));
-    expect(control.x).toBeGreaterThanOrEqual(rail.x + 1 * safe.scale);
-    expect(control.x + control.width).toBeLessThanOrEqual(screen.x + screen.width - safe.trailing - 1 * safe.scale);
+    expect(control.x).toBeGreaterThanOrEqual(rail.x + 11 * safe.scale);
+    expect(control.x + control.width).toBeLessThanOrEqual(screen.x + screen.width - safe.trailing - 11 * safe.scale);
+    if (selector === '#record' || selector === '#pause') continue;
+    const leadingGap = control.x - rail.x;
+    const trailingGap = screen.x + screen.width - safe.trailing - control.x - control.width;
+    // Controls use the full usable sidebar, with balanced edges rather than a dead strip.
+    expect(Math.abs(leadingGap - trailingGap)).toBeLessThanOrEqual(1.1 * safe.scale);
   }
+  const transport = await bounds(page.locator('.transport'));
+  expect(Math.abs((transport.x - rail.x) - (screen.x + screen.width - safe.trailing - transport.x - transport.width))).toBeLessThanOrEqual(1.1 * safe.scale);
   // Aspect fill reaches every pane edge; the source and full export stay 16:9.
   await expect(page.locator('#scene svg')).toHaveAttribute('preserveAspectRatio', 'xMidYMid slice');
   const source = await page.locator('#scene svg').evaluate(element => {
@@ -126,7 +133,7 @@ test('minimizing preserves settings and leaves recording transport usable in the
   const screen = await bounds(page.locator('#page-2'));
   const transport = await bounds(page.locator('.recording-controls'));
   const safe = await metrics(page);
-  expect(screen.x + screen.width - transport.x - transport.width).toBeCloseTo(safe.trailing + 2, 1);
+  expect(screen.x + screen.width - transport.x - transport.width).toBeCloseTo(safe.trailing + 12, 1);
   expect(screen.y + screen.height - transport.y - transport.height).toBeCloseTo(safe.bottom + 12, 1);
   await page.locator('#pause').click();
   await expect(page.locator('#take-status')).toHaveText('PAUSED');
@@ -160,10 +167,10 @@ test('recording footer stays pinned and review fills the height with safe playba
   expect(preview.x + preview.width).toBeCloseTo(sidebar.x, 1);
   await expect(page.locator('#review-shot svg')).toHaveAttribute('preserveAspectRatio', 'xMidYMid slice');
   const scrub = await bounds(page.locator('.review-scrub'));
-  expect(scrub.x - screen.x).toBeCloseTo(64, 1);
-  expect(screen.y + screen.height - scrub.y - scrub.height).toBeCloseTo(33, 1);
+  expect(scrub.x - screen.x).toBeCloseTo(12, 1);
+  expect(screen.y + screen.height - scrub.y - scrub.height).toBeCloseTo(12, 1);
   const keep = await bounds(page.getByRole('button', { name: 'Keep take' }));
-  expect(screen.x + screen.width - keep.x - keep.width).toBeCloseTo(64, 1);
+  expect(screen.x + screen.width - keep.x - keep.width).toBeCloseTo(12, 1);
 });
 
 test('capture settings lock during a take while preview quality remains adjustable', async ({ page }) => {
