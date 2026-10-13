@@ -5,6 +5,7 @@ import { directorSession, useDirector } from '../core/directorSession';
 import { saveCurrentProject } from '../core/projectSession';
 import { studio, useStudioFields } from '../core/store';
 import EnvironmentImport from './EnvironmentImport';
+import SkyboxPanel from './SkyboxPanel';
 
 export default function EnvironmentPanel() {
   const editor = useStudioFields('project', 'preview', 'exporting', 'phoneControl'), projectId = editor.project.id;
@@ -66,6 +67,7 @@ export default function EnvironmentPanel() {
   }
   return <section className="panel-section environment-panel" aria-label="Filming sets">
     <EnvironmentImport projectId={projectId} session={session} disabled={blocked || !!editor.preview || state.uploading || state.execution?.status === 'running'} />
+    <SkyboxPanel />
     {!environment && <p className="panel-copy">Create an environment in Director.</p>}
     {environment && <fieldset disabled={blocked || !!editor.preview && !staging} className="skybox-controls environment-current"><h3>{environment.name}</h3>
       <details className="environment-adjustments"><summary>Edit transforms</summary><div className="skybox-controls">

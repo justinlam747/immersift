@@ -10,6 +10,7 @@ test('imports, adjusts, captures, persists, replaces and removes panoramas', asy
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
   await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Objects', exact: true }).click();
   await page.getByLabel('Objects section', { exact: true }).selectOption('environment');
+  await expect(page.getByRole('button', { name: 'Add skybox', exact: true })).toBeVisible();
   const file = page.getByLabel('Skybox file');
   await file.setInputFiles({ name: 'blue.png', mimeType: 'image/png', buffer: panoramaPng() });
   await expect(page.getByText('blue.png', { exact: true })).toBeVisible();
