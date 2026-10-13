@@ -439,7 +439,7 @@ private struct CameraSidebar: View {
                             VStack(spacing: 16) {
                                 Toggle("Hand tracking", isOn: Binding(get: { controller.handTrackingEnabled }, set: controller.setHandTrackingEnabled))
                                 if controller.handTrackingEnabled {
-                                    CameraSettingPicker(title: "Tracked hand", value: Binding(get: { controller.trackedHand }, set: controller.setTrackedHand), options: [("Left", "Left"), ("Right", "Right")])
+                                    CameraSettingPicker(title: "Tracked hands", value: Binding(get: { controller.trackedHand }, set: controller.setTrackedHand), options: [("Both", "Both"), ("Left", "Left"), ("Right", "Right")])
                                 }
                                 Text(controller.handTrackingStatus).frame(maxWidth: .infinity, alignment: .leading)
                                 DisclosureGroup("Locomotion") {

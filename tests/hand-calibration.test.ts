@@ -87,3 +87,21 @@ it('bounds a one-frame depth jump, converges on deliberate reach, and ignores du
   for (let frame = 2; frame <= 12; frame++) c.distance(packet(4 + frame / 15, .08), 'Left');
   expect(c.distance(packet(5, .08), 'Left')).toBeCloseTo(.65, 3);
 });
+it('prefers measured depth per hand, smooths sensor changes and retains reach through missing samples', () => {
+  const c = createHandCalibration(); c.start('Left', .3, .65); hold(c, 0, .16); hold(c, 2, .08); c.save();
+  const p = packet(4, .16); p.hands[0].depth = .8;
+  const radial = .8 * Math.hypot(1, .1);
+  expect(estimatedHandDistance(p, 'Left', c.get().profiles.Left)).toBeCloseTo(radial);
+  expect(c.distance(p, 'Left')).toBeCloseTo(radial);
+  expect(c.distance(packet(4, .08, 'Right'), 'Right')).toBe(.45);
+  const predictor = createHandPredictor(c.distance); predictor.ingest(p, 0);
+  expect(predictor.sample(.1)[0].target[2]).toBeCloseTo(-.8);
+  const changed = packet(4 + 1 / 15, .16); changed.hands[0].depth = .3;
+  expect(c.distance(changed, 'Left')).toBeGreaterThan(radial - .101);
+  expect(c.distance(p, 'Left')).toBe(c.distance(changed, 'Left'));
+  const right = packet(5, .16, 'Right'); right.hands[0].depth = .6;
+  const previous = c.distance(right, 'Right');
+  expect(c.distance(packet(5.067, .16, 'Right'), 'Right')).toBe(previous);
+  c.cancel(); expect(c.distance(packet(6, .16, 'Right'), 'Right')).toBe(.45);
+  expect(c.distance(packet(6, .16), 'Left')).toBeCloseTo(.3);
+});

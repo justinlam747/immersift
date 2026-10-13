@@ -71,6 +71,9 @@ final class HandTracker {
                             [Double(landmark.x), Double(landmark.y), Double(landmark.z)].map { ($0 * 10000).rounded() / 10000 }
                         }
                     }
+                    if let depth = self.handDepth(frame, landmarks: points, worldLandmarks: hand["worldLandmarks"] as? [[Double]]) {
+                        hand["depth"] = (depth * 10000).rounded() / 10000
+                    }
                     hands.append(hand)
                 }
             } catch { failure = String(error.localizedDescription.prefix(200)) }
@@ -80,5 +83,67 @@ final class HandTracker {
                 completion(hands, failure)
             }
         }
+    }
+
+    /// Raw, capture-time LiDAR depth is axial meters from the camera plane, not radial reach.
+    /// Missing or ambiguous foreground samples leave the desktop's reach estimate in charge.
+    private func handDepth(_ frame: ARFrame, landmarks: [[Double]], worldLandmarks: [[Double]]?) -> Double? {
+        guard let data = frame.sceneDepth, let confidence = data.confidenceMap else { return nil }
+        let depth = data.depthMap, width = CVPixelBufferGetWidth(depth), height = CVPixelBufferGetHeight(depth)
+        guard width > 0, height > 0, CVPixelBufferGetPixelFormatType(depth) == kCVPixelFormatType_DepthFloat32,
+              CVPixelBufferGetPixelFormatType(confidence) == kCVPixelFormatType_OneComponent8,
+              CVPixelBufferGetWidth(confidence) == width, CVPixelBufferGetHeight(confidence) == height,
+              CVPixelBufferLockBaseAddress(depth, .readOnly) == kCVReturnSuccess else { return nil }
+        defer { CVPixelBufferUnlockBaseAddress(depth, .readOnly) }
+        guard CVPixelBufferLockBaseAddress(confidence, .readOnly) == kCVReturnSuccess else { return nil }
+        defer { CVPixelBufferUnlockBaseAddress(confidence, .readOnly) }
+        guard let depthBase = CVPixelBufferGetBaseAddress(depth), let confidenceBase = CVPixelBufferGetBaseAddress(confidence) else { return nil }
+        let depthStride = CVPixelBufferGetBytesPerRow(depth), confidenceStride = CVPixelBufferGetBytesPerRow(confidence)
+        let wrist = landmarks[0], index = landmarks[5], pinky = landmarks[17]
+        guard [wrist, index, pinky].allSatisfy({ $0.allSatisfy(\.isFinite) }) else { return nil }
+        let palmWidth = hypot((index[0] - pinky[0]) * Double(width), (index[1] - pinky[1]) * Double(height))
+        // Tiny palms cannot reliably distinguish skin from the wall behind it in a low-resolution depth map.
+        guard palmWidth >= 5 else { return nil }
+        let radius = min(2, max(1, Int((palmWidth * 0.08).rounded())))
+        var samples: [Double] = [], visited = Set<Int>()
+        // Stay close to the wrist, moving inward along the palm rather than sampling its background-facing edges.
+        let centers = [wrist] + [5, 9, 13, 17].map { joint in
+            zip(wrist, landmarks[joint]).map { pair in pair.0 * 0.65 + pair.1 * 0.35 }
+        }
+        for center in centers {
+            guard center.allSatisfy(\.isFinite), (0..<1).contains(center[0]), (0..<1).contains(center[1]) else { continue }
+            let x = Int(center[0] * Double(width)), y = Int(center[1] * Double(height))
+            for row in max(0, y - radius)...min(height - 1, y + radius) {
+                let values = depthBase.advanced(by: row * depthStride).assumingMemoryBound(to: Float.self)
+                let levels = confidenceBase.advanced(by: row * confidenceStride).assumingMemoryBound(to: UInt8.self)
+                for column in max(0, x - radius)...min(width - 1, x + radius) {
+                    guard visited.insert(row * width + column).inserted,
+                          levels[column] >= UInt8(ARConfidenceLevel.high.rawValue) else { continue }
+                    let value = Double(values[column])
+                    if value.isFinite, (0.15...2).contains(value) { samples.append(value) }
+                }
+            }
+        }
+        guard samples.count >= 5 else { return nil }
+        samples.sort()
+        let median = samples[samples.count / 2], tolerance = max(0.035, median * 0.08)
+        let inliers = samples.filter { abs($0 - median) <= tolerance }
+        guard inliers.count >= 5, Double(inliers.count) / Double(samples.count) >= 0.65 else { return nil }
+
+        if let geometry = worldLandmarks, geometry.count == 21 {
+            let a = geometry[5], b = geometry[17], intrinsics = frame.camera.intrinsics, size = frame.camera.imageResolution
+            let fx = Double(intrinsics.columns.0.x) / Double(size.width), fy = Double(intrinsics.columns.1.y) / Double(size.height)
+            let cx = Double(intrinsics.columns.2.x) / Double(size.width), cy = Double(intrinsics.columns.2.y) / Double(size.height)
+            let dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2]
+            let metricWidth = sqrt(dx * dx + dy * dy + dz * dz)
+            let rayX = ((index[0] + pinky[0]) * 0.5 - cx) / fx, rayY = ((index[1] + pinky[1]) * 0.5 - cy) / fy
+            let projectedWidth = hypot(dx - rayX * dz, dy - rayY * dz)
+            let imageSpan = hypot((index[0] - pinky[0]) / fx, (index[1] - pinky[1]) / fy)
+            let expected = projectedWidth / imageSpan
+            // MediaPipe's metric scale is approximate. Only reject large mismatches that suggest background leakage.
+            if (0.025...0.15).contains(metricWidth), projectedWidth > metricWidth * 0.3, (0.15...2).contains(expected),
+               median < expected * 0.45 - 0.05 || median > expected * 1.65 + 0.1 { return nil }
+        }
+        return median
     }
 }

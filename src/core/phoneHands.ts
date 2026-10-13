@@ -6,6 +6,8 @@ import { handArticulation, type HandArticulation } from './handPose';
 
 export const handSides = ['Left', 'Right'] as const;
 export type HandSide = typeof handSides[number];
+export const trackedHands = ['Both', ...handSides] as const;
+export type TrackedHand = typeof trackedHands[number];
 const finite = z.number().finite();
 const point = z.tuple([finite.min(-2).max(3), finite.min(-2).max(3), finite.min(-5).max(5)]);
 export const phoneHandsSchema = z.object({
@@ -16,6 +18,8 @@ export const phoneHandsSchema = z.object({
   cameraPosition: z.tuple([finite.min(-1000).max(1000), finite.min(-1000).max(1000), finite.min(-1000).max(1000)]),
   cameraQuaternion: z.tuple([finite, finite, finite, finite]).refine(q => Math.abs(Math.hypot(...q) - 1) < .02),
   hands: z.array(z.object({ side: z.enum(handSides), confidence: finite.min(0).max(1), landmarks: z.array(point).length(21),
+    // Optional ARKit camera-plane depth in meters, distinct from radial reach and hand-relative geometry.
+    depth: finite.min(.15).max(2).optional(),
     worldLandmarks: z.array(z.tuple([finite.min(-1).max(1), finite.min(-1).max(1), finite.min(-1).max(1)])).length(21).optional(),
   }).strict()).max(2)
     .refine(hands => new Set(hands.map(hand => hand.side)).size === hands.length, 'Duplicate hand identity'),
@@ -36,6 +40,13 @@ export const ASSUMED_HAND_DEPTH = .45;
 export function handCameraPoint(screen: [number, number], intrinsics: PhoneHands['intrinsics'], distance = ASSUMED_HAND_DEPTH): Vector3 {
   const [fx, fy, cx, cy] = intrinsics;
   return new Vector3((screen[0] - cx) / fx, -(screen[1] - cy) / fy, -1).normalize().multiplyScalar(distance);
+}
+export function measuredHandDistance(packet: PhoneHands, side: HandSide): number | undefined {
+  const hand = packet.hands.find(hand => hand.side === side);
+  if (hand?.depth === undefined) return;
+  const wrist = hand.landmarks[0];
+  // The sensor measures along camera Z; off-center wrists have a longer radial distance.
+  return hand.depth / -handCameraPoint([wrist[0], wrist[1]], packet.intrinsics, 1).z;
 }
 function projectPoint(point: Vector3, camera: Pick<PhoneHands, 'cameraPosition' | 'cameraQuaternion' | 'intrinsics'>): [number, number] {
   const local = point.clone().sub(new Vector3(...camera.cameraPosition)).applyQuaternion(new Quaternion(...camera.cameraQuaternion).invert());
@@ -70,7 +81,7 @@ export function createHandPredictor(distance?: (packet: PhoneHands, side: HandSi
         const articulation = handArticulation(hand.landmarks, packet.intrinsics, hand.side, hand.worldLandmarks);
         if (articulation?.palmQuaternion) articulation.palmQuaternion = new Quaternion(...packet.cameraQuaternion)
           .multiply(new Quaternion(...articulation.palmQuaternion)).normalize().toArray() as HandArticulation['palmQuaternion'];
-        const position = handCameraPoint([wrist[0], wrist[1]], packet.intrinsics, distance?.(packet, hand.side))
+        const position = handCameraPoint([wrist[0], wrist[1]], packet.intrinsics, distance?.(packet, hand.side) ?? measuredHandDistance(packet, hand.side))
           .applyQuaternion(new Quaternion(...packet.cameraQuaternion)).add(new Vector3(...packet.cameraPosition));
         const dt = previous ? packet.time - previous.packet.time : 0;
         const velocity = new Vector3(), screenVelocity: [number, number] = [0, 0];

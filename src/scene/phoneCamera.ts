@@ -7,7 +7,7 @@ import { cameraLensSchema, defaultCameraLens, sameCameraLens, type CameraLens } 
 import { alignPhone, cameraTake, cameraRecordingSchema, defaultCameraRecording, interpolateMotionSample, type CameraRecording, type MotionSample } from '../core/phoneMotion';
 import { alignPhonePov, interpolatePovSample, povTake, type PovAnchor, type PovSample } from '../core/phonePov';
 import { createPovWalk, defaultLocomotionSettings, locomotionModes, locomotionSettingsSchema, type LocomotionSettings, type LocomotionOverride, type LocomotionMode } from '../core/phoneWalk';
-import { createHandPredictor, handSides, type HandSide, type HandSnapshot, type PhoneHands } from '../core/phoneHands';
+import { createHandPredictor, trackedHands, type HandSide, type TrackedHand, type HandSnapshot, type PhoneHands } from '../core/phoneHands';
 import { createHandCalibration, type HandCalibrationState } from '../core/handCalibration';
 import { createHandWorldMapper } from '../core/handWorld';
 import { studio } from '../core/store';
@@ -20,7 +20,7 @@ export interface PhoneCameraState {
   aligned: boolean; recording: boolean; elapsed: number; message: string;
   paused: boolean; translationScale: number; horizontalAssist: boolean;
   preview: PreviewState;
-  handTracking: boolean; trackedHand: HandSide;
+  handTracking: boolean; trackedHand: TrackedHand;
   handCalibration: HandCalibrationState;
   recordingOptions: CameraRecording;
   lens: CameraLens; lensAvailable: boolean; cameraName: string;
@@ -44,7 +44,7 @@ export interface PhoneCameraController {
   testPose(deltaSeconds: number): { objectId: string; joints: Record<string, Vec3>; hipsOffset: Vec3 } | undefined;
   locomotionStatus(): { mode: LocomotionMode; speed: number } | undefined;
   setHandTracking(enabled: boolean): void;
-  setTrackedHand(side: HandSide): boolean;
+  setTrackedHand(side: TrackedHand): boolean;
   startHandCalibration(side: HandSide, restDistance: number, reachDistance: number): boolean;
   saveHandCalibration(): boolean;
   cancelHandCalibration(): void;
@@ -84,7 +84,7 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
   const calibration = createHandCalibration();
   let state: PhoneCameraState = { mode: 'camera', targetId: CAMERA_ID, pairing: null, connected: false, tracking: 'waiting', aligned: false, recording: false, paused: false, translationScale: 5, horizontalAssist: true, elapsed: 0, message: '', preview: initialPreviewState, recordingOptions: defaultCameraRecording,
     lens: { ...defaultCameraLens }, lensAvailable: false, cameraName: 'Camera', lastTake: null, reviewPlaying: false, reviewTime: 0,
-    handTracking: false, trackedHand: 'Left', handCalibration: calibration.get(), locomotion: structuredClone(defaultLocomotionSettings), locomotionTest: { enabled: false, speed: 1.1, direction: 1, mode: 'auto' } };
+    handTracking: false, trackedHand: 'Both', handCalibration: calibration.get(), locomotion: structuredClone(defaultLocomotionSettings), locomotionTest: { enabled: false, speed: 1.1, direction: 1, mode: 'auto' } };
   const listeners = new Set<() => void>();
   let events: EventSource | undefined, watch: ReturnType<typeof setInterval> | undefined;
   let latest: PhonePose | undefined, receivedAt = 0, revision = 0, alignmentRevision = 0;
@@ -94,7 +94,7 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
   const hands = createHandPredictor(calibration.distance);
   let handWorld: ReturnType<typeof createHandWorldMapper> | undefined;
   let handPacket: PhoneHands | undefined, handStatus = 'Waiting for hand detector', handReceivedAt = -Infinity;
-  const clearHands = () => { hands.reset(); handWorld = undefined; handPacket = undefined; handReceivedAt = -Infinity; handStatus = 'Waiting for hand detector'; calibration.cancel(); if (state.handCalibration !== calibration.get()) update({ handCalibration: calibration.get() }); };
+  const clearHands = (resetWorld = false) => { hands.reset(); if (resetWorld) handWorld = undefined; handPacket = undefined; handReceivedAt = -Infinity; handStatus = 'Waiting for hand detector'; calibration.cancel(); if (state.handCalibration !== calibration.get()) update({ handCalibration: calibration.get() }); };
   let povModelScale: Vec3 = [1, 1, 1];
   let walk: ReturnType<typeof createPovWalk> | undefined;
   let testWalk: ReturnType<typeof createPovWalk> | undefined, testProject: string | undefined;
@@ -194,7 +194,7 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
     return true;
   }
   function stopTake(message = 'Take saved. Open Animate to replay and adjust it.') {
-    alignmentRevision++; clearHands();
+    alignmentRevision++; clearHands(true);
     const finished = take; take = undefined;
     const ownsPlayback = !!finished || !!review && studio.get().editingClip === review.clip.id;
     if (finished) {
@@ -242,7 +242,8 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
     if (livePov?.joints) {
       const relativeOffset = livePov.hipsOffset ?? [0, 0, 0];
       livePov.hipsOffset = relativeOffset.map((value, axis) => value + povHipsOffset[axis]) as Vec3;
-      if (state.handTracking && latest && !handWorld) {
+      // Keep the starting camera frame even when hands are enabled or selected later.
+      if (latest && !handWorld) {
         handWorld = createHandWorldMapper({ cameraPosition: latest.position, cameraQuaternion: latest.rawQuaternion ?? latest.quaternion },
           livePov.view, Math.max(.05, (povScale[0] + povScale[1] + povScale[2]) / 3));
       }
@@ -279,7 +280,7 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
     if (event.type === 'diagnostics') { preview?.diagnostics(event); return; }
     if (event.type === 'hands') {
       if (state.mode !== 'pov' || !state.handTracking || !state.aligned || state.paused || !latest || latest.tracking !== 'normal' || performance.now() - receivedAt > 500 || latest.time - event.time > .25 || event.time - latest.time > .1) return;
-      const selected = { ...event, hands: event.hands.filter(hand => hand.side === state.trackedHand) };
+      const selected = { ...event, hands: event.hands.filter(hand => state.trackedHand === 'Both' || hand.side === state.trackedHand) };
       if (hands.ingest(selected, performance.now() / 1000)) {
         calibration.observe(selected);
         if (state.handCalibration !== calibration.get()) update({ handCalibration: calibration.get() });
@@ -369,7 +370,7 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
       if (mode === 'pov' && targetId && !studio.get().project.objects.some(object => object.id === targetId && object.kind === 'humanoid' && !object.hidden)) return false;
       if (mode !== 'pov' && targetId && targetId !== CAMERA_ID && !isSceneCamera(studio.get().project, targetId)) return false;
       rememberTarget();
-      alignmentRevision++; clearHands();
+      alignmentRevision++; clearHands(true);
       if (review) closeReview();
       const nextTarget = mode === 'camera' ? targetId ?? CAMERA_ID : targetId;
       update({ mode, targetId: nextTarget, translationScale: mode !== state.mode ? mode === 'pov' ? 1 : 5 : state.translationScale,
@@ -388,7 +389,7 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
       clearHands(); update({ handTracking: enabled }); sendState();
     },
     setTrackedHand(side) {
-      if (take || !handSides.includes(side)) { sendState(); return false; }
+      if (take || !trackedHands.includes(side)) { sendState(); return false; }
       if (state.trackedHand === side) { sendState(); return true; }
       clearHands(); update({ trackedHand: side }); sendState(); return true;
     },
@@ -396,7 +397,7 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
       if (take || state.mode !== 'pov' || !state.handTracking || !state.aligned || !state.connected || state.paused || state.tracking !== 'normal') return false;
       if (!calibration.start(side, restDistance, reachDistance)) return false;
       hands.reset(); handPacket = undefined;
-      update({ trackedHand: side, handCalibration: calibration.get() }); return true;
+      update({ trackedHand: state.trackedHand === 'Both' ? 'Both' : side, handCalibration: calibration.get() }); sendState(); return true;
     },
     saveHandCalibration() {
       if (take || !calibration.save()) return false;
@@ -507,7 +508,7 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
       if (!state.paused || !live || !latest || latest.tracking !== 'normal' || performance.now() - receivedAt > 500 || editorHidden()) return;
       // Rebase both axes at the held camera pose: moving the phone while paused
       // does not jump the shot, and paused time is omitted from a recorded take.
-      clearHands(); rebase(state.translationScale);
+      clearHands(true); rebase(state.translationScale);
       if (take?.pauseAt !== undefined) { take.pausedSeconds += latest.time - take.pauseAt; take.pauseAt = undefined; }
       if (!mapPov) live = mapPose!(latest);
       update({ paused: false, message: state.mode === 'pov' ? 'Move and look through the character’s eyes.' : take ? 'Recording your camera movement…' : 'Move the phone to frame your shot.' }); sendState();
@@ -559,7 +560,7 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
       if ([...controllers].some(phone => phone !== controller && phone.get().recording)) { update({ message: 'Finish the current take before aligning another phone.' }); return; }
       if (mode === 'pov') {
         if (!preparedAnchor || !s.project.objects.some(object => object.id === targetId && object.kind === 'humanoid' && !object.hidden)) return;
-        clearHands(); anchor = preparedAnchor;
+        clearHands(true); anchor = preparedAnchor;
         povJoints = sampleHumanoidPose(s.project, s.time, targetId!);
         povHipsOffset = sample(s.project, 'hips', 'position', s.time, targetId!);
         povScale = anchor.scale ?? [1, 1, 1];

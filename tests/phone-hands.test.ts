@@ -15,6 +15,8 @@ describe('POV hands', () => {
     expect(phoneStateSchema.safeParse({ aligned: true, recording: false, handTracking: true }).success).toBe(true);
     const extended = packet(1); extended.hands[0].worldLandmarks = Array.from({ length: 21 }, () => [0, 0, 0]);
     expect(phoneMessageSchema.safeParse(extended).success).toBe(true);
+    for (const depth of [.15, .6, 2]) expect(phoneMessageSchema.safeParse({ ...extended, hands: [{ ...extended.hands[0], depth }] }).success).toBe(true);
+    for (const depth of [0, .14, 2.01, NaN, Infinity, '0.6']) expect(phoneMessageSchema.safeParse({ ...extended, hands: [{ ...extended.hands[0], depth }] }).success).toBe(false);
     for (const points of [[], Array.from({ length: 21 }, () => [NaN, 0, 0]), Array.from({ length: 21 }, () => [2, 0, 0])]) {
       expect(phoneMessageSchema.safeParse({ ...extended, hands: [{ ...extended.hands[0], worldLandmarks: points }] }).success).toBe(false);
     }
@@ -39,6 +41,19 @@ describe('POV hands', () => {
       return predictor.sample(.08)[0].target[1] / (.45 * step / Math.sqrt(1 + .1 ** 2 + step ** 2));
     };
     expect(fraction(.15)).toBeGreaterThan(fraction(.002) + .15);
+  });
+  it('unprojects independent measured camera-plane depths without shortening off-center reach', () => {
+    const predictor = createHandPredictor(), p = packet(1);
+    p.hands = [
+      { ...p.hands[0], depth: .8, landmarks: Array.from({ length: 21 }, () => [.8, .2, 0]) },
+      { ...p.hands[0], side: 'Right', depth: .35, landmarks: Array.from({ length: 21 }, () => [.3, .7, 0]) },
+    ];
+    predictor.ingest(p, 0);
+    const [left, right] = predictor.sample(.1);
+    expect(left.target[0]).toBeCloseTo(.24); expect(left.target[1]).toBeCloseTo(.24); expect(left.target[2]).toBeCloseTo(-.8);
+    expect(right.target[0]).toBeCloseTo(-.07); expect(right.target[1]).toBeCloseTo(-.07); expect(right.target[2]).toBeCloseTo(-.35);
+    predictor.ingest({ ...p, seq: 2, time: 2 / 15, hands: [p.hands[1]] }, .13);
+    expect(predictor.sample(.2).map(hand => hand.phase)).toEqual(['holding', 'visible']);
   });
   it('continues an upward edge exit briefly, holds, and returns without new detector packets', () => {
     const predictor = createHandPredictor(); predictor.ingest(packet(1, .18), 0); predictor.sample(.01);

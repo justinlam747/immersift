@@ -93,7 +93,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
     @Published private(set) var previewMode = "webrtc"
     @Published private(set) var previewQuality = "standard"
     @Published private(set) var previewFPS = 60
-    @Published private(set) var trackedHand = "Left"
+    @Published private(set) var trackedHand = "Both"
     @Published private(set) var locomotion = CameraLocomotionSettings()
     @Published private(set) var focalLength = 35.0
     @Published private(set) var aperture = 4.0
@@ -272,6 +272,9 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
                             self.sequence = 0; self.lastSent = -1
                             let configuration = ARWorldTrackingConfiguration()
                             configuration.worldAlignment = .gravity
+                            if ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth) {
+                                configuration.frameSemantics.insert(.sceneDepth)
+                            }
                             self.session.run(configuration, options: [.resetTracking, .removeExistingAnchors])
                             UIApplication.shared.isIdleTimerDisabled = true
                             self.message = "Move slowly to find room features, then set your starting pose."
@@ -317,7 +320,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
            (0.5...10).contains(scale), settingsUpdate == nil { translationScale = scale }
         if settingsUpdate == nil {
             if let value = event["horizontalAssist"] as? Bool { horizontalAssist = value }
-            if let value = event["trackedHand"] as? String, ["Left", "Right"].contains(value) { trackedHand = value }
+            if let value = event["trackedHand"] as? String, ["Both", "Left", "Right"].contains(value) { trackedHand = value }
             if let settings = decode(CameraRecordingSettings.self, from: event["recordingOptions"]), settings.isValid {
                 recordingIntervalFrames = settings.intervalFrames; recordingEase = settings.ease
             }
@@ -457,7 +460,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
     }
 
     func setTrackedHand(_ value: String) {
-        guard connectionReady, povMode, !recording, ["Left", "Right"].contains(value) else { return }
+        guard connectionReady, povMode, !recording, ["Both", "Left", "Right"].contains(value) else { return }
         trackedHand = value; handTracker.reset(); queueSettings(["trackedHand": value])
     }
 

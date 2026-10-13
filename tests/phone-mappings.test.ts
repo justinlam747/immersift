@@ -218,7 +218,7 @@ describe('phone mappings', () => {
     phone.record(); expect(phone.get().recording).toBe(true);
     events(phone).send({ type: 'settings', translationScale: 10, horizontalAssist: false, handTracking: true, trackedHand: 'Right',
       recordingOptions: { intervalFrames: 30, ease: 'smooth' }, locomotion: { stride: 1.2 }, preview: { quality: 'low', fps: 30 } });
-    expect(phone.get()).toMatchObject({ translationScale: 5, horizontalAssist: true, handTracking: false, trackedHand: 'Left',
+    expect(phone.get()).toMatchObject({ translationScale: 5, horizontalAssist: true, handTracking: false, trackedHand: 'Both',
       recordingOptions: { intervalFrames: 3, ease: 'ease-out' }, locomotion: { stride: .85 }, preview: { quality: 'low', fps: 30 } });
     for (let seq = 2; seq <= 5; seq++) pose(phone, seq, [0, 0, -seq / 10]);
     phone.stop();
@@ -232,7 +232,7 @@ describe('phone mappings', () => {
   });
   it('routes only the free left hand to arm control when the detector reports both hands', async () => {
     unregisterAnchor = registerPhonePovAnchor(async () => anchor);
-    const phone = controller(); phone.setMode('pov', HUMANOID_ID); await pair(phone); await phone.align(); phone.setHandTracking(true);
+    const phone = controller(); phone.setMode('pov', HUMANOID_ID); await pair(phone); await phone.align(); phone.setHandTracking(true); phone.setTrackedHand('Left');
     const driven: string[][] = [];
     const unregister = registerPhoneHandPose((_id, value, targets) => { driven.push(targets.map(target => target.side)); return value.joints!; });
     try {
@@ -244,6 +244,64 @@ describe('phone mappings', () => {
       expect(driven).toEqual([['Left']]);
       expect(phone.handDebug().hands[1]).toMatchObject({ side: 'Right', phase: 'resting', weight: 0, landmarks: [] });
     } finally { unregister(); }
+  });
+  it('drives both arms independently by default and accepts the two-hand setting from the phone', async () => {
+    unregisterAnchor = registerPhonePovAnchor(async () => anchor);
+    const phone = controller(); phone.setMode('pov', HUMANOID_ID); await pair(phone); await phone.align(); phone.setHandTracking(true);
+    expect(phone.get().trackedHand).toBe('Both');
+    phone.setTrackedHand('Left'); events(phone).send({ type: 'settings', trackedHand: 'Both' });
+    expect(phone.get().trackedHand).toBe('Both');
+    const driven: string[][] = [];
+    const unregister = registerPhoneHandPose((_id, value, targets) => { driven.push(targets.map(target => target.side)); return value.joints!; });
+    try {
+      events(phone).send({ type: 'hands', version: 1, seq: 1, time: .1, status: 'tracking', intrinsics: [1, 1, .5, .5],
+        cameraPosition: [0, 0, 0], cameraQuaternion: [0, 0, 0, 1], hands: ['Left', 'Right'].map((side, index) => ({
+          side, confidence: .95, landmarks: Array.from({ length: 21 }, () => [.3 + index * .4, .3 + index * .3, 0]),
+        })) });
+      pose(phone, 2);
+      expect(driven).toEqual([['Left', 'Right']]);
+      const targets = phone.handDebug().hands;
+      expect(targets.every(hand => hand.weight > 0 && hand.phase === 'visible')).toBe(true);
+      expect(targets[0].target[0]).toBeLessThan(targets[1].target[0]);
+      expect(targets[0].target[1]).toBeGreaterThan(targets[1].target[1]);
+      phone.record(); expect(phone.get().recording).toBe(true);
+      expect(phone.setTrackedHand('Left')).toBe(false);
+      events(phone).send({ type: 'settings', trackedHand: 'Right' });
+      expect(phone.get().trackedHand).toBe('Both');
+    } finally { unregister(); }
+  });
+  it('calibrates physical hands separately without leaving two-hand tracking', async () => {
+    unregisterAnchor = registerPhonePovAnchor(async () => anchor);
+    const phone = controller(); phone.setMode('pov', HUMANOID_ID); await pair(phone); await phone.align(); phone.setHandTracking(true);
+    let seq = 1;
+    const hold = (leftSpan: number, rightSpan: number) => {
+      for (let index = 0; index < 12; index++) {
+        seq++; pose(phone, seq);
+        events(phone).send({ type: 'hands', version: 1, seq, time: seq / 10, status: 'tracking', intrinsics: [1, 1, .5, .5],
+          cameraPosition: [0, 0, 0], cameraQuaternion: [0, 0, 0, 1], hands: ['Left', 'Right'].map((side, handIndex) => {
+            const x = handIndex === 0 ? .35 : .65, span = handIndex === 0 ? leftSpan : rightSpan;
+            const landmarks = Array.from({ length: 21 }, () => [x, .5, 0]);
+            landmarks[5] = [x + span / 2, .5, 0]; landmarks[17] = [x - span / 2, .5, 0];
+            for (const tip of [8, 12, 16, 20]) { landmarks[tip - 2] = [x, .45, 0]; landmarks[tip] = [x, .3, 0]; }
+            return { side, confidence: .95, landmarks };
+          }) });
+      }
+    };
+    expect(phone.startHandCalibration('Both' as 'Left', .3, .65)).toBe(false);
+    expect(phone.startHandCalibration('Left', .3, .65)).toBe(true);
+    expect(phone.get()).toMatchObject({ trackedHand: 'Both', handCalibration: { side: 'Left', step: 'rest' } });
+    hold(.16, .12); expect(phone.get().handCalibration.step).toBe('reach');
+    hold(.08, .12); expect(phone.get().handCalibration.step).toBe('test');
+    expect(phone.saveHandCalibration()).toBe(true);
+    const leftProfile = phone.get().handCalibration.profiles.Left;
+    expect(phone.startHandCalibration('Right', .25, .6)).toBe(true);
+    hold(.16, .12); expect(phone.get().handCalibration.step).toBe('reach');
+    hold(.16, .06); expect(phone.get().handCalibration.step).toBe('test');
+    expect(phone.saveHandCalibration()).toBe(true);
+    expect(phone.get().trackedHand).toBe('Both');
+    expect(phone.get().handCalibration.profiles).toMatchObject({ Left: leftProfile, Right: { restDistance: .25, reachDistance: .6 } });
+    hold(.16, .12);
+    expect(phone.handDebug().hands.every(hand => hand.weight > 0)).toBe(true);
   });
   it('clears old hand targets on selection, binds calibration to the selected hand and locks selection in a take', async () => {
     unregisterAnchor = registerPhonePovAnchor(async () => anchor);
@@ -258,14 +316,14 @@ describe('phone mappings', () => {
     report(1); expect(phone.handDebug().hands[0].weight).toBeGreaterThan(0);
     expect(phone.setTrackedHand('Right')).toBe(true);
     expect(phone.handDebug().hands.every(hand => hand.weight === 0)).toBe(true);
-    expect(other.get().trackedHand).toBe('Left');
+    expect(other.get().trackedHand).toBe('Both');
     report(2); expect(phone.handDebug().hands[0]).toMatchObject({ phase: 'resting', weight: 0 });
     expect(phone.handDebug().hands[1].weight).toBeGreaterThan(0);
     expect(phone.startHandCalibration('Left', .3, .65)).toBe(true);
     expect(phone.get()).toMatchObject({ trackedHand: 'Left', handCalibration: { side: 'Left', step: 'rest' } });
     expect(phone.setTrackedHand('Right')).toBe(true);
     expect(phone.get().handCalibration.step).toBe('idle');
-    expect(phone.setTrackedHand('Both' as 'Left')).toBe(false);
+    expect(phone.setTrackedHand('Neither' as 'Left')).toBe(false);
     report(3); phone.record(); expect(phone.get().recording).toBe(true);
     expect(phone.setTrackedHand('Left')).toBe(false);
     expect(phone.startHandCalibration('Left', .3, .65)).toBe(false);
@@ -521,5 +579,26 @@ describe('phone mappings', () => {
     const replacement = phoneMappings.add()!;
     expect(replacement.name).toBe(second.name); expect(replacement.name).not.toBe(third.name);
     const names = phoneMappings.get().map(mapping => mapping.name); expect(new Set(names).size).toBe(names.length);
+  });
+  it('keeps the starting hand frame when tracking is enabled or reset after looking down or up', async () => {
+    unregisterAnchor = registerPhonePovAnchor(async () => anchor);
+    const phone = controller(); phone.setMode('pov', HUMANOID_ID); await pair(phone); await phone.align();
+    let targets: import('../src/core/phoneHands').HandSnapshot[] = [];
+    const unregister = registerPhoneHandPose((_id, performance, hands) => { targets = hands; return performance.joints!; });
+    const look = (seq: number, pitch: number) => events(phone).send({ type: 'pose', version: 1, seq, time: seq / 10,
+      tracking: 'normal', position: [0, 0, 0], quaternion: [0, 0, 0, 1],
+      rawQuaternion: new Quaternion().setFromEuler(new Euler(pitch, 0, 0)).toArray() });
+    const detect = (seq: number, pitch: number) => events(phone).send({ type: 'hands', version: 1, seq, time: seq / 10,
+      status: 'tracking', cameraPosition: [0, 0, 0], cameraQuaternion: new Quaternion().setFromEuler(new Euler(pitch, 0, 0)).toArray(),
+      intrinsics: [1, 1, .5, .5], hands: [{ side: 'Left', confidence: .95, landmarks: Array.from({ length: 21 }, () => [.5, .5, 0]) }] });
+    try {
+      look(2, -.8); phone.setHandTracking(true); look(3, -.8); detect(3, -.8); look(4, -.8);
+      expect(targets[0].target[1]).toBeLessThan(1.45);
+      phone.setHandTracking(false); look(5, .7); phone.setHandTracking(true); look(6, .7); detect(6, .7); look(7, .7);
+      expect(targets[0].target[1]).toBeGreaterThan(1.95);
+      phone.setTrackedHand('Right'); phone.setTrackedHand('Left'); detect(7, .7); look(8, .7);
+      expect(targets[0].target[1]).toBeGreaterThan(1.95);
+      expect(phone.pov()!.position).toEqual(anchor.position);
+    } finally { unregister(); }
   });
 });

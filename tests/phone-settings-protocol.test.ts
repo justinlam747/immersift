@@ -7,7 +7,7 @@ describe('phone settings protocol', () => {
     for (const patch of [
       { mode: 'camera' }, { mode: 'pov' },
       { horizontalAssist: false }, { recordingOptions: { intervalFrames: 30 } }, { recordingOptions: { ease: 'ease-out' } },
-      { preview: { mode: 'jpeg' } }, { preview: { quality: 'high', fps: 60 } }, { handTracking: true }, { trackedHand: 'Right' },
+      { preview: { mode: 'jpeg' } }, { preview: { quality: 'high', fps: 60 } }, { handTracking: true }, { trackedHand: 'Right' }, { trackedHand: 'Both' },
       { locomotion: { stride: 1.4 } }, { locomotion: { playback: { walk: .25 } } },
     ]) expect(phoneMessageSchema.safeParse({ type: 'settings', ...patch }).success).toBe(true);
   });
@@ -18,14 +18,14 @@ describe('phone settings protocol', () => {
       { recordingOptions: { intervalFrames: undefined } }, { recordingOptions: { intervalFrames: 0 } },
       { recordingOptions: { intervalFrames: 31 } }, { recordingOptions: { ease: 'cubic' } }, { recordingOptions: { extra: true } },
       { preview: {} }, { preview: { mode: 'video' } }, { preview: { quality: 'ultra' } }, { preview: { fps: 120 } },
-      { preview: { extra: true } }, { handTracking: 1 }, { trackedHand: 'Both' }, { locomotion: {} },
+      { preview: { extra: true } }, { handTracking: 1 }, { trackedHand: 'Neither' }, { locomotion: {} },
       { locomotion: { stride: .3 } }, { locomotion: { idleThreshold: .6 } }, { locomotion: { jogThreshold: 4.1 } },
       { locomotion: { runThreshold: Infinity } }, { locomotion: { playback: {} } },
       { locomotion: { playback: { run: 2.1 } } }, { locomotion: { playback: { fly: 1 } } }, { locomotion: { extra: true } },
     ]) expect(phoneMessageSchema.safeParse({ type: 'settings', ...patch }).success).toBe(false);
   });
   it('validates the complete echoed state including ordered walking thresholds', () => {
-    const state = { aligned: true, recording: false, horizontalAssist: true, handTracking: true, trackedHand: 'Left',
+    const state = { aligned: true, recording: false, horizontalAssist: true, handTracking: true, trackedHand: 'Both',
       recordingOptions: { intervalFrames: 6, ease: 'smooth' }, preview: { mode: 'webrtc', quality: 'standard', fps: 30 },
       locomotion: defaultLocomotionSettings };
     expect(phoneStateSchema.safeParse(state).success).toBe(true);

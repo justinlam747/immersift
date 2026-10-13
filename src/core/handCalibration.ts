@@ -1,4 +1,4 @@
-import { ASSUMED_HAND_DEPTH, type HandSide, type PhoneHands } from './phoneHands';
+import { ASSUMED_HAND_DEPTH, measuredHandDistance, type HandSide, type PhoneHands } from './phoneHands';
 import { palmSpan } from './handGeometry';
 
 export interface ReachProfile { restSpan: number; reachSpan: number; restDistance: number; reachDistance: number }
@@ -27,6 +27,8 @@ function distanceFromSpan(span: number, profile: ReachProfile): number {
   return profile.restDistance + reach * (profile.reachDistance - profile.restDistance);
 }
 export function estimatedHandDistance(packet: PhoneHands, side: HandSide, profile?: ReachProfile): number {
+  const measured = measuredHandDistance(packet, side);
+  if (measured !== undefined) return measured;
   const point = measurement(packet, side, false);
   return profile && point ? distanceFromSpan(point.span, profile) : ASSUMED_HAND_DEPTH;
 }
@@ -77,16 +79,17 @@ export function createHandCalibration() {
     },
     distance(packet: PhoneHands, side: HandSide) {
       const profile = state.step === 'test' && state.side === side ? pending : state.profiles[side];
-      if (!profile) return ASSUMED_HAND_DEPTH;
-      const point = measurement(packet, side, false);
+      const measured = measuredHandDistance(packet, side);
+      const point = measured === undefined && profile ? measurement(packet, side, false) : undefined;
       const previous = depthHistory[side];
-      if (point && (!previous || packet.time > previous.time)) {
-        const desired = distanceFromSpan(point.span, profile), dt = packet.time - (previous?.time ?? -Infinity);
+      const desired = measured ?? (point && profile ? distanceFromSpan(point.span, profile) : undefined);
+      if (desired !== undefined && (!previous || packet.time > previous.time)) {
+        const dt = packet.time - (previous?.time ?? -Infinity);
         const correction = previous ? (desired - previous.distance) * (1 - Math.exp(-dt / .06)) : 0;
         const distance = !previous || dt > .35 ? desired : previous.distance + Math.max(-1.5 * dt, Math.min(1.5 * dt, correction));
         depthHistory[side] = { distance, time: packet.time };
       }
-      return depthHistory[side]?.distance ?? profile.restDistance;
+      return depthHistory[side]?.distance ?? profile?.restDistance ?? ASSUMED_HAND_DEPTH;
     },
     save() {
       if (state.step !== 'test' || !pending) return false;

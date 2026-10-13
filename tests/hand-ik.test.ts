@@ -7,7 +7,8 @@ import { FINGERS, FINGER_JOINTS } from '../src/core/fingerRig';
 import type { HandArticulation } from '../src/core/handPose';
 import { BONES, toQuaternion, type Vec3 } from '../src/core/project';
 import { alignPhonePov } from '../src/core/phonePov';
-import type { HandSnapshot } from '../src/core/phoneHands';
+import { createHandPredictor, type HandSnapshot, type PhoneHands } from '../src/core/phoneHands';
+import { createHandWorldMapper } from '../src/core/handWorld';
 import { buildMannequin } from '../src/scene/mannequin';
 import { applyHandIk, continuousElbowPole } from '../src/scene/handIk';
 
@@ -16,6 +17,100 @@ async function model() {
   return buildMannequin((await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '')).scene);
 }
 const articulation = (angles: Vec3 = [0, 0, 0]): HandArticulation => ({ curls: Object.fromEntries(FINGERS.map(finger => [finger, [...angles]])) as HandArticulation['curls'] });
+
+function handPacket(seq: number, rotation: Quaternion, screens: [number, number][], position: Vec3 = [0, 0, 0]): PhoneHands {
+  return { type: 'hands', version: 1, seq, time: seq / 30, status: 'tracking', intrinsics: [1, 1, .5, .5],
+    cameraPosition: position, cameraQuaternion: rotation.toArray(),
+    hands: (['Left', 'Right'] as const).map((side, index) => ({ side, confidence: .95,
+      landmarks: Array.from({ length: 21 }, () => [screens[index][0], screens[index][1], 0] as Vec3) })) };
+}
+
+function armPerformance() {
+  const origin = { type: 'pose' as const, version: 1 as const, seq: 0, time: 0, tracking: 'normal' as const,
+    position: [0, 0, 0] as Vec3, quaternion: [0, 0, 0, 1] as [number, number, number, number] };
+  return { ...alignPhonePov(origin, { position: [0, 0, 0], rotation: [0, 0, 0] })(origin)!,
+    scale: [1, 1, 1] as Vec3, joints: Object.fromEntries(BONES.map(bone => [bone.id, bone.rest])) };
+}
+
+function expectWristReaches(rig: Awaited<ReturnType<typeof model>>, target: HandSnapshot) {
+  const side = target.side === 'Left' ? 'L' : 'R';
+  const shoulder = rig.bones.get(`arm.${side}`)!.getWorldPosition(new Vector3());
+  const elbow = rig.bones.get(`forearm.${side}`)!.getWorldPosition(new Vector3());
+  const wrist = rig.bones.get(`hand.${side}`)!.getWorldPosition(new Vector3());
+  const desired = new Vector3(...target.target).sub(shoulder), actual = wrist.clone().sub(shoulder);
+  const upper = shoulder.distanceTo(elbow), lower = elbow.distanceTo(wrist);
+  expect(actual.angleTo(desired)).toBeLessThan(.001);
+  expect(actual.length()).toBeLessThanOrEqual(upper + lower + .00001);
+  if (desired.length() < upper + lower - .01 && desired.length() > Math.abs(upper - lower) + .01) {
+    expect(wrist.distanceTo(new Vector3(...target.target))).toBeLessThan(.001);
+  } else if (desired.length() > upper + lower) {
+    expect(actual.length()).toBeGreaterThan(upper + lower - .002);
+  }
+  return wrist;
+}
+
+it('raises and lowers both real rig wrists with raw camera pitch while preserving the body and level virtual gaze', async () => {
+  const rig = await model();
+  try {
+    const initial = handPacket(1, new Quaternion(), [[.15, .5], [.85, .5]]);
+    const view = { time: 0, position: [0, 1.7, 0] as Vec3, quaternion: [0, 1, 0, 0] as [number, number, number, number] };
+    const mapper = createHandWorldMapper(initial, view, 1), predictor = createHandPredictor();
+    const performance = armPerformance(); performance.joints.neck = [.12, .08, 0];
+    let seq = 0;
+    const follow = (pitch: number) => {
+      let targets: HandSnapshot[] = [];
+      for (let frame = 0; frame < 24; frame++) {
+        const packet = handPacket(++seq, new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), pitch), [[.15, .5], [.85, .5]]);
+        predictor.ingest(packet, packet.time);
+        targets = mapper(predictor.sample(packet.time + .01).map(target => ({ ...target, weight: 1 })), packet, view);
+        const joints = applyHandIk(rig, { ...performance, time: packet.time }, targets);
+        for (const id of ['hips', 'spine', 'chest', 'neck', 'head']) {
+          expect(joints[id]).toEqual(performance.joints[id]);
+          expect(toQuaternion(rig.readJointPose(id)).angleTo(toQuaternion(performance.joints[id]))).toBeLessThan(.00001);
+        }
+        expect(rig.root.position.toArray()).toEqual(performance.position);
+        expect(rig.root.quaternion.toArray()).toEqual(performance.quaternion);
+      }
+      return targets.map(target => expectWristReaches(rig, target));
+    };
+    const level = follow(0), lowered = follow(-.75), raised = follow(.75);
+    for (let hand = 0; hand < 2; hand++) {
+      expect(lowered[hand].y).toBeLessThan(level[hand].y - .2);
+      expect(raised[hand].y).toBeGreaterThan(lowered[hand].y + .4);
+    }
+    expect(raised[0].x).toBeGreaterThan(0); expect(raised[1].x).toBeLessThan(0);
+  } finally { rig.dispose(); }
+});
+
+it('keeps both real rig wrists stationary when camera motion changes their image positions', async () => {
+  const rig = await model();
+  try {
+    const points = [new Vector3(-.14, -.1, -.38), new Vector3(.15, -.15, -.38)];
+    const initial = handPacket(1, new Quaternion(), [[.15, .5], [.85, .5]]);
+    const view = { time: 0, position: [0, 1.7, 0] as Vec3, quaternion: [0, 1, 0, 0] as [number, number, number, number] };
+    const mapper = createHandWorldMapper(initial, view, 1);
+    const predictor = createHandPredictor((packet, side) => points[side === 'Left' ? 0 : 1].distanceTo(new Vector3(...packet.cameraPosition)));
+    const performance = armPerformance();
+    let first: Vector3[] | undefined;
+    let firstScreen: [number, number][] | undefined;
+    for (let frame = 0; frame < 36; frame++) {
+      const position: Vec3 = [0, frame * .001, 0];
+      const rotation = new Quaternion().setFromEuler(new Euler(-frame * .012, frame * .004, 0, 'YXZ'));
+      const screens = points.map(point => {
+        const local = point.clone().sub(new Vector3(...position)).applyQuaternion(rotation.clone().invert());
+        return [.5 + local.x / -local.z, .5 - local.y / -local.z] as [number, number];
+      });
+      const packet = handPacket(frame + 1, rotation, screens, position);
+      predictor.ingest(packet, packet.time);
+      const targets = mapper(predictor.sample(packet.time + .01).map(target => ({ ...target, weight: 1 })), packet, view);
+      applyHandIk(rig, { ...performance, time: packet.time }, targets);
+      const wrists = targets.map(target => expectWristReaches(rig, target));
+      first ??= wrists; firstScreen ??= screens;
+      for (let hand = 0; hand < 2; hand++) expect(wrists[hand].distanceTo(first[hand])).toBeLessThan(.00001);
+      if (frame === 35) for (let hand = 0; hand < 2; hand++) expect(Math.hypot(...screens[hand].map((value, axis) => value - firstScreen![hand][axis]))).toBeGreaterThan(.1);
+    }
+  } finally { rig.dispose(); }
+});
 it('keeps the elbow bend continuous as the hand passes the preferred elbow axis', () => {
   const preferred = new Vector3(.6, -1, -.15);
   let previous: Vector3 | undefined;
