@@ -143,11 +143,11 @@ private struct CameraScreen: View {
                     } else if controller.connecting || controller.message != "Open Phone camera in the desktop editor and choose Pair iPhone." {
                         Text(controller.message).font(CameraFont.body(11)).foregroundStyle(CameraPalette.muted).multilineTextAlignment(.center)
                     }
-                }.frame(minHeight: max(0, size.height - safeArea.top - safeArea.bottom - 48))
+                }.frame(minHeight: max(0, size.height - safeArea.top - safeArea.bottom - 16))
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 24 + safeArea.top)
-            .padding(.bottom, 24 + safeArea.bottom)
+            .padding(.horizontal, 8)
+            .padding(.top, 8 + safeArea.top)
+            .padding(.bottom, 8 + safeArea.bottom)
             .padding(.trailing, safeArea.trailing)
             .frame(width: 280 + safeArea.trailing, height: size.height)
             .background(CameraPalette.panel)
@@ -155,7 +155,7 @@ private struct CameraScreen: View {
         }
         .overlay(alignment: .topTrailing) {
             CameraSidebarToggle(collapsed: $sidebarCollapsed)
-                .padding(.top, 16 + safeArea.top).padding(.trailing, 16 + safeArea.trailing)
+                .padding(.top, 8 + safeArea.top).padding(.trailing, 8 + safeArea.trailing)
         }
     }
 
@@ -266,7 +266,7 @@ private struct CameraMonitor: View {
                 VStack {
                     HStack { Spacer(); CameraSidebarToggle(collapsed: $sidebarCollapsed) }
                     Spacer()
-                }.padding(.top, 16 + safeArea.top).padding(.trailing, 16 + safeArea.trailing)
+                }.padding(.top, 8 + safeArea.top).padding(.trailing, 8 + safeArea.trailing)
                 Button {
                     controller.toggleReviewPlayback()
                 } label: {
@@ -284,8 +284,8 @@ private struct CameraMonitor: View {
                         .accessibilityLabel("Preview playhead")
                         Text(cameraTimecode(controller.reviewTime)).font(CameraFont.body(10, weight: .semibold)).monospacedDigit()
                     }
-                    .padding(.leading, 16 + safeArea.leading).padding(.trailing, 16 + safeArea.trailing)
-                    .padding(.bottom, 16 + safeArea.bottom)
+                    .padding(.leading, 8 + safeArea.leading).padding(.trailing, 8 + safeArea.trailing)
+                    .padding(.bottom, 8 + safeArea.bottom)
                 }.foregroundStyle(.white)
             } else {
                 if gridVisible { CompositionGrid().allowsHitTesting(false) }
@@ -306,7 +306,7 @@ private struct CameraMonitor: View {
                         CameraSidebarToggle(collapsed: $sidebarCollapsed)
                     }
                     .font(CameraFont.body(10, weight: .semibold))
-                    .padding(.leading, 16 + safeArea.leading).padding(.trailing, 16 + safeArea.trailing).padding(.top, 16 + safeArea.top)
+                    .padding(.leading, 8 + safeArea.leading).padding(.trailing, 8 + safeArea.trailing).padding(.top, 8 + safeArea.top)
                     Spacer()
                     HStack {
                         Text(String(format: "%g mm", controller.focalLength))
@@ -316,8 +316,8 @@ private struct CameraMonitor: View {
                         Text(cameraTimecode(controller.elapsed)).monospacedDigit()
                     }
                     .font(CameraFont.body(10, weight: .semibold))
-                    .padding(.leading, 16 + safeArea.leading).padding(.trailing, 16 + safeArea.trailing)
-                    .padding(.bottom, (sidebarCollapsed ? 84 : 16) + safeArea.bottom)
+                    .padding(.leading, 8 + safeArea.leading).padding(.trailing, 8 + safeArea.trailing)
+                    .padding(.bottom, (sidebarCollapsed ? 76 : 8) + safeArea.bottom)
                 }.foregroundStyle(.white).shadow(color: .black.opacity(0.25), radius: 2, y: 1)
                 if controller.paused {
                     Text("Take paused").font(CameraFont.body(11)).padding(12)
@@ -334,7 +334,7 @@ private struct CameraMonitor: View {
                                 .background(CameraPalette.panel, in: RoundedRectangle(cornerRadius: 16))
                         }
                     }
-                    .padding(.trailing, 16 + safeArea.trailing).padding(.bottom, 16 + safeArea.bottom)
+                    .padding(.trailing, 8 + safeArea.trailing).padding(.bottom, 8 + safeArea.bottom)
                 }
             }
         }.clipped()
@@ -422,10 +422,10 @@ private struct CameraSidebar: View {
                             }.padding(.top, 16).disabled(controller.recording)
                         }.cameraSettingsGroup()
                     }
-                }.padding(.horizontal, 20).padding(.vertical, 16)
+                }.padding(.horizontal, 8).padding(.vertical, 8)
             }
             CameraTransport(controller: controller)
-                .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 12)
+                .padding(.horizontal, 8).padding(.top, 8).padding(.bottom, 8)
                 .overlay(alignment: .top) { CameraPalette.line.frame(height: 1) }
         }.background(CameraPalette.panel)
     }
@@ -523,7 +523,7 @@ private struct ReviewSidebar: View {
                             }
                         }.padding(.top, 12)
                     }
-                }.padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 16)
+                }.padding(.horizontal, 8).padding(.top, 8).padding(.bottom, 8)
             }
             VStack(spacing: 6) {
                 Button { controller.keepTake() } label: { Label("Keep take", systemImage: "checkmark") }
@@ -532,7 +532,7 @@ private struct ReviewSidebar: View {
                     .buttonStyle(CameraTextButtonStyle())
                 Text(controller.message).font(CameraFont.body(10)).foregroundStyle(CameraPalette.muted)
                     .multilineTextAlignment(.center).lineLimit(2)
-            }.padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 20)
+            }.padding(.horizontal, 8).padding(.top, 8).padding(.bottom, 8)
         }.background(CameraPalette.panel)
     }
 }
