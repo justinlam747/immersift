@@ -14,7 +14,8 @@ struct CompositionCameraApp: App {
             CameraScreen(controller: controller)
                 .preferredColorScheme(.light)
                 .onChange(of: phase) { _, value in
-                    if value == .background { controller.disconnect(message: "Connection paused. Pair again when ready.") }
+                    if value == .background { controller.suspend() }
+                    else if value == .active { controller.resume() }
                 }
         }
     }
@@ -80,6 +81,11 @@ private struct CameraScreen: View {
         .onChange(of: controller.connecting) { _, connecting in
             if !connecting { scanPairingCode() }
         }
+        .onChange(of: controller.hasPairing) { _, paired in
+            scanRequestID += 1; scanRequestPending = false; pendingScanStart = false
+            pendingPairing = nil; pendingManualConnection = false; scanning = false
+            if !paired { code = ""; scanPairingCode() }
+        }
         .onChange(of: controller.completedTake?.id) { _, takeID in
             if takeID != nil { sidebarCollapsed = false }
         }
@@ -132,7 +138,7 @@ private struct CameraScreen: View {
                     Text("immersift").font(CameraFont.body(22, weight: .bold)).tracking(-0.8).foregroundStyle(CameraPalette.accent)
                     VStack(spacing: 14) {
                         Image(systemName: "qrcode.viewfinder").font(.system(size: 28, weight: .light))
-                        Text("Point at the QR on your desktop.")
+                        Text(controller.hasPairing ? "Reconnecting to your desktop." : "Point at the QR on your desktop.")
                             .font(CameraFont.body(12)).multilineTextAlignment(.center)
                     }
                     .foregroundStyle(CameraPalette.muted)
@@ -141,15 +147,20 @@ private struct CameraScreen: View {
                             Button("Retry camera", action: scanPairingCode)
                                 .buttonStyle(CameraButtonStyle())
                         }
-                        Button("Enter manually") {
-                            scanRequestID += 1; scanRequestPending = false
-                            pendingScanStart = false
-                            pendingPairing = nil; scanning = false; manualPairing = true
+                        if controller.hasPairing {
+                            Button("Disconnect") { controller.disconnect() }
+                                .buttonStyle(CameraTextButtonStyle())
+                        } else {
+                            Button("Enter manually") {
+                                scanRequestID += 1; scanRequestPending = false
+                                pendingScanStart = false
+                                pendingPairing = nil; scanning = false; manualPairing = true
+                            }
+                            .buttonStyle(CameraTextButtonStyle())
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .disabled(controller.connecting)
                         }
-                        .buttonStyle(CameraTextButtonStyle())
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .disabled(controller.connecting)
                     }
                     if !scanMessage.isEmpty {
                         Text(scanMessage).font(CameraFont.body(11)).foregroundStyle(CameraPalette.muted).multilineTextAlignment(.center)
@@ -204,7 +215,7 @@ private struct CameraScreen: View {
 
 
     private func scanPairingCode() {
-        guard !controller.connectionReady, !controller.connecting, phase == .active,
+        guard !controller.hasPairing, !controller.connectionReady, !controller.connecting, phase == .active,
               !scanning, !scanRequestPending, !pendingScanStart,
               pendingPairing == nil, !pendingManualConnection, !manualPairing else { return }
         guard DataScannerViewController.isSupported else {
@@ -223,7 +234,7 @@ private struct CameraScreen: View {
             DispatchQueue.main.async {
                 guard requestID == scanRequestID else { return }
                 scanRequestPending = false
-                guard phase != .background, !controller.connecting, !manualPairing else { return }
+                guard phase != .background, !controller.hasPairing, !controller.connecting, !manualPairing else { return }
                 guard granted else {
                     scanMessage = "Allow camera access in Settings, or enter the code manually."
                     return
@@ -235,7 +246,7 @@ private struct CameraScreen: View {
     }
 
     private func startAuthorizedScanner() {
-        guard pendingScanStart, phase == .active, !controller.connecting, !manualPairing else { return }
+        guard pendingScanStart, phase == .active, !controller.hasPairing, !controller.connecting, !manualPairing else { return }
         pendingScanStart = false
         guard DataScannerViewController.isAvailable else {
             scanMessage = "The camera is unavailable. Enter the code manually."

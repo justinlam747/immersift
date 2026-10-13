@@ -79,6 +79,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
     @Published private(set) var active = false
     @Published private(set) var connectionReady = false
     @Published private(set) var connecting = false
+    @Published private(set) var hasPairing = false
     @Published private(set) var tracking = "Waiting for tracking"
     @Published private(set) var trackingReady = false
     @Published private(set) var aligned = false
@@ -111,19 +112,22 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
     @Published private(set) var receiverVisible = false
     private var receiverLoaded = false
     private var receiverDownload: URLSessionDataTask?
-    lazy var webView: WKWebView = {
+    private var receiverView: WKWebView?
+    var webView: WKWebView {
+        if let receiverView { return receiverView }
         let configuration = WKWebViewConfiguration()
         configuration.allowsInlineMediaPlayback = true
         configuration.mediaTypesRequiringUserActionForPlayback = []
         configuration.websiteDataStore = .nonPersistent()
-        configuration.userContentController.add(ReceiverBridge(self), name: "receiver")
+        configuration.userContentController.add(ReceiverBridge(self, generation: generation), name: "receiver")
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = self
         view.isOpaque = false; view.backgroundColor = .white
         view.scrollView.isScrollEnabled = false
         view.scrollView.contentInsetAdjustmentBehavior = .never
+        receiverView = view
         return view
-    }()
+    }
 
     @Published private(set) var handTrackingEnabled = false
     @Published private(set) var handTrackingStatus = "Hand tracking off"
@@ -132,6 +136,14 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
     private var handSending = false
     private let session = ARSession()
     private var socket: URLSessionWebSocketTask?
+    // Pairing is kept only in memory. Suspension drops the transport, not the pairing.
+    private var pairedEndpoint: URL?
+    private var foreground = true
+    private var awaitingCameraPermission = false
+    private var trackingSessionRunning = false
+    private var reconnect: DispatchWorkItem?
+    private var reconnectAttempt = 0
+    private var connectionDeadline: DispatchWorkItem?
     private var sequence = 0
     private var lastSent: TimeInterval = -1
     private var sending = false
@@ -171,19 +183,61 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
         }
         url.queryItems = [URLQueryItem(name: "code", value: pairing)]
         guard let endpoint = url.url else { return }
-        connecting = true
+        pairedEndpoint = endpoint; hasPairing = true
+        connecting = true; awaitingCameraPermission = true
         let attempt = generation
         AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
             DispatchQueue.main.async {
                 guard let self, self.generation == attempt else { return }
+                self.awaitingCameraPermission = false
                 guard granted else {
-                    self.connecting = false
-                    self.message = "Allow camera access in iPhone Settings to track movement."
+                    self.disconnect(message: "Allow camera access in iPhone Settings to track movement.")
                     return
                 }
-                self.loadReceiver(endpoint)
+                self.beginConnection()
             }
         }
+    }
+
+    func suspend() {
+        foreground = false
+        stopTransport(message: hasPairing ? "Connection paused. Return to reconnect automatically." : message)
+    }
+
+    func resume() {
+        foreground = true
+        guard hasPairing, !awaitingCameraPermission, !connectionReady, socket == nil, receiverDownload == nil else { return }
+        reconnect?.cancel(); reconnect = nil
+        beginConnection()
+    }
+
+    private func beginConnection() {
+        guard foreground, !awaitingCameraPermission, socket == nil, receiverDownload == nil, let endpoint = pairedEndpoint else { return }
+        guard AVCaptureDevice.authorizationStatus(for: .video) == .authorized else {
+            disconnect(message: "Allow camera access in iPhone Settings to track movement.")
+            return
+        }
+        connecting = true
+        UIApplication.shared.isIdleTimerDisabled = true
+        loadReceiver(endpoint)
+    }
+
+    private func recover(message: String) {
+        guard hasPairing else { return }
+        stopTransport(message: message)
+        guard foreground else { return }
+        // A stale relay socket can take a heartbeat cycle to clear. Keep trying,
+        // with a bounded delay, until recovery or an explicit pairing revocation.
+        let delay = min(15.0, pow(2.0, Double(reconnectAttempt)))
+        reconnectAttempt = min(reconnectAttempt + 1, 4)
+        let attempt = generation
+        let update = DispatchWorkItem { [weak self] in
+            guard let self, self.generation == attempt, self.foreground, self.hasPairing else { return }
+            self.reconnect = nil
+            self.beginConnection()
+        }
+        reconnect = update
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: update)
     }
 
     private func loadReceiver(_ endpoint: URL) {
@@ -194,10 +248,14 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
         receiverDownload = URLSession.shared.dataTask(with: URLRequest(url: url.url!, timeoutInterval: 8)) { [weak self] data, response, error in
             DispatchQueue.main.async {
                 guard let self, self.generation == attempt else { return }
+                self.receiverDownload = nil
+                if (response as? HTTPURLResponse)?.statusCode == 404 {
+                    self.disconnect(message: "This pairing ended. Pair again using the desktop editor.")
+                    return
+                }
                 guard error == nil, (response as? HTTPURLResponse)?.statusCode == 200,
                       let data, data.count < 200_000, let html = String(data: data, encoding: .utf8) else {
-                    self.connecting = false
-                    self.message = "Could not load the receiver. Check the address, code, and Wi-Fi; update and restart the desktop bridge."
+                    self.recover(message: "Waiting for the desktop bridge. Reconnecting automatically…")
                     return
                 }
                 // All signaling uses the native paired socket. The document has no
@@ -210,8 +268,8 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
         receiverDownload?.resume()
     }
 
-    fileprivate func receiverMessage(_ body: Any) {
-        guard receiverVisible else { return }
+    fileprivate func receiverMessage(_ body: Any, generation attempt: Int) {
+        guard generation == attempt, foreground, receiverVisible else { return }
         guard let value = body as? [String: Any], let type = value["type"] as? String else { return }
         if type == "receiver-ready" {
             receiverLoaded = true
@@ -228,7 +286,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
         webView.callAsyncJavaScript("return window.receiver.accept(message)", arguments: ["message": value], in: nil, in: .page) { [weak self] result in
             DispatchQueue.main.async {
                 guard let self, self.generation == attempt else { return }
-                if case .failure = result { self.message = "The preview receiver stopped. Reconnect to reload it." }
+                if case .failure = result { self.recover(message: "The preview receiver stopped. Reconnecting automatically…") }
             }
         }
     }
@@ -239,7 +297,8 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        disconnect(message: "The video receiver was interrupted. Reconnect to reload it.")
+        guard receiverView === webView else { return }
+        recover(message: "The video receiver was interrupted. Reconnecting automatically…")
     }
 
     private func open(_ endpoint: URL) {
@@ -249,6 +308,13 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
         socket = task
         active = true
         message = "Connecting over Wi-Fi…"
+        let attempt = generation
+        let deadline = DispatchWorkItem { [weak self, weak task] in
+            guard let self, let task, self.generation == attempt, self.socket === task, !self.connectionReady else { return }
+            self.recover(message: "The desktop bridge did not respond. Reconnecting automatically…")
+        }
+        connectionDeadline = deadline
+        DispatchQueue.main.asyncAfter(deadline: .now() + 12, execute: deadline)
         task.resume()
         receive(task)
     }
@@ -259,7 +325,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
                 guard let self, let task, self.socket === task else { return }
                 switch result {
                 case .failure:
-                    self.disconnect(message: "Connection ended. Check Wi-Fi, the pairing code, and the computer's private-network firewall access.")
+                    self.recover(message: "Connection lost. Reconnecting automatically when Wi-Fi is available…")
                     return
                 case .success(.data(let data)):
                     self.deliver(["type": "jpeg", "data": data.base64EncodedString()])
@@ -267,6 +333,8 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
                     if let data = text.data(using: .utf8),
                        let event = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
                         if event["type"] as? String == "connected" {
+                            self.connectionDeadline?.cancel(); self.connectionDeadline = nil
+                            self.reconnectAttempt = 0
                             self.connectionReady = true; self.connecting = false
                             if self.receiverLoaded { self.send(["type": "preview-ready", "version": 1], through: task) }
                             self.sequence = 0; self.lastSent = -1
@@ -275,6 +343,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
                             if ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth) {
                                 configuration.frameSemantics.insert(.sceneDepth)
                             }
+                            self.trackingSessionRunning = true
                             self.session.run(configuration, options: [.resetTracking, .removeExistingAnchors])
                             UIApplication.shared.isIdleTimerDisabled = true
                             self.message = "Move slowly to find room features, then set your starting pose."
@@ -538,6 +607,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
     }
 
     func session(_ session: ARSession, didUpdate frame: ARFrame) {
+        guard foreground, trackingSessionRunning, connectionReady else { return }
         if handTrackingEnabled && povMode && aligned && !paused && trackingReady && !handSending, let task = socket {
             let current = generation
             let rawPose = frame.camera.viewMatrix(for: .landscapeRight).inverse
@@ -635,48 +705,70 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
             DispatchQueue.main.async {
                 guard let self, let task, self.socket === task else { return }
                 if pose { self.sending = false }; if hands { self.handSending = false }
-                if error != nil { self.disconnect(message: "Connection lost. Reconnect and set the starting pose again.") }
+                if error != nil { self.recover(message: "Connection lost. Reconnecting automatically…") }
             }
         }
     }
 
     func sessionWasInterrupted(_ session: ARSession) {
-        disconnect(message: "Tracking was interrupted. Reconnect and set the starting pose again.")
+        guard trackingSessionRunning else { return }
+        recover(message: "Tracking was interrupted. Reconnecting automatically; set the starting pose again.")
     }
 
     func session(_ session: ARSession, didFailWithError error: Error) {
-        disconnect(message: "Tracking stopped: \(error.localizedDescription)")
+        guard trackingSessionRunning else { return }
+        recover(message: "Tracking stopped. Reconnecting automatically: \(error.localizedDescription)")
     }
 
     func disconnect(message: String = "Disconnected. Pair again when ready.") {
+        pairedEndpoint = nil; hasPairing = false; reconnectAttempt = 0
+        stopTransport(message: message)
+        povMode = false; translationScale = 5; horizontalAssist = true
+        recordingIntervalFrames = 1; recordingEase = "linear"
+        previewMode = "webrtc"; previewQuality = "standard"; previewFPS = 60
+        trackedHand = "Both"; locomotion = CameraLocomotionSettings()
+        focalLength = 35; aperture = 4; exposure = 0; focusDistance = 3
+        debugEnabled = false
+    }
+
+    private func stopTransport(message: String) {
         generation += 1
+        awaitingCameraPermission = false
+        reconnect?.cancel(); reconnect = nil
+        connectionDeadline?.cancel(); connectionDeadline = nil
         settingsUpdate?.cancel(); settingsUpdate = nil
         pendingSettings.removeAll()
         lensUpdate?.cancel(); lensUpdate = nil
         receiverDownload?.cancel(); receiverDownload = nil
-        webView.stopLoading()
-        if receiverLoaded { webView.evaluateJavaScript("window.receiver?.close()", completionHandler: nil) }
+        receiverView?.stopLoading()
+        if receiverLoaded { receiverView?.evaluateJavaScript("window.receiver?.close()", completionHandler: nil) }
+        receiverView?.configuration.userContentController.removeScriptMessageHandler(forName: "receiver")
+        receiverView?.loadHTMLString("", baseURL: nil)
+        receiverView?.navigationDelegate = nil
+        receiverView = nil
         receiverLoaded = false; receiverVisible = false
         let previous = socket; socket = nil
         previous?.cancel(with: .goingAway, reason: nil)
-        session.pause()
-        connectionReady = false; connecting = false; lensAvailable = false
+        trackingSessionRunning = false; session.pause()
+        connectionReady = false; connecting = hasPairing; lensAvailable = false
         completedTake = nil
         reviewPlaying = false; reviewTime = 0; elapsed = 0; cameraName = "Camera A"
         handTracker.reset(); handSending = false; handSequence = 0; handTrackingEnabled = false; handTrackingStatus = "Hand tracking off"
         active = false; aligned = false; recording = false; paused = false; trackingReady = false; sending = false
+        sequence = 0; lastSent = -1
         positionReadoutAt = -1; outgoingPosition = nil; positionReadout = "Waiting for ARKit position…"
         filteredOrientation = nil; orientationTime = nil
         tracking = "Waiting for tracking"; self.message = message
-        UIApplication.shared.isIdleTimerDisabled = false
+        UIApplication.shared.isIdleTimerDisabled = foreground && hasPairing
     }
 }
 
 private final class ReceiverBridge: NSObject, WKScriptMessageHandler {
     weak var owner: MotionController?
-    init(_ owner: MotionController) { self.owner = owner }
+    private let generation: Int
+    init(_ owner: MotionController, generation: Int) { self.owner = owner; self.generation = generation }
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame else { return }
-        owner?.receiverMessage(message.body)
+        owner?.receiverMessage(message.body, generation: generation)
     }
 }

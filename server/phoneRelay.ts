@@ -8,7 +8,9 @@ import express from 'express';
 import { MAX_PAIRED_PHONES, desktopSignalSchema, phoneMessageSchema, phoneStateSchema, type PhoneEvent, type PhonePairing } from '../src/core/phoneProtocol';
 import { AppError } from './storage';
 
-interface Session extends PhonePairing { phone?: WebSocket; viewers: Set<Response>; lastSeq: number; lastTime: number; handSeq: number; handTime: number }
+const reconnectGrace = 60 * 60_000;
+const pingInterval = 30_000;
+interface Session extends PhonePairing { phone?: WebSocket; paired?: boolean; alive?: boolean; lastPing?: number; lastRenewalNotice?: number; previewReady?: boolean; viewers: Set<Response>; lastSeq: number; lastTime: number; handSeq: number; handTime: number }
 export class PhoneRelay {
   private sessions = new Map<string, Session>();
   private server = createServer(async (req, res) => {
@@ -39,15 +41,18 @@ export class PhoneRelay {
       if (++attempts > 30 || req.headers.origin || url.pathname !== '/phone' || !session || session.phone) { socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n'); return; }
       this.sockets.handleUpgrade(req, socket, head, phone => {
         session.phone = phone; session.lastSeq = -1; session.lastTime = -1; session.handSeq = -1; session.handTime = -1;
-        session.expiresAt = Date.now() + 60 * 60_000;
-        this.emit(session, { type: 'connection', connected: true });
+        session.paired = true; session.alive = true; session.lastPing = Date.now(); session.lastRenewalNotice = Date.now(); session.previewReady = false;
+        session.expiresAt = Date.now() + reconnectGrace;
+        this.emit(session, { type: 'connection', connected: true, expiresAt: session.expiresAt });
         phone.send(JSON.stringify({ type: 'connected' }));
         let count = 0, start = Date.now();
+        phone.on('pong', () => { if (session.phone === phone) session.alive = true; });
         phone.on('message', (data, binary) => {
           if (Date.now() - start > 1000) { count = 0; start = Date.now(); }
           if (binary || ++count > 90 || this.sessions.get(session.id) !== session) { phone.close(1008, 'Invalid stream'); return; }
           try {
             const message = phoneMessageSchema.parse(JSON.parse(data.toString()));
+            if (message.type === 'preview-ready') session.previewReady = true;
             if (message.type !== 'signal' && data.toString().length > (message.type === 'hands' ? 8192 : 4096)) { phone.close(1008, 'Message too large'); return; }
             if (message.type === 'pose') {
               if (message.seq <= session.lastSeq || message.time <= session.lastTime) return;
@@ -64,7 +69,9 @@ export class PhoneRelay {
         phone.on('close', () => {
           if (session.phone !== phone) return;
           session.phone = undefined;
-          if (this.sessions.get(session.id) === session) this.emit(session, { type: 'connection', connected: false });
+          session.previewReady = false;
+          session.expiresAt = Date.now() + reconnectGrace;
+          if (this.sessions.get(session.id) === session) this.emit(session, { type: 'connection', connected: false, expiresAt: session.expiresAt });
         });
       });
     });
@@ -77,8 +84,18 @@ export class PhoneRelay {
     this.port = (this.server.address() as { port: number }).port;
     this.timer = setInterval(() => {
       for (const session of this.sessions.values()) {
+        this.renew(session);
+        if (session.paired && session.viewers.size && Date.now() - (session.lastRenewalNotice ?? 0) >= pingInterval) {
+          session.lastRenewalNotice = Date.now();
+          this.emit(session, { type: 'pairing', expiresAt: session.expiresAt });
+        }
+        if (session.phone?.readyState === WebSocket.OPEN && Date.now() - (session.lastPing ?? 0) >= pingInterval) {
+          session.lastPing = Date.now();
+          if (session.alive === false) session.phone.terminate();
+          else { session.alive = false; session.phone.ping(); }
+        }
         if (Date.now() > session.expiresAt) this.end(session.id);
-        else session.viewers.forEach(res => res.write(': heartbeat\n\n'));
+        else this.broadcast(session, ': heartbeat\n\n');
       }
     }, 1000);
     this.timer.unref();
@@ -86,7 +103,7 @@ export class PhoneRelay {
   }
   pair(replaceId?: string): PhonePairing {
     if (replaceId) this.end(replaceId);
-    for (const session of this.sessions.values()) if (Date.now() > session.expiresAt) this.end(session.id);
+    for (const session of this.sessions.values()) { this.renew(session); if (Date.now() > session.expiresAt) this.end(session.id); }
     if (this.sessions.size >= MAX_PAIRED_PHONES) throw new AppError(409, 'PHONE_SESSIONS_FULL', `Disconnect a phone before adding another. Up to ${MAX_PAIRED_PHONES} phones can be paired.`);
     // Enumeration order is not reachability: Windows often lists WSL before Wi-Fi.
     // Keep every adapter selectable, but prefer LAN over link-local and virtual links.
@@ -104,16 +121,33 @@ export class PhoneRelay {
   }
   private require(id: string) {
     const session = this.sessions.get(id);
+    if (session) this.renew(session);
     if (!session || Date.now() > session.expiresAt) throw new AppError(404, 'PHONE_SESSION_ENDED', 'Pair the phone again.');
     return session;
   }
   private findCode(code: string | null) {
     if (!code) return undefined;
-    return [...this.sessions.values()].find(session => session.code === code && Date.now() <= session.expiresAt);
+    const session = [...this.sessions.values()].find(session => session.code === code);
+    if (session) this.renew(session);
+    return session && Date.now() <= session.expiresAt ? session : undefined;
+  }
+  private renew(session: Session) {
+    this.pruneViewers(session);
+    // Once paired, keep the code while its desktop is open, including phone suspension.
+    if (session.paired && (session.phone?.readyState === WebSocket.OPEN || session.viewers.size)) session.expiresAt = Date.now() + reconnectGrace;
   }
   private emit(session: Session, event: PhoneEvent) {
-    const message = `data: ${JSON.stringify(event)}\n\n`;
-    session.viewers.forEach(res => { if (res.writableLength > 64_000) { res.end(); session.viewers.delete(res); } else res.write(message); });
+    this.broadcast(session, `data: ${JSON.stringify(event)}\n\n`);
+  }
+  private pruneViewers(session: Session) {
+    for (const res of session.viewers) if (res.destroyed || res.writableEnded || res.writableLength > 64_000) {
+      session.viewers.delete(res);
+      if (!res.destroyed && !res.writableEnded) res.end();
+    }
+  }
+  private broadcast(session: Session, message: string) {
+    this.pruneViewers(session);
+    session.viewers.forEach(res => res.write(message));
   }
   routes(app: Express) {
     app.post('/api/phone/session', (_req, res) => res.status(201).json(this.pair()));
@@ -121,7 +155,8 @@ export class PhoneRelay {
       const session = this.require(req.params.id);
       if (session.viewers.size >= 2) throw new AppError(409, 'PHONE_VIEWERS_FULL', 'This phone session is already open.');
       res.setHeader('Content-Type', 'text/event-stream'); res.setHeader('X-Accel-Buffering', 'no'); res.flushHeaders();
-      res.write(`data: ${JSON.stringify({ type: 'connection', connected: !!session.phone })}\n\n`);
+      res.write(`data: ${JSON.stringify({ type: 'connection', connected: !!session.phone, expiresAt: session.expiresAt })}\n\n`);
+      if (session.phone?.readyState === WebSocket.OPEN && session.previewReady) res.write('data: {"type":"preview-ready","version":1}\n\n');
       session.viewers.add(res); req.on('close', () => session.viewers.delete(res));
     });
     app.post('/api/phone/:id/preview', express.raw({ type: 'image/jpeg', limit: '250kb' }), (req, res) => {

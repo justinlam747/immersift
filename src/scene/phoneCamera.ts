@@ -89,8 +89,10 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
   let state: PhoneCameraState = { mode: 'camera', targetId: CAMERA_ID, pairing: null, connected: false, tracking: 'waiting', aligned: false, recording: false, paused: false, translationScale: 5, horizontalAssist: true, elapsed: 0, message: '', preview: initialPreviewState, recordingOptions: defaultCameraRecording,
     lens: { ...defaultCameraLens }, lensAvailable: false, cameraName: 'Camera', lastTake: null, reviewPlaying: false, reviewTime: 0,
     handTracking: false, trackedHand: 'Both', handMount: 'head', handCameraOffset: [0, 0, 0], handCameraYaw: 0, handCalibration: calibration.get(), locomotion: structuredClone(defaultLocomotionSettings), locomotionTest: { enabled: false, speed: 1.1, direction: 1, mode: 'auto' } };
+  const defaults = structuredClone(state);
   const listeners = new Set<() => void>();
   let events: EventSource | undefined, watch: ReturnType<typeof setInterval> | undefined;
+  let recoveryTimer: ReturnType<typeof setTimeout> | undefined;
   let latest: PhonePose | undefined, receivedAt = 0, revision = 0, alignmentRevision = 0;
   let mapPose: ReturnType<typeof alignPhone> | undefined, live: MotionSample | undefined;
   let mapPov: ReturnType<typeof alignPhonePov> | undefined, livePov: PovSample | undefined, anchor: PovAnchor | undefined;
@@ -113,6 +115,7 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
     update({ preview: value }); if (changed) sendState();
   });
   let stateSending = false, stateDirty = false, lastProgressSent = 0, settingsDepth = 0;
+  let stateRequest: AbortController | undefined;
   let deletion: Promise<unknown> = Promise.resolve();
   function update(patch: Partial<PhoneCameraState>) { state = { ...state, ...patch }; listeners.forEach(listener => listener()); }
   function sendState() {
@@ -123,15 +126,17 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
     const id = state.pairing?.id;
     if (!id) { stateDirty = false; return; }
     stateDirty = false; stateSending = true;
+    const request = new AbortController(); stateRequest = request;
     const body = JSON.stringify({ aligned: state.aligned, recording: state.recording, paused: state.paused, translationScale: state.translationScale, mode: state.mode,
       handTracking: state.handTracking, trackedHand: state.trackedHand, horizontalAssist: state.horizontalAssist, recordingOptions: state.recordingOptions,
       handMount: state.handMount, handCameraOffset: state.handCameraOffset, handCameraYaw: state.handCameraYaw,
       preview: { mode: state.preview.mode, quality: state.preview.quality, fps: state.preview.fps }, locomotion: state.locomotion,
       lens: state.lens, lensAvailable: state.lensAvailable, elapsed: state.elapsed, cameraName: state.cameraName,
       lastTake: state.lastTake, reviewPlaying: state.reviewPlaying, reviewTime: state.reviewTime, message: state.message.slice(0, 500) });
-    void fetch(`/api/phone/${id}/state`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: AbortSignal.timeout(2000) })
+    void fetch(`/api/phone/${id}/state`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: AbortSignal.any([request.signal, AbortSignal.timeout(2000)]) })
       .catch(() => {}).finally(() => {
-        stateSending = false;
+        if (stateRequest !== request) return;
+        stateRequest = undefined; stateSending = false;
         if (stateDirty && state.pairing) sendState();
       });
   }
@@ -284,7 +289,10 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
   }
   function receive(event: PhoneEvent) {
     if (event.type === 'ended') { controller.disconnect(); return; }
-    if (event.type === 'connection') {
+    if (event.type === 'connection' || event.type === 'pairing') {
+      const pairing = state.pairing;
+      if (pairing && Number.isFinite(event.expiresAt) && event.expiresAt! > Date.now()) update({ pairing: { ...pairing, expiresAt: event.expiresAt! } });
+      if (event.type === 'pairing') return;
       if (event.connected && !state.connected && state.pairing) preview?.connect(state.pairing.id);
       update({ connected: event.connected });
       if (event.connected) sendState();
@@ -549,9 +557,28 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
         const pairing: PhonePairing = await response.json();
         if (current !== revision) { void fetch(`/api/phone/${pairing.id}`, { method: 'DELETE' }).catch(() => {}); return; }
         update({ pairing, message: 'Scan this code in immersift Camera.' });
-        events = new EventSource(`/api/phone/${pairing.id}/events`);
-        events.onmessage = event => { if (current === revision) { try { receive(JSON.parse(event.data)); } catch { loseTracking('Invalid tracking data. Pair again.'); } } };
-        events.onerror = () => { if (current === revision) { controller.disconnect(); update({ message: 'Connection ended. Pair the phone again.' }); } };
+        const source = new EventSource(`/api/phone/${pairing.id}/events`); events = source;
+        source.onmessage = event => { if (current === revision && source === events) { try { receive(JSON.parse(event.data)); } catch { loseTracking('Invalid tracking data. Pair again.'); } } };
+        source.onopen = () => {
+          if (current !== revision || source !== events || !recoveryTimer) return;
+          clearTimeout(recoveryTimer); recoveryTimer = undefined;
+          update({ message: 'Phone bridge reconnected. Set the starting pose after phone tracking returns.' });
+        };
+        source.onerror = () => {
+          if (current !== revision || source !== events) return;
+          // Network interruptions enter CONNECTING and EventSource retries them itself.
+          // A CLOSED stream (including HTTP 404) will not retry and needs a new pairing.
+          if (source.readyState === EventSource.CLOSED) {
+            controller.disconnect(); update({ message: 'Connection ended. Pair the phone again.' }); return;
+          }
+          if (recoveryTimer) return;
+          update({ connected: false }); calibration.reset(); preview?.disconnect();
+          loseTracking('Phone bridge interrupted. Reconnecting automatically; any captured motion was saved.');
+          recoveryTimer = setTimeout(() => {
+            if (current !== revision || source !== events) return;
+            controller.disconnect(); update({ message: 'The bridge did not return. Pair the phone again.' });
+          }, 60 * 60_000);
+        };
         watch = setInterval(() => {
           if (latest && performance.now() - receivedAt > 500) loseTracking('No fresh tracking data. Any captured motion was saved. Set the starting pose after tracking returns.');
         }, 100);
@@ -626,14 +653,25 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
     },
     stop: () => stopTake(take ? undefined : 'Phone control released. Saved motion is unchanged.'),
     disconnect() {
+      const projectChanged = targetsProjectId !== studio.get().project.id;
+      targetsProjectId = studio.get().project.id;
+      delete rememberedTargets.camera; delete rememberedTargets.pov;
       calibration.reset();
       controller.setLocomotionTest({ enabled: false });
       preview?.disconnect();
       revision++; events?.close(); events = undefined; clearInterval(watch); watch = undefined;
+      clearTimeout(recoveryTimer); recoveryTimer = undefined;
+      stateRequest?.abort(); stateRequest = undefined; stateSending = false; stateDirty = false; lastProgressSent = 0;
       const id = state.pairing?.id;
+      update({ pairing: null, connected: false });
       stopTake(take ? undefined : 'Phone disconnected.'); latest = undefined;
       closeReview();
-      update({ pairing: null, connected: false, tracking: 'waiting' });
+      receivedAt = 0; povJoints = {}; povScale = [1, 1, 1]; povModelScale = [1, 1, 1]; povHipsOffset = [0, 0, 0]; testHipsOffset = [0, 0, 0];
+      update({ tracking: 'waiting', elapsed: 0, handCalibration: calibration.get(), preview: preview?.state ?? { ...initialPreviewState } });
+      if (projectChanged) {
+        update({ ...structuredClone(defaults), handCalibration: calibration.get(), ...cameraState('camera', CAMERA_ID), message: 'Project changed. Pair the phone for this scene.' });
+        void preview?.configure(initialPreviewState.mode, initialPreviewState.fps, initialPreviewState.quality);
+      }
       if (id) deletion = fetch(`/api/phone/${id}`, { method: 'DELETE', keepalive: true, signal: AbortSignal.timeout(2000) }).catch(() => {});
     },
     preview(canvas: HTMLCanvasElement, frame: { x: number; y: number; width: number; height: number }, cssWidth: number) {
@@ -655,7 +693,9 @@ export function createPhoneCamera(id: string = uid()): PhoneCameraController {
     return { lens: { ...lens }, lensAvailable, cameraName };
   }
   function syncStudioState() {
-    const s = studio.get(), { lens, lensAvailable, cameraName } = cameraState();
+    const s = studio.get();
+    if (targetsProjectId !== s.project.id) { controller.disconnect(); return; }
+    const { lens, lensAvailable, cameraName } = cameraState();
     if (state.lensAvailable !== lensAvailable || state.cameraName !== cameraName || !sameCameraLens(state.lens, lens)) {
       update({ lens: { ...lens }, lensAvailable, cameraName }); sendState();
     }

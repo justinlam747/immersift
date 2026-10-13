@@ -656,7 +656,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
           model.setHipsOffset(test.hipsOffset);
         }
       }
-      for (const [id, view] of povCameras) if (!phoneMappings.get().some(mapping => mapping.id === id)) { void environment.releaseView(renderer, view); optics.release(view); povCameras.delete(id); }
+      for (const [id, view] of povCameras) if (!phoneMappings.get().some(mapping => mapping.id === id && mapping.controller.get().pairing)) { void environment.releaseView(renderer, view); optics.release(view); povCameras.delete(id); }
       for (const [id, view] of reviewCameras) if (!phoneMappings.get().some(mapping => mapping.id === id && mapping.controller.reviewing()?.mode === 'camera')) {
         void environment.releaseView(renderer, view); optics.release(view); reviewCameras.delete(id);
       }

@@ -10,13 +10,20 @@ import { gazeAngles } from '../src/core/phoneLook';
 import { phoneStateSchema } from '../src/core/phoneProtocol';
 
 class FakeEvents {
+  static CONNECTING = 0;
+  static OPEN = 1;
+  static CLOSED = 2;
   static instances = new Map<string, FakeEvents>();
   onmessage: ((event: { data: string }) => void) | null = null;
   onerror: (() => void) | null = null;
+  onopen: (() => void) | null = null;
+  readyState = FakeEvents.OPEN;
   closed = false;
   constructor(public url: string) { FakeEvents.instances.set(url, this); }
-  close() { this.closed = true; }
+  close() { this.closed = true; this.readyState = FakeEvents.CLOSED; }
   send(event: unknown) { this.onmessage?.({ data: JSON.stringify(event) }); }
+  fail(terminal = false) { this.readyState = terminal ? FakeEvents.CLOSED : FakeEvents.CONNECTING; this.onerror?.(); }
+  reopen() { this.readyState = FakeEvents.OPEN; this.onopen?.(); }
 }
 const controllers: PhoneCameraController[] = [];
 const anchor: PovAnchor = { position: [0, 0, 0], rotation: [0, 0, 0], eyeOffset: [0, 1.7, 0] };
@@ -45,9 +52,99 @@ afterEach(() => {
   phoneMappings.disconnectAll();
   for (const mapping of phoneMappings.get().slice(1)) phoneMappings.remove(mapping.id);
   studio.persistNow(); vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe('phone mappings', () => {
+  it('retains pairing through a transient event-stream outage and saves the captured take without replaying stale poses', async () => {
+    const phone = controller(); await pair(phone); await phone.align(); phone.record();
+    pose(phone, 2, [0, 0, -.1]); pose(phone, 3, [0, 0, -.2]);
+    const pairing = phone.get().pairing!, stream = events(phone);
+    stream.fail(); stream.fail();
+    expect(phone.get()).toMatchObject({ pairing, connected: false, aligned: false, recording: false, tracking: 'waiting' });
+    expect(phone.get().message).toContain('Reconnecting automatically');
+    expect(phone.pose()).toBeUndefined(); expect(phone.positionDiagnostics()).toEqual({ received: null, mapped: null });
+    expect(phone.handDebug().hands.every(hand => hand.weight === 0 && hand.landmarks.length === 0)).toBe(true); expect(phone.previewDue()).toBe(false);
+    expect(stream.closed).toBe(false); expect(studio.get().project.clips).toHaveLength(1);
+    expect(vi.mocked(fetch).mock.calls.some(([url, init]) => url === `/api/phone/${pairing.id}` && init?.method === 'DELETE')).toBe(false);
+    stream.reopen();
+    const expiresAt = Date.now() + 3_600_000;
+    stream.send({ type: 'connection', connected: true, expiresAt }); pose(phone, 1);
+    expect(phone.get()).toMatchObject({ connected: true, aligned: false, pairing: { id: pairing.id, expiresAt } });
+    await phone.align(); expect(phone.get().aligned).toBe(true);
+    expect(studio.get().project.clips).toHaveLength(1);
+  });
+  it('bounds only transport recovery and clears retry callbacks on explicit disconnect or a terminal stream', async () => {
+    vi.useFakeTimers();
+    const phone = controller(); await pair(phone);
+    const stream = events(phone); stream.fail();
+    await vi.advanceTimersByTimeAsync(3_599_999);
+    expect(phone.get().pairing).not.toBeNull();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(phone.get().pairing).toBeNull(); expect(stream.closed).toBe(true);
+    await pair(phone);
+    const terminal = events(phone); terminal.fail(true);
+    expect(phone.get().pairing).toBeNull(); expect(terminal.closed).toBe(true);
+    await pair(phone);
+    const interrupted = events(phone); interrupted.fail(); phone.disconnect();
+    const snapshot = phone.get();
+    interrupted.reopen(); interrupted.send({ type: 'connection', connected: true }); interrupted.fail();
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(phone.get()).toBe(snapshot); expect(interrupted.closed).toBe(true);
+  });
+  it('clears the recovery deadline when the stream returns without imposing a lifetime limit', async () => {
+    vi.useFakeTimers();
+    const phone = controller(); await pair(phone);
+    const stream = events(phone); stream.fail(); stream.reopen();
+    stream.send({ type: 'connection', connected: true });
+    await vi.advanceTimersByTimeAsync(3_600_001);
+    expect(phone.get().pairing).not.toBeNull(); expect(phone.get().connected).toBe(true); expect(stream.closed).toBe(false);
+    stream.send({ type: 'ended', reason: 'expired' });
+    expect(phone.get().pairing).toBeNull(); expect(stream.closed).toBe(true);
+  });
+  it('refreshes code lifetime metadata without interrupting a live aligned phone', async () => {
+    const phone = controller(); await pair(phone); await phone.align();
+    const expiresAt = Date.now() + 3_600_000, mapped = phone.pose();
+    events(phone).send({ type: 'pairing', expiresAt });
+    expect(phone.get()).toMatchObject({ connected: true, aligned: true, pairing: { expiresAt } });
+    expect(phone.pose()).toBe(mapped);
+  });
+  it('clears project-specific phone settings and in-flight state when switching scenes during recovery', async () => {
+    unregisterAnchor = registerPhonePovAnchor(async () => anchor);
+    const phone = controller(); phone.setMode('pov', HUMANOID_ID); await pair(phone); await phone.align();
+    phone.setHandTracking(true); phone.setTrackedHand('Left'); phone.setTranslationScale(2);
+    expect(phone.startHandCalibration('Left', .3, .65)).toBe(true);
+    const stream = events(phone), oldPairing = phone.get().pairing!;
+    stream.fail();
+    const nextProject = makeProject(); studio.openProject(nextProject);
+    expect(phone.get()).toMatchObject({ mode: 'camera', targetId: CAMERA_ID, pairing: null, connected: false, aligned: false, recording: false, elapsed: 0,
+      translationScale: 5, handTracking: false, trackedHand: 'Both', handCalibration: { step: 'idle', profiles: {} }, lastTake: null });
+    expect(phone.pose()).toBeUndefined(); expect(phone.pov()).toBeUndefined(); expect(phone.handDebug().hands.every(hand => hand.weight === 0 && hand.landmarks.length === 0)).toBe(true);
+    expect(phone.positionDiagnostics()).toEqual({ received: null, mapped: null }); expect(stream.closed).toBe(true);
+    stream.reopen(); stream.send({ type: 'settings', handTracking: true, mode: 'pov' });
+    await pair(phone);
+    expect(phone.get().pairing!.id).not.toBe(oldPairing.id); expect(phone.get().mode).toBe('camera'); expect(phone.get().handTracking).toBe(false);
+    expect(studio.get().project.id).toBe(nextProject.id); expect(studio.get().project.clips ?? []).toEqual([]);
+  });
+  it('aborts stale state sends on disconnect and sends fresh state immediately for a new pairing', async () => {
+    const pending: { session: string; signal: AbortSignal; resolve: () => void; value: { translationScale: number } }[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith('/state')) return new Promise<Response>(resolve => pending.push({ session: url, signal: init.signal as AbortSignal,
+        resolve: () => resolve(new Response(null, { status: 204 })), value: JSON.parse(init.body as string) }));
+      return url === '/api/phone/session' ? Response.json({ id: `pending-${++session}`, code: '12345678', addresses: ['192.168.1.2:3003'], expiresAt: Date.now() + 600000 })
+        : new Response(null, { status: 204 });
+    }));
+    const phone = controller(); await pair(phone); phone.setTranslationScale(2);
+    expect(pending).toHaveLength(1); phone.disconnect();
+    expect(pending[0].signal.aborted).toBe(true);
+    await pair(phone); expect(pending).toHaveLength(2);
+    expect(pending[1].session).not.toBe(pending[0].session);
+    phone.setTranslationScale(3); pending[0].resolve();
+    await Promise.resolve(); await Promise.resolve();
+    expect(pending).toHaveLength(2);
+    pending[1].resolve(); await vi.waitFor(() => expect(pending).toHaveLength(3));
+    expect(pending[2].value.translationScale).toBe(3); pending[2].resolve();
+  });
   it('switches a paired phone between live camera and character POV and remembers both targets', async () => {
     unregisterAnchor = registerPhonePovAnchor(async () => anchor);
     const phone = controller(); await pair(phone); await phone.align();

@@ -150,10 +150,10 @@ describe('phone relay', () => {
           return JSON.parse(message.replace(/^data: /, ''));
         };
       });
-      expect(await Promise.all(nextEvent.map(next => next()))).toEqual([{ type: 'connection', connected: false }, { type: 'connection', connected: false }]);
+      expect(await Promise.all(nextEvent.map(next => next()))).toMatchObject([{ type: 'connection', connected: false }, { type: 'connection', connected: false }]);
       const phones = [first, second].map(pairing => new WebSocket(`ws://127.0.0.1:${port}/phone?code=${pairing.code}`));
       await Promise.all(phones.map(phone => once(phone, 'open')));
-      expect(await Promise.all(nextEvent.map(next => next()))).toEqual([{ type: 'connection', connected: true }, { type: 'connection', connected: true }]);
+      expect(await Promise.all(nextEvent.map(next => next()))).toMatchObject([{ type: 'connection', connected: true }, { type: 'connection', connected: true }]);
       const poses = phones.map((_phone, index) => ({ type: 'pose', version: 1, seq: 1, time: 1, tracking: 'normal', position: [index + 1, 0, 0], quaternion: [0, 0, 0, 1] }));
       phones.forEach((phone, index) => phone.send(JSON.stringify(poses[index])));
       expect(await Promise.all(nextEvent.map(next => next()))).toEqual(poses);
@@ -200,6 +200,67 @@ describe('phone relay', () => {
       clock.mockReturnValue(at + 11 * 60000);
       await request(app).get(`/api/phone/${first.id}/events`).expect(404);
       await request(app).post(`/api/phone/${second.id}/state`).send({ aligned: false, recording: false }).expect(204);
+    } finally { clock.mockRestore(); }
+  });
+  it('keeps an active phone beyond one hour and allows return from suspension until explicitly revoked', async () => {
+    const clock = vi.spyOn(Date, 'now'), at = 1_000_000;
+    clock.mockReturnValue(at);
+    const { relay, pairing, port, app } = await setup();
+    const server = app.listen(0, '127.0.0.1'); await once(server, 'listening');
+    const abort = new AbortController();
+    try {
+      const phone = new WebSocket(`ws://127.0.0.1:${port}/phone?code=${pairing.code}`);
+      await once(phone, 'open');
+      clock.mockReturnValue(at + 61 * 60_000);
+      await request(app).post(`/api/phone/${pairing.id}/state`).send({ aligned: false, recording: false }).expect(204);
+      const response = await fetch(`http://127.0.0.1:${(server.address() as { port: number }).port}/api/phone/${pairing.id}/events`, { signal: abort.signal });
+      const reader = response.body!.getReader(); await reader.read();
+      const closed = once(phone, 'close'); phone.close(); await closed;
+      clock.mockReturnValue(at + 4 * 60 * 60_000);
+      let renewal = '';
+      while (!renewal.includes('"type":"pairing"')) renewal += new TextDecoder().decode((await reader.read()).value);
+      expect(renewal).toContain(`"expiresAt":${at + 5 * 60 * 60_000}`);
+      const returning = new WebSocket(`ws://127.0.0.1:${port}/phone?code=${pairing.code}`);
+      await once(returning, 'open');
+      const revoked = once(returning, 'close');
+      await request(app).delete(`/api/phone/${pairing.id}`).expect(204); await revoked;
+      expect((await fetch(`http://127.0.0.1:${port}/receiver?code=${pairing.code}`)).status).toBe(404);
+      await request(app).post(`/api/phone/${pairing.id}/state`).send({ aligned: false, recording: false }).expect(404);
+      const next = relay.pair(); expect(next.id).not.toBe(pairing.id); expect(next.code).not.toBe(pairing.code);
+      await reader.cancel();
+    } finally {
+      abort.abort(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); clock.mockRestore();
+    }
+  });
+  it('releases a stale phone socket after a missed heartbeat so the same pairing can reconnect', async () => {
+    const clock = vi.spyOn(Date, 'now'), at = 1_000_000;
+    clock.mockReturnValue(at);
+    try {
+      const { pairing, port } = await setup();
+      const phone = new WebSocket(`ws://127.0.0.1:${port}/phone?code=${pairing.code}`, { autoPong: false });
+      await once(phone, 'open');
+      const ping = once(phone, 'ping'); clock.mockReturnValue(at + 30_000); await ping;
+      const closed = once(phone, 'close'); clock.mockReturnValue(at + 60_000); await closed;
+      const returning = new WebSocket(`ws://127.0.0.1:${port}/phone?code=${pairing.code}`);
+      await once(returning, 'open'); returning.close();
+    } finally { clock.mockRestore(); }
+  });
+  it('expires a used pairing after the reconnect grace when both sides have left', async () => {
+    const clock = vi.spyOn(Date, 'now'), at = 1_000_000;
+    clock.mockReturnValue(at);
+    try {
+      const { pairing, port, app } = await setup();
+      const phone = new WebSocket(`ws://127.0.0.1:${port}/phone?code=${pairing.code}`);
+      await once(phone, 'open');
+      const closed = once(phone, 'close'); phone.close(); await closed;
+      // Let the relay receive the close before advancing its wall clock.
+      await request(app).post(`/api/phone/${pairing.id}/signal`).send({ type: 'preview-config', version: 1,
+        streamId: 'de346203-e0f9-4a58-8af8-8469b0193206', mode: 'webrtc', fps: 60 }).expect(409);
+      clock.mockReturnValue(at + 59 * 60_000);
+      await request(app).post(`/api/phone/${pairing.id}/state`).send({ aligned: false, recording: false }).expect(204);
+      clock.mockReturnValue(at + 61 * 60_000);
+      await request(app).post(`/api/phone/${pairing.id}/state`).send({ aligned: false, recording: false }).expect(404);
+      expect((await fetch(`http://127.0.0.1:${port}/receiver?code=${pairing.code}`)).status).toBe(404);
     } finally { clock.mockRestore(); }
   });
 });

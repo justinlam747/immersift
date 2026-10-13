@@ -81,5 +81,5 @@ export type DesktopSignal = z.infer<typeof desktopSignalSchema>;
 export type PreviewConfig = z.infer<typeof previewConfigSchema>;
 export type PhoneDiagnostics = z.infer<typeof phoneDiagnosticsSchema>;
 export type PhoneTake = z.infer<typeof phoneTakeSchema>;
-export type PhoneEvent = z.infer<typeof phoneMessageSchema> | { type: 'connection'; connected: boolean } | { type: 'ended' };
+export type PhoneEvent = z.infer<typeof phoneMessageSchema> | { type: 'connection'; connected: boolean; expiresAt?: number } | { type: 'pairing'; expiresAt: number } | { type: 'ended' };
 export interface PhonePairing { id: string; code: string; addresses: string[]; expiresAt: number }
