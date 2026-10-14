@@ -1191,7 +1191,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
     </div>, toolsHost)}
     {!state.project.environment && !sceneCameras(state.project).length && !state.project.objects.some(o => !o.hidden) && <div className="empty-scene"><Box size={30} /><h2>Add a character</h2><button className="button primary" disabled={state.phoneControl} onClick={studio.add}>Add sample mannequin</button></div>}
     {!state.phoneControl && isSceneCamera(state.project, state.objectId) && state.selectionActive && state.camera === 'orbit' && <button className="button secondary camera-match" onClick={() => matchCamera.current()}>Set camera from this view</button>}
-    {!state.preview && !state.exporting && <div className="viewport-bottom" inert={state.phoneControl && !inPov}>
+    {!inPov && !state.preview && !state.exporting && <div className="viewport-bottom" inert={state.phoneControl}>
       {desktopCamera && !desktopReadOnly && <p className="desktop-camera-hint">Drag in Camera to aim · WASD to move · Q/E up/down{recording ? ' · Position saves after the take' : ''}</p>}
       {inPov && <label className="desktop-camera-picker">Desktop camera<select aria-label="Desktop camera" value={desktopCamera?.id ?? ''} disabled={loading || !!error} onChange={event => event.target.value ? changeCameraView('shot', event.target.value) : changeCameraView('orbit')}>
         <option value="">Phone POV</option>{desktopCameras.map(view => <option key={view.id} value={view.id}>{view.name}{liveMappings.some(mapping => mapping.controller.get().targetId === view.id) ? ' · Phone' : ''}</option>)}

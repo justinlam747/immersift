@@ -35,6 +35,9 @@ test('corner drags split composition into four selectable views and dividers res
   await page.getByRole('combobox', { name: 'View 3 type', exact: true }).selectOption(`camera:${cameraId}`);
   await expect(page.getByRole('combobox', { name: 'View 3 type', exact: true })).toHaveValue(`camera:${cameraId}`);
   await expect(page.getByRole('combobox', { name: 'View 2 POV character' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Camera view', exact: true })).toHaveCount(0);
+  await expect(page.getByLabel('Desktop camera', { exact: true })).toHaveCount(0);
+  await expect(page.locator('.desktop-camera-hint')).toHaveCount(0);
   await expect(page.getByText('Robot POV', { exact: true })).toHaveCount(0);
   const panes = await page.locator('.composition-pane').evaluateAll(elements => elements.map(element => { const r = element.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; }));
   expect(panes[1].y).toBeGreaterThan(panes[0].y); expect(panes[2].x).toBeGreaterThan(panes[0].x);
