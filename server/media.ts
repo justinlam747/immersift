@@ -41,16 +41,18 @@ export function imageMime(bytes: Buffer): string {
   if (bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
   throw new AppError(400, 'INVALID_IMAGE', 'Use a PNG, JPEG or WebP reference image.');
 }
-export async function saveGuide(store: FileStore, bytes: Buffer, duration: number) {
+export async function saveGuide(store: FileStore, bytes: Buffer, duration: number, settings: { fps: number; aspectRatio: string } = { fps: 30, aspectRatio: '16:9' }) {
   if (!ffmpeg) throw new AppError(503, 'ENCODER_MISSING', 'The video encoder is unavailable. Reinstall server dependencies.');
   if (!Number.isFinite(duration) || duration < 2 || duration > 10) throw new AppError(400, 'INVALID_DURATION', 'Guide duration must be between 2 and 10 seconds.');
+  if (![24, 30].includes(settings.fps) || !['16:9', '9:16'].includes(settings.aspectRatio)) throw new AppError(400, 'INVALID_RENDER_SETTINGS', 'Choose 24 or 30 FPS and 16:9 or 9:16 framing.');
+  const width = settings.aspectRatio === '9:16' ? 720 : 1280, height = settings.aspectRatio === '9:16' ? 1280 : 720;
   const format = bytes.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3])) ? 'matroska' : bytes.toString('ascii', 4, 8) === 'ftyp' ? 'mov' : null;
   if (!format) throw new AppError(400, 'INVALID_VIDEO', 'Upload a WebM or MP4 guide recording.');
   const id = uid(), input = store.file('tmp', id, 'input'), output = store.file('tmp', id, 'mp4');
   await writeFile(input, bytes);
   try {
     await execute(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-protocol_whitelist', 'file,pipe', '-f', format, '-i', input,
-      '-map', '0:v:0', '-an', '-t', String(duration), '-vf', 'scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,fps=30,tpad=stop_mode=clone:stop_duration=0.25',
+      '-map', '0:v:0', '-an', '-t', String(duration), '-vf', `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,fps=${settings.fps},tpad=stop_mode=clone:stop_duration=0.25`,
       '-c:v', 'libx264', '-preset', 'fast', '-crf', '18', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', output], { timeout: 90_000, windowsHide: true, maxBuffer: 1024 * 1024 });
     let probe = '';
     try { await execute(ffmpeg, ['-hide_banner', '-i', output], { timeout: 10000, windowsHide: true }); }
@@ -58,7 +60,7 @@ export async function saveGuide(store: FileStore, bytes: Buffer, duration: numbe
     const match = probe.match(/Duration: (\d+):(\d+):(\d+\.\d+)/);
     const actual = match ? +match[1] * 3600 + +match[2] * 60 + +match[3] : 0;
     if (Math.abs(actual - duration) > .25) throw new AppError(400, 'INCOMPLETE_GUIDE', 'The guide is incomplete. Keep the tab visible and export again.');
-    return await store.asset(await readFile(output), 'video/mp4', 'guide', { duration: actual, width: 1280, height: 720 });
+    return await store.asset(await readFile(output), 'video/mp4', 'guide', { duration: actual, width, height });
   } catch (error) {
     if (error instanceof AppError) throw error;
     throw new AppError(400, 'INVALID_VIDEO', 'The guide could not be decoded. Export it again in Chrome or Edge.');

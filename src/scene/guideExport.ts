@@ -1,6 +1,6 @@
 import type { Project } from '../core/project';
 export type GuideExportProgress = { stage: 'loading' | 'rendering' | 'encoding'; completed: number; total: number };
-export type GuideExportOptions = { project?: Project; onProgress?: (progress: GuideExportProgress) => void; signal?: AbortSignal };
+export type GuideExportOptions = { project?: Project; fps?: 24 | 30; aspectRatio?: '16:9' | '9:16'; onProgress?: (progress: GuideExportProgress) => void; signal?: AbortSignal };
 type Exporter = (options?: GuideExportOptions) => Promise<{ blob: Blob; project: Project; viewSignature?: string }>;
 let exporter: Exporter | undefined;
 let exportView: (() => string | undefined) | undefined;
@@ -10,13 +10,13 @@ export function exportGuide(options?: GuideExportOptions) { if (!exporter) retur
 
 // Real-time browser capture. The renderer supplies a clean view at each timeline time.
 export function recordCanvas(canvas: HTMLCanvasElement, duration: number, draw: (time: number) => void,
-  options: Pick<GuideExportOptions, 'onProgress' | 'signal'> = {}): Promise<Blob> {
+  options: Pick<GuideExportOptions, 'onProgress' | 'signal' | 'fps'> = {}): Promise<Blob> {
   return new Promise((resolve, reject) => {
     if (options.signal?.aborted) { reject(new DOMException('Guide export was canceled.', 'AbortError')); return; }
     if (!globalThis.MediaRecorder || !canvas.captureStream) { reject(new Error('Guide export needs a browser with canvas recording, such as Chrome or Edge.')); return; }
     const mimeType = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/mp4'].find(type => MediaRecorder.isTypeSupported(type));
     if (!mimeType) { reject(new Error('This browser has no supported video recorder.')); return; }
-    const stream = canvas.captureStream(30), chunks: Blob[] = [];
+    const stream = canvas.captureStream(options.fps ?? 30), chunks: Blob[] = [];
     let recorder: MediaRecorder;
     try { recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 8_000_000 }); }
     catch (error) { stream.getTracks().forEach(t => t.stop()); reject(error); return; }

@@ -1,0 +1,4 @@
+.scene-playback { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 8px 16px; border-top: 1px solid var(--line, #ddd); background: var(--surface, #fff); }
+.scene-playback input[type="range"] { min-width: 48px; flex: 1; accent-color: var(--accent, #444); }
+.scene-playback output { white-space: nowrap; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted, #666); }
+@media (max-width: 600px) { .scene-playback { gap: 6px; padding: 8px; } .scene-playback output { font-size: 10px; } }

@@ -16,7 +16,7 @@ export const environmentRequestSchema = z.object({
 }).strict();
 export const environmentSchema = z.object({
   assetId: id, colliderAssetId: id.optional(), thumbnailAssetId: id.optional(), meshAssetId: id.optional(),
-  format: z.enum(['spz', 'ply', 'splat']).optional(),
+  format: z.enum(['spz', 'ply', 'splat', 'glb']).optional(),
   renderMode: z.enum(['splat', 'mesh']).optional(),
   name: z.string().min(1).max(120), position: vector, rotation: vector,
   scale: z.number().finite().min(.001).max(1000),
@@ -25,7 +25,8 @@ export const environmentSchema = z.object({
   provenance: environmentRequestSchema.extend({ worldId: id.optional(), model: z.string().max(100), source: z.enum(['worldlabs', 'imported']).optional(), filename: z.string().min(1).max(255).optional() }),
 }).strict()
   .refine(environment => environment.provenance.source === 'imported' || !!environment.provenance.worldId, 'Generated environments must include their World Labs world ID.')
-  .refine(environment => environment.renderMode !== 'mesh' || !!environment.meshAssetId, 'Generate an environment mesh before switching to mesh view.');
+  .refine(environment => environment.renderMode !== 'mesh' || !!environment.meshAssetId, 'Generate an environment mesh before switching to mesh view.')
+  .refine(environment => environment.format !== 'glb' || environment.renderMode === 'mesh' && environment.meshAssetId === environment.assetId && environment.provenance.source === 'imported', 'Imported GLB environments must use their uploaded mesh asset.');
 export type Environment = z.infer<typeof environmentSchema>;
 export type EnvironmentRequest = z.infer<typeof environmentRequestSchema>;
 export function environmentSourceIds(input: Pick<EnvironmentRequest, 'sourceAssetId' | 'sourceAssetIds'>): string[] {

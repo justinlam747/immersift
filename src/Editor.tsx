@@ -1,42 +1,33 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bone, Check, Diamond, Download, Eye, Film, FolderOpen, HelpCircle, Mic, MoreHorizontal, Pencil, Redo2, RotateCcw, Save, Shapes, Smartphone, Trash2, Undo2, X, Workflow } from 'lucide-react';
+import { Check, Diamond, Download, FolderOpen, HelpCircle, MoreHorizontal, Pencil, Redo2, Save, Shapes, Smartphone, Undo2, Workflow, X } from 'lucide-react';
 import { openSceneFile, saveSceneFile, openSavedProject, saveCurrentProject } from './core/projectSession';
 import { SCENE_FILE_ACCEPT } from './core/sceneFile';
 import ProjectNameDialog from './components/ProjectNameDialog';
-import { CAMERA_ID, hasPrimaryCharacter, hasTarget, sceneCameras } from './core/project';
+import { CAMERA_ID, hasTarget } from './core/project';
 import ObjectsPanel from './components/ObjectsPanel';
 import ProjectsPanel from './components/ProjectsPanel';
 import { studio, useStudioFields } from './core/store';
 import Viewport from './scene/Viewport';
 import { phoneMappings } from './scene/phoneCamera';
-import TimelinePanel from './components/TimelinePanel';
-import { SceneGenerationMonitor } from './components/SceneGenerationProgress';
+import ScenePlaybackControls from './components/ScenePlaybackControls';
 import Inspector from './components/Inspector';
-import DirectorPanel from './components/DirectorPanel';
 import PhoneCameraPanel from './components/PhoneCameraPanel';
 import OutputPage from './components/OutputPage';
+import WorkflowPanel from './components/WorkflowPanel';
 import { MIN_RENDER_DISTANCE, MAX_RENDER_DISTANCE } from './core/renderDistance';
 
-type Panel = 'scene' | 'animate';
 function hasStoredOutput() {
   try { return !!localStorage.getItem('immersift-output-session-v1'); } catch { return false; }
 }
 
-export default function Editor({ onHome, onOutput, onOutputClose, onKnowledge, outputOpen = false, active = true }: { onHome: () => void; onOutput: () => void; onOutputClose: () => void; onKnowledge: () => void; outputOpen?: boolean; active?: boolean }) {
+export default function Editor({ onHome, onOutput, onOutputClose, outputOpen = false, active = true }: { onHome: () => void; onOutput: () => void; onOutputClose: () => void; outputOpen?: boolean; active?: boolean }) {
   useEffect(() => { if (!active) phoneMappings.disconnectAll(); }, [active]);
   useEffect(() => phoneMappings.disconnectAll, []);
   const s = useStudioFields('preview', 'project', 'objectId', 'status', 'phoneControl', 'exporting', 'undoCount', 'redoCount', 'showRig', 'showGrid', 'renderDistance', 'selectionActive', 'playing');
   const [toolsHost, setToolsHost] = useState<HTMLDivElement | null>(null);
   const [floatingHost, setFloatingHost] = useState<HTMLDivElement | null>(null);
-  const [panel, setPanel] = useState<Panel>(() => {
-    try { return localStorage.getItem('immersift-show-timeline') === 'false' ? 'scene' : 'animate'; }
-    catch { return 'animate'; }
-  });
-  useEffect(() => {
-    try { localStorage.setItem('immersift-show-timeline', String(panel === 'animate')); } catch { /* Keep the setting for this session when storage is unavailable. */ }
-  }, [panel]);
-  const [sidePanel, setSidePanel] = useState<'objects' | 'projects' | 'director' | 'phone' | null>(null);
-  const [directorMounted, setDirectorMounted] = useState(false);
+  const [sidePanel, setSidePanel] = useState<'objects' | 'projects' | 'phone' | null>(null);
+  const [workflowOpen, setWorkflowOpen] = useState(false);
   const [outputMounted, setOutputMounted] = useState(() => outputOpen || !!s.project.generation || hasStoredOutput());
   useEffect(() => { if (outputOpen || s.project.generation) setOutputMounted(true); }, [outputOpen, s.project.generation]);
   useEffect(() => { if (outputOpen) setSidePanel(null); }, [outputOpen]);
@@ -58,24 +49,19 @@ export default function Editor({ onHome, onOutput, onOutputClose, onKnowledge, o
     finally { setSaving(false); setMenu(false); }
   }
   function toggleSide(panel: typeof sidePanel) {
-    if (panel === 'director') setDirectorMounted(true);
     if (outputOpen) onOutputClose();
-    const keepEnvironmentPreview = s.preview?.environment && (sidePanel === 'director' && panel === 'objects' || sidePanel === 'objects' && panel === 'director');
     setSidePanel(current => current === panel ? null : panel);
-    studio.patch({ ...(keepEnvironmentPreview ? {} : { preview: null }), playing: false }); setMenu(false);
+    studio.patch({ preview: null, playing: false }); setMenu(false);
   }
   const selectedObject = hasTarget(s.project, s.objectId);
   const [menu, setMenu] = useState(false);
   const [help, setHelp] = useState(false);
-  const [confirmClear, setConfirmClear] = useState(false);
   const [notice, setNotice] = useState('');
   const fileInput = useRef<HTMLInputElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
   const modalClose = useRef<HTMLButtonElement>(null);
-  const dialogOpen = help || confirmClear;
-
-  function choosePanel(next: Panel) { setPanel(next); setMenu(false); }
+  const dialogOpen = help;
 
   useEffect(() => {
     if (s.status.startsWith('Ready.') || s.status.startsWith('Key saved')) return;
@@ -105,26 +91,22 @@ export default function Editor({ onHome, onOutput, onOutputClose, onKnowledge, o
       if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') { e.preventDefault(); e.shiftKey ? studio.redo() : studio.undo(); return; }
       if ((e.ctrlKey || e.metaKey) && e.code === 'KeyY') { e.preventDefault(); studio.redo(); return; }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.code === 'KeyK') { studio.get().timelineMode === 'velocity' && panel === 'animate' ? studio.addVelocityKey() : studio.addKey(); }
       if (e.code === 'KeyF') studio.patch({ frameRequest: studio.get().frameRequest + 1 });
       if (e.code === 'KeyG') studio.setMode('translate');
       if (e.code === 'KeyR') studio.setMode('rotate');
       if (e.code === 'KeyS' && studio.get().camera !== 'shot') studio.setMode('scale');
-      if ((e.code === 'Delete' || e.code === 'Backspace') && panel === 'animate' && studio.get().timelineMode === 'velocity') { e.preventDefault(); studio.deleteVelocityKey(); return; }
-      if ((e.code === 'Delete' || e.code === 'Backspace') && studio.get().selectedKey) { e.preventDefault(); studio.deleteKey(); return; }
-      if ((e.code === 'Delete' || e.code === 'Backspace') && studio.get().selectedClip) { e.preventDefault(); studio.deleteClip(); return; }
       if ((e.code === 'Delete' || e.code === 'Backspace') && !studio.get().selectedKey && studio.get().selectionActive) { e.preventDefault(); studio.removeObject(); }
       if (e.code === 'Escape') studio.patch({ selectionActive: false, preview: null });
     }
     window.addEventListener('keydown', keyboard); return () => window.removeEventListener('keydown', keyboard);
-  }, [active, dialogOpen, menu, saving, naming, panel]);
+  }, [active, dialogOpen, menu, saving, naming]);
   useEffect(() => {
     if (!dialogOpen) return;
     studio.patch({ playing: false });
     const previous = document.activeElement as HTMLElement | null;
     modalClose.current?.focus();
     function trap(e: KeyboardEvent) {
-      if (e.key === 'Escape') { setHelp(false); setConfirmClear(false); }
+      if (e.key === 'Escape') setHelp(false);
       if (e.key !== 'Tab') return;
       const items = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"] button'));
       if (e.shiftKey && document.activeElement === items[0]) { e.preventDefault(); items.at(-1)?.focus(); }
@@ -138,16 +120,13 @@ export default function Editor({ onHome, onOutput, onOutputClose, onKnowledge, o
     <header className="app-header" inert={saving || s.exporting}>
       <div ref={setToolsHost} className="header-transform-tools" />
       <div className="header-actions">
-        <button className="icon-button" aria-label="Scene Knowledge" title="Scene Knowledge" disabled={s.phoneControl || s.exporting} onClick={onKnowledge}><Workflow size={16} /></button>
+        <button className={`button secondary editor-workflow ${workflowOpen ? 'is-on' : ''}`} aria-label="Shot workflow" aria-expanded={workflowOpen} onClick={() => { setWorkflowOpen(value => !value); studio.patch({ preview: null, playing: false }); }}><Workflow size={17} /><span>Workflow</span></button>
         <button className={`icon-button editor-output ${outputOpen ? 'is-on' : ''}`} aria-label="Output" title="Output" aria-expanded={outputOpen} onClick={onOutput}><Download size={16} /></button>
-        <button className={`icon-button ${sidePanel === 'phone' ? 'is-on' : ''}`} aria-label="Phone mapping" title="Map phones to characters and cameras" aria-expanded={sidePanel === 'phone'} onClick={() => toggleSide('phone')}><Smartphone size={19} /></button>
-        <button className={`icon-button ${sidePanel === 'director' ? 'is-on' : ''}`} aria-label="Director" title="Talk to Director" aria-expanded={sidePanel === 'director'} disabled={s.phoneControl} onClick={() => toggleSide('director')}><Mic size={18} /></button>
+        <button className={`icon-button ${sidePanel === 'phone' ? 'is-on' : ''}`} aria-label="Phone mapping" title="Pair phones for camera tracking and POV navigation" aria-expanded={sidePanel === 'phone'} onClick={() => toggleSide('phone')}><Smartphone size={19} /></button>
         <div className="menu-wrap" ref={menuRef} inert={s.phoneControl}>
           <button ref={menuButton} className={`icon-button ${menu ? 'is-on' : ''}`} aria-label="Scene menu" aria-expanded={menu} aria-controls="scene-menu" onClick={() => setMenu(!menu)}><MoreHorizontal size={22} /></button>
           {menu && <div id="scene-menu" className="scene-menu">
             <button aria-pressed={sidePanel === 'objects'} onClick={() => toggleSide('objects')}><Shapes size={16} />Objects</button>
-            <button aria-pressed={panel === 'scene'} onClick={() => choosePanel('scene')}><Eye size={16} />Scene</button>
-            <button aria-pressed={panel === 'animate'} onClick={() => choosePanel('animate')} disabled={!sceneCameras(s.project).length && !s.project.objects.some(o => !o.hidden)}><Film size={16} />Animate</button>
             <div className="menu-separator" />
             <button className="project-name-action" onClick={() => { setMenu(false); setNaming(true); }} aria-label="Rename project"><Pencil size={16} /><span>{s.project.name}</span></button>
             <div className="menu-separator" />
@@ -160,8 +139,6 @@ export default function Editor({ onHome, onOutput, onOutputClose, onKnowledge, o
             <button onClick={() => { fileInput.current?.click(); setMenu(false); }}><FolderOpen size={16} /> Open scene</button>
             <button disabled={saving} onClick={() => void downloadScene()}><Download size={16} /> Save scene</button>
             <div className="menu-separator" />
-            <button aria-pressed={panel === 'animate'} onClick={() => choosePanel(panel === 'animate' ? 'scene' : 'animate')}><Film size={16} />Show timeline {panel === 'animate' && <Check className="menu-check" size={14} />}</button>
-            <button onClick={() => studio.patch({ showRig: !s.showRig })}><Bone size={16} /> Show skeleton {s.showRig && <Check className="menu-check" size={14} />}</button>
             <button onClick={() => studio.patch({ showGrid: !s.showGrid })}><Shapes size={16} /> Show grid {s.showGrid && <Check className="menu-check" size={14} />}</button>
             <label className="menu-render-distance">Render distance (m)<input aria-label="Render distance" type="number" min={MIN_RENDER_DISTANCE} max={MAX_RENDER_DISTANCE} step="10" key={s.renderDistance} defaultValue={s.renderDistance} onBlur={event => {
               const distance = event.target.valueAsNumber;
@@ -169,8 +146,6 @@ export default function Editor({ onHome, onOutput, onOutputClose, onKnowledge, o
               event.target.value = String(studio.get().renderDistance);
             }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }} /></label>
             <div className="menu-separator" />
-            <button disabled={!s.project.tracks.some(t => t.keys.length) && !s.project.clips?.length} onClick={() => { setMenu(false); setConfirmClear(true); }}><RotateCcw size={16} /> Clear motion</button>
-            <button disabled={!hasPrimaryCharacter(s.project)} onClick={() => { studio.remove(); setMenu(false); }}><Trash2 size={16} /> Remove character</button>
             <button onClick={() => { setMenu(false); setHelp(true); }}><HelpCircle size={16} /> Help & shortcuts</button>
           </div>}
         </div>
@@ -184,18 +159,16 @@ export default function Editor({ onHome, onOutput, onOutputClose, onKnowledge, o
       }} />
     </header>
     <div className={`workspace ${sidePanel || outputOpen ? 'with-panel' : ''}`} inert={saving}>
-    <main className={`editor-main panel-${panel}${s.selectionActive && selectedObject && !s.playing && !s.preview ? ' has-selection' : ''}`}>
+    <main className={`editor-main panel-scene${s.selectionActive && selectedObject && !s.playing && !s.preview ? ' has-selection' : ''}`}>
       <div className="stage-area" ref={setFloatingHost}><Viewport active={active} toolsHost={toolsHost} />
-        {active && !outputOpen && s.project.sceneKnowledge?.run?.job && <SceneGenerationMonitor onOpen={onKnowledge} />}
-        {s.preview && <div className="preview-banner">Suggestion preview · not applied</div>}
+        {s.preview && <div className="preview-banner">Preview · source project preserved <button className="text-link" onClick={() => studio.patch({ preview: null, playing: false })}>End preview</button></div>}
         {!s.phoneControl && s.selectionActive && selectedObject && s.objectId !== CAMERA_ID && !s.playing && !s.preview && <Inspector onClose={() => studio.patch({ selectionActive: false })} />}
         {notice && <div className="notice"><Check size={15} /><span>{notice}</span><button aria-label="Dismiss notification" onClick={() => setNotice('')}><X size={14} /></button></div>}
       </div>
-      {panel === 'animate' && <div inert={s.phoneControl} className="phone-timeline-lock"><TimelinePanel /></div>}
+      <div inert={s.phoneControl || s.exporting}><ScenePlaybackControls /></div>
     </main>
     {sidePanel === 'objects' && <ObjectsPanel onClose={() => setSidePanel(null)} />}
     {sidePanel === 'phone' && <PhoneCameraPanel onClose={() => setSidePanel(null)} />}
-    {directorMounted && <DirectorPanel open={sidePanel === 'director'} active={active} onOpen={() => toggleSide('director')} onClose={() => setSidePanel(null)} />}
     {sidePanel === 'projects' && <ProjectsPanel onClose={() => setSidePanel(null)} onOpen={async id => {
       setSaving(true); studio.patch({ playing: false });
       try { await openSavedProject(id); setSidePanel(null); }
@@ -204,17 +177,16 @@ export default function Editor({ onHome, onOutput, onOutputClose, onKnowledge, o
     {(outputMounted || outputOpen || !!s.project.generation) && <OutputPage open={outputOpen && active} onClose={onOutputClose} onOpen={onOutput} floatingHost={floatingHost} />}
     </div>
     {saving && <div className="project-saving" role="status">Saving project…</div>}
+    {workflowOpen && active && <WorkflowPanel onClose={() => setWorkflowOpen(false)} />}
     {naming && <ProjectNameDialog name={s.project.name} title="Rename project" action="Save name" onClose={() => setNaming(false)} onSubmit={async name => { studio.rename(name); await saveCurrentProject(); }} />}
     <span className="status-message sr-only" role="status" aria-live="polite">{s.status}</span>
-    {dialogOpen && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) { setHelp(false); setConfirmClear(false); } }}>
+    {dialogOpen && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setHelp(false); }}>
       <section className="modal" role="dialog" aria-modal="true" aria-labelledby="modal-heading">
-        <button ref={modalClose} className="modal-close icon-button" aria-label="Close dialog" onClick={() => { setHelp(false); setConfirmClear(false); }}><X size={20} /></button>
-        {confirmClear ? <><span className="modal-symbol"><RotateCcw size={23} /></span><h2 id="modal-heading">Clear the motion?</h2><p>All keyframes will be removed and the character will return to its starting pose. You can undo this.</p><div className="dialog-actions"><button className="button secondary" onClick={() => setConfirmClear(false)}>Keep editing</button><button className="button primary" onClick={() => { studio.clear(); setConfirmClear(false); }}>Clear all motion</button></div></> : <>
-          <span className="modal-symbol"><Diamond size={23} /></span><h2 id="modal-heading">A few simple moves.</h2>
-          <ol><li>In <strong>Scene</strong>, click a body part to highlight it and open its controls. Click empty space to close them.</li><li>Drag the handles or enter values to pose the character. Edits save a key at the current time.</li><li><strong>Animate</strong> lets you play, scrub and retime those keys.</li></ol>
-          <div className="shortcut-grid"><span><kbd>G</kbd> Move</span><span><kbd>R</kbd> Rotate</span><span><kbd>S</kbd> Scale</span><span><kbd>K</kbd> Add key</span><span><kbd>Space</kbd> Play / pause</span><span><kbd>Ctrl Z</kbd> Undo</span></div>
-          <p className="help-disclosure">Use Phone mapping to pair iPhones by QR code, choose POV or camera roles, and record movement. Open Output to add video direction and generate from a saved composition while you keep editing. Live AI is optional.</p>
-        </>}
+        <button ref={modalClose} className="modal-close icon-button" aria-label="Close dialog" onClick={() => setHelp(false)}><X size={20} /></button>
+          <span className="modal-symbol"><Diamond size={23} /></span><h2 id="modal-heading">Compose your reference.</h2>
+          <ol><li>Open <strong>Objects</strong> to import a mesh environment and place a character.</li><li>Pair a phone for POV navigation or handheld camera recording.</li><li>Reuse camera takes in your workflow, render a reference, and compare generation branches.</li></ol>
+          <div className="shortcut-grid"><span><kbd>G</kbd> Move</span><span><kbd>R</kbd> Rotate</span><span><kbd>S</kbd> Scale</span><span><kbd>F</kbd> Frame selection</span><span><kbd>Space</kbd> Play / pause</span><span><kbd>Ctrl Z</kbd> Undo</span></div>
+          <p className="help-disclosure">Camera references work without a motion backend. Existing animation clips remain playable.</p>
       </section>
     </div>}
   </div>;

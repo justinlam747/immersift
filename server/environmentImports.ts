@@ -2,7 +2,7 @@ import { MAX_ENVIRONMENT_IMPORT_BYTES, MAX_ENVIRONMENT_SPLATS, environmentSchema
 import { inspectSpz } from './environments';
 import { AppError, type FileStore } from './storage';
 
-export type EnvironmentImportFormat = NonNullable<Environment['format']>;
+export type EnvironmentImportFormat = Exclude<NonNullable<Environment['format']>, 'glb'>;
 const mimeTypes: Record<EnvironmentImportFormat, string> = { spz: 'application/x-spz', ply: 'application/x-ply', splat: 'application/x-splat' };
 const gaussianFields = ['x', 'y', 'z', 'f_dc_0', 'f_dc_1', 'f_dc_2', 'opacity', 'scale_0', 'scale_1', 'scale_2', 'rot_0', 'rot_1', 'rot_2', 'rot_3'];
 

@@ -1,6 +1,7 @@
 import { Environments, worldProvider, type WorldProvider } from './environments';
 import { EnvironmentMeshes } from './environmentMeshes';
 import { importEnvironment } from './environmentImports';
+import { importMeshEnvironment } from './meshEnvironmentImport';
 import { staticSet, type SavedSet } from '../src/core/sets';
 import { saveHumanoidTexture } from './humanoidTexture';
 import { skinSettings } from '../src/core/humanoidAppearance';
@@ -11,7 +12,7 @@ import { objectJobInputSchema } from '../src/core/objectGeneration';
 import express from 'express';
 import { unlink } from 'node:fs/promises';
 import { exportSceneFile, importSceneFile } from './sceneFiles';
-import { MAX_SCENE_FILE_BYTES } from '../src/core/sceneFile';
+import { MAX_SCENE_FILE_BYTES, MAX_SCENE_JSON_BYTES } from '../src/core/sceneFile';
 import { saveSkybox } from './skybox';
 import path from 'node:path';
 import { z } from 'zod';
@@ -59,6 +60,10 @@ export async function createApp(options: { dataDir?: string; providers?: (store:
   });
   app.get('/api/phone', (_req, res) => res.json({ enabled: !!options.phone }));
   options.phone?.routes(app);
+  app.post('/api/environments/mesh/import', express.raw({ type: ['model/gltf-binary', 'application/octet-stream'], limit: '250mb' }), async (req, res) => {
+    if (!Buffer.isBuffer(req.body)) throw new AppError(400, 'INVALID_MESH', 'Upload a GLB environment.');
+    res.status(201).json(await importMeshEnvironment(store, req.body, req.query.name));
+  });
   app.post('/api/environment-imports', (req, _res, next) => {
     if (Number(req.get('content-length')) > MAX_ENVIRONMENT_IMPORT_BYTES) return next(new AppError(413, 'TOO_LARGE', 'Environment imports must be 512 MB or smaller.'));
     next();
@@ -74,7 +79,7 @@ export async function createApp(options: { dataDir?: string; providers?: (store:
     if (!Buffer.isBuffer(req.body) || !req.body.length) throw new AppError(400, 'EMPTY_ASSET', 'Upload an image or guide video.');
     if (req.query.role === 'texture') return res.status(201).json(await saveHumanoidTexture(store, req.body));
     if (req.query.role === 'skybox') return res.status(201).json(await saveSkybox(store, req.body));
-    if (req.query.role === 'guide') return res.status(201).json(await saveGuide(store, req.body, Number(req.query.duration)));
+    if (req.query.role === 'guide') return res.status(201).json(await saveGuide(store, req.body, Number(req.query.duration), { fps: req.query.fps ? Number(req.query.fps) : 30, aspectRatio: req.query.aspectRatio ? String(req.query.aspectRatio) : '16:9' }));
     if (req.query.role !== 'reference' || req.body.length > 30_000_000) throw new AppError(400, 'INVALID_ASSET', 'Reference images must be under 30 MB.');
     res.status(201).json(await store.asset(req.body, imageMime(req.body), 'reference'));
   });
@@ -93,7 +98,7 @@ export async function createApp(options: { dataDir?: string; providers?: (store:
     if (!Buffer.isBuffer(req.body)) throw new AppError(400, 'INVALID_SCENE_FILE', 'Upload an .immersift scene package.');
     res.status(201).json(await importSceneFile(store, req.body));
   });
-  app.use(express.json({ limit: '8mb' }));
+  app.use(express.json({ limit: MAX_SCENE_JSON_BYTES }));
   app.post('/api/scene-files/export', async (req, res, next) => {
     const { file, name } = await exportSceneFile(store, parseProject(JSON.stringify(req.body)));
     res.download(file, name, error => {

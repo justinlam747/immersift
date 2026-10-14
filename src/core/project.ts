@@ -10,6 +10,8 @@ import { cameraLensSchema, defaultCameraLens, type CameraLens } from './cameraOp
 import { FINGER_JOINTS } from './fingerRig';
 import { sceneKnowledgeSchema, type SceneKnowledge } from './sceneKnowledge';
 import { sceneThemeSchema, characterLightingSchema, type SceneTheme, type CharacterLighting } from './sceneTheme';
+import { migrateLegacyCameraTakes, validateCameraTakes, type CameraTake } from './cameraTakes';
+import { validateWorkflow, type WorkflowGraph } from './workflow';
 
 export type Vec3 = [number, number, number];
 export type Channel = 'position' | 'rotation' | 'scale';
@@ -27,6 +29,7 @@ export interface AnimationAsset {
 }
 export interface AnimationClip {
   id: string; name: string; objectId: string; source: AnimationAsset['source'];
+  cameraTakeId?: string;
   start: number; duration: number; sourceDuration: number; sourceStart: number; sourceEnd: number;
   tracks: Track[];
   velocityKeys?: VelocityKey[];
@@ -49,6 +52,7 @@ export interface ImageRequest { id: string; prompt: string; guideAssetId?: strin
 export interface Generation {
   videoModel?: VideoModelId;
   videoResolution?: VideoResolution;
+  aspectRatio?: '16:9' | '9:16';
   guideViewSignature?: string;
   // Preserve the composition guide used by the retained video when a newer guide is prepared.
   outputGuideAssetId?: string;
@@ -78,7 +82,10 @@ export interface Project {
   velocities?: VelocityTrack[];
   camera?: ShotCamera;
   cameras?: SceneCamera[];
+  cameraTakes?: CameraTake[];
+  selectedCameraTakeId?: string;
   generation?: Generation;
+  workflow?: WorkflowGraph;
 }
 export interface BoneDefinition { id: string; name: string; parent: string | null; offset: Vec3; rest: Vec3 }
 export const BONES: BoneDefinition[] = [
@@ -313,7 +320,7 @@ export function parseProject(raw: string): Project {
     p = { ...legacy, version: 2, id: uid(), objects: [{ ...makeObject('humanoid'), hidden: !visible }], tracks: p.tracks.map((t: Track) => ({ ...t, objectId: HUMANOID_ID })) };
   }
   if (p && typeof p === 'object') delete p.demo;
-  return validateProject(p);
+  return validateProject(migrateLegacyCameraTakes(validateProject(p)));
 }
 export const validId = (id: unknown): id is string => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(id);
 export const validVec = (v: unknown, min = -10000, max = 10000): v is Vec3 => Array.isArray(v) && v.length === 3 && v.every(n => typeof n === 'number' && Number.isFinite(n) && n >= min && n <= max);
@@ -325,6 +332,9 @@ export function validateProject(input: unknown): Project {
     !Array.isArray(p.objects) || p.objects.length > 32 || !Array.isArray(p.tracks) || p.tracks.length > 115 + MAX_SCENE_CAMERAS * 2) throw new Error('This file is not a compatible composition scene.');
   if (p.camera !== undefined && (!p.camera || !validVec(p.camera.position) || !validVec(p.camera.rotation))) throw new Error('Invalid camera pose.');
   if (p.camera?.lens !== undefined) p.camera.lens = cameraLensSchema.parse(p.camera.lens);
+  if (p.cameraTakes !== undefined) p.cameraTakes = validateCameraTakes(p.cameraTakes, p.id);
+  if (p.selectedCameraTakeId !== undefined && (!validId(p.selectedCameraTakeId) || !p.cameraTakes?.some(take => take.id === p.selectedCameraTakeId))) throw new Error('Invalid selected camera take.');
+  if (p.workflow !== undefined) p.workflow = validateWorkflow(p.workflow);
   if (p.environment !== undefined) p.environment = environmentSchema.parse(p.environment);
   if (p.sceneTheme !== undefined) p.sceneTheme = sceneThemeSchema.parse(p.sceneTheme);
   if (p.characterLighting !== undefined) p.characterLighting = characterLightingSchema.parse(p.characterLighting);
@@ -367,7 +377,7 @@ export function validateProject(input: unknown): Project {
   if (p.generation && ['veo', 'ltx-draft'].includes(p.generation.videoModel as string)) p.generation.videoModel = DEFAULT_VIDEO_MODEL;
   const generationImages = new Set(Array.isArray(p.generation?.imageAssetIds) ? p.generation.imageAssetIds : []);
   if (p.generation?.guideViewSignature !== undefined && (typeof p.generation.guideViewSignature !== 'string' || p.generation.guideViewSignature.length > 1000)) throw new Error('Invalid guide view.');
-  if (p.generation && ((p.generation.videoModel !== undefined && !VIDEO_MODELS.some(model => model.id === p.generation!.videoModel)) || (p.generation.videoResolution !== undefined && !['480p', '720p'].includes(p.generation.videoResolution)) || !validId(p.generation.guideAssetId) || typeof p.generation.sourceSignature !== 'string' || p.generation.sourceSignature.length > 100 ||
+  if (p.generation && ((p.generation.videoModel !== undefined && !VIDEO_MODELS.some(model => model.id === p.generation!.videoModel)) || (p.generation.videoResolution !== undefined && !['480p', '720p'].includes(p.generation.videoResolution)) || (p.generation.aspectRatio !== undefined && !['16:9', '9:16'].includes(p.generation.aspectRatio)) || !validId(p.generation.guideAssetId) || typeof p.generation.sourceSignature !== 'string' || p.generation.sourceSignature.length > 100 ||
     (p.generation.jobId !== undefined && !validId(p.generation.jobId)) || (p.generation.outputAssetId !== undefined && !validId(p.generation.outputAssetId)) || (p.generation.outputGuideAssetId !== undefined && !validId(p.generation.outputGuideAssetId)) ||
     (p.generation.imageRequest !== undefined && (!p.generation.imageRequest || !validId(p.generation.imageRequest.id) || typeof p.generation.imageRequest.prompt !== 'string' || !p.generation.imageRequest.prompt.trim() || p.generation.imageRequest.prompt.length > 4000 ||
       (p.generation.imageRequest.guideAssetId !== undefined && !validId(p.generation.imageRequest.guideAssetId)) || (p.generation.imageRequest.count !== undefined && (!Number.isSafeInteger(p.generation.imageRequest.count) || p.generation.imageRequest.count < 1)) || (p.generation.imageRequest.referenceAssetIds !== undefined && (!Array.isArray(p.generation.imageRequest.referenceAssetIds) || !p.generation.imageRequest.referenceAssetIds.every(validId))) || (p.generation.imageRequest.paired !== undefined && (typeof p.generation.imageRequest.paired !== 'boolean' || p.generation.imageRequest.paired && !p.generation.imageRequest.guideAssetId)))) ||
@@ -423,6 +433,7 @@ export function validateProject(input: unknown): Project {
     const ids = new Set<string>(), ends = new Map<string, number>();
     p.clips.sort((a, b) => (a?.start ?? 0) - (b?.start ?? 0));
     for (const clip of p.clips) {
+      if (clip?.cameraTakeId !== undefined && (!validId(clip.cameraTakeId) || !p.cameraTakes?.some(take => take.id === clip.cameraTakeId))) throw new Error('Invalid camera take reference.');
       if (!clip || !validId(clip.id) || ids.has(clip.id) || !hasTarget(p, clip.objectId) || typeof clip.name !== 'string' || !clip.name.trim() || clip.name.length > 120 ||
         !['prepared', 'ai', 'edited'].includes(clip.source) || !Number.isFinite(clip.start) || clip.start < 0 || !Number.isFinite(clip.duration) || clip.duration < 1 / 30 - 1e-8 ||
         clip.start + clip.duration > p.duration + 1e-8 || Math.abs(clip.start * 30 - Math.round(clip.start * 30)) > .0001 || Math.abs(clip.duration * 30 - Math.round(clip.duration * 30)) > .0001 ||
@@ -434,7 +445,7 @@ export function validateProject(input: unknown): Project {
         if (!isSceneCamera(p, clip.objectId)) throw new Error('Lens settings belong to camera blocks.');
         clip.lens = cameraLensSchema.parse(clip.lens);
       }
-      validateProject({ ...p, clips: undefined, velocities: undefined, duration: Math.max(2, clip.sourceDuration), tracks: clip.tracks });
+      validateProject({ ...p, workflow: undefined, cameraTakes: undefined, selectedCameraTakeId: undefined, clips: undefined, velocities: undefined, duration: Math.max(2, clip.sourceDuration), tracks: clip.tracks });
       validateVelocityKeys(clip.velocityKeys, clip.sourceDuration);
       if (clip.velocityWindow) {
         const { start, end, from, to } = clip.velocityWindow;

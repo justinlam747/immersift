@@ -90,7 +90,9 @@ let handPose: ((objectId: string, pose: PovSample & { scale: Vec3 }, targets: Ha
 export function registerPhoneHandPose(handler: NonNullable<typeof handPose>) {
   handPose = handler; return () => { if (handPose === handler) handPose = undefined; };
 }
-export function createPhoneCamera(id: string = uid(), initialHandInput: HandInput = 'fused'): PhoneCameraController {
+// The compatibility switch exists for archived capture regression fixtures.
+// Every phone created by the studio uses the camera-only MVP default.
+export function createPhoneCamera(id: string = uid(), initialHandInput: HandInput = 'fused', compatibility: { legacyHands?: boolean } = {}): PhoneCameraController {
   const calibration = createHandCalibration();
   let state: PhoneCameraState = { mode: 'camera', targetId: CAMERA_ID, pairing: null, connected: false, tracking: 'waiting', aligned: false, recording: false, paused: false, translationScale: 5, horizontalAssist: true, elapsed: 0, message: '', preview: initialPreviewState, recordingOptions: defaultCameraRecording,
     lens: { ...defaultCameraLens }, lensAvailable: false, cameraName: 'Camera', lastTake: null, reviewPlaying: false, reviewTime: 0,
@@ -237,7 +239,11 @@ export function createPhoneCamera(id: string = uid(), initialHandInput: HandInpu
           if (povModelScale.some((value, axis) => Math.abs(value - object.scale[axis]) > 1e-7)) asset.tracks.push({ objectId: object.id, target: 'model', channel: 'scale', keys: [0, asset.duration].map(time => ({ id: uid(), time, value: [...povModelScale], ease: 'linear' })) });
         }
         if (asset.kind === 'camera') asset.lens = { ...finished.lens };
-        const clipId = studio.recordPhoneTake(asset, finished.start, finished.project, finished.objectId);
+        const clipId = studio.recordPhoneTake(asset, finished.start, finished.project, finished.objectId, {
+          samples: asset.kind === 'camera' ? finished.samples : finished.povSamples.map(sample => sample.view),
+          movementScale: finished.translationScale, lens: { ...finished.lens }, settings: { ...finished.options }, trackingQuality: 'normal',
+          replaceTimeline: !compatibility.legacyHands,
+        });
         if (!studio.persistNow()) message = 'Take added to the scene. Browser storage is unavailable; use Save scene on the computer.';
         const clip = studio.get().project.clips!.find(value => value.id === clipId)!;
         review = { clip: structuredClone(clip), projectId: finished.project.id, previousLoop: studio.get().loop, eyeOffset: finished.eyeOffset };
@@ -271,6 +277,7 @@ export function createPhoneCamera(id: string = uid(), initialHandInput: HandInpu
     return state.handMount === 'tripod' && tripodOrigin ? { ...pose, position: tripodOrigin.position, quaternion: tripodOrigin.quaternion } : pose;
   }
   function changeHandReference(patch: Partial<Pick<PhoneCameraState, 'handMount' | 'handCameraOffset' | 'handCameraYaw'>>) {
+    if (!compatibility.legacyHands) { sendState(); return false; }
     if (take) { sendState(); return false; }
     if (Object.entries(patch).every(([key, value]) => JSON.stringify(value) === JSON.stringify(state[key as keyof PhoneCameraState]))) { sendState(); return true; }
     cachedPovOptics = undefined;
@@ -287,7 +294,7 @@ export function createPhoneCamera(id: string = uid(), initialHandInput: HandInpu
       const offset = new Vector3(...relativeOffset).multiply(new Vector3(...povScale)).applyQuaternion(new Quaternion(...livePov.quaternion));
       livePov.view = { ...livePov.view, position: new Vector3(...livePov.view.position).add(offset).toArray() };
       // Keep the starting camera frame even when hands are enabled or selected later.
-      if (state.handInput === 'fused' && latest && !handWorld) {
+      if (compatibility.legacyHands && state.handInput === 'fused' && latest && !handWorld) {
         handWorld = createHandWorldMapper({ cameraPosition: latest.position, cameraQuaternion: latest.rawQuaternion ?? latest.quaternion },
           livePov.view, Math.max(.05, (povScale[0] + povScale[1] + povScale[2]) / 3),
           { mount: state.handMount, cameraOffset: state.handCameraOffset, cameraYaw: state.handCameraYaw, bodyQuaternion: livePov.quaternion });
@@ -441,14 +448,16 @@ export function createPhoneCamera(id: string = uid(), initialHandInput: HandInpu
     },
     setHandTracking(enabled) {
       if (take || typeof enabled !== 'boolean') { sendState(); return; }
-      clearHands(); update({ handTracking: enabled }); sendState();
+      clearHands(); update({ handTracking: enabled && compatibility.legacyHands === true }); sendState();
     },
     setTrackedHand(side) {
+      if (!compatibility.legacyHands) { sendState(); return false; }
       if (take || !trackedHands.includes(side) || state.handInput === 'mediapipe' && side === 'Both') { sendState(); return false; }
       if (state.trackedHand === side) { sendState(); return true; }
       clearHands(); update({ trackedHand: side }); sendState(); return true;
     },
     setHandInput(input) {
+      if (!compatibility.legacyHands) { sendState(); return false; }
       if (take || !handInputs.includes(input)) { sendState(); return false; }
       if (input === state.handInput) return true;
       if (input === 'mediapipe' && state.handMount === 'tripod' && state.aligned) stopTake('MediaPipe-only uses the humanoid eyes. Set the starting pose again.');
@@ -691,8 +700,8 @@ export function createPhoneCamera(id: string = uid(), initialHandInput: HandInpu
       const objectId = state.targetId ?? CAMERA_ID;
       if ([...controllers].some(phone => phone !== controller && phone.get().recording)) { update({ message: 'Another phone is recording. Stop and save that take first.' }); return; }
       const clips = s.project.clips?.filter(clip => clip.objectId === objectId) ?? [];
-      if (clips.some(clip => start >= clip.start && start < clip.start + clip.duration)) { update({ message: `Move the playhead to an empty part of the ${state.mode === 'pov' ? 'character' : 'camera'} track before recording.` }); return; }
-      const end = Math.min(s.project.duration, ...clips.filter(clip => clip.start > start).map(clip => clip.start));
+      if (compatibility.legacyHands && clips.some(clip => start >= clip.start && start < clip.start + clip.duration)) { update({ message: `Move the playhead to an empty part of the ${state.mode === 'pov' ? 'character' : 'camera'} track before recording.` }); return; }
+      const end = compatibility.legacyHands ? Math.min(s.project.duration, ...clips.filter(clip => clip.start > start).map(clip => clip.start)) : s.project.duration;
       if (end - start < 1 / 30) { update({ message: 'Move the playhead earlier to leave room for a take.' }); return; }
       closeReview();
       take = { project: s.project, objectId, start, limit: end - start, samples: [live], povSamples: livePov ? [livePov] : [], pausedSeconds: 0, options: { ...state.recordingOptions }, lens: { ...state.lens }, translationScale: state.translationScale,
@@ -765,7 +774,7 @@ export function createPhoneCamera(id: string = uid(), initialHandInput: HandInpu
   syncStudioState();
   return controller;
 }
-export const phoneCamera = createPhoneCamera('phone-1', 'mediapipe');
+export const phoneCamera = createPhoneCamera('phone-1');
 export interface PhoneMapping { id: string; name: string; controller: PhoneCameraController }
 let mappings: PhoneMapping[] = [{ id: phoneCamera.id, name: 'iPhone 1', controller: phoneCamera }];
 let mappingSnapshot: readonly PhoneMapping[] = mappings;
@@ -782,7 +791,7 @@ export const phoneMappings = {
   subscribe(listener: () => void) { mappingListeners.add(listener); return () => { mappingListeners.delete(listener); }; },
   add(name?: string) {
     if (mappings.length >= MAX_PAIRED_PHONES) return null;
-    const controller = createPhoneCamera(undefined, 'mediapipe');
+    const controller = createPhoneCamera();
     let ordinal = 1;
     while (mappings.some(mapping => mapping.name === `iPhone ${ordinal}`)) ordinal++;
     const mapping: PhoneMapping = { id: controller.id, name: name?.trim().slice(0, 120) || `iPhone ${ordinal}`, controller };

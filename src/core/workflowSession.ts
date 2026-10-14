@@ -1,0 +1,262 @@
+import { api, ApiError, type Job, type MotionJob } from './api';
+import { previewCameraTake } from './cameraTakes';
+import { insertClip } from './clips';
+import { preparedMotion, type PreparedMotion } from './preparedMotion';
+import { CAMERA_ID, clipTimelineTime, isSceneCamera, sample, translateObject, uid, validateProject, type Project, type Vec3 } from './project';
+import { sceneSignature } from './proposals';
+import { studio } from './store';
+import { exportGuide } from '../scene/guideExport';
+import { addWorkflowNode, beginWorkflowNode, completeWorkflowNode, connectWorkflow, createWorkflow, createWorkflowNode, currentWorkflowRevision, failWorkflowNode, updateWorkflowNode, workflowExecutionOrder, workflowInputs, type WorkflowGraph, type WorkflowNode, type WorkflowOutput, type WorkflowSceneSnapshot } from './workflow';
+import type { VideoModelId } from './videoModels';
+
+/** Strip workspace state and take backlinks from a frozen render source. */
+export function workflowSceneSnapshot(project: Project): WorkflowSceneSnapshot {
+  const { workflow: _graph, generation: _generation, cameraTakes: _takes, selectedCameraTakeId: _selected, ...source } = project;
+  const scene = structuredClone(source);
+  scene.clips = scene.clips?.map(({ cameraTakeId: _take, ...clip }) => clip);
+  return scene;
+}
+
+function sceneInputSnapshot(project: Project): WorkflowSceneSnapshot {
+  const scene = workflowSceneSnapshot(project);
+  // A take supplies camera movement; recording a sibling does not change the scene.
+  scene.tracks = scene.tracks.filter(track => !isSceneCamera(project, track.objectId));
+  scene.clips = scene.clips?.filter(clip => !isSceneCamera(project, clip.objectId));
+  scene.velocities = scene.velocities?.filter(track => !isSceneCamera(project, track.objectId));
+  delete scene.camera; delete scene.cameras;
+  return scene;
+}
+
+export function synchronizeWorkflow(project: Project): Project {
+  let graph = project.workflow ?? createWorkflow();
+  let scene = graph.nodes.find(node => node.type === 'scene');
+  const snapshot = sceneInputSnapshot(project), signature = sceneSignature(snapshot);
+  if (!scene) {
+    scene = createWorkflowNode('scene', { environmentAssetId: project.environment?.assetId, sceneSignature: signature, projectSnapshot: snapshot }, { position: { x: 0, y: 0 } });
+    graph = addWorkflowNode(graph, scene);
+  }
+  if (!graph.nodes.some(node => node.execution)) {
+    for (const node of graph.nodes) if (node.type === 'scene' && node.config.sceneSignature !== signature) {
+      graph = updateWorkflowNode(graph, node.id, { environmentAssetId: project.environment?.assetId, sceneSignature: signature, projectSnapshot: snapshot });
+    }
+  }
+  for (const take of project.cameraTakes ?? []) if (!graph.nodes.some(node => node.type === 'camera-take' && node.config.takeId === take.id)) {
+    graph = addWorkflowNode(graph, createWorkflowNode('camera-take', { takeId: take.id }, { label: take.name, position: { x: 0, y: 200 + (project.cameraTakes!.indexOf(take) * 200) } }));
+  }
+  return graph === project.workflow ? project : { ...project, workflow: graph };
+}
+
+export function addTakeBranch(project: Project, takeId: string): Project {
+  const next = synchronizeWorkflow(project), graph = next.workflow!;
+  const scene = graph.nodes.find(node => node.type === 'scene')!, camera = graph.nodes.find(node => node.type === 'camera-take' && node.config.takeId === takeId);
+  if (!camera) throw new Error('Choose a saved camera take.');
+  const take = project.cameraTakes!.find(take => take.id === takeId)!;
+  const duration = Math.max(4, Math.ceil(take.duration));
+  const render = createWorkflowNode('reference-render', { duration }, { position: { x: 360, y: graph.nodes.length * 100 } });
+  const generation = createWorkflowNode('ai-generation', { duration }, { position: { x: 720, y: graph.nodes.length * 100 } });
+  const comparison = createWorkflowNode('output', {}, { position: { x: 1080, y: graph.nodes.length * 100 } });
+  let result = addWorkflowNode(addWorkflowNode(addWorkflowNode(graph, render), generation), comparison);
+  for (const connection of [
+    { fromNodeId: scene.id, fromPortId: 'scene', toNodeId: render.id, toPortId: 'scene' },
+    { fromNodeId: camera.id, fromPortId: 'trajectory', toNodeId: render.id, toPortId: 'camera' },
+    { fromNodeId: render.id, fromPortId: 'video', toNodeId: generation.id, toPortId: 'reference' },
+    { fromNodeId: render.id, fromPortId: 'video', toNodeId: comparison.id, toPortId: 'reference' },
+    { fromNodeId: generation.id, fromPortId: 'video', toNodeId: comparison.id, toPortId: 'generated' },
+  ]) result = connectWorkflow(result, connection);
+  return { ...next, workflow: result };
+}
+
+export interface WorkflowServices {
+  render: typeof exportGuide; upload: typeof api.upload; frame: typeof api.guideFrame;
+  generate: typeof api.generate; job: typeof api.job; motion: typeof api.generateMotion; motionJob: typeof api.motionJob;
+  save: typeof api.saveProject; wait: () => Promise<void>;
+}
+const defaults: WorkflowServices = { render: exportGuide, upload: api.upload, frame: api.guideFrame, generate: api.generate, job: api.job, motion: api.generateMotion, motionJob: api.motionJob, save: api.saveProject, wait: () => new Promise(resolve => setTimeout(resolve, 2000)) };
+const running = new Set<string>();
+
+function sceneFromInput(inputs: Record<string, WorkflowOutput[]>): WorkflowSceneSnapshot {
+  const scene = inputs.scene?.find(output => output.type === 'scene');
+  if (scene?.type !== 'scene' || !scene.projectSnapshot) throw new Error('Run the Scene node before rendering.');
+  return scene.projectSnapshot;
+}
+function motionForCharacter(graph: WorkflowGraph, nodeId: string) {
+  const motion = workflowInputs(graph, nodeId).motion?.find(output => output.type === 'motion');
+  return motion?.type === 'motion' ? motion.animation : undefined;
+}
+
+export function previewWorkflowMotion(project: Project, nodeId: string): Project {
+  const graph = project.workflow!, node = graph.nodes.find(node => node.id === nodeId);
+  const output = node && currentWorkflowRevision(node)?.outputs.find(output => output.type === 'motion');
+  if (output?.type !== 'motion') throw new Error('Prepare this motion before previewing it.');
+  const character = graph.connections.filter(edge => edge.fromNodeId === nodeId).map(edge => graph.nodes.find(node => node.id === edge.toNodeId)).find(node => node?.type === 'character');
+  const objectId = character?.type === 'character' ? character.config.objectId : project.objects.find(object => object.kind === 'humanoid' && !object.hidden)?.id;
+  if (!objectId) throw new Error('Add a humanoid to preview this motion.');
+  const source = { ...project, duration: Math.max(project.duration, output.animation.duration), tracks: project.tracks.filter(track => track.objectId !== objectId), clips: project.clips?.filter(clip => clip.objectId !== objectId), velocities: project.velocities?.filter(track => track.objectId !== objectId) };
+  return insertClip(source, output.animation, objectId, 0);
+}
+
+export function referenceProject(project: Project, graph: WorkflowGraph, node: Extract<WorkflowNode, { type: 'reference-render' }>): Project {
+  const inputs = workflowInputs(graph, node.id), camera = inputs.camera?.find(output => output.type === 'camera-trajectory');
+  if (camera?.type !== 'camera-trajectory') throw new Error('Connect a Camera Take before rendering.');
+  const source = sceneFromInput(inputs);
+  let result = previewCameraTake({ ...source, cameraTakes: project.cameraTakes }, camera.takeId);
+  const cameraNodeId = graph.connections.find(edge => edge.toNodeId === node.id && edge.toPortId === 'camera')?.fromNodeId;
+  const cameraNode = graph.nodes.find(node => node.id === cameraNodeId), take = project.cameraTakes!.find(take => take.id === camera.takeId)!;
+  if (cameraNode?.type === 'camera-take') {
+    const scale = cameraNode.config.movementScale;
+    if (scale !== undefined && scale !== take.movementScale) {
+      const ratio = scale / take.movementScale, origin = take.startingTransform.position;
+      result.clips = result.clips?.map(clip => clip.objectId === CAMERA_ID ? { ...clip, tracks: clip.tracks.map(track => track.channel === 'position' ? { ...track, keys: track.keys.map(key => ({ ...key, value: key.value.map((value, axis) => origin[axis] + (value - origin[axis]) * ratio) as [number, number, number] })) } : track) } : clip);
+    }
+    if (cameraNode.config.fieldOfView !== undefined && result.camera) {
+      const focalLength = 35 / (16 / 9) / (2 * Math.tan(cameraNode.config.fieldOfView * Math.PI / 360));
+      result.camera.lens = { ...take.lens ?? { focalLength: 35, focusDistance: 3, aperture: 8, exposure: 0 }, focalLength };
+      result.clips = result.clips?.map(clip => clip.objectId === CAMERA_ID ? { ...clip, lens: result.camera!.lens } : clip);
+    }
+  }
+  // Character nodes opt actors into this branch; environment-only shots remain valid.
+  const characterIds = new Set((inputs.characters ?? []).flatMap(output => output.type === 'character' ? [output.objectId] : []));
+  result.objects = result.objects.filter(object => object.kind !== 'humanoid' || characterIds.has(object.id));
+  const visibleIds = new Set([...result.objects.map(object => object.id), CAMERA_ID]);
+  result.tracks = result.tracks.filter(track => visibleIds.has(track.objectId));
+  result.clips = result.clips?.filter(clip => visibleIds.has(clip.objectId));
+  result.velocities = result.velocities?.filter(track => visibleIds.has(track.objectId));
+  for (const edge of graph.connections.filter(edge => edge.toNodeId === node.id && edge.toPortId === 'characters')) {
+    const character = graph.nodes.find(value => value.id === edge.fromNodeId);
+    if (character?.type !== 'character') continue;
+    const motion = motionForCharacter(graph, character.id);
+    if (motion) {
+      result.tracks = result.tracks.filter(track => track.objectId !== character.config.objectId);
+      result.clips = result.clips?.filter(clip => clip.objectId !== character.config.objectId);
+      result = insertClip(result, motion, character.config.objectId, 0);
+    }
+    if (character.config.position) {
+      const origin = sample(result, 'model', 'position', 0, character.config.objectId);
+      result = translateObject(result, character.config.objectId, character.config.position.map((value, axis) => value - origin[axis]) as Vec3);
+    }
+    if (character.config.rotation) {
+      const origin = sample(result, 'model', 'rotation', 0, character.config.objectId), delta = character.config.rotation.map((value, axis) => value - origin[axis]);
+      const offset = (value: Vec3) => value.map((value, axis) => value + delta[axis]) as Vec3;
+      const tracks = (tracks: Project['tracks']) => tracks.map(track => track.objectId === character.config.objectId && track.target === 'model' && track.channel === 'rotation'
+        ? { ...track, keys: track.keys.map(key => ({ ...key, value: offset(key.value), ...(key.rotationPath ? { rotationPath: key.rotationPath.map(offset) } : {}) })) } : track);
+      result.objects = result.objects.map(object => object.id === character.config.objectId ? { ...object, rotation: offset(object.rotation) } : object);
+      result.tracks = tracks(result.tracks);
+      result.clips = result.clips?.map(clip => ({ ...clip, tracks: tracks(clip.tracks) }));
+    }
+  }
+  // Preserve easing toward future keys and the original velocity integral when
+  // shortening a shot. Its visible clip keeps the complete source animation.
+  for (const objectId of new Set(result.tracks.map(track => track.objectId))) {
+    const velocity = result.velocities?.find(track => track.objectId === objectId), tracks = result.tracks.filter(track => track.objectId === objectId);
+    const firstClip = Math.min(result.duration, ...(result.clips ?? []).filter(clip => clip.objectId === objectId).map(clip => clip.start)), length = Math.min(node.config.duration, firstClip);
+    if (length < 1 / 30 || !(velocity?.keys.length || tracks.some(track => track.keys.some(key => key.time > node.config.duration)))) continue;
+    const sourceDuration = result.duration, velocityDuration = velocity?.duration ?? sourceDuration;
+    result.clips = [...result.clips ?? [], { id: uid(), name: 'Saved scene movement', objectId, source: 'edited', start: 0, duration: length,
+      sourceDuration, sourceStart: 0, sourceEnd: length, tracks,
+      ...(velocity?.keys.length ? { velocityKeys: velocity.keys, velocityWindow: { start: 0, end: velocityDuration, from: 0, to: velocityDuration } } : {}) }];
+    result.tracks = result.tracks.filter(track => track.objectId !== objectId);
+  }
+  result.velocities = undefined;
+  // The render duration explicitly defines the shot; samples hold their final pose.
+  result.duration = node.config.duration;
+  result.clips = result.clips?.filter(clip => clip.start < result.duration).map(clip => ({ ...clip, duration: Math.min(clip.duration, result.duration - clip.start), sourceEnd: clipTimelineTime(clip, result.duration) }));
+  result.tracks = result.tracks.map(track => ({ ...track, keys: track.keys.filter(key => key.time <= result.duration) }));
+  return validateProject(result);
+}
+
+/** Runs only the target's ancestors. Paid steps execute only after an explicit UI action. */
+export async function runWorkflowNode(targetId: string, options: { force?: boolean; services?: Partial<WorkflowServices> } = {}) {
+  const initial = studio.get().project, projectId = initial.id;
+  if (running.has(projectId)) throw new Error('Wait for this workflow run to finish.');
+  if (studio.get().phoneControl || studio.get().preview || studio.get().exporting) throw new Error('Finish phone control or preview before running a workflow.');
+  running.add(projectId);
+  const services = { ...defaults, ...options.services };
+  const current = () => { const project = studio.get().project; if (project.id !== projectId) throw new Error('The project changed. Reopen the original project to resume its saved job.'); return project; };
+  const change = (mutate: (graph: WorkflowGraph) => WorkflowGraph) => studio.editWorkflowProject(project => ({ ...project, workflow: mutate(project.workflow!) }), { history: false });
+  try {
+    studio.editWorkflowProject(synchronizeWorkflow, { history: false });
+    const order = workflowExecutionOrder(current().workflow!, [targetId]);
+    for (const id of order) {
+      const project = current(), graph = project.workflow!, node = graph.nodes.find(node => node.id === id)!;
+      if (node.status === 'completed' && !(id === targetId && options.force)) continue;
+      const inputs = workflowInputs(graph, id), configRevision = node.configRevision;
+      let output: WorkflowOutput[], snapshot: WorkflowSceneSnapshot | undefined;
+      const pendingExecution = node.execution, pendingJobId = pendingExecution?.jobId ?? node.jobId;
+      const inputRevisionIds = graph.connections.filter(edge => edge.toNodeId === id).map(edge => graph.nodes.find(node => node.id === edge.fromNodeId)!.activeRevisionId!);
+      const execution = (kind: 'motion' | 'generation', jobId: string, snapshot?: WorkflowSceneSnapshot) => pendingExecution ?? { kind, jobId, configRevision, inputRevisionIds, projectSnapshot: snapshot, startedAt: new Date().toISOString() };
+      const terminalFailure = (message: string): never => { change(graph => ({ ...graph, nodes: graph.nodes.map(node => node.id === id ? { ...node, execution: undefined, jobId: undefined } : node) })); throw new Error(message); };
+      try {
+        if (node.status === 'running') change(value => ({ ...value, nodes: value.nodes.map(value => value.id === id ? { ...value, status: 'pending' } : value) }));
+        if (node.type === 'scene') {
+          snapshot = node.config.projectSnapshot ?? workflowSceneSnapshot(project);
+          change(value => beginWorkflowNode(value, id));
+          output = [{ portId: 'scene', type: 'scene', sceneId: projectId, projectSnapshot: snapshot }];
+        } else if (node.type === 'camera-take') {
+          if (!project.cameraTakes?.some(take => take.id === node.config.takeId)) throw new Error('Replace the missing camera take in this node.');
+          change(value => beginWorkflowNode(value, id));
+          output = [{ portId: 'trajectory', type: 'camera-trajectory', takeId: node.config.takeId }];
+        } else if (node.type === 'character') {
+          if (!project.objects.some(object => object.id === node.config.objectId && object.kind === 'humanoid' && !object.hidden)) throw new Error('Select an available humanoid for this Character node.');
+          change(value => beginWorkflowNode(value, id));
+          output = [{ portId: 'character', type: 'character', objectId: node.config.objectId }];
+        } else if (node.type === 'text-to-motion') {
+          const jobId = pendingJobId ?? uid();
+          snapshot = pendingExecution?.projectSnapshot ?? workflowSceneSnapshot(project);
+          change(value => beginWorkflowNode(value, id, node.config.model === 'prepared-clips' ? undefined : execution('motion', jobId, snapshot)));
+          await services.save(current());
+          let animation;
+          if (node.config.model === 'prepared-clips') animation = preparedMotion((node.config.fallbackClipId ?? 'idle') as PreparedMotion, node.config.duration);
+          else {
+            if (!node.config.prompt.trim()) throw new Error('Describe the motion before generating.');
+            const character = graph.connections.filter(edge => edge.fromNodeId === id).map(edge => graph.nodes.find(node => node.id === edge.toNodeId)).find(node => node?.type === 'character');
+            const objectId = character?.type === 'character' ? character.config.objectId : project.objects.find(object => object.kind === 'humanoid' && !object.hidden)?.id;
+            let job: MotionJob;
+            try { job = await services.motionJob(jobId); } catch (error) { if (!(error instanceof ApiError && error.status === 404)) throw error; job = await services.motion(project, node.config.prompt, node.config.duration, jobId, undefined, objectId); }
+            while (job.status === 'running') { await services.wait(); current(); job = await services.motionJob(job.id); }
+            if (job.status === 'failed' || !job.animation) terminalFailure(job.error ?? 'Motion generation returned no animation.');
+            animation = job.animation!;
+          }
+          output = [{ portId: 'motion', type: 'motion', animation }];
+        } else if (node.type === 'reference-render') {
+          const renderProject = referenceProject(project, graph, node); snapshot = workflowSceneSnapshot(renderProject);
+          change(value => beginWorkflowNode(value, id)); studio.patch({ exporting: true, playing: false });
+          try {
+            const rendered = await services.render({ project: renderProject, fps: node.config.fps, aspectRatio: node.config.aspectRatio });
+            const video = await services.upload(rendered.blob, 'guide', node.config.duration, node.config);
+            output = [{ portId: 'video', type: 'reference-video', assetId: video.id, format: 'mp4', duration: node.config.duration }, { portId: 'metadata', type: 'render-metadata', metadata: { fps: node.config.fps, aspectRatio: node.config.aspectRatio, width: video.width ?? 1280, height: video.height ?? 720 } }];
+            const cameraOutput = inputs.camera?.[0];
+            try { const frame = await services.frame(video.id); current(); if (cameraOutput?.type === 'camera-trajectory') studio.editWorkflowProject(project => ({ ...project, cameraTakes: project.cameraTakes?.map(take => take.id === cameraOutput.takeId ? { ...take, thumbnailAssetId: frame.id, referenceAssetIds: [...new Set([...take.referenceAssetIds ?? [], video.id])] } : take) }), { history: false }); } catch { /* The saved video remains usable when thumbnail extraction is unavailable. */ }
+          } finally { studio.patch({ exporting: false }); }
+        } else if (node.type === 'ai-generation') {
+          const reference = inputs.reference?.find(output => output.type === 'reference-video');
+          if (reference?.type !== 'reference-video') throw new Error('This MVP model needs a rendered reference video.');
+          if (!node.config.prompt.trim()) throw new Error('Enter a video prompt before generating.');
+          if (reference.duration !== node.config.duration) throw new Error('Video duration must match the connected reference. Render a whole 4–10 second shot.');
+          const edge = graph.connections.find(edge => edge.toNodeId === id && edge.toPortId === 'reference')!, parent = graph.nodes.find(node => node.id === edge.fromNodeId)!;
+          const revision = currentWorkflowRevision(parent);
+          if (!revision?.projectSnapshot) throw new Error('Render this reference again to save its source scene.');
+          snapshot = pendingExecution?.projectSnapshot ?? revision.projectSnapshot;
+          const aspectRatio = parent.type === 'reference-render' ? parent.config.aspectRatio : '16:9';
+          const source: Project = { ...snapshot, generation: { guideAssetId: reference.assetId, sourceSignature: sceneSignature(snapshot), referenceAssetIds: node.config.appearanceAssetIds, excludedReferenceAssetIds: snapshot.objects.flatMap(object => object.referenceAssetIds), videoModel: node.config.model as VideoModelId, videoResolution: node.config.resolution, aspectRatio } };
+          const jobId = pendingJobId ?? uid();
+          change(value => beginWorkflowNode(value, id, execution('generation', jobId, snapshot))); await services.save(current());
+          let job: Job;
+          try { job = await services.job(jobId); } catch (error) { if (!(error instanceof ApiError && error.status === 404)) throw error; job = await services.generate(source, node.config.prompt, jobId); }
+          while (!['completed', 'failed'].includes(job.status)) { await services.wait(); current(); job = await services.job(job.id); }
+          if (job.status === 'failed' || !job.outputAssetId) terminalFailure(job.error ?? 'Video generation returned no output.');
+          output = [{ portId: 'video', type: 'generated-video', assetId: job.outputAssetId!, format: 'mp4', duration: job.duration }, { portId: 'metadata', type: 'generation-metadata', metadata: { jobId: job.id, provider: node.config.provider, model: node.config.model, prompt: node.config.prompt, referenceAssetId: reference.assetId, costUsd: job.costEstimate?.totalUsd ?? null } }];
+        } else {
+          change(value => beginWorkflowNode(value, id));
+          const reference = inputs.reference?.find(output => output.type === 'reference-video');
+          const outputAssetIds = (inputs.generated ?? []).flatMap(output => output.type === 'generated-video' ? [output.assetId] : []);
+          output = [{ portId: 'comparison', type: 'comparison', referenceAssetId: reference?.type === 'reference-video' ? reference.assetId : undefined, outputAssetIds, selectedAssetId: node.config.selectedAssetId && outputAssetIds.includes(node.config.selectedAssetId) ? node.config.selectedAssetId : undefined }];
+        }
+        current(); change(graph => completeWorkflowNode(graph, id, output, { expectedConfigRevision: configRevision, expectedInputRevisionIds: pendingExecution?.inputRevisionIds ?? inputRevisionIds, projectSnapshot: snapshot }));
+        await services.save(current());
+      } catch (error) {
+        if (studio.get().project.id === projectId && current().workflow!.nodes.find(node => node.id === id)?.status !== 'completed') { change(graph => failWorkflowNode(graph, id, error instanceof Error ? error : new Error(String(error)))); await services.save(current()).catch(() => undefined); }
+        throw error;
+      }
+    }
+  } finally { running.delete(projectId); }
+}

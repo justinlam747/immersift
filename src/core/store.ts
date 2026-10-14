@@ -14,6 +14,9 @@ import { objectPosition, translateObject } from './project';
 import { cameraLensSchema, type CameraLens } from './cameraOptics';
 import type { AnimationClip } from './project';
 import { restoreRenderDistance, validRenderDistance, RENDER_DISTANCE_STORAGE } from './renderDistance';
+import { createCameraTake, previewCameraTake, type CreateCameraTakeOptions } from './cameraTakes';
+import { cameraTake } from './phoneMotion';
+import { deleteWorkflowNode, workflowDownstream, workflowExecutionOrder, type WorkflowGraph } from './workflow';
 
 const STORAGE = 'take-one-scene-v1';
 function restore(): Project | undefined { try { const raw = localStorage.getItem(STORAGE); return raw ? parseProject(raw) : undefined; } catch { return undefined; } }
@@ -48,10 +51,11 @@ let transaction: Project | null = null;
 function emit(patch: Partial<EditorState>) {
   state = { ...state, ...patch };
   if (!state.preview) state.directorPreviewPlacement = null;
-  if (!hasTarget(state.project, state.objectId)) {
+  const visibleProject = state.preview ?? state.project;
+  if (!hasTarget(visibleProject, state.objectId)) {
     state = { ...state, objectId: primaryTarget(state.project), selected: 'model', channel: 'position', mode: 'translate', selectionActive: false };
   }
-  if (state.camera === 'shot' && !isSceneCamera(state.project, state.objectId) && !state.project.camera) state = { ...state, camera: 'orbit' };
+  if (state.camera === 'shot' && !isSceneCamera(visibleProject, state.objectId) && !visibleProject.camera) state = { ...state, camera: 'orbit' };
   for (const key of ['selectedClip', 'editingClip'] as const) if (state[key] && !state.project.clips?.some(clip => clip.id === state[key] && clip.objectId === state.objectId)) state = { ...state, [key]: null };
   listeners.forEach(fn => fn());
 }
@@ -77,6 +81,46 @@ function restoreHistory(snapshot: Project): Project {
   // reachable while undoing motion; its signature will mark the guide as stale.
   const { generation: _historicalGeneration, ...scene } = snapshot;
   const restored = state.project.generation ? { ...scene, generation: state.project.generation } : scene;
+  if (restored.workflow && state.project.workflow?.id === restored.workflow.id) {
+    const latest = state.project.workflow, historical = restored.workflow;
+    const incoming = (graph: WorkflowGraph, id: string) => graph.connections.filter(edge => edge.toNodeId === id)
+      .map(edge => `${edge.fromNodeId}/${edge.fromPortId}/${edge.toPortId}`).sort();
+    const invalid = new Set<string>();
+    let graph: WorkflowGraph = { ...historical, nodes: historical.nodes.map(node => {
+      const current = latest.nodes.find(value => value.id === node.id);
+      if (!current) return node;
+      const revisions = [...node.revisions, ...current.revisions.filter(revision => !node.revisions.some(value => value.id === revision.id))];
+      const sameSettings = JSON.stringify(node.config) === JSON.stringify(current.config)
+        && JSON.stringify(incoming(historical, node.id)) === JSON.stringify(incoming(latest, node.id));
+      const maximumRevision = Math.max(node.configRevision, current.configRevision, ...revisions.map(revision => revision.configRevision));
+      if (!sameSettings) invalid.add(node.id);
+      return { ...node, revisions, configRevision: maximumRevision + (sameSettings ? 0 : 1),
+        ...(sameSettings ? { status: current.status, activeRevisionId: current.activeRevisionId, error: current.error,
+          execution: current.execution, jobId: current.jobId } : { execution: undefined, jobId: undefined }) };
+    }) };
+    const invalidate = (id: string) => { invalid.add(id); workflowDownstream(graph, id).forEach(id => invalid.add(id)); };
+    [...invalid].forEach(invalidate);
+    for (const id of workflowExecutionOrder(graph)) {
+      const node = graph.nodes.find(value => value.id === id)!;
+      const edges = graph.connections.filter(edge => edge.toNodeId === id);
+      const parents = edges.map(edge => graph.nodes.find(value => value.id === edge.fromNodeId)!);
+      const inputs: Record<string, string[]> = {};
+      for (const edge of edges) (inputs[edge.toPortId] ??= []).push(graph.nodes.find(value => value.id === edge.fromNodeId)!.activeRevisionId!);
+      const sameInputs = (saved: Record<string, string[]>) => {
+        const keys = Object.keys(inputs).sort();
+        return JSON.stringify(keys) === JSON.stringify(Object.keys(saved).sort())
+          && keys.every(key => JSON.stringify([...inputs[key]].sort()) === JSON.stringify([...saved[key]].sort()));
+      };
+      const revision = node.revisions.find(value => value.id === node.activeRevisionId);
+      if (node.status === 'completed' && (!revision || revision.configRevision !== node.configRevision
+        || JSON.stringify(revision.config) !== JSON.stringify(node.config) || !sameInputs(revision.inputRevisionIds) || parents.some(parent => parent.status !== 'completed'))) invalidate(id);
+      if (node.execution && (node.execution.configRevision !== node.configRevision || parents.some(parent => parent.status !== 'completed')
+        || JSON.stringify([...node.execution.inputRevisionIds].sort()) !== JSON.stringify(Object.values(inputs).flat().sort()))) invalidate(id);
+      if (invalid.has(id)) graph = { ...graph, nodes: graph.nodes.map(value => value.id === id ? { ...value,
+        status: value.revisions.length ? 'stale' : 'pending', execution: undefined, jobId: undefined, error: undefined } : value) };
+    }
+    restored.workflow = graph;
+  }
   // Knowledge edits have their own saved draft and do not belong to scene undo.
   if (state.project.sceneKnowledge) {
     const knowledge = state.project.sceneKnowledge, run = knowledge.run;
@@ -132,6 +176,65 @@ function tryClipEdit(operation: () => Project, message: string) {
   catch (error) { emit({ status: (error as Error).message }); return false; }
 }
 export const studio = {
+  editWorkflowProject: (operation: (latest: Project) => Project, options: { history?: boolean } = {}) => {
+    if (transaction) throw new Error('Finish the current edit before changing the workflow.');
+    const changed = operation(state.project);
+    if (changed === state.project) return;
+    const project = validateProject(changed);
+    if (options.history === false) { emit({ project }); persist(); }
+    else commit(project, 'Workflow saved.');
+  },
+  saveCurrentCameraTake: (name?: string, cameraId = isSceneCamera(state.project, state.objectId) ? state.objectId : CAMERA_ID): string => {
+    if (state.exporting || state.phoneControl || transaction) throw new Error('Finish recording or rendering before saving a take.');
+    const project = state.project.camera || cameraId !== CAMERA_ID ? state.project : { ...state.project, camera: makeCamera() };
+    if (!isSceneCamera(project, cameraId)) throw new Error('Choose an available camera.');
+    const tracks = (['position', 'rotation'] as const).map(channel => ({ objectId: CAMERA_ID, target: 'model', channel,
+      keys: Array.from({ length: Math.round(project.duration * 30) + 1 }, (_, frame) => ({ id: uid(), time: frame / 30,
+        value: sample(project, 'model', channel, frame / 30, cameraId), ease: 'linear' as const })) }));
+    const take = createCameraTake(project, { id: uid(), name: name?.trim() || `Camera take ${(project.cameraTakes?.length ?? 0) + 1}`, kind: 'camera', source: 'edited', duration: project.duration, tracks,
+      lens: getSceneCamera(project, cameraId)?.lens }, { cameraId, source: 'desktop' });
+    commit(validateProject({ ...project, cameraTakes: [...project.cameraTakes ?? [], take], selectedCameraTakeId: take.id }), 'Camera take saved.');
+    return take.id;
+  },
+  renameCameraTake: (id: string, name: string) => {
+    if (!state.project.cameraTakes?.some(take => take.id === id)) throw new Error('Choose a saved camera take.');
+    if (state.project.cameraTakes.find(take => take.id === id)!.name === name.trim()) return;
+    commit(validateProject({ ...state.project, cameraTakes: state.project.cameraTakes.map(take => take.id === id ? { ...take, name: name.trim() } : take) }), 'Camera take renamed.');
+  },
+  duplicateCameraTake: (id: string): string => {
+    const original = state.project.cameraTakes?.find(take => take.id === id);
+    if (!original) throw new Error('Choose a saved camera take.');
+    const take = { ...structuredClone(original), id: uid(), name: `${original.name.slice(0, 114)} copy`, createdAt: new Date().toISOString(), referenceAssetIds: [] };
+    commit(validateProject({ ...state.project, cameraTakes: [...state.project.cameraTakes!, take], selectedCameraTakeId: take.id }), 'Camera take duplicated.');
+    return take.id;
+  },
+  selectCameraTake: (id: string) => {
+    if (!state.project.cameraTakes?.some(take => take.id === id)) throw new Error('Choose a saved camera take.');
+    if (state.project.selectedCameraTakeId === id) return;
+    commit({ ...state.project, selectedCameraTakeId: id }, 'Camera take selected.');
+  },
+  previewCameraTake: (id: string) => {
+    if (state.exporting || state.phoneControl || transaction) throw new Error('Finish recording or rendering before previewing a take.');
+    const preview = previewCameraTake(state.project, id);
+    emit({ preview, camera: 'shot', objectId: CAMERA_ID, time: 0, playing: true, loop: true, status: 'Previewing saved camera take.' });
+  },
+  applyCameraTake: (id: string) => {
+    if (state.exporting || state.phoneControl || transaction) throw new Error('Finish recording or rendering before applying a take.');
+    commit(previewCameraTake(state.project, id), 'Camera take applied. The saved recording is preserved.');
+    emit({ camera: 'shot', objectId: CAMERA_ID, time: 0 });
+  },
+  deleteCameraTake: (id: string, confirmed = false) => {
+    const take = state.project.cameraTakes?.find(value => value.id === id);
+    if (!take) throw new Error('Choose a saved camera take.');
+    const graph = state.project.workflow;
+    const referencingNodes = graph?.nodes.filter(node => node.type === 'camera-take' && node.config.takeId === id) ?? [];
+    if (!confirmed && (state.project.clips?.some(clip => clip.cameraTakeId === id) || referencingNodes.length || take.referenceAssetIds?.length)) throw new Error('This take is used in the workflow. Confirm removal before deleting it.');
+    const project = { ...state.project, cameraTakes: state.project.cameraTakes!.filter(value => value.id !== id),
+      clips: state.project.clips?.map(clip => { if (clip.cameraTakeId !== id) return clip; const { cameraTakeId: _id, ...retained } = clip; return retained; }) };
+    if (project.workflow) for (const node of referencingNodes) project.workflow = deleteWorkflowNode(project.workflow, node.id, true);
+    if (project.selectedCameraTakeId === id) delete project.selectedCameraTakeId;
+    commit(validateProject(project), 'Camera take deleted. Undo is available.');
+  },
   applySceneLook: (actions: Extract<DirectorAction, { kind: 'set_scene_theme' | 'set_character_lighting' }>[]) => {
     if (studio.directorBusy() || state.preview) throw new Error('Finish capture, dragging or preview before changing the scene look.');
     if (!actions.length || actions.some(action => action.kind !== 'set_scene_theme' && action.kind !== 'set_character_lighting')) throw new Error('Choose a theme or lighting adjustment.');
@@ -251,17 +354,20 @@ export const studio = {
     transaction = null; emit({ undoCount: past.length, redoCount: future.length });
   },
   seek: (time: number) => {
-    const clip = state.project.clips?.find(value => value.id === state.editingClip);
-    emit({ time: snapTime(clip ? Math.max(clip.start, Math.min(clip.start + clip.duration, time)) : time, state.project.duration), playing: false });
+    const playbackProject = state.preview ?? state.project;
+    const clip = state.preview ? undefined : playbackProject.clips?.find(value => value.id === state.editingClip);
+    emit({ time: snapTime(clip ? Math.max(clip.start, Math.min(clip.start + clip.duration, time)) : time, playbackProject.duration), playing: false });
   },
   togglePlay: () => {
     if (state.exporting) return;
-    const clip = state.project.clips?.find(value => value.id === state.editingClip), start = clip?.start ?? 0, end = clip ? clip.start + clip.duration : state.project.duration;
+    const playbackProject = state.preview ?? state.project;
+    const clip = state.preview ? undefined : playbackProject.clips?.find(value => value.id === state.editingClip), start = clip?.start ?? 0, end = clip ? clip.start + clip.duration : playbackProject.duration;
     emit({ playing: !state.playing, time: state.time >= end || state.time < start ? start : state.time });
   },
   tick: (delta: number) => {
     if (!state.playing || state.exporting) return;
-    const clip = state.project.clips?.find(value => value.id === state.editingClip), start = clip?.start ?? 0, duration = clip?.duration ?? state.project.duration;
+    const playbackProject = state.preview ?? state.project;
+    const clip = state.preview ? undefined : playbackProject.clips?.find(value => value.id === state.editingClip), start = clip?.start ?? 0, duration = clip?.duration ?? playbackProject.duration;
     const t = state.time + Math.min(delta, .1), end = start + duration;
     emit({ time: t >= end ? (state.loop ? start + (t - start) % duration : end) : t, playing: t >= end ? state.loop : true });
   },
@@ -469,15 +575,23 @@ export const studio = {
   recordCameraTake: (asset: AnimationAsset, start: number, expectedProject: Project) => {
     studio.recordPhoneTake(asset, start, expectedProject, CAMERA_ID);
   },
-  recordPhoneTake: (asset: AnimationAsset, start: number, expectedProject: Project, objectId: string): string => {
+  recordPhoneTake: (asset: AnimationAsset, start: number, expectedProject: Project, objectId: string, recording: CreateCameraTakeOptions & { replaceTimeline?: boolean } = {}): string => {
     if (state.project !== expectedProject) throw new Error('The scene changed during recording. The take was not applied.');
     const camera = isSceneCamera(state.project, objectId);
     if (asset.kind === 'camera' && !camera) throw new Error('The phone camera is no longer available.');
     if (!camera && !state.project.objects.some(object => object.id === objectId && object.kind === 'humanoid' && !object.hidden)) throw new Error('The POV character is no longer available.');
-    const base = camera ? state.project : saveUnblockedKeyframes(state.project, objectId, start, start + asset.duration);
+    const timeline = recording.replaceTimeline ? { ...state.project, clips: state.project.clips?.filter(clip => clip.objectId !== objectId || clip.start >= start + asset.duration || clip.start + clip.duration <= start) } : state.project;
+    const base = camera ? timeline : saveUnblockedKeyframes(timeline, objectId, start, start + asset.duration);
     const existing = new Set(base.clips?.map(clip => clip.id));
-    const project = insertClip(base, asset, objectId, start);
+    let project = insertClip(base, asset, objectId, start);
     const id = project.clips!.find(clip => !existing.has(clip.id))!.id;
+    const trajectory = asset.kind === 'camera' ? asset : recording.samples?.length ? cameraTake(recording.samples, recording.settings) : undefined;
+    if (trajectory) {
+      const take = createCameraTake(project, trajectory, { ...recording, cameraId: camera ? objectId : CAMERA_ID, source: 'phone',
+        name: `Camera take ${(project.cameraTakes?.length ?? 0) + 1}`, originalClipId: id });
+      project = validateProject({ ...project, cameraTakes: [...project.cameraTakes ?? [], take], selectedCameraTakeId: take.id,
+        clips: project.clips?.map(clip => clip.id === id ? { ...clip, cameraTakeId: take.id } : clip) });
+    }
     commit(project, camera ? 'Phone camera take saved. Drag its block to move or slow it down.' : 'Phone POV take saved. Open Animate to replay the character performance.');
     emit({ objectId, selectedClip: id, editingClip: null, time: start, selectionActive: false });
     return id;
@@ -486,7 +600,10 @@ export const studio = {
     const clip = state.project.clips?.find(value => value.id === expectedClip.id);
     if (state.project.id !== expectedProjectId || !clip || JSON.stringify(clip) !== JSON.stringify(expectedClip)) throw new Error('The saved take changed. Keep it or review its current timeline block.');
     if (state.exporting || state.preview || transaction) throw new Error('Finish capture or preview before trying another take.');
-    commit(validateProject({ ...state.project, clips: state.project.clips!.filter(value => value.id !== clip.id) }), 'Phone take removed. Undo is available.');
+    const project = { ...state.project, clips: state.project.clips!.filter(value => value.id !== clip.id),
+      cameraTakes: state.project.cameraTakes?.filter(take => take.id !== clip.cameraTakeId) };
+    if (project.selectedCameraTakeId === clip.cameraTakeId) delete project.selectedCameraTakeId;
+    commit(validateProject(project), 'Phone take removed. Undo is available.');
     emit({ objectId: clip.objectId, time: clip.start, selectedClip: null, editingClip: null });
   },
   removeObject: (objectId = state.objectId) => {

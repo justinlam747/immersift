@@ -26,7 +26,7 @@ function createPreviewRenderer() {
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(500, 500), new THREE.MeshStandardMaterial({ color: '#e6e4df', roughness: 1 }));
   ground.rotation.x = -Math.PI / 2; ground.position.y = -.015; ground.receiveShadow = true; scene.add(ground);
   const skybox = createSkyboxController(scene, ground);
-  const environment = createEnvironmentController(scene, ground);
+  const environment = createEnvironmentController(scene, ground, undefined, { legacySplats: false });
   let props: ReturnType<typeof createProp>[] = [];
   const mannequins = new Map<string, Mannequin>();
 

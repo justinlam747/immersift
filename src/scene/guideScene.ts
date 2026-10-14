@@ -48,20 +48,22 @@ function awaitWithAbort<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
 }
 
 export async function renderGuideSnapshot(source: Project, fallbackCamera: THREE.PerspectiveCamera,
-  options: Pick<GuideExportOptions, 'onProgress' | 'signal'> = {}) {
+  options: Omit<GuideExportOptions, 'project'> = {}) {
   // Clone synchronously before asset loading. Editor edits and camera navigation
   // after clicking Generate cannot affect these owned scene instances.
   const project = structuredClone(source), fallback = fallbackCamera.clone();
   options.signal?.throwIfAborted();
   const renderer = new THREE.WebGLRenderer({ antialias: !project.environment || project.environment.renderMode === 'mesh', preserveDrawingBuffer: true });
-  renderer.setPixelRatio(1); renderer.setSize(1280, 720);
+  const portrait = options.aspectRatio === '9:16', outputWidth = portrait ? 720 : 1280, outputHeight = portrait ? 1280 : 720;
+  renderer.setPixelRatio(1); renderer.setSize(outputWidth, outputHeight);
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.1;
   const scene = new THREE.Scene(); scene.background = new THREE.Color('#ffffff'); scene.fog = new THREE.Fog('#ffffff', 6, 18);
   const camera = project.camera ? new THREE.PerspectiveCamera(SHOT_FOV, SHOT_ASPECT, .05, 60) : fallback;
+  if (options.aspectRatio) { camera.aspect = portrait ? 9 / 16 : 16 / 9; camera.updateProjectionMatrix(); }
   const optics = createCameraOpticsRenderer(renderer);
-  const width = Math.min(1280, Math.round(720 * camera.aspect)), height = Math.min(720, Math.round(1280 / camera.aspect));
-  renderer.setViewport((1280 - width) / 2, (720 - height) / 2, width, height);
+  const width = Math.min(outputWidth, Math.round(outputHeight * camera.aspect)), height = Math.min(outputHeight, Math.round(outputWidth / camera.aspect));
+  renderer.setViewport((outputWidth - width) / 2, (outputHeight - height) / 2, width, height);
   const ambient = new THREE.HemisphereLight('#ffffff', '#b5b2a9', 2.1); scene.add(ambient);
   const keyLight = new THREE.DirectionalLight('#fff2db', 3.4); keyLight.position.set(3, 6, 4); keyLight.castShadow = true;
   keyLight.shadow.mapSize.set(2048, 2048); keyLight.shadow.camera.left = -7; keyLight.shadow.camera.right = 7;
@@ -70,7 +72,7 @@ export async function renderGuideSnapshot(source: Project, fallbackCamera: THREE
   applyCharacterLighting({ ambient, key: keyLight, rim }, project.characterLighting);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshStandardMaterial({ color: '#e6e4df', roughness: 1 }));
   ground.rotation.x = -Math.PI / 2; ground.position.y = -.015; ground.receiveShadow = true; scene.add(ground);
-  const skybox = createSkyboxController(scene, ground), environment = createEnvironmentController(scene, ground);
+  const skybox = createSkyboxController(scene, ground), environment = createEnvironmentController(scene, ground, undefined, { legacySplats: false });
   const models = new Map<string, Mannequin>(), props = new Map<string, ReturnType<typeof createProp>>();
   let disposed = false;
   const objects = project.objects.filter(object => !object.hidden);
@@ -112,7 +114,7 @@ export async function renderGuideSnapshot(source: Project, fallbackCamera: THREE
       }
       options.signal?.throwIfAborted(); optics.render(camera, lens, () => environment.render(renderer, camera, lens), project.sceneTheme, !!project.environment);
     };
-    const encoder = await createGuideEncoder(renderer.domElement, options.signal);
+    const encoder = await createGuideEncoder(renderer.domElement, options.signal, options.fps);
     let blob: Blob;
     if (encoder) blob = await renderGuideFrames(renderer.domElement, project.duration, drawFrame, encoder, options);
     else {

@@ -44,6 +44,37 @@ it('renders textured mesh views without importing Spark and aligns raw coordinat
   await controller.dispose(); expect(disposeModel).toHaveBeenCalledWith(mesh); expect(scene.children).toHaveLength(0);
 });
 
+it('uses native glTF axes for imported mesh environments in the MVP', async () => {
+  const scene = new THREE.Scene(), controller = createEnvironmentController(scene, new THREE.Group(), undefined, { legacySplats: false });
+  const imported = environmentSchema.parse({ ...settings, assetId: 'park', meshAssetId: 'park', format: 'glb', metricScale: 1, groundOffset: 0,
+    provenance: { name: 'Park', prompt: '', model: 'imported-glb', source: 'imported' } });
+  await controller.ready(imported);
+  expect(scene.children[0].children[0].rotation.x).toBe(0);
+  expect(loadSpark).not.toHaveBeenCalled();
+  await controller.dispose();
+});
+
+it('promotes a saved World Labs mesh and preserves its old coordinate transform', async () => {
+  const scene = new THREE.Scene(), controller = createEnvironmentController(scene, new THREE.Group(), undefined, { legacySplats: false });
+  await controller.ready({ ...settings, renderMode: 'splat' });
+  expect(loadModel).toHaveBeenCalledExactlyOnceWith('textured-mesh', false, MAX_ENVIRONMENT_MESH_BYTES);
+  expect(scene.children[0].children[0].rotation.x).toBe(Math.PI);
+  expect(loadSpark).not.toHaveBeenCalled();
+  await controller.dispose();
+});
+
+it('keeps a splat-only legacy scene open but prevents exporting a missing environment', async () => {
+  const ground = new THREE.Group(), report = vi.fn(), controller = createEnvironmentController(new THREE.Scene(), ground, report, { legacySplats: false });
+  const legacy = { ...settings, meshAssetId: undefined, renderMode: 'splat' as const };
+  controller.update(legacy);
+  expect(ground.visible).toBe(true);
+  expect(report).toHaveBeenCalledWith(expect.stringContaining('Import a GLB mesh'));
+  expect(loadSpark).not.toHaveBeenCalled();
+  await expect(controller.ready(legacy)).rejects.toThrow('Import a GLB mesh');
+  controller.update(); expect(controller.isReady()).toBe(true);
+  await controller.dispose();
+});
+
 it('uses the coarse collider for placement while the textured mesh remains visible', async () => {
   const scene = new THREE.Scene(), controller = createEnvironmentController(scene, new THREE.Group());
   await controller.ready({ ...settings, colliderAssetId: 'coarse-mesh' });

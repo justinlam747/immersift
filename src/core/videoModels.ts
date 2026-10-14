@@ -7,6 +7,13 @@ export type VideoModelId = typeof VIDEO_MODELS[number]['id'];
 export type VideoResolution = '480p' | '720p';
 export const DEFAULT_VIDEO_MODEL: VideoModelId = 'seedance-fast';
 export const DEFAULT_VIDEO_RESOLUTION: VideoResolution = '480p';
+// The retained endpoints accept MP4 motion references and appearance images.
+// Keep conditioning explicit: similarly named text/image endpoints are not interchangeable.
+export function videoModelConditioning(id: string): { conditioning: ('text' | 'reference-video' | 'appearance-image')[]; referenceVideoFormats: 'mp4'[] } {
+  return VIDEO_MODELS.some(model => model.id === id)
+    ? { conditioning: ['text', 'reference-video', 'appearance-image'], referenceVideoFormats: ['mp4'] }
+    : { conditioning: [], referenceVideoFormats: [] };
+}
 // Older projects omitted these fields and used Standard at 720p.
 export function videoModel(id: string = 'seedance') { return VIDEO_MODELS.find(model => model.id === id) ?? VIDEO_MODELS.find(model => model.id === DEFAULT_VIDEO_MODEL)!; }
 

@@ -29,7 +29,7 @@ const controllers: PhoneCameraController[] = [];
 const anchor: PovAnchor = { position: [0, 0, 0], rotation: [0, 0, 0], eyeOffset: [0, 1.7, 0] };
 let unregisterAnchor: (() => void) | undefined;
 let session = 0;
-function controller() { const phone = createPhoneCamera(); controllers.push(phone); return phone; }
+function controller() { const phone = createPhoneCamera(undefined, 'fused', { legacyHands: true }); controllers.push(phone); return phone; }
 function events(phone: PhoneCameraController) { return FakeEvents.instances.get(`/api/phone/${phone.get().pairing!.id}/events`)!; }
 function pose(phone: PhoneCameraController, seq = 1, position: Vec3 = [0, 0, 0], tracking = 'normal') {
   events(phone).send({ type: 'pose', version: 1, seq, time: seq / 10, tracking, position, quaternion: [0, 0, 0, 1] });
@@ -37,6 +37,21 @@ function pose(phone: PhoneCameraController, seq = 1, position: Vec3 = [0, 0, 0],
 async function pair(phone: PhoneCameraController) {
   await phone.pair(); events(phone).send({ type: 'connection', connected: true }); pose(phone);
 }
+
+it('keeps active MVP camera tracking independent from retired hand settings', async () => {
+  const phone = createPhoneCamera(); controllers.push(phone);
+  unregisterAnchor = registerPhonePovAnchor(async () => anchor);
+  phone.setMode('pov', HUMANOID_ID); await pair(phone); await phone.align();
+  expect(phone.get().aligned).toBe(true);
+  phone.setHandTracking(true);
+  events(phone).send({ type: 'settings', version: 1, handTracking: true, handMount: 'tripod', handInput: 'mediapipe' });
+  expect(phone.get().handTracking).toBe(false);
+  expect(phone.get().handMount).toBe('head');
+  expect(phone.setHandInput('mediapipe')).toBe(false);
+  expect(phone.get().aligned).toBe(true);
+  pose(phone, 2, [1, 0, 0]);
+  expect(phone.pose()?.position[0]).not.toBe(0);
+});
 beforeEach(() => {
   FakeEvents.instances.clear(); session = 0;
   vi.stubGlobal('EventSource', FakeEvents);

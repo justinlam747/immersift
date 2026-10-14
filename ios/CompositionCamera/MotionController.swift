@@ -132,7 +132,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
 
     @Published private(set) var handTrackingEnabled = false
     @Published private(set) var handTrackingStatus = "Hand tracking off"
-    private let handTracker = HandTracker()
+    private let previewEncoder = CameraPreviewEncoder()
     private var handSequence = 0
     private var handSending = false
     private var sensorSocket: URLSessionWebSocketTask?
@@ -351,9 +351,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
                             self.sequence = 0; self.lastSent = -1
                             let configuration = ARWorldTrackingConfiguration()
                             configuration.worldAlignment = .gravity
-                            if self.handInput != "mediapipe", ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth) {
-                                configuration.frameSemantics.insert(.sceneDepth)
-                            }
+                            // Spatial camera tracking does not require depth or hand inference.
                             self.trackingSessionRunning = true
                             self.session.run(configuration, options: [.resetTracking, .removeExistingAnchors])
                             self.updateSensorConnection()
@@ -389,17 +387,11 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
 
     private func applyState(_ event: [String: Any]) {
         povMode = event["mode"] as? String == "pov"
-        if let value = event["handInput"] as? String, ["mediapipe", "fused"].contains(value), value != handInput {
-            handInput = value; handTracker.reset(); pendingSensor = nil; pendingVideo = nil
-            if let configuration = session.configuration as? ARWorldTrackingConfiguration {
-                if value == "mediapipe" { configuration.frameSemantics.remove(.sceneDepth); configuration.frameSemantics.remove(.smoothedSceneDepth) }
-                else if ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth) { configuration.frameSemantics.insert(.sceneDepth) }
-                session.run(configuration)
-            }
-        }
-        let enableHands = povMode && (pendingSettings["handTracking"] as? Bool ?? event["handTracking"] as? Bool ?? false)
+        // Ignore hand settings from older studio versions. ARKit poses and the
+        // image preview remain available without loading a landmark model.
+        let enableHands = false
         if handTrackingEnabled != enableHands {
-            handTrackingEnabled = enableHands; handTracker.reset()
+            handTrackingEnabled = enableHands; previewEncoder.reset()
             handTrackingStatus = enableHands ? "Waiting for hand detection" : "Hand tracking off"
         }
         aligned = event["aligned"] as? Bool ?? false
@@ -544,15 +536,15 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
 
     func setHandTrackingEnabled(_ value: Bool) {
         guard connectionReady, povMode, !recording else { return }
-        handTrackingEnabled = value; handTracker.reset()
-        handTrackingStatus = value ? "Waiting for hand detection" : "Hand tracking off"
+        handTrackingEnabled = false; previewEncoder.reset()
+        handTrackingStatus = "Hand tracking off"
         updateSensorConnection()
-        queueSettings(["handTracking": value])
+        queueSettings(["handTracking": false])
     }
 
     func setTrackedHand(_ value: String) {
         guard connectionReady, povMode, !recording, ["Both", "Left", "Right"].contains(value), handInput != "mediapipe" || value != "Both" else { return }
-        trackedHand = value; handTracker.reset(); queueSettings(["trackedHand": value])
+        trackedHand = value; previewEncoder.reset(); queueSettings(["trackedHand": value])
     }
 
     func setLocomotionValue(_ value: Double, at key: WritableKeyPath<CameraLocomotionSettings, Double>) {
@@ -632,31 +624,10 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
         guard foreground, trackingSessionRunning, connectionReady else { return }
         if sensorReady {
             let current = generation
-            handTracker.submitVideo(frame, mediaPipeOnly: handInput == "mediapipe") { [weak self] images in
+            previewEncoder.submitVideo(frame) { [weak self] images in
                 guard let self, current == self.generation, self.sensorReady else { return }
                 self.pendingVideo = (images, frame.timestamp)
                 self.flushSensor()
-            }
-        }
-        if handTrackingEnabled && povMode && aligned && !paused && trackingReady && !handSending, let task = socket {
-            let current = generation
-            let rawPose = frame.camera.viewMatrix(for: .landscapeRight).inverse
-            let p = rawPose.columns.3, q = simd_normalize(simd_quatf(rawPose)).vector
-            let intrinsics = frame.camera.intrinsics, size = frame.camera.imageResolution
-            handTracker.submit(frame, captureSensors: sensorReady && handInput != "mediapipe", mediaPipeOnly: handInput == "mediapipe") { [weak self, weak task] hands, error, images in
-                guard let self, let task, current == self.generation, self.socket === task,
-                      self.handTrackingEnabled, self.aligned, !self.paused, !self.handSending else { return }
-                self.handSequence += 1; self.handSending = true
-                let status = error ?? (hands.isEmpty ? "No hands visible" : "Tracking \(hands.count) hand(s)")
-                if self.handTrackingStatus != status { self.handTrackingStatus = status }
-                var payload: [String: Any] = ["type": "hands", "version": 1, "seq": self.handSequence, "time": frame.timestamp,
-                    "status": error == nil ? "tracking" : "unavailable", "hands": hands,
-                    "cameraPosition": [p.x, p.y, p.z], "cameraQuaternion": [q.x, q.y, q.z, q.w],
-                    "intrinsics": [Double(intrinsics.columns.0.x) / Double(size.width), Double(intrinsics.columns.1.y) / Double(size.height),
-                                   Double(intrinsics.columns.2.x) / Double(size.width), Double(intrinsics.columns.2.y) / Double(size.height)]]
-                if let error { payload["message"] = error }
-                self.send(payload, through: task, hands: true)
-                if let images { self.sendSensor(images, hands: payload) }
             }
         }
         let quality: String
@@ -883,7 +854,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
         connectionReady = false; connecting = hasPairing; lensAvailable = false
         completedTake = nil
         reviewPlaying = false; reviewTime = 0; elapsed = 0; cameraName = "Camera A"
-        handTracker.reset(); handSending = false; handSequence = 0; videoSequence = 0; handTrackingEnabled = false; handTrackingStatus = "Hand tracking off"
+        previewEncoder.reset(); handSending = false; handSequence = 0; videoSequence = 0; handTrackingEnabled = false; handTrackingStatus = "Hand tracking off"
         active = false; aligned = false; recording = false; paused = false; trackingReady = false; sending = false
         sequence = 0; lastSent = -1
         positionReadoutAt = -1; outgoingPosition = nil; positionReadout = "Waiting for ARKit position…"

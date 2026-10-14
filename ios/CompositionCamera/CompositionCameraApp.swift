@@ -419,9 +419,6 @@ private struct CameraSidebar: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             CameraSettingPicker(title: "Horizontal assist", value: Binding(get: { controller.horizontalAssist }, set: controller.setHorizontalAssist), options: [("On", true), ("Off", false)])
                                 .disabled(controller.recording)
-                            if controller.povMode && controller.handTrackingEnabled {
-                                Text(controller.handTrackingStatus).frame(maxWidth: .infinity, alignment: .leading)
-                            }
                             Toggle("Debug information", isOn: Binding(get: { controller.debugEnabled }, set: controller.setDebugEnabled))
                             if controller.debugEnabled {
                                 Text(controller.tracking).frame(maxWidth: .infinity, alignment: .leading)
@@ -448,11 +445,6 @@ private struct CameraSidebar: View {
                     if controller.povMode {
                         DisclosureGroup("POV settings") {
                             VStack(spacing: 16) {
-                                Toggle("Hand tracking", isOn: Binding(get: { controller.handTrackingEnabled }, set: controller.setHandTrackingEnabled))
-                                if controller.handTrackingEnabled {
-                                    CameraSettingPicker(title: "Tracked hands", value: Binding(get: { controller.trackedHand }, set: controller.setTrackedHand), options: [("Both", "Both"), ("Left", "Left"), ("Right", "Right")])
-                                }
-                                Text(controller.handTrackingStatus).frame(maxWidth: .infinity, alignment: .leading)
                                 DisclosureGroup("Locomotion") {
                                     VStack(spacing: 16) {
                                         CameraSlider(title: "Step length", value: Binding(get: { controller.locomotion.stride }, set: { controller.setLocomotionValue($0, at: \.stride) }), range: 0.4...1.4, step: 0.05, readout: String(format: "%.2f×", controller.locomotion.stride))

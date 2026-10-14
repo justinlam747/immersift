@@ -36,7 +36,7 @@ export async function importProject(raw: string) {
 export async function openSceneFile(file: File) {
   if (file.size > MAX_SCENE_FILE_BYTES) throw new Error('Scene packages must be 1 GB or smaller.');
   if (file.name.toLowerCase().endsWith('.json')) {
-    if (file.size > MAX_SCENE_JSON_BYTES) throw new Error('JSON scene files must be 8 MB or smaller.');
+    if (file.size > MAX_SCENE_JSON_BYTES) throw new Error('JSON scene files must be 64 MB or smaller.');
     await importProject(await file.text());
   } else {
     if (studio.getDraft()) await saveCurrentProject();

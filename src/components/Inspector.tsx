@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Focus, X } from 'lucide-react';
 import { api } from '../core/api';
-import { BONES, getSceneCamera, objectPosition, relativePosition, type Channel, type Vec3, sample } from '../core/project';
+import { getSceneCamera, objectPosition, relativePosition, type Channel, type Vec3, sample } from '../core/project';
 import { clipPreview } from '../core/clips';
 import { studio, useStudioFields } from '../core/store';
 import { changeCameraView } from '../scene/cameraNavigation';
@@ -47,7 +47,6 @@ export default function Inspector({ onClose }: { onClose: () => void }) {
   const value = transformValue();
   return <aside className="inspector" aria-label="Pose controls">
     <div className="inspector-heading"><h2>{camera?.name ?? (object?.kind === 'humanoid' ? 'Pose' : object?.name ?? 'Object')}</h2><button className="icon-button center-object" title="Center view on this object" onClick={() => void centerView()}><Focus size={15} />Center view</button><button className="icon-button" aria-label="Close pose controls" onClick={onClose}><X size={18} /></button></div>
-    {object?.kind === 'humanoid' && <label className="joint-select-label"><span className="sr-only">Selected joint</span><select aria-label="Selected joint" value={s.selected} onChange={e => studio.select(e.target.value, e.target.value === 'model' ? 'position' : 'rotation')}><option value="model">World</option>{BONES.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}
     {objectPositionEdit && <div className="transform-row">{globalMove ? 'Global position' : 'Animation position'}</div>}
     <div className="axis-fields">{value.map((v, i) => <AxisInput key={`${s.selected}:${s.channel}:${s.positionMode}:${i}`} axis={i} value={v} channel={s.channel} onCommit={n => { const updated = [...transformValue()] as Vec3; updated[i] = n; studio.setTransformValue(updated); }} />)}</div>
     {isCamera && <div className="panel-actions"><button className="button secondary" onClick={() => changeCameraView(s.camera === 'shot' ? 'orbit' : 'shot')}>{s.camera === 'shot' ? 'Scene view' : 'Camera view'}</button><button className="button danger-text" onClick={() => studio.removeObject(s.objectId)}>Delete camera</button></div>}

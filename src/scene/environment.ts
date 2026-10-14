@@ -11,7 +11,7 @@ import type { SurfaceProbe } from '../core/surfaceProbes';
 
 // Spark sorting is view-specific. Each camera needs its own state even when two
 // viewports share a WebGL renderer.
-export function createEnvironmentController(scene: THREE.Scene, ground: THREE.Object3D, report: (text: string) => void = () => {}) {
+export function createEnvironmentController(scene: THREE.Scene, ground: THREE.Object3D, report: (text: string) => void = () => {}, compatibility: { legacySplats?: boolean } = { legacySplats: true }) {
   const root = new THREE.Group(); scene.add(root);
   const renderers = new Map<THREE.WebGLRenderer, Map<THREE.Camera, SparkRenderer>>();
   const shading = createViewportShading();
@@ -37,12 +37,22 @@ export function createEnvironmentController(scene: THREE.Scene, ground: THREE.Ob
       root.position.set(x, y, z); root.rotation.set(ax, ay, az); root.scale.setScalar(settings.scale); root.updateMatrixWorld(true);
     }
     for (const object of [splats, visualMesh, collider]) if (object) {
-      object.rotation.x = Math.PI; object.scale.setScalar(settings.metricScale); object.position.y = settings.groundOffset;
+      object.rotation.x = settings.format === 'glb' ? 0 : Math.PI; object.scale.setScalar(settings.metricScale); object.position.y = settings.groundOffset;
     }
     ground.visible = false; scene.fog = null;
   }
   function update(next?: Environment) {
     if (disposed) return;
+    if (next && !compatibility.legacySplats && next.meshAssetId) next = { ...next, renderMode: 'mesh' };
+    if (next && !compatibility.legacySplats && !next.meshAssetId) {
+      if (key !== `disabled:${next.assetId}`) {
+        key = `disabled:${next.assetId}`; epoch++; clear();
+        settings = undefined; ground.visible = true;
+        error = 'This saved environment uses Gaussian splats. Import a GLB mesh to render a reference.';
+        report(error); pending = Promise.resolve();
+      }
+      return;
+    }
     settings = next;
     const meshMode = next?.renderMode === 'mesh';
     const nextKey = next ? `${meshMode ? `mesh:${next.meshAssetId ?? ''}` : `splat:${next.assetId}:${next.format ?? 'spz'}`}:${next.colliderAssetId ?? ''}` : '';

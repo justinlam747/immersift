@@ -27,7 +27,6 @@ import { createLivePovSmoothing } from './livePovSmoothing';
 import { createSceneSampler } from '../core/sceneSampler';
 import { createDesktopCameraDrafts } from './desktopCameraDrafts';
 import PovSplitControls from './PovSplitControls';
-import HandTrackingOverlay from './HandTrackingOverlay';
 import { applyHandIk } from './handIk';
 import { cameraFrameInPane, clampPovRatio, splitViewPanes, visibleEditorSize } from './splitView';
 import { applyCameraLens, createCameraOpticsRenderer } from './cameraOptics';
@@ -221,7 +220,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
     const ground = new THREE.Mesh(groundGeometry, groundMaterial); ground.rotation.x = -Math.PI / 2; ground.position.y = -.015; ground.receiveShadow = true; scene.add(ground);
     const grid = new THREE.GridHelper(40, 80, '#b5b4ae', '#d1d0c9'); grid.position.y = -.009; scene.add(grid);
     const skybox = createSkyboxController(scene, ground, message => { setSkyboxStatus(message); invalidate(); });
-    const environment = createEnvironmentController(scene, ground, message => { setEnvironmentStatus(message); invalidate(); });
+    const environment = createEnvironmentController(scene, ground, message => { setEnvironmentStatus(message); invalidate(); }, { legacySplats: false });
     const placement = new THREE.Mesh(new THREE.RingGeometry(.1, .15, 40), new THREE.MeshBasicMaterial({ color: '#b45122', side: THREE.DoubleSide, depthTest: false }));
     placement.rotation.x = -Math.PI / 2; placement.renderOrder = 100; placement.visible = false; scene.add(placement);
     const models = new Map<string, Mannequin>();
@@ -529,7 +528,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       if (hits[0]) {
         const propId = hits[0].object.userData.objectId;
         const model = typeof propId === 'string' ? models.get(propId) : undefined;
-        if (model) { const id = model.pickJoint(hits[0]); if (id) { studio.patch({ objectId: propId }); studio.select(id); } else studio.patch({ selectionActive: false }); }
+        if (model) studio.selectObject(propId);
         else if (propId) studio.selectObject(propId);
       } else studio.patch({ selectionActive: false });
     }
@@ -787,8 +786,8 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       models.forEach((model, id) => {
         const selected = s.selectionActive && s.objectId === id;
         model.highlightJoint(!s.preview && selected && !s.playing && s.selected !== 'model' ? s.selected : null);
-        model.helper.visible = model.root.visible && !s.preview && selected && s.showRig;
-        model.markers.forEach((marker, joint) => { marker.visible = model.root.visible && !s.preview && selected && s.showRig; marker.scale.setScalar(joint === s.selected ? 1.8 : 1); });
+        model.helper.visible = false;
+        model.markers.forEach(marker => { marker.visible = false; });
       });
       props.forEach((prop, id) => prop.highlight(!s.preview && s.selectionActive && s.objectId === id && !s.playing));
       const selection = !s.phoneControl && !inShot && !s.preview && s.selectionActive && hasTarget(project, s.objectId) && !s.playing ? `${s.objectId}:${s.selected}` : '';
@@ -1122,13 +1121,9 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       disabled={loading || !!error || !!state.preview || state.exporting || (recording && !desktopCameras.length)}
       onOpen={() => { void changeCameraView('shot'); }} onClose={() => { void changeCameraView('orbit'); }}
       onRatioChange={ratio => { const next = clampPovRatio(ratio); splitRatioRef.current = next; setSplitRatio(next); wakeViewport.current(); }} />}
-    {!feedIds && phonePov && desktopCamera && primaryMapping && phone?.handTracking && <HandTrackingOverlay controller={primaryMapping.controller} />}
     {!state.preview && !state.exporting && <ViewportFeedPanel feeds={visibleFeeds} cameras={desktopCameras} characters={characters} targetId={(phonePov ? phone?.targetId : povTarget?.id) ?? ''} povTargetLocked={!!phonePov} headings={!!feedIds} ratio={splitRatio}
       povName={phonePov ? `${phone?.cameraName ?? 'Robot'} POV · Phone` : `${povTarget?.name ?? 'Robot'} POV · Keyboard`} disabled={loading || !!error}
       onToggle={toggleFeed} onPovTarget={id => { setPovTargetId(id); requestAnimationFrame(() => focusPovInput.current()); }} />}
-    {mappingDisplay && sensorMapping && <div className={`viewport-mapping-pane${mappingPane ? '' : ' closed'}`} role="region" aria-label="Mapping feed pane" aria-hidden={!mappingPane} inert={!mappingPane} style={{
-      left: `calc(var(--editor-width, 100%) * ${mappingDisplay.x})`, width: `calc(var(--editor-width, 100%) * ${mappingDisplay.width})`,
-    } as CSSProperties}><HandTrackingOverlay controller={sensorMapping.controller} docked active={!!mappingPane} /></div>}
     {!!feedIds?.includes('pov') && !phonePov && <p className="desktop-pov-hint">Click Robot POV · WASD walk · drag or arrows to look · Shift run</p>}
     {!feedIds && monitors.map((monitor, index) => <div key={monitor.id} className="pov-film-label" style={{ right: `calc(16px + ${index} * (min(25%, 220px) + 8px))` }}>{monitor.id === CAMERA_ID ? 'Film camera' : monitor.name} · 16:9</div>)}
     {!feedIds && (desktopCamera || state.camera === 'shot') && !showingPov && (!state.phoneControl || desktopCamera) && <button className="camera-frame-toggle icon-button" title={frameScale < 1 ? 'Reset camera preview' : 'Shrink camera preview'} aria-label={frameScale < 1 ? 'Reset camera preview' : 'Shrink camera preview'} aria-pressed={frameScale < 1} onClick={() => resizeCameraPreview.current(frameScale < 1 ? 1 : .72, frameScale < 1)}>{frameScale < 1 ? <Maximize2 size={18} /> : <Minimize2 size={18} />}</button>}
@@ -1150,7 +1145,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       }}><span className="blender-shading-icon" aria-hidden="true" style={{ maskImage: `url(/icons/blender/${option.icon}.svg)` }} /></button>)}
     </div>
     </div>, toolsHost)}
-    {!state.project.objects.some(o => !o.hidden) && <div className="empty-scene"><Box size={30} /><h2>Add a character</h2><button className="button primary" disabled={state.phoneControl} onClick={studio.add}>Add sample mannequin</button></div>}
+    {!state.project.environment && !sceneCameras(state.project).length && !state.project.objects.some(o => !o.hidden) && <div className="empty-scene"><Box size={30} /><h2>Add a character</h2><button className="button primary" disabled={state.phoneControl} onClick={studio.add}>Add sample mannequin</button></div>}
     {!state.phoneControl && isSceneCamera(state.project, state.objectId) && state.selectionActive && state.camera === 'orbit' && <button className="button secondary camera-match" onClick={() => matchCamera.current()}>Set camera from this view</button>}
     {!feedIds && <div className="viewport-bottom" inert={state.phoneControl && !inPov}>
       {desktopCamera && !desktopReadOnly && <p className="desktop-camera-hint">Drag in Camera to aim · WASD to move · Q/E up/down{recording ? ' · Position saves after the take' : ''}</p>}

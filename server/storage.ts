@@ -7,6 +7,7 @@ import { validId, uid, type Project } from '../src/core/project';
 import type { Asset, Job, SavedObject } from '../src/core/api';
 import type { Proposal } from '../src/core/proposals';
 import { environmentSourceIds, type Environment } from '../src/core/environment';
+import { sceneAssetReferences } from '../src/core/sceneFile';
 
 export class AppError extends Error { constructor(public status: number, public code: string, message: string) { super(message); } }
 export class FileStore {
@@ -63,6 +64,11 @@ export class FileStore {
   }
   async requireAsset(id: string, role?: Asset['role']) { const asset = await this.get<Asset>('assets', id); if (role && asset.role !== role) throw new AppError(400, 'ASSET_ROLE', `Expected a ${role} asset.`); return asset; }
   async references(project: Project) {
+    // Include frozen graph revisions and take media, not just the current output.
+    if (project.workflow || project.cameraTakes?.length) {
+      await Promise.all(sceneAssetReferences(project).map(ref => this.requireAsset(ref.id, ref.role)));
+      return;
+    }
     await Promise.all(project.objects.map(o => skinSettings(o.appearance).textureAssetId).filter((id): id is string => !!id).map(id => this.requireAsset(id, 'texture')));
     await Promise.all(project.objects.filter(o => o.modelAssetId).map(o => this.requireAsset(o.modelAssetId!, o.kind === 'humanoid' ? 'character' : 'model')));
     if (project.environment) await this.environmentReferences(project.environment);
@@ -88,7 +94,7 @@ export class FileStore {
     }
   }
   private async environmentReferences(environment: Environment) {
-    await this.requireAsset(environment.assetId, 'environment');
+    await this.requireAsset(environment.assetId, environment.format === 'glb' ? 'environment-mesh' : 'environment');
     if (environment.colliderAssetId) await this.requireAsset(environment.colliderAssetId, 'collider');
     if (environment.meshAssetId) await this.requireAsset(environment.meshAssetId, 'environment-mesh');
     if (environment.thumbnailAssetId) await this.requireAsset(environment.thumbnailAssetId, 'reference');

@@ -22,7 +22,9 @@ export interface Proposal { id: string; mode: 'live'; baseSignature: string; pro
 
 // A change detector, not a security digest. Excludes output metadata so saving a guide never stales a proposal.
 export function sceneSignature(project: Project): string {
-  const text = JSON.stringify({ id: project.id, duration: project.duration, ...(project.environment ? { environment: project.environment } : {}), ...(project.sceneTheme ? { sceneTheme: project.sceneTheme } : {}), ...(project.characterLighting ? { characterLighting: project.characterLighting } : {}), objects: project.objects, tracks: project.tracks, ...(project.skybox ? { skybox: project.skybox } : {}), ...(project.camera ? { camera: project.camera } : {}), ...(project.cameras?.length ? { cameras: project.cameras } : {}), ...(project.clips?.length ? { clips: project.clips } : {}), ...(project.velocities?.length ? { velocities: project.velocities } : {}) });
+  // Take ownership is persistence metadata, not a change to the rendered shot.
+  const clips = project.clips?.map(({ cameraTakeId: _take, ...clip }) => clip);
+  const text = JSON.stringify({ id: project.id, duration: project.duration, ...(project.environment ? { environment: project.environment } : {}), ...(project.sceneTheme ? { sceneTheme: project.sceneTheme } : {}), ...(project.characterLighting ? { characterLighting: project.characterLighting } : {}), objects: project.objects, tracks: project.tracks, ...(project.skybox ? { skybox: project.skybox } : {}), ...(project.camera ? { camera: project.camera } : {}), ...(project.cameras?.length ? { cameras: project.cameras } : {}), ...(clips?.length ? { clips } : {}), ...(project.velocities?.length ? { velocities: project.velocities } : {}) });
   let hash = 2166136261, second = 5381;
   for (let i = 0; i < text.length; i++) { hash = Math.imul(hash ^ text.charCodeAt(i), 16777619); second = Math.imul(second, 33) ^ text.charCodeAt(i); }
   return `${text.length}-${hash >>> 0}-${second >>> 0}`;

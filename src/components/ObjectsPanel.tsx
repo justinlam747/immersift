@@ -1,18 +1,16 @@
-import EnvironmentPanel from './EnvironmentPanel';
+import EnvironmentPanel from './MeshEnvironmentPanel';
 import { useEffect, useState } from 'react';
 import { Box, Camera, Image, Move3D, Plus, Rotate3D, Save, Trash2, X } from 'lucide-react';
 import { api, assetUrl, type SavedObject } from '../core/api';
 import { studio, useStudioFields } from '../core/store';
-import { getSceneCamera, hasPrimaryCharacter, MAX_SCENE_CAMERAS, sample, sceneCameras, type Vec3 } from '../core/project';
+import { getSceneCamera, MAX_SCENE_CAMERAS, makeObject, sample, sceneCameras, uid, type Vec3 } from '../core/project';
 import { objectFromSpec } from '../core/proposals';
-import ObjectGenerationPanel from './ObjectGenerationPanel';
-import CharacterGenerationPanel from './CharacterGenerationPanel';
 import ObjectModelPreview from './ObjectModelPreview';
 import ObjectFields from './ObjectFields';
 import { skinColors, skinSettings } from '../core/humanoidAppearance';
 import './objects.css';
 
-const sections = { scene: 'Scene objects', object: 'Generate object', character: 'Generate character', library: 'Saved objects', environment: 'Environment' };
+const sections = { scene: 'Scene objects', library: 'Saved objects', environment: 'Environment' };
 type Section = keyof typeof sections;
 
 export default function ObjectsPanel({ onClose }: { onClose: () => void }) {
@@ -78,14 +76,12 @@ export default function ObjectsPanel({ onClose }: { onClose: () => void }) {
           {object && <button className="objects-save" disabled={saving} onClick={() => void save()}><Save size={13} />{saving ? 'Saving...' : 'Save to library'}</button>}
         </fieldset>}
         {!objects.length && !cameras.length && <p className="panel-copy">Your scene is empty. Add an object below.</p>}
-        <div className="objects-add"><label className="field-label">Add to scene<select aria-label="New object type" value={newKind} onChange={event => setNewKind(event.target.value as typeof newKind)}><option value="box">Box</option><option value="humanoid">Humanoid</option><option value="camera">Camera</option></select></label><button className="button secondary" disabled={blocked || (newKind === 'camera' ? cameras.length >= MAX_SCENE_CAMERAS : full || newKind === 'humanoid' && hasPrimaryCharacter(s.project))} onClick={() => { if (newKind === 'camera') { if (s.project.camera) studio.addSceneCamera(); else studio.addCamera(); } else if (newKind === 'humanoid') studio.add(); else studio.addBox(); }}><Plus size={15} />Add {newKind}</button></div>
+        <div className="objects-add"><label className="field-label">Add to scene<select aria-label="New object type" value={newKind} onChange={event => setNewKind(event.target.value as typeof newKind)}><option value="box">Box</option><option value="humanoid">Humanoid</option><option value="camera">Camera</option></select></label><button className="button secondary" disabled={blocked || (newKind === 'camera' ? cameras.length >= MAX_SCENE_CAMERAS : full)} onClick={() => { if (newKind === 'camera') { if (s.project.camera) studio.addSceneCamera(); else studio.addCamera(); } else if (newKind === 'humanoid') { const count = objects.filter(object => object.kind === 'humanoid').length; studio.spawn({ ...makeObject('humanoid'), id: uid(), name: `Mannequin ${count + 1}`, position: [count * 1.5, 0, 0] }); } else studio.addBox(); }}><Plus size={15} />Add {newKind}</button></div>
         {full && <p className="panel-copy">Scene limit reached. Remove an object to add another.</p>}
       </section>}
       {section === 'library' && <section className="objects-library" aria-label="Saved objects">
-        {saved ? <><label className="field-label">Saved object<select aria-label="Saved object" value={saved.id} onChange={event => setSavedId(event.target.value)}>{library.map(item => <option key={item.id} value={item.id}>{item.object.name}</option>)}</select></label><button className="button secondary" disabled={blocked || full || saved.object.kind === 'humanoid' && hasPrimaryCharacter(s.project)} onClick={() => { try { studio.spawn(objectFromSpec(saved.object, s.project)); onClose(); } catch (reason) { setError((reason as Error).message); } }}><Plus size={15} />Add to scene</button></> : <p className="panel-copy">Select a scene object and save it to reuse it here.</p>}
+        {saved ? <><label className="field-label">Saved object<select aria-label="Saved object" value={saved.id} onChange={event => setSavedId(event.target.value)}>{library.map(item => <option key={item.id} value={item.id}>{item.object.name}</option>)}</select></label><button className="button secondary" disabled={blocked || full} onClick={() => { try { studio.spawn({ ...objectFromSpec(saved.object, s.project), id: uid() }); onClose(); } catch (reason) { setError((reason as Error).message); } }}><Plus size={15} />Add to scene</button></> : <p className="panel-copy">Select a scene object and save it to reuse it here.</p>}
       </section>}
-      {visited.includes('object') && <div hidden={section !== 'object'}><ObjectGenerationPanel key={s.project.id} previewTarget={section === 'object' ? previewTarget : null} /></div>}
-      {visited.includes('character') && <div hidden={section !== 'character'}><CharacterGenerationPanel key={`character-${s.project.id}`} previewTarget={section === 'character' ? previewTarget : null} /></div>}
       {visited.includes('environment') && <div hidden={section !== 'environment'}><EnvironmentPanel key={s.project.id} /></div>}
       {error && <p role="alert" className="inline-error">{error}</p>}
     </div>

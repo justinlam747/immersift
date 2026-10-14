@@ -1,7 +1,7 @@
 import type { GuideEncodingReply, GuideEncodingRequest } from './guideEncodingProtocol';
 import { GUIDE_FPS, type GuideFrameEncoder } from './guideFrames';
 
-export async function createGuideEncoder(canvas: HTMLCanvasElement, signal?: AbortSignal): Promise<GuideFrameEncoder | undefined> {
+export async function createGuideEncoder(canvas: HTMLCanvasElement, signal?: AbortSignal, fps: 24 | 30 = GUIDE_FPS): Promise<GuideFrameEncoder | undefined> {
   signal?.throwIfAborted();
   if (typeof Worker === 'undefined' || typeof VideoFrame === 'undefined') return;
   let worker: Worker;
@@ -34,7 +34,7 @@ export async function createGuideEncoder(canvas: HTMLCanvasElement, signal?: Abo
     });
   }
   try {
-    const reply = await send({ id: nextId++, command: 'start', width: canvas.width, height: canvas.height, fps: GUIDE_FPS });
+    const reply = await send({ id: nextId++, command: 'start', width: canvas.width, height: canvas.height, fps });
     if (!reply.available) { stop(); return; }
   } catch (error) {
     stop(); signal?.throwIfAborted();

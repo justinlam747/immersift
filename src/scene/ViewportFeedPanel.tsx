@@ -1,4 +1,4 @@
-import { Camera, Eye, Layers, Monitor, X } from 'lucide-react';
+import { Camera, Eye, Monitor, X } from 'lucide-react';
 import type { CSSProperties } from 'react';
 import { viewportFeedPanes, type ViewportFeedId } from './viewportFeeds';
 
@@ -7,8 +7,7 @@ export default function ViewportFeeds({ feeds, cameras, onToggle, disabled, povN
   disabled: boolean; povName: string; onPovTarget: (id: string) => void; characters: { id: string; name: string }[]; targetId: string; ratio: number; headings?: boolean; povTargetLocked?: boolean;
 }) {
   const choices = [{ id: 'editor' as const, name: 'Editor', icon: Monitor }, { id: 'pov' as const, name: 'Robot POV', icon: Eye },
-    ...cameras.map(camera => ({ id: `camera:${camera.id}` as ViewportFeedId, name: camera.name, icon: Camera })),
-    { id: 'mapping' as const, name: 'Mapping feeds', icon: Layers }];
+    ...cameras.map(camera => ({ id: `camera:${camera.id}` as ViewportFeedId, name: camera.name, icon: Camera }))];
   return <>
     <div className="viewport-feeds-toolbar" role="group" aria-label="Viewport feeds">
       {choices.map(({ id, name, icon: Icon }) => <button type="button" key={id} aria-pressed={feeds.includes(id)} aria-label={`Toggle ${id === 'mapping' ? 'Mapping' : name} feed`} disabled={disabled || id === 'pov' && !characters.length}
