@@ -36,6 +36,8 @@ export const phoneHandsSchema = z.object({
 export type PhoneHands = z.infer<typeof phoneHandsSchema>;
 export type HandPhase = 'resting' | 'visible' | 'predicting' | 'holding' | 'returning';
 export interface HandSnapshot {
+  /** Explicitly controlled side, including its rest pose before a first observation. */
+  active?: boolean;
   side: HandSide; phase: HandPhase; weight: number; target: Vec3; screen: [number, number]; velocity: [number, number];
   landmarks: Vec3[]; confidence: number; articulation?: HandArticulation;
   uncertainty?: number; depthSource?: HandDepthMeasurement['source']; captureAge?: number;
@@ -76,7 +78,7 @@ function projectPoint(point: Vector3, camera: Pick<PhoneHands, 'cameraPosition' 
   const [fx, fy, cx, cy] = camera.intrinsics, depth = Math.max(.05, -local.z);
   return [cx + local.x / depth * fx, cy - local.y / depth * fy];
 }
-function smoothArticulation(target: HandArticulation, previous: HandArticulation | undefined, alpha: number): HandArticulation {
+export function smoothArticulation(target: HandArticulation, previous: HandArticulation | undefined, alpha: number): HandArticulation {
   const curls = {} as HandArticulation['curls'];
   for (const finger of FINGERS) curls[finger] = target.curls[finger].map((value, joint) => {
     const before = previous?.curls[finger][joint] ?? value;

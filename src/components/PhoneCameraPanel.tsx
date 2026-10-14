@@ -8,6 +8,7 @@ import { studio as commands, useStudioFields } from '../core/store';
 import DropdownMenu from './DropdownMenu';
 import PhonePairingCard from './PhonePairingCard';
 import LocomotionControls from './LocomotionControls';
+import ReachCaptureControls from './ReachCaptureControls';
 
 const redundantStatusMessages = new Set([
   'Pair your phone, then align POV.', 'Opening phone connection…', 'Scan this code in immersift Camera.', 'Paused.',
@@ -78,6 +79,7 @@ function PhoneControls({ controller, enabled }: { controller: PhoneCameraControl
       {pov && !characters.length && <p className="inline-error">Add a character to use POV.</p>}
     </section>
     {pov && <LocomotionControls controller={controller} phone={phone} />}
+    {pov && <ReachCaptureControls controller={controller} phone={phone} />}
     <section className="phone-recording-settings" aria-label="Phone look settings">
       <label className="field-label"><span>Horizontal assist</span><PhoneSelect aria-label="Horizontal assist" value={phone.horizontalAssist ? 'on' : 'off'} disabled={phone.recording} onChange={event => controller.setHorizontalAssist(event.target.value === 'on')}>
         <option value="on">On</option><option value="off">Off</option>

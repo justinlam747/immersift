@@ -1,0 +1,139 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { makeReachCup } from '../src/core/handGrab';
+import { HUMANOID_ID, makeCamera, makeProject, sample, type Vec3 } from '../src/core/project';
+import { studio } from '../src/core/store';
+import { createPhoneCamera, registerPhoneHandFrame, registerPhoneHandPose, registerPhonePovAnchor, type PhoneCameraController } from '../src/scene/phoneCamera';
+import { reachHandPacket } from './fixtures/reachHands';
+
+class ReachEvents {
+  static CONNECTING = 0;
+  static OPEN = 1;
+  static CLOSED = 2;
+  static instances = new Map<string, ReachEvents>();
+  onmessage: ((event: { data: string }) => void) | null = null;
+  onerror: (() => void) | null = null;
+  onopen: (() => void) | null = null;
+  readyState = ReachEvents.OPEN;
+  constructor(public url: string) { ReachEvents.instances.set(url, this); }
+  close() { this.readyState = ReachEvents.CLOSED; }
+  send(event: unknown) { this.onmessage?.({ data: JSON.stringify(event) }); }
+}
+
+let phone: PhoneCameraController | undefined, stream: ReachEvents, seq = 0, now = 5000;
+let handPosition: Vec3 = [.25, 1.05, -.4];
+const unregister: (() => void)[] = [];
+const cupPosition: Vec3 = [.25, 1, -.4];
+function frames(count: number, curl = 0) {
+  for (let frame = 0; frame < count; frame++) {
+    const time = ++seq / 30; now = 5000 + time * 1000;
+    stream.send({ type: 'pose', version: 1, seq, time, tracking: 'normal', position: [0, 0, 0], quaternion: [0, 0, 0, 1] });
+    stream.send(reachHandPacket(seq, time, curl));
+  }
+}
+async function connect() {
+  phone = createPhoneCamera();
+  expect(phone.setMode('pov', HUMANOID_ID)).toBe(true);
+  phone.setHandTracking(true);
+  expect(phone.setGrabTarget('cup')).toBe(true);
+  await phone.pair();
+  stream = ReachEvents.instances.get(`/api/phone/${phone.get().pairing!.id}/events`)!;
+  stream.send({ type: 'connection', connected: true }); frames(1);
+  await phone.align(); frames(35);
+  expect(phone.get().aligned).toBe(true);
+  expect(phone.handDebug().hands[0].weight).toBeGreaterThan(.9);
+}
+function gripAndMove() {
+  frames(25, 1.4);
+  expect(phone!.get().heldObjectId).toBe('cup');
+  handPosition = [.45, 1.3, -.4]; frames(8, 1.4);
+  const moved = phone!.objectPoses().find(pose => pose.objectId === 'cup')!;
+  expect(moved.position[0]).toBeCloseTo(.45);
+  expect(moved.position[1]).toBeCloseTo(1.25);
+  return moved;
+}
+
+beforeEach(() => {
+  seq = 0; now = 5000; handPosition = [.25, 1.05, -.4]; ReachEvents.instances.clear();
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
+  vi.stubGlobal('EventSource', ReachEvents);
+  vi.stubGlobal('localStorage', { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() });
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => url === '/api/phone/session'
+    ? Response.json({ id: 'reach-session', code: '12345678', addresses: ['192.168.1.2:3003'], expiresAt: Date.now() + 600000 })
+    : new Response(null, { status: 204 })));
+  const cup = { ...makeReachCup(cupPosition), id: 'cup' };
+  studio.openProject({ ...makeProject(), camera: makeCamera(), duration: 8, objects: [...makeProject().objects, cup] });
+  studio.patch({ exporting: false, phoneControl: false });
+  unregister.push(registerPhonePovAnchor(async () => ({ position: [0, 0, 0], rotation: [0, 0, 0], eyeOffset: [0, 1.7, 0] })),
+    registerPhoneHandPose((_objectId, pose, hands) => ({ ...pose.joints, 'arm.L': [-45 * hands[0].weight, 0, 12] })),
+    registerPhoneHandFrame((_objectId, side, time) => side === 'Left' ? { time, position: [...handPosition], quaternion: [0, 0, 0, 1] } : undefined));
+});
+afterEach(() => {
+  phone?.dispose(); phone = undefined;
+  unregister.splice(0).forEach(dispose => dispose());
+  studio.persistNow(); vi.restoreAllMocks(); vi.unstubAllGlobals();
+});
+
+describe('MediaPipe reach recording session', () => {
+  it('retakes only the recorded interaction and preserves authored character and cup motion outside its window', async () => {
+    const project = structuredClone(studio.get().project);
+    project.tracks = [
+      { objectId: HUMANOID_ID, target: 'arm.R', channel: 'rotation', keys: [{ id: 'authored-arm-start', time: 0, value: [0, 0, -12], ease: 'linear' }, { id: 'authored-arm-end', time: 8, value: [-20, 0, -12], ease: 'linear' }] },
+      { objectId: 'cup', target: 'model', channel: 'position', keys: [{ id: 'authored-cup-start', time: 0, value: cupPosition, ease: 'linear' }, { id: 'authored-cup-end', time: 8, value: cupPosition, ease: 'linear' }] },
+    ];
+    studio.openProject(project); studio.patch({ time: 1 });
+    const initial = studio.get().project;
+    await connect(); phone!.record(); expect(phone!.get().recording).toBe(true);
+    gripAndMove(); frames(12, 0); phone!.stop();
+    const saved = studio.get().project, take = phone!.get().lastTake!;
+    expect(take).not.toBeNull();
+    const main = saved.clips!.find(clip => clip.id === take.id)!;
+    const prop = saved.clips!.find(clip => clip.objectId === 'cup' && clip.start === main.start && clip.duration === main.duration)!;
+    expect(prop).toBeDefined();
+    const preserved = saved.clips!.filter(clip => clip.id !== main.id && clip.id !== prop.id);
+    expect(preserved).toHaveLength(4);
+    expect(phone!.review('review-retake', take.id)).toBe(true);
+    const retaken = studio.get().project;
+    expect(retaken.clips).toEqual(preserved);
+    expect(retaken.cameraTakes).toEqual([]);
+    for (const time of [.5, 6]) {
+      expect(sample(retaken, 'arm.R', 'rotation', time, HUMANOID_ID)).toEqual(sample(initial, 'arm.R', 'rotation', time, HUMANOID_ID));
+      expect(sample(retaken, 'model', 'position', time, 'cup')).toEqual(sample(initial, 'model', 'position', time, 'cup'));
+    }
+  });
+
+  it('keeps a moved cup steady across pause and resume and records its held position instead of resetting it', async () => {
+    await connect(); phone!.record();
+    const moved = gripAndMove();
+    phone!.pause(); expect(phone!.get().paused).toBe(true);
+    frames(12, 1.4);
+    expect(phone!.objectPoses()[0].position).toEqual(moved.position);
+    phone!.resume();
+    expect(phone!.get()).toMatchObject({ recording: true, paused: false, heldObjectId: null });
+    expect(phone!.objectPoses()[0].position).toEqual(moved.position);
+    handPosition = [1, 1.6, -.4]; frames(18, 1.4);
+    expect(phone!.get().heldObjectId).toBeNull();
+    expect(phone!.objectPoses()[0].position).toEqual(moved.position);
+    phone!.stop();
+    expect(phone!.get().lastTake, phone!.get().message).not.toBeNull();
+    const saved = studio.get().project, main = saved.clips!.find(clip => clip.id === phone!.get().lastTake!.id)!;
+    const prop = saved.clips!.find(clip => clip.objectId === 'cup')!;
+    expect(prop.start).toBe(main.start); expect(prop.duration).toBe(main.duration);
+    const positions = prop.tracks.find(track => track.channel === 'position')!.keys;
+    expect(positions.at(-1)!.value).toEqual(moved.position);
+    expect(positions.filter(key => key.time > 1.2).every(key => key.value.every((value, axis) => Math.abs(value - moved.position[axis]) < 1e-8))).toBe(true);
+    expect(main.duration).toBeCloseTo((33 + 18) / 30);
+  });
+
+  it('refuses a retake when the related cup recording was edited, leaving both current blocks intact', async () => {
+    await connect(); phone!.record(); gripAndMove(); phone!.stop();
+    const saved = studio.get().project, take = phone!.get().lastTake!;
+    const prop = saved.clips!.find(clip => clip.objectId === 'cup')!;
+    studio.transformClip(prop.id, prop.start, prop.duration - 1 / 30);
+    const edited = studio.get().project;
+    expect(phone!.review('review-retake', take.id)).toBe(false);
+    expect(phone!.get().message).toContain('saved take changed');
+    expect(studio.get().project).toBe(edited);
+    expect(studio.get().project.clips).toHaveLength(2);
+    expect(studio.get().project.cameraTakes).toHaveLength(1);
+  });
+});

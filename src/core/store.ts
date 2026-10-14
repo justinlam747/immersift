@@ -576,16 +576,25 @@ export const studio = {
   recordCameraTake: (asset: AnimationAsset, start: number, expectedProject: Project) => {
     studio.recordPhoneTake(asset, start, expectedProject, CAMERA_ID);
   },
-  recordPhoneTake: (asset: AnimationAsset, start: number, expectedProject: Project, objectId: string, recording: CreateCameraTakeOptions & { replaceTimeline?: boolean } = {}): string => {
+  recordPhoneTake: (asset: AnimationAsset, start: number, expectedProject: Project, objectId: string, recording: CreateCameraTakeOptions & { replaceTimeline?: boolean; objectTakes?: { objectId: string; asset: AnimationAsset }[] } = {}): string => {
     if (state.project !== expectedProject) throw new Error('The scene changed during recording. The take was not applied.');
     const camera = isSceneCamera(state.project, objectId);
     if (asset.kind === 'camera' && !camera) throw new Error('The phone camera is no longer available.');
     if (!camera && !state.project.objects.some(object => object.id === objectId && object.kind === 'humanoid' && !object.hidden)) throw new Error('The POV character is no longer available.');
+    const objectIds = new Set<string>();
+    for (const take of recording.objectTakes ?? []) {
+      if (objectIds.has(take.objectId) || take.asset.kind !== 'box' || !state.project.objects.some(object => object.id === take.objectId && object.kind === 'box' && !object.hidden)) throw new Error('A captured prop is no longer available.');
+      if (Math.abs((take.asset.range?.duration ?? take.asset.duration) - (asset.range?.duration ?? asset.duration)) > 1e-8) throw new Error('Captured prop motion must match the character take duration.');
+      objectIds.add(take.objectId);
+    }
     const timeline = recording.replaceTimeline ? { ...state.project, clips: state.project.clips?.filter(clip => clip.objectId !== objectId || clip.start >= start + asset.duration || clip.start + clip.duration <= start) } : state.project;
     const base = camera ? timeline : saveUnblockedKeyframes(timeline, objectId, start, start + asset.duration);
     const existing = new Set(base.clips?.map(clip => clip.id));
     let project = insertClip(base, asset, objectId, start);
-    const id = project.clips!.find(clip => !existing.has(clip.id))!.id;
+    const capturedClip = project.clips!.find(clip => !existing.has(clip.id))!, id = capturedClip.id;
+    for (const take of recording.objectTakes ?? []) {
+      project = insertClip(saveUnblockedKeyframes(project, take.objectId, capturedClip.start, capturedClip.start + capturedClip.duration), take.asset, take.objectId, capturedClip.start);
+    }
     const trajectory = asset.kind === 'camera' ? asset : recording.samples?.length ? cameraTake(recording.samples, recording.settings) : undefined;
     if (trajectory) {
       const take = createCameraTake(project, trajectory, { ...recording, cameraId: camera ? objectId : CAMERA_ID, source: 'phone',
@@ -597,15 +606,19 @@ export const studio = {
     emit({ objectId, selectedClip: id, editingClip: null, time: start, selectionActive: false });
     return id;
   },
-  discardPhoneTake: (expectedClip: AnimationClip, expectedProjectId: string) => {
-    const clip = state.project.clips?.find(value => value.id === expectedClip.id);
-    if (state.project.id !== expectedProjectId || !clip || JSON.stringify(clip) !== JSON.stringify(expectedClip)) throw new Error('The saved take changed. Keep it or review its current timeline block.');
+  discardPhoneTake: (expectedClip: AnimationClip, expectedProjectId: string, relatedClips: AnimationClip[] = []) => {
+    const expected = [expectedClip, ...relatedClips];
+    if (state.project.id !== expectedProjectId || expected.some(saved => {
+      const current = state.project.clips?.find(value => value.id === saved.id);
+      return !current || JSON.stringify(current) !== JSON.stringify(saved);
+    })) throw new Error('The saved take changed. Keep it or review its current timeline block.');
     if (state.exporting || state.preview || transaction) throw new Error('Finish capture or preview before trying another take.');
-    const project = { ...state.project, clips: state.project.clips!.filter(value => value.id !== clip.id),
-      cameraTakes: state.project.cameraTakes?.filter(take => take.id !== clip.cameraTakeId) };
-    if (project.selectedCameraTakeId === clip.cameraTakeId) delete project.selectedCameraTakeId;
+    const clipIds = new Set(expected.map(clip => clip.id)), takeIds = new Set(expected.map(clip => clip.cameraTakeId));
+    const project = { ...state.project, clips: state.project.clips!.filter(value => !clipIds.has(value.id)),
+      cameraTakes: state.project.cameraTakes?.filter(take => !takeIds.has(take.id)) };
+    if (takeIds.has(project.selectedCameraTakeId)) delete project.selectedCameraTakeId;
     commit(validateProject(project), 'Phone take removed. Undo is available.');
-    emit({ objectId: clip.objectId, time: clip.start, selectedClip: null, editingClip: null });
+    emit({ objectId: expectedClip.objectId, time: expectedClip.start, selectedClip: null, editingClip: null });
   },
   removeObject: (objectId = state.objectId) => {
     const project = { ...state.project, objects: state.project.objects.filter(o => o.id !== objectId), cameras: state.project.cameras?.filter(camera => camera.id !== objectId), tracks: state.project.tracks.filter(t => t.objectId !== objectId), clips: state.project.clips?.filter(clip => clip.objectId !== objectId), velocities: state.project.velocities?.filter(track => track.objectId !== objectId) };

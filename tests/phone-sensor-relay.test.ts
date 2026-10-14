@@ -7,8 +7,9 @@ import { PhoneRelay } from '../server/phoneRelay';
 import { AppError } from '../server/storage';
 import { MAX_SENSOR_FRAME_BYTES, type PhoneSensorFrame, type PhoneSensorVideoFrame, type SensorAnalysis } from '../src/core/phoneSensors';
 
-const perception = vi.hoisted(() => ({ frames: [] as unknown[], analysis: undefined as SensorAnalysis | undefined, closed: 0 }));
+const perception = vi.hoisted(() => ({ frames: [] as unknown[], analysis: undefined as SensorAnalysis | undefined, closed: 0, created: 0 }));
 vi.mock('../server/handPerception', () => ({ HandPerception: class {
+  constructor() { perception.created++; }
   submit(frame: PhoneSensorFrame) { perception.frames.push(frame); }
   snapshot() { return { analysis: perception.analysis, segmentation: { state: 'ready', message: 'Test SAM worker' } }; }
   close() { perception.closed++; }
@@ -16,15 +17,17 @@ vi.mock('../server/handPerception', () => ({ HandPerception: class {
 const relays: PhoneRelay[] = [];
 afterEach(async () => {
   await Promise.all(relays.splice(0).map(relay => relay.close()));
-  vi.restoreAllMocks(); perception.frames = []; perception.analysis = undefined; perception.closed = 0;
+  vi.restoreAllMocks(); perception.frames = []; perception.analysis = undefined; perception.closed = 0; perception.created = 0;
 });
-async function setup() {
+async function setup(fusion = true) {
   const relay = new PhoneRelay(); relays.push(relay); const port = await relay.listen(0, '127.0.0.1');
   const app = express(); relay.routes(app);
   app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     res.status(error instanceof AppError ? error.status : 500).json({ error: String(error) });
   });
-  return { relay, port, app, pairing: relay.pair() };
+  const pairing = relay.pair();
+  if (fusion) await request(app).post(`/api/phone/${pairing.id}/state`).send({ aligned: false, recording: false, handInput: 'fused' }).expect(204);
+  return { relay, port, app, pairing };
 }
 function frame(seq = 1): PhoneSensorFrame {
   return { type: 'sensor-frame', version: 1, seq, time: seq / 15,
@@ -45,14 +48,15 @@ async function send(sensors: WebSocket, packet: PhoneSensorFrame | PhoneSensorVi
   expect(JSON.parse((await ack)[0].toString())).toEqual({ type: packet.type === 'sensor-video' ? 'video-accepted' : 'sensor-accepted', seq: packet.seq });
 }
 describe('phone sensor channel', () => {
-  it('stops SAM work in MediaPipe-only mode and starts fresh analysis when fusion is restored', async () => {
-    const { pairing, port, app } = await setup(); const { sensors } = await sensorPhone(port, pairing.code);
-    await send(sensors, frame(1)); expect(perception.frames).toHaveLength(1);
+  it('keeps SAM off by default before any desktop state arrives and enables it only for explicit fusion', async () => {
+    const { pairing, port, app } = await setup(false); const { sensors } = await sensorPhone(port, pairing.code);
+    expect(perception.created).toBe(0);
+    await send(sensors, frame(1)); expect(perception.frames).toHaveLength(0);
     await request(app).post(`/api/phone/${pairing.id}/state`).send({ aligned: false, recording: false, handInput: 'mediapipe' }).expect(204);
-    await send(sensors, frame(2)); expect(perception.frames).toHaveLength(1);
+    await send(sensors, frame(2)); expect(perception.frames).toHaveLength(0);
     expect((await request(app).get(`/api/phone/${pairing.id}/sensors`)).body.segmentation).toMatchObject({ state: 'disabled' });
     await request(app).post(`/api/phone/${pairing.id}/state`).send({ aligned: false, recording: false, handInput: 'fused' }).expect(204);
-    await send(sensors, frame(3)); expect(perception.frames).toHaveLength(2);
+    await send(sensors, frame(3)); expect(perception.frames).toHaveLength(1);
   });
   it('requires an active paired pose socket and exposes no images on the LAN HTTP listener', async () => {
     const { pairing, port, app } = await setup();

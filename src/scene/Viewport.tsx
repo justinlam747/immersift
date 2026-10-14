@@ -19,7 +19,7 @@ import { renderGuideSnapshot } from './guideScene';
 import { gizmoSizeForPart } from './gizmoSize';
 import { cameraFrame, cameraPreviewFrame, createShotCamera, MIN_PREVIEW_SCALE, SHOT_ASPECT } from './shotCamera';
 import { changeCameraView, registerCameraNavigation } from './cameraNavigation';
-import { phoneMappings, registerPhonePovAnchor, registerPhoneHandPose, usePhoneMappings, type PhoneMapping } from './phoneCamera';
+import { phoneMappings, registerPhonePovAnchor, registerPhoneHandPose, registerPhoneHandFrame, usePhoneMappings, type PhoneMapping } from './phoneCamera';
 import { createEnvironmentController } from './environment';
 import { createSkyboxController } from './skybox';
 import { createFrameScheduler } from './frameScheduler';
@@ -330,6 +330,15 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
     const unregisterHands = registerPhoneHandPose((objectId, pose, targets) => {
       const model = models.get(objectId);
       return model ? applyHandIk(model, pose, targets) : pose.joints ?? {};
+    });
+    const unregisterHandFrame = registerPhoneHandFrame((objectId, side, time) => {
+      const model = models.get(objectId), suffix = side === 'Left' ? 'L' : 'R';
+      const wrist = model?.bones.get(`hand.${suffix}`), middle = model?.bones.get(`finger.middle.1.${suffix}`);
+      if (!wrist) return;
+      model!.root.updateMatrixWorld(true);
+      const position = wrist.getWorldPosition(new THREE.Vector3());
+      if (middle) position.lerp(middle.getWorldPosition(new THREE.Vector3()), .65);
+      return { time, position: position.toArray(), quaternion: wrist.getWorldQuaternion(new THREE.Quaternion()).toArray() };
     });
     function selectedRoot() { return isSceneCamera(studio.get().project, studio.get().objectId) ? selectedCamera().camera : selectedModel()?.root ?? props.get(studio.get().objectId)?.root; }
 
@@ -780,6 +789,10 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
         }
       }
       for (const mapping of phoneMappings.get()) {
+        if (mapping.controller.get().aligned && !s.playing) for (const pose of mapping.controller.objectPoses()) {
+          const prop = props.get(pose.objectId);
+          if (prop) { prop.root.position.fromArray(pose.position); prop.root.quaternion.fromArray(pose.quaternion); }
+        }
         const test = mapping.controller.testPose(dt);
         const model = test && models.get(test.objectId);
         if (test && model) {
@@ -1133,7 +1146,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       // Save the phone take before applying any deferred desktop camera pose.
       phoneMappings.stopAll();
       blur(); flushCameraDrafts(); cameraDrafts.clear(); desktopCameraRef.current = null;
-      disposed = true; scheduler?.dispose(); wakeViewport.current = () => {}; focusPovInput.current = () => {}; unsubscribeStudio(); unsubscribePhones(); void environment.dispose().then(() => { directorOptics?.dispose(); optics.dispose(); shading.dispose(); directorRenderer?.dispose(); renderer.dispose(); }); skybox.dispose(); unregisterNavigation(); unregisterPov(); unregisterHands(); unregisterExport(); unregisterDirector(); unregisterSurfaceProbes(); placement.geometry.dispose(); placement.material.dispose(); resize.disconnect(); overlayResize.disconnect(); overlayChanges.disconnect(); shots.forEach(view => view.dispose()); povCameras.clear(); reviewCameras.clear();
+      disposed = true; scheduler?.dispose(); wakeViewport.current = () => {}; focusPovInput.current = () => {}; unsubscribeStudio(); unsubscribePhones(); void environment.dispose().then(() => { directorOptics?.dispose(); optics.dispose(); shading.dispose(); directorRenderer?.dispose(); renderer.dispose(); }); skybox.dispose(); unregisterNavigation(); unregisterPov(); unregisterHands(); unregisterHandFrame(); unregisterExport(); unregisterDirector(); unregisterSurfaceProbes(); placement.geometry.dispose(); placement.material.dispose(); resize.disconnect(); overlayResize.disconnect(); overlayChanges.disconnect(); shots.forEach(view => view.dispose()); povCameras.clear(); reviewCameras.clear();
       renderer.domElement.removeEventListener('pointerdown', pointerDown, true); renderer.domElement.removeEventListener('pointermove', pointerMove); renderer.domElement.removeEventListener('pointerup', pointerUp); renderer.domElement.removeEventListener('pointercancel', blur);
       renderer.domElement.removeEventListener('blur', blur);
       renderer.domElement.removeEventListener('wheel', wheel);

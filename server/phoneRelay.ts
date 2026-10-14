@@ -185,7 +185,7 @@ export class PhoneRelay {
     do { code = String(randomInt(10_000_000, 100_000_000)); } while (this.findCode(code));
     const session: Session = { id: randomBytes(24).toString('hex'), code,
       addresses: hosts.map(host => `${host}:${this.port}`), expiresAt: Date.now() + 10 * 60_000, viewers: new Set(),
-      lastSeq: -1, lastTime: -1, handSeq: -1, handTime: -1, sensorSeq: -1, sensorTime: -1, sensorFrames: [] };
+      lastSeq: -1, lastTime: -1, handSeq: -1, handTime: -1, sensorSeq: -1, sensorTime: -1, sensorFrames: [], handInput: 'mediapipe' };
     this.sessions.set(session.id, session);
     return { id: session.id, code: session.code, addresses: session.addresses, expiresAt: session.expiresAt };
   }

@@ -1,0 +1,88 @@
+import { Quaternion, Vector3 } from 'three';
+import { cameraTake, type CameraRecording, type MotionSample } from './phoneMotion';
+import { FINGER_FLEXION_LIMITS } from './handPose';
+import { makeObject, sample, toQuaternion, uid, type AnimationAsset, type Project, type SceneObject, type Vec3 } from './project';
+import type { HandSnapshot } from './phoneHands';
+
+export interface HandObjectPose extends MotionSample { objectId: string }
+export interface GrabObject { id: string; position: Vec3; quaternion: MotionSample['quaternion']; dimensions: Vec3; scale: Vec3 }
+export function gripAmount(hand: HandSnapshot): number | undefined {
+  if (!hand.articulation) return;
+  const fingers = ['index', 'middle', 'ring'] as const;
+  if (hand.articulation.trackedFingers && fingers.some(finger => !hand.articulation!.trackedFingers!.includes(finger))) return;
+  return fingers.reduce((sum, finger) => sum + hand.articulation!.curls[finger].reduce((value, angle, joint) =>
+    value + Math.max(0, Math.min(1, angle / FINGER_FLEXION_LIMITS[finger][joint])), 0) / 3, 0) / 3;
+}
+function contactDistance(frame: MotionSample, object: GrabObject) {
+  const point = new Vector3(...frame.position).sub(new Vector3(...object.position)).applyQuaternion(new Quaternion(...object.quaternion).invert());
+  const size = object.dimensions.map((value, axis) => value * object.scale[axis]);
+  const closest = point.clone().clamp(new Vector3(-size[0] / 2, 0, -size[2] / 2), new Vector3(size[0] / 2, size[1], size[2] / 2));
+  return point.distanceTo(closest);
+}
+/** A deliberate close near one prop latches its current transform; no snapping or remote grabbing. */
+export function createHandGrab() {
+  let armed = false, closingAt: number | undefined, openingAt: number | undefined, lastSeen = -Infinity, lastTime = -Infinity;
+  let held: { id: string; position: Vector3; rotation: Quaternion } | undefined;
+  const poses = new Map<string, HandObjectPose>();
+  return {
+    reset() { armed = false; closingAt = openingAt = undefined; lastSeen = lastTime = -Infinity; held = undefined; poses.clear(); },
+    release() { held = undefined; armed = false; closingAt = openingAt = undefined; },
+    held: () => held?.id,
+    poses: () => [...poses.values()].map(pose => structuredClone(pose)),
+    update(time: number, hand: HandSnapshot | undefined, frame: MotionSample | undefined, object?: GrabObject) {
+      if (!Number.isFinite(time) || time <= lastTime) return;
+      lastTime = time;
+      const visible = !!hand && hand.phase === 'visible' && hand.confidence >= .6 && hand.weight >= .6 && (hand.captureAge ?? 0) < .2;
+      const amount = visible ? gripAmount(hand) : undefined;
+      if (amount !== undefined) lastSeen = time;
+      if (!object || held && held.id !== object.id || time - lastSeen > .5) {
+        held = undefined; armed = false; closingAt = openingAt = undefined;
+      }
+      if (held && frame) {
+        const rotation = new Quaternion(...frame.quaternion);
+        poses.set(held.id, { objectId: held.id, time, position: held.position.clone().applyQuaternion(rotation).add(new Vector3(...frame.position)).toArray(),
+          quaternion: rotation.multiply(held.rotation).normalize().toArray() });
+      }
+      if (amount === undefined || !frame || !object) { closingAt = openingAt = undefined; return; }
+      if (amount <= .28) {
+        closingAt = undefined;
+        if (!held) armed = true;
+        else { openingAt ??= time; if (time - openingAt >= .1) { held = undefined; armed = true; } }
+      } else if (amount >= .6) {
+        openingAt = undefined;
+        if (held || !armed) return;
+        closingAt ??= time;
+        if (time - closingAt < .12) return;
+        armed = false; closingAt = undefined;
+        const current = poses.get(object.id) ?? { position: object.position, quaternion: object.quaternion };
+        if (Math.max(...object.dimensions.map((value, axis) => value * object.scale[axis])) > .6 || contactDistance(frame, { ...object, ...current }) > .09) return;
+        const rotation = new Quaternion(...frame.quaternion).invert();
+        held = { id: object.id, position: new Vector3(...current.position).sub(new Vector3(...frame.position)).applyQuaternion(rotation),
+          rotation: rotation.multiply(new Quaternion(...current.quaternion)) };
+        poses.set(object.id, { objectId: object.id, time, position: [...current.position], quaternion: [...current.quaternion] });
+      } else { closingAt = openingAt = undefined; }
+    },
+  };
+}
+export function grabObjectAt(project: Project, objectId: string | null, time: number): GrabObject | undefined {
+  const object = project.objects.find(value => value.id === objectId && value.kind === 'box' && !value.hidden);
+  return object && { id: object.id, dimensions: object.dimensions, position: sample(project, 'model', 'position', time, object.id),
+    quaternion: toQuaternion(sample(project, 'model', 'rotation', time, object.id)).toArray(), scale: sample(project, 'model', 'scale', time, object.id) };
+}
+export function grabbedObjectTake(objectId: string, samples: MotionSample[], options: CameraRecording): { objectId: string; asset: AnimationAsset } {
+  const motion = cameraTake(samples, options);
+  return { objectId, asset: { ...motion, kind: 'box', name: 'Cup pickup', tracks: motion.tracks.map(track => ({ ...track, objectId })) } };
+}
+export function makeReachCup(position: Vec3): SceneObject {
+  // Hollow cylinder wall plus a segmented handle, normalized by the existing prop renderer.
+  const parts: NonNullable<SceneObject['geometry']>['parts'] = [{ shape: 'cylinder', position: [0, .04, 0], size: [.68, .08, .68], rotation: [0, 0, 0], color: '#eee9df' }];
+  for (let index = 0; index < 16; index++) {
+    const angle = index * Math.PI / 8;
+    parts.push({ shape: 'box', position: [Math.sin(angle) * .32, .5, Math.cos(angle) * .32], size: [.15, 1, .07], rotation: [0, angle * 180 / Math.PI, 0], color: '#eee9df' });
+  }
+  for (let index = 0; index < 8; index++) {
+    const angle = (index / 7 - .5) * Math.PI;
+    parts.push({ shape: 'sphere', position: [.31 + Math.cos(angle) * .24, .5 + Math.sin(angle) * .27, 0], size: [.1, .14, .12], rotation: [0, 0, 0], color: '#eee9df' });
+  }
+  return { ...makeObject('box'), id: uid(), name: 'Reach test cup', dimensions: [.15, .12, .1], position, geometry: { parts } };
+}

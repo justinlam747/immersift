@@ -1,0 +1,40 @@
+import { useState } from 'react';
+import { Quaternion, Vector3 } from 'three';
+import { makeReachCup } from '../core/handGrab';
+import { sample, toQuaternion } from '../core/project';
+import { studio, useStudioFields } from '../core/store';
+import type { PhoneCameraController, PhoneCameraState } from '../scene/phoneCamera';
+import ReachCameraFeed from './ReachCameraFeed';
+
+export default function ReachCaptureControls({ controller, phone }: { controller: PhoneCameraController; phone: PhoneCameraState }) {
+  const { project, time, exporting, preview } = useStudioFields('project', 'time', 'exporting', 'preview');
+  const [error, setError] = useState('');
+  const objects = project.objects.filter(object => object.kind === 'box' && !object.hidden);
+  const locked = phone.recording || exporting || !!preview;
+  function addCup() {
+    if (!phone.targetId) return;
+    try {
+      const rotation: Quaternion = toQuaternion(sample(project, 'model', 'rotation', time, phone.targetId));
+      const position = new Vector3(phone.trackedHand === 'Right' ? -.2 : .2, 1.42, .42)
+        .applyQuaternion(rotation).add(new Vector3(...sample(project, 'model', 'position', time, phone.targetId)));
+      const cup = makeReachCup(position.toArray()); studio.spawn(cup); controller.setGrabTarget(cup.id); setError('');
+    } catch (reason) { setError((reason as Error).message); }
+  }
+  return <section className="phone-recording-settings" aria-label="Reach and grab">
+    <h3>Reach and grab</h3>
+    <label className="field-label"><span>Hand tracking</span><input type="checkbox" aria-label="Hand tracking" checked={phone.handTracking} disabled={locked} onChange={event => {
+      controller.setHandInput('mediapipe'); controller.setHandTracking(event.target.checked);
+    }} /></label>
+    <p className="small-copy">MediaPipe + Kalman · one arm. Steady reach, gradual rest when hidden, smooth return when visible.</p>
+    {phone.handTracking && phone.connected && <ReachCameraFeed controller={controller} />}
+    <label className="field-label"><span>Arm</span><select aria-label="Tracked arm" value={phone.trackedHand === 'Right' ? 'Right' : 'Left'} disabled={locked} onChange={event => controller.setTrackedHand(event.target.value as 'Left' | 'Right')}><option value="Left">Left</option><option value="Right">Right</option></select></label>
+    <label className="field-label"><span>Grab object</span><select aria-label="Grab object" value={objects.some(object => object.id === phone.grabTargetId) ? phone.grabTargetId! : ''} disabled={locked} onChange={event => controller.setGrabTarget(event.target.value || null)}><option value="">Choose an object</option>{objects.map(object => <option key={object.id} value={object.id}>{object.name}</option>)}</select></label>
+    <button className="button secondary" disabled={locked || phone.aligned || !phone.targetId} onClick={addCup}>Add test cup</button>
+    <p className="small-copy">Show only your selected hand. Open it, reach the cup, then close your grip near it. Open to release. Reach is estimated from palm size.</p>
+    {phone.handTracking && <p role="status">{phone.heldObjectId ? `Holding ${objects.find(object => object.id === phone.heldObjectId)?.name ?? 'object'}` : phone.grabTargetId ? 'Open your hand, then grip near the selected object.' : 'Select a cup to test grabbing.'}</p>}
+    <button className="button secondary" disabled={locked || !phone.connected || phone.tracking !== 'normal'} onClick={() => void controller.align()}>Set starting pose</button>
+    {phone.aligned && !phone.recording && <button className="button primary" onClick={() => controller.record()}>Record reach</button>}
+    {phone.recording && <button className="button primary" onClick={() => controller.stop()}>Stop &amp; save reach</button>}
+    {error && <p className="inline-error" role="alert">{error}</p>}
+  </section>;
+}

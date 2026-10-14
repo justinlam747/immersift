@@ -1,30 +1,131 @@
 import { expect, it } from 'vitest';
+import { Quaternion, Vector3 } from 'three';
 import { createMediaPipeHands } from '../src/core/mediaPipeHands';
-import type { PhoneHands } from '../src/core/phoneHands';
+import type { HandSide, PhoneHands } from '../src/core/phoneHands';
+import type { Vec3 } from '../src/core/project';
 
-const view = { time: 0, position: [0, 1.7, 0] as [number, number, number], quaternion: [0, 0, 0, 1] as [number, number, number, number] };
-const packet = (seq = 1, x = .5): PhoneHands => ({ type: 'hands', version: 1, seq, time: seq / 30, status: 'tracking',
-  intrinsics: [1, 1, .5, .5], cameraPosition: [20, -10, 30], cameraQuaternion: [0, 1, 0, 0],
-  hands: [{ side: 'Right', confidence: .9, depth: 1.8, depthQuality: { support: 20, spread: .01 },
-    forearm: { elbow: [.2, .3], confidence: 1 }, landmarks: Array.from({ length: 21 }, () => [x, .5, 0]) }] });
+const view = { time: 0, position: [0, 1.7, 0] as Vec3, quaternion: [0, 0, 0, 1] as [number, number, number, number] };
+const physical = new Vector3(-.08, -.02, -.5);
+function packet(seq = 1, wrist = physical, side: HandSide = 'Left', curl = 0, rotation = new Quaternion()): PhoneHands {
+  const roots = [[.04, .025], [.035, .08], [0, .085], [-.025, .075], [-.045, .065]];
+  const points = Array.from({ length: 21 }, () => new Vector3());
+  roots.forEach(([x, y], finger) => {
+    const root = 1 + finger * 4, direction = new Vector3(x, y, 0).normalize();
+    const axis = new Vector3(-direction.y, direction.x, 0).normalize();
+    points[root].set(x, y, 0);
+    for (let joint = 0; joint < 3; joint++) {
+      direction.applyAxisAngle(axis, curl);
+      points[root + joint + 1].copy(points[root + joint]).addScaledVector(direction, .025 - joint * .004);
+    }
+  });
+  points.forEach(point => point.applyQuaternion(rotation));
+  const landmarks = points.map(offset => {
+    const point = wrist.clone().add(offset);
+    return [.5 + point.x / -point.z, .5 - point.y / -point.z, -offset.z] as Vec3;
+  });
+  return { type: 'hands', version: 1, seq, time: seq / 30, status: 'tracking', intrinsics: [1, 1, .5, .5],
+    cameraPosition: [20, -10, 30], cameraQuaternion: [0, 1, 0, 0],
+    hands: [{ side, confidence: .95, depth: 1.8, depthQuality: { support: 20, spread: .01 },
+      forearm: { elbow: [.2, .3], confidence: 1 }, landmarks,
+      worldLandmarks: points.map(offset => [offset.x, -offset.y, -offset.z] as Vec3) }] };
+}
+function track(tracker: ReturnType<typeof createMediaPipeHands>, input: PhoneHands) {
+  tracker.ingest(tracker.resolve(input, input.hands[0]?.side ?? 'Left'), input.time);
+  return tracker.sample(input.time, view);
+}
+const local = (snapshot: { target: Vec3 }) => new Vector3(...snapshot.target).sub(new Vector3(...view.position));
 
-it('drives just the selected left hand directly, ignoring depth, elbow and AR world position', () => {
+it('isolates the chosen arm and ignores depth, elbow cues and native AR world coordinates', () => {
   const tracker = createMediaPipeHands(), selected = tracker.resolve(packet(), 'Left');
   expect(selected.hands).toHaveLength(1); expect(selected.hands[0].depth).toBeUndefined(); expect(selected.hands[0].forearm).toBeUndefined();
   expect(tracker.ingest(selected, 1)).toBe(true);
   const [left, right] = tracker.sample(1, view);
-  expect(left.target).toEqual([0, 1.7, -.45]); expect(left.weight).toBe(1); expect(right.weight).toBe(0);
+  expect(local(left).distanceTo(physical)).toBeLessThan(.001);
+  expect(left.weight).toBeGreaterThan(0); expect(left.weight).toBeLessThan(.1); expect(right.weight).toBe(0);
   expect(left.fusion).toBeUndefined(); expect(left.uncertainty).toBeUndefined(); expect(left.forearm).toBeUndefined();
+  expect(tracker.resolve(packet(2, physical, 'Right'), 'Left').hands).toEqual([]);
+  tracker.ingest(tracker.resolve(packet(2, physical, 'Right'), 'Left'), 1.03);
+  const missing = tracker.sample(1.03, view);
+  expect(missing[0].phase).toBe('returning'); expect(missing[1].confidence).toBe(0);
+  expect(missing[0].target).toEqual(left.target);
 });
 
-it('has no smoothing or extrapolation, and releases missing/stale hands instead of predicting', () => {
-  const tracker = createMediaPipeHands(); tracker.ingest(tracker.resolve(packet(), 'Left'), 1);
-  tracker.ingest(tracker.resolve(packet(2, .8), 'Left'), 1.03);
-  const observed = tracker.sample(1.03, view)[0].target;
-  expect(observed[0]).toBeGreaterThan(.12); expect(tracker.sample(1.12, view)[0].target).toEqual(observed);
-  expect(tracker.sample(1.22, view)[0].weight).toBe(0);
-  expect(tracker.ingest(tracker.resolve(packet(1), 'Left'), 1.22)).toBe(false);
-  tracker.ingest({ ...packet(3), hands: [] }, 1.23); expect(tracker.sample(1.23, view)[0].weight).toBe(0);
-  tracker.reset(); expect(tracker.ingest(tracker.resolve(packet(), 'Right'), 2)).toBe(true);
-  expect(tracker.sample(2, view)[1].weight).toBe(1);
+it('suppresses stationary camera landmark jitter while retaining the physical wrist location', () => {
+  const tracker = createMediaPipeHands(); let rawSquared = 0, filteredSquared = 0;
+  for (let frame = 1; frame <= 150; frame++) {
+    const measured = physical.clone().add(new Vector3(.012 * Math.sin(frame * 2.4), .009 * Math.cos(frame * 1.9), .01 * Math.sin(frame * 2.1)));
+    const hand = track(tracker, packet(frame, measured))[0];
+    if (frame > 30) { rawSquared += measured.distanceToSquared(physical); filteredSquared += local(hand).distanceToSquared(physical); }
+  }
+  expect(Math.sqrt(filteredSquared / 120)).toBeLessThan(Math.sqrt(rawSquared / 120) * .35);
+});
+
+it('follows a deliberate reach in depth rather than retaining an assumed fixed 45 cm', () => {
+  const tracker = createMediaPipeHands(); let hand;
+  for (let frame = 1; frame <= 75; frame++) {
+    const reach = Math.max(0, Math.min(1, (frame - 15) / 45));
+    hand = track(tracker, packet(frame, new Vector3(-.08 + reach * .12, -.02 + reach * .08, -.35 - reach * .4)))[0];
+    if (frame > 25) expect(local(hand).distanceTo(new Vector3(-.08 + reach * .12, -.02 + reach * .08, -.35 - reach * .4))).toBeLessThan(.06);
+  }
+  expect(local(hand!).distanceTo(new Vector3(.04, .06, -.75))).toBeLessThan(.015);
+  expect(hand!.depthSource).toBe('assumed');
+});
+
+it('freezes the target through camera loss, lowers gradually and raises gradually with bounded reacquisition', () => {
+  const tracker = createMediaPipeHands(); let before;
+  for (let frame = 1; frame <= 45; frame++) before = track(tracker, packet(frame))[0];
+  tracker.ingest({ ...packet(46), hands: [] }, 46 / 30);
+  const firstLost = tracker.sample(46 / 30, view)[0];
+  expect(firstLost.weight).toBeGreaterThan(.9); expect(firstLost.weight).toBeLessThan(before!.weight);
+  expect(firstLost.phase).toBe('returning');
+  const lost = tracker.sample(2, view)[0], resting = tracker.sample(5, view)[0];
+  expect(lost.weight).toBeGreaterThan(0); expect(lost.weight).toBeLessThan(.4);
+  expect(resting.weight).toBe(0); expect(resting.phase).toBe('resting');
+  expect(resting.confidence).toBe(.95); expect(resting.target).toEqual(before!.target);
+  const returned = track(tracker, packet(151, new Vector3(.2, .1, -.7)))[0];
+  expect(returned.weight).toBeGreaterThan(0); expect(returned.weight).toBeLessThan(.15);
+  expect(local(returned).distanceTo(local(resting))).toBeLessThanOrEqual(.8 / 30 + 1e-9);
+  let previous = returned;
+  for (let frame = 152; frame <= 181; frame++) {
+    const next = track(tracker, packet(frame, new Vector3(.2, .1, -.7)))[0];
+    expect(local(next).distanceTo(local(previous))).toBeLessThanOrEqual(.8 / 30 + 1e-9);
+    expect(next.weight).toBeGreaterThanOrEqual(previous.weight); previous = next;
+  }
+  expect(previous.weight).toBeGreaterThan(.9);
+  expect(local(previous).distanceTo(new Vector3(.2, .1, -.7))).toBeLessThan(.01);
+});
+
+it('smooths finger closure and palm orientation without changing reach when making a fist', () => {
+  const tracker = createMediaPipeHands(); let open;
+  for (let frame = 1; frame <= 30; frame++) open = track(tracker, packet(frame))[0];
+  const rotation = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), .6);
+  const moving = track(tracker, packet(31, physical, 'Left', .8, rotation))[0];
+  expect(moving.articulation!.curls.index[1]).toBeGreaterThan(.05);
+  expect(moving.articulation!.curls.index[1]).toBeLessThan(.4);
+  const beforePalm = new Quaternion(...open!.articulation!.palmQuaternion!), movingPalm = new Quaternion(...moving.articulation!.palmQuaternion!);
+  expect(beforePalm.angleTo(movingPalm)).toBeGreaterThan(.02); expect(beforePalm.angleTo(movingPalm)).toBeLessThan(.3);
+  let closed = moving;
+  for (let frame = 32; frame <= 50; frame++) closed = track(tracker, packet(frame, physical, 'Left', .8, rotation))[0];
+  expect(closed.articulation!.curls.index[1]).toBeCloseTo(.8, 2);
+  expect(local(closed).distanceTo(physical)).toBeLessThan(.005);
+  const invalid = packet(51); invalid.hands[0].worldLandmarks![7] = [...invalid.hands[0].worldLandmarks![6]];
+  expect(track(tracker, invalid)[0].articulation).toBeUndefined();
+});
+
+it('rejects stale captures, weak or conflicting handedness, and rests when the feed expires', () => {
+  const tracker = createMediaPipeHands();
+  for (let frame = 1; frame <= 30; frame++) track(tracker, packet(frame));
+  const before = tracker.sample(1, view)[0];
+  expect(tracker.ingest(packet(29, new Vector3(.2, .1, -.7)), 1.02)).toBe(false);
+  expect(tracker.ingest(packet(31), 1.03, { captureAge: .31 })).toBe(false);
+  const weak = packet(31); weak.hands[0].confidence = .2;
+  tracker.ingest(weak, 31 / 30);
+  expect(tracker.sample(31 / 30, view)[0].phase).toBe('returning');
+  const conflict = packet(32); conflict.hands[0].handedness = { side: 'Right', confidence: .99 };
+  tracker.ingest(conflict, 32 / 30);
+  expect(tracker.sample(32 / 30, view)[0].target).toEqual(before.target);
+  expect(tracker.sample(4, view)[0].weight).toBe(0);
+  tracker.reset(); expect(tracker.ingest(tracker.resolve(packet(1, physical, 'Right'), 'Right'), 5)).toBe(true);
+  const reset = tracker.sample(5, view);
+  expect(reset[0].confidence).toBe(0); expect(reset[1].phase).toBe('visible'); expect(reset[1].weight).toBeLessThan(.1);
 });

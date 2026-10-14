@@ -4,19 +4,19 @@
  classes = {};
  objectVersion = 56;
  objects = {
-  A00000000000000000000001 = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = YES; LastSwiftUpdateCheck = 1600; LastUpgradeCheck = 1600; TargetAttributes = {A00000000000000000000002 = {CreatedOnToolsVersion = 16.0; }; }; }; buildConfigurationList = A00000000000000000000003; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = A00000000000000000000004; productRefGroup = A00000000000000000000005; packageReferences = (); projectDirPath = ""; projectRoot = ""; targets = (A00000000000000000000002); };
-  A00000000000000000000002 = {isa = PBXNativeTarget; buildConfigurationList = A00000000000000000000006; buildPhases = (A00000000000000000000007, A00000000000000000000008, A00000000000000000000009); buildRules = (); dependencies = (); name = CompositionCamera; productName = CompositionCamera; productReference = A00000000000000000000010; productType = "com.apple.product-type.application"; packageProductDependencies = (); };
+  A00000000000000000000001 = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = YES; LastSwiftUpdateCheck = 1600; LastUpgradeCheck = 1600; TargetAttributes = {A00000000000000000000002 = {CreatedOnToolsVersion = 16.0; }; }; }; buildConfigurationList = A00000000000000000000003; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = A00000000000000000000004; productRefGroup = A00000000000000000000005; packageReferences = (B00000000000000000000001); projectDirPath = ""; projectRoot = ""; targets = (A00000000000000000000002); };
+  A00000000000000000000002 = {isa = PBXNativeTarget; buildConfigurationList = A00000000000000000000006; buildPhases = (A00000000000000000000007, A00000000000000000000008, A00000000000000000000009); buildRules = (); dependencies = (); name = CompositionCamera; productName = CompositionCamera; productReference = A00000000000000000000010; productType = "com.apple.product-type.application"; packageProductDependencies = (B00000000000000000000002); };
   A00000000000000000000003 = {isa = XCConfigurationList; buildConfigurations = (A00000000000000000000011, A00000000000000000000012); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
   A00000000000000000000004 = {isa = PBXGroup; children = (A00000000000000000000013, A00000000000000000000005); sourceTree = "<group>"; };
   A00000000000000000000005 = {isa = PBXGroup; children = (A00000000000000000000010); name = Products; sourceTree = "<group>"; };
   A00000000000000000000006 = {isa = XCConfigurationList; buildConfigurations = (A00000000000000000000014, A00000000000000000000015); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
-  A00000000000000000000007 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A00000000000000000000016, A00000000000000000000017, B00000000000000000000004); runOnlyForDeploymentPostprocessing = 0; };
-  A00000000000000000000008 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
-  A00000000000000000000009 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A00000000000000000000022, A00000000000000000000024, A00000000000000000000026, A00000000000000000000028); runOnlyForDeploymentPostprocessing = 0; };
+  A00000000000000000000007 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A00000000000000000000016, A00000000000000000000017, B00000000000000000000004, B00000000000000000000008); runOnlyForDeploymentPostprocessing = 0; };
+  A00000000000000000000008 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (B00000000000000000000003); runOnlyForDeploymentPostprocessing = 0; };
+  A00000000000000000000009 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (B00000000000000000000006, A00000000000000000000022, A00000000000000000000024, A00000000000000000000026, A00000000000000000000028); runOnlyForDeploymentPostprocessing = 0; };
   A00000000000000000000010 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = CompositionCamera.app; sourceTree = BUILT_PRODUCTS_DIR; };
   A00000000000000000000011 = {isa = XCBuildConfiguration; buildSettings = {CLANG_ENABLE_MODULES = YES; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SDKROOT = iphoneos; SWIFT_VERSION = 5.0; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; DEBUG_INFORMATION_FORMAT = dwarf; }; name = Debug; };
   A00000000000000000000012 = {isa = XCBuildConfiguration; buildSettings = {CLANG_ENABLE_MODULES = YES; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SDKROOT = iphoneos; SWIFT_VERSION = 5.0; SWIFT_COMPILATION_MODE = wholemodule; DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym"; }; name = Release; };
-  A00000000000000000000013 = {isa = PBXGroup; children = (B00000000000000000000005, A00000000000000000000018, A00000000000000000000019, A00000000000000000000020, A00000000000000000000021, A00000000000000000000023, A00000000000000000000025, A00000000000000000000027); path = CompositionCamera; sourceTree = "<group>"; };
+  A00000000000000000000013 = {isa = PBXGroup; children = (B00000000000000000000005, B00000000000000000000007, B00000000000000000000009, A00000000000000000000018, A00000000000000000000019, A00000000000000000000020, A00000000000000000000021, A00000000000000000000023, A00000000000000000000025, A00000000000000000000027); path = CompositionCamera; sourceTree = "<group>"; };
   A00000000000000000000014 = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGN_STYLE = Automatic; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = CompositionCamera/Info.plist; PRODUCT_BUNDLE_IDENTIFIER = com.composition.PhoneCamera; PRODUCT_NAME = "$(TARGET_NAME)"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; TARGETED_DEVICE_FAMILY = 1; SWIFT_EMIT_LOC_STRINGS = YES; }; name = Debug; };
   A00000000000000000000015 = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGN_STYLE = Automatic; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = CompositionCamera/Info.plist; PRODUCT_BUNDLE_IDENTIFIER = com.composition.PhoneCamera; PRODUCT_NAME = "$(TARGET_NAME)"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; TARGETED_DEVICE_FAMILY = 1; SWIFT_EMIT_LOC_STRINGS = YES; }; name = Release; };
   A00000000000000000000016 = {isa = PBXBuildFile; fileRef = A00000000000000000000018; };
@@ -34,6 +34,13 @@
   A00000000000000000000028 = {isa = PBXBuildFile; fileRef = A00000000000000000000027; };
   B00000000000000000000004 = {isa = PBXBuildFile; fileRef = B00000000000000000000005; };
   B00000000000000000000005 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPreviewEncoder.swift; sourceTree = "<group>"; };
+  B00000000000000000000001 = {isa = XCRemoteSwiftPackageReference; repositoryURL = "https://github.com/google-ai-edge/mediapipe"; requirement = {kind = revision; revision = 458200ffced12a9db596ddf1cce3380ea05f71fb; }; };
+  B00000000000000000000002 = {isa = XCSwiftPackageProductDependency; package = B00000000000000000000001; productName = MediaPipeTasksVision; };
+  B00000000000000000000003 = {isa = PBXBuildFile; productRef = B00000000000000000000002; };
+  B00000000000000000000006 = {isa = PBXBuildFile; fileRef = B00000000000000000000007; };
+  B00000000000000000000007 = {isa = PBXFileReference; lastKnownFileType = file; path = hand_landmarker.task; sourceTree = "<group>"; };
+  B00000000000000000000008 = {isa = PBXBuildFile; fileRef = B00000000000000000000009; };
+  B00000000000000000000009 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HandTracker.swift; sourceTree = "<group>"; };
  };
  rootObject = A00000000000000000000001;
 }

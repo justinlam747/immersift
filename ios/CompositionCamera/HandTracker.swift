@@ -101,7 +101,7 @@ final class HandTracker {
         let thermal = ProcessInfo.processInfo.thermalState
         let thermalLimit: Double = thermal == .nominal ? 30 : thermal == .fair ? 22 : 15
         let cadence = min(thermalLimit, max(15, 1.0 / max(1.0 / 30, processingSeconds * 1.35)))
-        guard !busy, frame.timestamp - lastSubmitted >= 1.0 / cadence else { return }
+        guard !busy, frame.timestamp - lastSubmitted >= 1.0 / cadence - 0.001 else { return }
         busy = true; lastSubmitted = frame.timestamp
         let capture = captureSensors && frame.timestamp - lastSensorSubmitted >= 1.0 / 15
         if capture { lastSensorSubmitted = frame.timestamp }

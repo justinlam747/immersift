@@ -1,0 +1,3 @@
+.reach-camera-feed { margin: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 12px; }
+.reach-camera-feed canvas { display: block; width: 100%; height: auto; }
+.reach-camera-feed figcaption { padding: 7px 10px; color: var(--muted); font-size: 11px; }

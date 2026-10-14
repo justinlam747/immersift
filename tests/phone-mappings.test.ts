@@ -38,16 +38,17 @@ async function pair(phone: PhoneCameraController) {
   await phone.pair(); events(phone).send({ type: 'connection', connected: true }); pose(phone);
 }
 
-it('keeps active MVP camera tracking independent from retired hand settings', async () => {
+it('restores MediaPipe capture while keeping fusion settings from disrupting the current body mapping', async () => {
   const phone = createPhoneCamera(); controllers.push(phone);
   unregisterAnchor = registerPhonePovAnchor(async () => anchor);
   phone.setMode('pov', HUMANOID_ID); await pair(phone); await phone.align();
   expect(phone.get().aligned).toBe(true);
   phone.setHandTracking(true);
   events(phone).send({ type: 'settings', version: 1, handTracking: true, handMount: 'tripod', handInput: 'mediapipe' });
-  expect(phone.get().handTracking).toBe(false);
+  expect(phone.get().handTracking).toBe(true);
   expect(phone.get().handMount).toBe('head');
-  expect(phone.setHandInput('mediapipe')).toBe(false);
+  expect(phone.setHandInput('mediapipe')).toBe(true);
+  expect(phone.setHandInput('fused')).toBe(false);
   expect(phone.get().aligned).toBe(true);
   pose(phone, 2, [1, 0, 0]);
   expect(phone.pose()?.position[0]).not.toBe(0);
@@ -82,10 +83,9 @@ describe('phone mappings', () => {
         { side: 'Right', confidence: .95, depth: 1.8, forearm: { elbow: [.1, .2], confidence: 1 },
           landmarks: Array.from({ length: 21 }, () => [.5, .5, 0]) }] });
     const [left, right] = phone.handDebug().hands;
-    expect(left.weight).toBe(1); expect(left.depthSource).toBe('assumed'); expect(left.fusion).toBeUndefined();
+    // An opposite-hand detection cannot drive the selected arm, even with extra range evidence.
+    expect(left.weight).toBe(0); expect(left.fusion).toBeUndefined();
     expect(left.forearm).toBeUndefined(); expect(right.weight).toBe(0);
-    const eye = phone.pov()!.view.position;
-    expect(Math.hypot(...left.target.map((value, axis) => value - eye[axis]))).toBeCloseTo(.45, 6);
     phone.record(); expect(phone.setHandInput('fused')).toBe(false); phone.stop();
     expect(phone.setHandInput('fused')).toBe(true); expect(phone.setTrackedHand('Both')).toBe(true);
     expect(phone.handDebug().hands.every(hand => hand.weight === 0)).toBe(true);
