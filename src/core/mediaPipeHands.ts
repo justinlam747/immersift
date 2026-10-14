@@ -6,6 +6,12 @@ import { createOneEuroFilter, createOneEuroPoseFilter, handFilterModes, type Han
 import { createHandPoseConstraints } from './handConstraints';
 import { ASSUMED_HAND_DEPTH, handCameraPoint, measuredHandRange, smoothArticulation, type PhoneHands, type HandSide, type HandSnapshot } from './phoneHands';
 import type { MotionSample } from './phoneMotion';
+import type { Vec3 } from './project';
+
+type HandCamera = Pick<PhoneHands, 'cameraPosition' | 'cameraQuaternion'>;
+type HandReference = { cameraPosition: Vector3; rotation: Quaternion; eyePosition: Vector3; bodyPosition: Vector3; scale: number };
+function finitePosition(value: Vec3) { return value.length === 3 && value.every(Number.isFinite); }
+function validRotation(value: HandCamera['cameraQuaternion']) { return value.length === 4 && value.every(Number.isFinite) && Math.hypot(...value) > 1e-6; }
 
 /** One position/velocity Kalman state. Predictions advance only on a new camera capture. */
 function wristAxis() {
@@ -35,6 +41,7 @@ function wristAxis() {
 
 /** One chosen hand: RGB geometry, optional reliable capture-time LiDAR range, no SAM or occlusion extrapolation. */
 export function createMediaPipeHands() {
+  let reference: HandReference | undefined;
   let selectedSide: HandSide = 'Left', lastSeq = -1, lastTime = -1;
   let filterMode: HandFilterMode = 'kalman';
   let observed = false, seenAt = -Infinity, captureTime = -Infinity, sampledAt: number | undefined;
@@ -56,6 +63,18 @@ export function createMediaPipeHands() {
     captureAgeAtReceipt = geometryQuality = 0; learnedWidth = undefined; widthLearningStarted = -Infinity; widths.length = 0;
   }
   return {
+    /** Calibrate ARKit's fixed world into the humanoid's starting eye/body frame. */
+    setReference(camera: HandCamera, view: MotionSample, scale: number, bodyPosition: Vec3) {
+      if (!finitePosition(camera.cameraPosition) || !validRotation(camera.cameraQuaternion)
+        || !finitePosition(view.position) || !validRotation(view.quaternion)
+        || !finitePosition(bodyPosition) || !Number.isFinite(scale) || scale <= 0) return false;
+      reference = { cameraPosition: new Vector3(...camera.cameraPosition), eyePosition: new Vector3(...view.position),
+        bodyPosition: new Vector3(...bodyPosition), scale,
+        rotation: new Quaternion(...view.quaternion).normalize().multiply(new Quaternion(...camera.cameraQuaternion).normalize().invert()) };
+      clear(); lastSeq = lastTime = -1;
+      return true;
+    },
+    clearReference() { reference = undefined; clear(); lastSeq = lastTime = -1; },
     setFilter(mode: HandFilterMode) {
       if (!handFilterModes.includes(mode) || mode === filterMode) return;
       filterMode = mode;
@@ -83,6 +102,7 @@ export function createMediaPipeHands() {
     ingest(input: PhoneHands, now: number, options: { captureAge?: number; resolved?: boolean } = {}) {
       const age = options.captureAge ?? 0;
       if (!Number.isFinite(now) || !Number.isFinite(input.seq) || !Number.isFinite(input.time)
+        || reference && (!finitePosition(input.cameraPosition) || !validRotation(input.cameraQuaternion))
         || !isHandCaptureFresh(age) || input.seq <= lastSeq || input.time <= lastTime) return false;
       lastSeq = input.seq; lastTime = input.time; observed = false;
       const candidate = input.hands.find(value => value.side === selectedSide), wrist = candidate?.landmarks[0];
@@ -104,7 +124,8 @@ export function createMediaPipeHands() {
         }
       }
       geometryQuality = palm?.quality ?? .55;
-      const estimated = palm ? Math.max(.25, Math.min(.85, (learnedWidth ?? .08) / palm.span)) : position?.length() ?? ASSUMED_HAND_DEPTH;
+      // Reach is camera-relative even when the filter below stores a fixed world-space wrist.
+      const estimated = palm ? Math.max(.25, Math.min(.85, (learnedWidth ?? .08) / palm.span)) : rangeBefore ?? ASSUMED_HAND_DEPTH;
       const measured = measuredHandRange(input, selectedSide), quality = candidate.depthQuality;
       const reliable = measured && quality && quality.support >= 4 && quality.spread <= .04
         && measured.distance >= .15 && measured.distance <= 1.2
@@ -118,6 +139,9 @@ export function createMediaPipeHands() {
       } else depthPending = undefined;
       rangeBefore = range;
       const measurement = handCameraPoint([wrist[0], wrist[1]], input.intrinsics, range);
+      const captureRotation = reference ? reference.rotation.clone().multiply(new Quaternion(...input.cameraQuaternion).normalize()) : undefined;
+      if (reference && captureRotation) measurement.applyQuaternion(new Quaternion(...input.cameraQuaternion).normalize())
+        .add(new Vector3(...input.cameraPosition).sub(reference.cameraPosition)).applyQuaternion(reference.rotation);
       const gap = input.time - captureTime, restart = gap > .3;
       const dt = Math.max(.001, Math.min(.1, gap));
       position = new Vector3(...measurement.toArray().map((value, axis) => {
@@ -130,6 +154,10 @@ export function createMediaPipeHands() {
       }));
       displayed ??= position.clone();
       articulation = handArticulation(candidate.landmarks, input.intrinsics, selectedSide, candidate.worldLandmarks);
+      // Camera rotation is part of the observation, before temporal/anatomical filtering. Looking
+      // away from a stationary palm must not rotate its world-space orientation at render time.
+      if (articulation?.palmQuaternion && captureRotation) articulation.palmQuaternion = captureRotation
+        .multiply(new Quaternion(...articulation.palmQuaternion)).normalize().toArray();
       if (articulation) articulation = poseConstraints.constrain(articulation, input.time);
       if (filterMode === 'one-euro') {
         if (articulation) articulation = euroPose.filter(articulation, input.time);
@@ -138,7 +166,7 @@ export function createMediaPipeHands() {
       packet = input; hand = candidate; captureTime = input.time; seenAt = now; captureAgeAtReceipt = age; observed = true;
       return true;
     },
-    sample(now: number, view?: MotionSample): HandSnapshot[] {
+    sample(now: number, view?: MotionSample, context?: { cameraPosition: Vec3; bodyPosition: Vec3 }): HandSnapshot[] {
       const elapsed = sampledAt === undefined ? 1 / 60 : Math.max(0, now - sampledAt);
       const dt = Math.min(.1, elapsed), receiptAge = Math.max(0, now - seenAt), age = captureAgeAtReceipt + receiptAge;
       sampledAt = now;
@@ -156,9 +184,20 @@ export function createMediaPipeHands() {
         if (side !== selectedSide || !packet || !hand || !displayed || !view) return {
           side, phase: 'resting', weight: 0, target: [0, 0, 0], screen: [.5, 1], velocity: [0, 0], landmarks: [], confidence: 0,
         } as HandSnapshot;
-        const rotation = new Quaternion(...view.quaternion), target = displayed.clone().applyQuaternion(rotation).add(new Vector3(...view.position));
+        const rotation = new Quaternion(...view.quaternion), target = displayed.clone();
+        if (reference) {
+          // Estimator distances, variances and speed limits stay in physical meters at every rig scale.
+          target.multiplyScalar(reference.scale).add(reference.eyePosition);
+          if (context && finitePosition(context.cameraPosition) && finitePosition(context.bodyPosition)) {
+            // Walking may use head steering or a movement multiplier. Apply only the difference
+            // from physical SLAM travel; vertical capture motion always remains world anchored.
+            const correction = new Vector3(...context.bodyPosition).sub(reference.bodyPosition)
+              .sub(new Vector3(...context.cameraPosition).sub(reference.cameraPosition).applyQuaternion(reference.rotation).multiplyScalar(reference.scale));
+            target.x += correction.x; target.z += correction.z;
+          }
+        } else target.applyQuaternion(rotation).add(new Vector3(...view.position));
         // A malformed current finger observation must not expose a cached fist as a fresh grip.
-        const pose = displayedPose && (!visible || articulation) ? { ...displayedPose, ...(displayedPose.palmQuaternion ? { palmQuaternion: rotation.clone()
+        const pose = displayedPose && (!visible || articulation) ? { ...displayedPose, ...(!reference && displayedPose.palmQuaternion ? { palmQuaternion: rotation.clone()
           .multiply(new Quaternion(...displayedPose.palmQuaternion)).normalize().toArray() as HandArticulation['palmQuaternion'] } : {}) } : undefined;
         return { side, phase: visible ? 'visible' : weight ? 'returning' : 'resting', weight, target: target.toArray(),
           screen: [hand.landmarks[0][0], hand.landmarks[0][1]], velocity: [0, 0], landmarks: hand.landmarks,

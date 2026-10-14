@@ -125,7 +125,7 @@ export function createPhoneCamera(id: string = uid(), initialHandInput: HandInpu
   let handWorld: ReturnType<typeof createHandWorldMapper> | undefined;
   let cachedPovOptics: PhonePovOptics | undefined;
   let handPacket: PhoneHands | undefined, handStatus = 'Waiting for hand detector', handReceivedAt = -Infinity;
-  function mediaPipeStatus() { return `MediaPipe + ${state.handFilter === 'one-euro' ? 'One Euro' : 'Kalman'} · one arm · measured/estimated reach`; }
+  function mediaPipeStatus() { return `MediaPipe + ${state.handFilter === 'one-euro' ? 'One Euro' : 'Kalman'} · one arm · SLAM world position · measured/estimated reach`; }
   const sensors = new PhoneSensors(snapshot => {
     if (state.handInput === 'mediapipe' || !snapshot.frame || state.mode !== 'pov' || !state.handTracking || !state.aligned || state.paused || !latest || latest.tracking !== 'normal') return false;
     const age = Math.max(0, latest.time - snapshot.frame.time + (performance.now() - receivedAt) / 1000);
@@ -242,6 +242,7 @@ export function createPhoneCamera(id: string = uid(), initialHandInput: HandInpu
   }
   function stopTake(message = 'Take saved. Open Animate to replay and adjust it.') {
     alignmentRevision++; clearHands(true);
+    mediaPipeHands.clearReference();
     const finished = take; take = undefined;
     const ownsPlayback = !!finished || !!review && studio.get().editingClip === review.clip.id;
     if (finished) {
@@ -294,6 +295,10 @@ export function createPhoneCamera(id: string = uid(), initialHandInput: HandInpu
   function bodyPose(pose: PhonePose): PhonePose {
     return state.handMount === 'tripod' && tripodOrigin ? { ...pose, position: tripodOrigin.position, quaternion: tripodOrigin.quaternion } : pose;
   }
+  function sampleMediaPipeHands() {
+    return mediaPipeHands.sample(performance.now() / 1000, livePov?.view, latest && livePov
+      ? { cameraPosition: latest.position, bodyPosition: livePov.position } : undefined);
+  }
   function changeHandReference(patch: Partial<Pick<PhoneCameraState, 'handMount' | 'handCameraOffset' | 'handCameraYaw'>>) {
     if (!compatibility.legacyHands) { sendState(); return false; }
     if (take) { sendState(); return false; }
@@ -323,7 +328,7 @@ export function createPhoneCamera(id: string = uid(), initialHandInput: HandInpu
           { mount: state.handMount, cameraOffset: state.handCameraOffset, cameraYaw: state.handCameraYaw, bodyQuaternion: livePov.quaternion });
       }
       if (state.handTracking && latest && handPose && state.targetId) {
-        const targets = (state.handInput === 'mediapipe' ? mediaPipeHands.sample(performance.now() / 1000, livePov.view)
+        const targets = (state.handInput === 'mediapipe' ? sampleMediaPipeHands()
           : hands.sample(performance.now() / 1000, { cameraPosition: latest.position, cameraQuaternion: latest.rawQuaternion ?? latest.quaternion }))
           .filter(target => state.handInput === 'mediapipe' ? target.side === state.trackedHand : target.weight >= .001)
           .map(target => state.handInput === 'mediapipe' ? { ...target, active: true } : target);
@@ -473,6 +478,7 @@ export function createPhoneCamera(id: string = uid(), initialHandInput: HandInpu
       rememberTarget();
       cachedPovOptics = undefined;
       alignmentRevision++; clearHands(true);
+      mediaPipeHands.clearReference();
       if (review) closeReview();
       const nextTarget = mode === 'camera' ? targetId ?? CAMERA_ID : targetId;
       update({ mode, targetId: nextTarget, translationScale: mode !== state.mode ? mode === 'pov' ? 1 : 5 : state.translationScale,
@@ -529,7 +535,7 @@ export function createPhoneCamera(id: string = uid(), initialHandInput: HandInpu
     },
     cancelHandCalibration() { if (take) return; clearHands(); },
     handDebug() {
-      return { hands: state.handInput === 'mediapipe' ? mediaPipeHands.sample(performance.now() / 1000, livePov?.view) : hands.sample(performance.now() / 1000, latest ? { cameraPosition: latest.position, cameraQuaternion: latest.rawQuaternion ?? latest.quaternion } : undefined),
+      return { hands: state.handInput === 'mediapipe' ? sampleMediaPipeHands() : hands.sample(performance.now() / 1000, latest ? { cameraPosition: latest.position, cameraQuaternion: latest.rawQuaternion ?? latest.quaternion } : undefined),
         ...(state.handTracking && !state.paused && handPacket && performance.now() - handReceivedAt < HAND_RECEIPT_TIMEOUT * 1000 ? { observation: handPacket } : {}),
         status: !state.handTracking ? 'Hand tracking off' : performance.now() - handReceivedAt > 500 && handPacket?.status !== 'unavailable' ? 'Waiting for hand detector' : handStatus, paused: state.paused, sensors: sensors.snapshot(), sensorEpoch: sensors.captureEpoch };
     },
@@ -730,6 +736,10 @@ export function createPhoneCamera(id: string = uid(), initialHandInput: HandInpu
         mapPov = alignPhonePov(latest, anchor, state.translationScale, state.horizontalAssist);
         applyPovPose(latest);
         if (!live) return;
+        if (livePov && !mediaPipeHands.setReference({ cameraPosition: latest.position, cameraQuaternion: latest.rawQuaternion ?? latest.quaternion },
+          livePov.view, Math.max(.05, (povScale[0] + povScale[1] + povScale[2]) / 3), livePov.position)) {
+          stopTake('Unable to establish the hand reference. Wait for normal tracking and set the starting pose again.'); return;
+        }
       } else {
         if (!targetId || !getSceneCamera(s.project, targetId)) return;
         if (!getSceneCamera(studio.get().project, targetId)!.lens) {

@@ -37,6 +37,145 @@ function track(tracker: ReturnType<typeof createMediaPipeHands>, input: PhoneHan
 }
 const local = (snapshot: { target: Vec3 }) => new Vector3(...snapshot.target).sub(new Vector3(...view.position));
 
+/** A physically fixed hand observed from a translated/rotated capture camera. */
+function worldPacket(seq: number, wrist: Vector3, cameraPosition = new Vector3(), cameraQuaternion = new Quaternion(), side: HandSide = 'Left') {
+  const inverseCamera = cameraQuaternion.clone().invert();
+  const cameraWrist = wrist.clone().sub(cameraPosition).applyQuaternion(inverseCamera);
+  const input = packet(seq, cameraWrist, side, 0, inverseCamera);
+  input.cameraPosition = cameraPosition.toArray(); input.cameraQuaternion = cameraQuaternion.toArray();
+  input.hands[0].depth = -cameraWrist.z;
+  return input;
+}
+
+it('anchors both wrist filters and palm orientation before smoothing through camera pitch and translation', () => {
+  const camera0 = new Vector3(20, -10, 30), cameraRotation0 = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), .7);
+  const startingView = { ...view, position: [3, 1.7, 4] as Vec3, quaternion: new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -.4).toArray() };
+  const scale = 1.3, worldWrist = physical.clone().applyQuaternion(cameraRotation0).add(camera0);
+  const expected = physical.clone().applyQuaternion(new Quaternion(...startingView.quaternion)).multiplyScalar(scale).add(new Vector3(...startingView.position));
+  for (const mode of handFilterModes) {
+    const tracker = createMediaPipeHands(); tracker.setFilter(mode);
+    expect(tracker.setReference({ cameraPosition: camera0.toArray(), cameraQuaternion: cameraRotation0.toArray() }, startingView, scale, [3, 0, 4])).toBe(true);
+    let palm: Quaternion | undefined;
+    for (let frame = 1; frame <= 90; frame++) {
+      const amount = Math.max(0, (frame - 30) / 60);
+      const cameraPosition = camera0.clone().add(new Vector3(.06 * amount, -.04 * amount, .02 * amount).applyQuaternion(cameraRotation0));
+      const cameraRotation = cameraRotation0.clone().multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -.25 * amount));
+      const input = worldPacket(frame, worldWrist, cameraPosition, cameraRotation);
+      tracker.ingest(tracker.resolve(input, 'Left'), input.time);
+      const hand = tracker.sample(input.time, { ...startingView, quaternion: [0, 0, 0, 1] })[0];
+      expect(hand.depthSource).toBe('sensor');
+      expect(new Vector3(...hand.target).distanceTo(expected)).toBeLessThan(1e-6);
+      const currentPalm = new Quaternion(...hand.articulation!.palmQuaternion!);
+      palm ??= currentPalm;
+      expect(currentPalm.angleTo(palm)).toBeLessThan(1e-6);
+    }
+  }
+});
+
+it('uses the capture camera pitch to lower or raise a same-pixel hand independently of virtual head sensitivity', () => {
+  for (const mode of handFilterModes) for (const pitch of [-.5, .5]) {
+    const tracker = createMediaPipeHands(); tracker.setFilter(mode);
+    tracker.setReference({ cameraPosition: [0, 0, 0], cameraQuaternion: [0, 0, 0, 1] }, view, 1, [0, 0, 0]);
+    let hand;
+    for (let frame = 1; frame <= 90; frame++) {
+      const input = packet(frame), rotation = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), pitch * Math.min(1, (frame - 1) / 30));
+      input.cameraPosition = [0, 0, 0]; input.cameraQuaternion = rotation.toArray(); input.hands[0].depth = .5;
+      tracker.ingest(tracker.resolve(input, 'Left'), input.time);
+      hand = tracker.sample(input.time, view)[0];
+    }
+    const expected = physical.clone().applyQuaternion(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), pitch));
+    expect(local(hand!).distanceTo(expected)).toBeLessThan(.002);
+    expect(Math.sign(local(hand!).y - physical.y)).toBe(Math.sign(pitch));
+  }
+});
+
+it('does not reproject delayed captures or missing hands through the latest head/camera pose', () => {
+  const tracker = createMediaPipeHands();
+  tracker.setReference({ cameraPosition: [0, 0, 0], cameraQuaternion: [0, 0, 0, 1] }, view, 1, [0, 0, 0]);
+  const captureRotation = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -.4), input = packet();
+  input.cameraPosition = [0, 0, 0]; input.cameraQuaternion = captureRotation.toArray(); input.hands[0].depth = .5;
+  tracker.ingest(tracker.resolve(input, 'Left'), 1, { captureAge: .15 });
+  const latestView = { ...view, position: [0, 2.1, 0] as Vec3, quaternion: new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), .8).toArray() };
+  const before = tracker.sample(1, latestView)[0];
+  expect(local(before).distanceTo(physical.clone().applyQuaternion(captureRotation))).toBeLessThan(1e-6);
+  tracker.ingest({ ...input, seq: 2, time: 2 / 30, hands: [] }, 1.03);
+  const missing = tracker.sample(1.03, { ...latestView, position: [0, 3, 0] })[0];
+  expect(missing.phase).toBe('returning'); expect(missing.target).toEqual(before.target);
+  expect(missing.articulation).toEqual(before.articulation);
+});
+
+it('preserves SLAM calibration through filter changes, hand switching and estimator resets, with explicit clearing', () => {
+  const tracker = createMediaPipeHands(), origin = { cameraPosition: [20, -10, 30] as Vec3, cameraQuaternion: [0, 1, 0, 0] as [number, number, number, number] };
+  tracker.setReference(origin, view, 1, [0, 0, 0]);
+  const input = packet(); input.hands[0].depth = .5;
+  tracker.ingest(tracker.resolve(input, 'Left'), input.time);
+  const before = tracker.sample(input.time, view)[0];
+  tracker.setFilter('one-euro'); expect(tracker.sample(input.time, view)[0].target).toEqual(before.target);
+  tracker.reset();
+  const right = packet(1, physical, 'Right'); right.hands[0].depth = .5;
+  tracker.ingest(tracker.resolve(right, 'Right'), right.time);
+  const rotatedView = { ...view, quaternion: new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), .5).toArray() };
+  expect(tracker.sample(right.time, rotatedView)[1].target).toEqual(before.target);
+  tracker.clearReference(); tracker.ingest(tracker.resolve(right, 'Right'), right.time);
+  expect(local(tracker.sample(right.time, rotatedView)[1]).distanceTo(physical.clone().applyQuaternion(new Quaternion(...rotatedView.quaternion)))).toBeLessThan(1e-6);
+});
+
+it('adds gaze-steered virtual walking displacement without scaling reach or canceling vertical SLAM movement', () => {
+  const tracker = createMediaPipeHands();
+  tracker.setReference({ cameraPosition: [0, 0, 0], cameraQuaternion: [0, 0, 0, 1] }, view, 1, [0, 0, 0]);
+  const cameraPosition = new Vector3(.1, -.2, .05), input = worldPacket(1, physical.clone().add(cameraPosition), cameraPosition);
+  tracker.ingest(tracker.resolve(input, 'Left'), input.time);
+  const hand = tracker.sample(input.time, view, { cameraPosition: cameraPosition.toArray(), bodyPosition: [.3, 0, -.4] })[0];
+  expect(local(hand).distanceTo(physical.clone().add(new Vector3(.3, -.2, -.4)))).toBeLessThan(1e-6);
+});
+
+it('retains camera-relative range when world-anchored palm geometry collapses', () => {
+  const tracker = createMediaPipeHands();
+  tracker.setReference({ cameraPosition: [0, 0, 0], cameraQuaternion: [0, 0, 0, 1] }, view, 1, [0, 0, 0]);
+  const cameraPosition = new Vector3(2, -.1, 1), worldWrist = physical.clone().add(cameraPosition);
+  let before;
+  for (let frame = 1; frame <= 30; frame++) {
+    const input = worldPacket(frame, worldWrist, cameraPosition); delete input.hands[0].depth; delete input.hands[0].depthQuality;
+    tracker.ingest(tracker.resolve(input, 'Left'), input.time); before = tracker.sample(input.time, view)[0];
+  }
+  for (let frame = 31; frame <= 45; frame++) {
+    const input = worldPacket(frame, worldWrist, cameraPosition); delete input.hands[0].depth; delete input.hands[0].depthQuality;
+    for (const index of [5, 9, 13, 17]) input.hands[0].landmarks[index] = [...input.hands[0].landmarks[0]];
+    tracker.ingest(tracker.resolve(input, 'Left'), input.time);
+    expect(tracker.sample(input.time, view)[0].target).toEqual(before!.target);
+  }
+});
+
+it('keeps physical filtering response and movement limits identical on differently scaled humanoids', () => {
+  for (const mode of handFilterModes) {
+    const trackers = [1, 2].map(scale => {
+      const tracker = createMediaPipeHands(); tracker.setFilter(mode);
+      tracker.setReference({ cameraPosition: [0, 0, 0], cameraQuaternion: [0, 0, 0, 1] }, view, scale, [0, 0, 0]);
+      return tracker;
+    });
+    for (let frame = 1; frame <= 90; frame++) {
+      const reached = physical.clone().add(new Vector3(.15, -.1, -.15).multiplyScalar(Math.min(1, Math.max(0, (frame - 30) / 30))));
+      const input = worldPacket(frame, reached);
+      const positions = trackers.map(tracker => {
+        tracker.ingest(tracker.resolve(input, 'Left'), input.time);
+        return local(tracker.sample(input.time, view)[0]);
+      });
+      expect(positions[1].multiplyScalar(.5).distanceTo(positions[0])).toBeLessThan(1e-9);
+    }
+  }
+});
+
+it('rejects malformed SLAM calibration/captures without corrupting the current anchored track', () => {
+  const tracker = createMediaPipeHands(), camera = { cameraPosition: [0, 0, 0] as Vec3, cameraQuaternion: [0, 0, 0, 1] as [number, number, number, number] };
+  tracker.setReference(camera, view, 1, [0, 0, 0]);
+  const input = worldPacket(1, physical); tracker.ingest(tracker.resolve(input, 'Left'), input.time);
+  const before = tracker.sample(input.time, view)[0];
+  expect(tracker.setReference({ ...camera, cameraQuaternion: [0, 0, 0, 0] }, view, 1, [0, 0, 0])).toBe(false);
+  expect(tracker.setReference(camera, view, 0, [0, 0, 0])).toBe(false);
+  expect(tracker.ingest({ ...worldPacket(2, physical), cameraPosition: [0, NaN, 0] }, 2 / 30)).toBe(false);
+  expect(tracker.sample(input.time, view)[0]).toEqual(before);
+});
+
 it('isolates the chosen arm, preserves capture depth, and rejects implausible range and elbow or AR world cues', () => {
   const tracker = createMediaPipeHands(), selected = tracker.resolve(packet(), 'Left');
   expect(selected.hands).toHaveLength(1); expect(selected.hands[0].depth).toBe(1.8);
