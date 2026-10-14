@@ -8,7 +8,7 @@
     "dev:phone": "concurrently -k -n web,api \"vite --host 127.0.0.1\" \"tsx watch server/index.ts --phone\"",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 127.0.0.1",
-    "test": "vitest run --exclude \"tests/browser/**\"",
+    "test": "vitest run",
     "test:browser": "playwright test",
     "test:performance": "npm run build && tsx scripts/performance.ts",
     "dev:web": "vite --host 127.0.0.1",
