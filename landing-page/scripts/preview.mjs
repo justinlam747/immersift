@@ -4,10 +4,12 @@ import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import handler from '../api/waitlist.js';
 
-const root = resolve(fileURLToPath(new URL('../public/', import.meta.url)));
-const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2' };
+const root = resolve(fileURLToPath(new URL('../dist/', import.meta.url)));
+const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2' };
 const port = Number(process.env.PORT || 4175);
+const config = JSON.parse(await readFile(new URL('../vercel.json', import.meta.url), 'utf8'));
 createServer(async (req, res) => {
+  for (const { key, value } of config.headers[0].headers) res.setHeader(key, value);
   const path = new URL(req.url, `http://127.0.0.1:${port}`).pathname;
   if (path === '/api/waitlist') {
     let raw = '';
@@ -21,7 +23,9 @@ createServer(async (req, res) => {
     await handler(req, res);
     return;
   }
-  const target = resolve(root, `.${decodeURIComponent(path === '/' ? '/index.html' : path)}`);
+  let target;
+  try { target = resolve(root, `.${decodeURIComponent(path === '/' ? '/index.html' : path)}`); }
+  catch { res.writeHead(400).end('Invalid path'); return; }
   if (!target.startsWith(root + sep)) { res.writeHead(403).end(); return; }
   try {
     const body = await readFile(target);

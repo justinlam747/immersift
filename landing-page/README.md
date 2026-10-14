@@ -40,7 +40,7 @@ npm ci
 npm run dev
 ```
 
-Open `http://127.0.0.1:4175`. Without Blob credentials, local form submissions deliberately show a storage error. For real local writes use a separate development store and `node --env-file=.env.local scripts/preview.mjs`. Never put Blob credentials in `public/` or a frontend variable.
+Open `http://127.0.0.1:4175`. Without Blob credentials, local form submissions deliberately show a storage error. For real local writes use a separate development store, run `npm run build`, then `node --env-file=.env.local scripts/preview.mjs`. Never put Blob credentials in `public/` or a frontend variable. The preview serves `dist/` and applies the production security headers; rebuild after editing source files.
 
 ```powershell
 npm test
@@ -56,6 +56,11 @@ Browser tests use installed Edge and an isolated preview on port 4176. They inte
 - Visual design and responsive layouts: `public/styles.css`.
 - Form behavior: `public/app.js`.
 - Signup validation/storage contract: `lib/waitlist.mjs` and `api/waitlist.js`.
+- Hero geometry: `scripts/scene-figure.mjs`, built with the vendored MIT [Anatomy kit](https://github.com/wheresryan22/anatomy) in `scripts/anatomy/`.
+- Camera interaction/model: `public/rig.mjs` and `public/rig-model.mjs`. The slider, five-second time readout and camera position share one model. Native keyboard and touch controls work with reduced motion. Playback stops offscreen and in background tabs.
+- Page motion: `public/motion.js`. GSAP and ScrollTrigger ship locally from installed dependencies. Text/section reveals respect reduced motion; a missing motion script never hides content or blocks the signup form.
+
+The visual direction uses fine isometric outlines, a restrained white/orange palette, and an interactive 59-part cinema dolly figure. It draws on Anatomy’s object-first illustration workflow and a review of product-led startup sites, including [Absurd](https://absurd.com), [Cardboard](https://www.cardboard.ai), and [Magic Patterns](https://www.magicpatterns.com). It does not imply YC affiliation or claim customers, testimonials, or generated-video results.
 
 `scene-preview.png` is an illustrative scene rendered with the app's actual CC0 humanoid, not a screenshot or an example of generated video. To regenerate it from this repository checkout, run `node scripts/render-scene.mjs` (requires the main app's installed Three.js and local Edge). Scene motion guides and AI video generation described on the page reflect the app's existing workflow.
 
