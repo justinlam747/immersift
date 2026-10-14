@@ -1,10 +1,65 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Quaternion, Vector3 } from 'three';
-import { makeReachCup } from '../core/handGrab';
+import { GRAB_CLOSE_AMOUNT, makeReachCup, type HandGrabDiagnostics } from '../core/handGrab';
 import { sample, toQuaternion } from '../core/project';
 import { studio, useStudioFields } from '../core/store';
 import type { PhoneCameraController, PhoneCameraState } from '../scene/phoneCamera';
 import ReachCameraFeed from './ReachCameraFeed';
+
+const grabMessages: Record<HandGrabDiagnostics['status'], string> = {
+  'no-object': 'Select a cup to test grabbing.',
+  tracking: 'Show your hand clearly.',
+  'low-confidence': 'Hand position uncertain. Show your palm clearly.',
+  'incomplete-grip': 'Show your index, middle and ring fingers clearly.',
+  'no-palm': 'Waiting for the character’s palm to track your hand.',
+  'open-hand': 'Open your hand before grabbing.',
+  'too-large': 'Object too large to grab. Keep every dimension within 60 cm.',
+  'too-far': 'Move your palm nearer to the selected object.',
+  ready: 'Close your grip to grab.',
+  closing: 'Hold your grip briefly to grab.',
+  holding: 'Open your hand to release.',
+  releasing: 'Opening your hand to release.',
+};
+
+const grabMeasurements = (diagnostic: HandGrabDiagnostics) => [
+  diagnostic.grip === undefined ? '' : `Grip ${Math.round(diagnostic.grip * 100)}% · closes at ${Math.round(GRAB_CLOSE_AMOUNT * 100)}%`,
+  diagnostic.distance === undefined ? '' : `Palm distance ${Math.round(diagnostic.distance * 100)} cm · contact within 9 cm`,
+].filter(Boolean).join(' · ');
+
+function GrabFeedback({ controller, phone, objectName }: { controller: PhoneCameraController; phone: PhoneCameraState; objectName?: string }) {
+  const enabled = phone.mode === 'pov' && phone.connected && phone.aligned && phone.tracking === 'normal' && !phone.paused
+    && phone.handTracking && phone.handInput === 'mediapipe' && !!phone.grabTargetId;
+  const [, setSnapshot] = useState('');
+  useEffect(() => {
+    if (!enabled) return;
+    function refresh() {
+      const current = controller.get();
+      if (current.mode !== 'pov' || !current.connected || !current.aligned || current.tracking !== 'normal' || current.paused
+        || !current.handTracking || current.handInput !== 'mediapipe' || current.grabTargetId !== phone.grabTargetId) return;
+      const diagnostic = controller.grabDiagnostics();
+      setSnapshot(`${grabMessages[diagnostic.status]}|${grabMeasurements(diagnostic)}`);
+    }
+    refresh();
+    const timer = window.setInterval(refresh, 100);
+    return () => window.clearInterval(timer);
+  }, [controller, enabled, phone.grabTargetId]);
+  // Read the current controller on render so reconnects and target changes cannot flash an old status.
+  const diagnostic = enabled ? controller.grabDiagnostics() : undefined;
+  const measurements = diagnostic && grabMeasurements(diagnostic);
+  const message = phone.mode !== 'pov' ? 'Select POV mode to grab objects.'
+    : phone.handInput !== 'mediapipe' ? 'Choose MediaPipe hand tracking to grab objects.'
+    : !phone.grabTargetId ? grabMessages['no-object']
+    : !phone.connected ? 'Connect your phone to track your hand.'
+    : !phone.aligned ? 'Choose Set starting pose to begin grabbing.'
+    : phone.paused ? 'Resume tracking to grab objects.'
+    : phone.tracking !== 'normal' ? 'Waiting for normal camera tracking.'
+    : phone.heldObjectId ? `Holding ${objectName ?? 'object'}`
+    : diagnostic ? grabMessages[diagnostic.status] : 'Show your hand clearly.';
+  return <>
+    <p role="status">{message}</p>
+    {measurements && <p className="small-copy" aria-label="Grab measurements">{measurements}</p>}
+  </>;
+}
 
 export default function ReachCaptureControls({ controller, phone }: { controller: PhoneCameraController; phone: PhoneCameraState }) {
   const { project, time, exporting, preview } = useStudioFields('project', 'time', 'exporting', 'preview');
@@ -36,7 +91,7 @@ export default function ReachCaptureControls({ controller, phone }: { controller
     <label className="field-label"><span>Grab object</span><select aria-label="Grab object" value={objects.some(object => object.id === phone.grabTargetId) ? phone.grabTargetId! : ''} disabled={locked} onChange={event => controller.setGrabTarget(event.target.value || null)}><option value="">Choose an object</option>{objects.map(object => <option key={object.id} value={object.id}>{object.name}</option>)}</select></label>
     <button className="button secondary" disabled={locked || phone.aligned || !phone.targetId} onClick={addCup}>Add test cup</button>
     <p className="small-copy">Show only your selected hand. Open it, reach the cup, then close your grip near it. Open to release. Reach uses reliable camera depth when available, with palm size as a fallback.</p>
-    {phone.handTracking && <p role="status">{phone.heldObjectId ? `Holding ${objects.find(object => object.id === phone.heldObjectId)?.name ?? 'object'}` : phone.grabTargetId ? 'Open your hand, then grip near the selected object.' : 'Select a cup to test grabbing.'}</p>}
+    {phone.handTracking && <GrabFeedback controller={controller} phone={phone} objectName={objects.find(object => object.id === phone.heldObjectId)?.name} />}
     <button className="button secondary" disabled={locked || !phone.connected || phone.tracking !== 'normal'} onClick={() => void controller.align()}>Set starting pose</button>
     {phone.aligned && !phone.recording && <button className="button primary" onClick={() => controller.record()}>Record reach</button>}
     {phone.recording && <button className="button primary" onClick={() => controller.stop()}>Stop &amp; save reach</button>}

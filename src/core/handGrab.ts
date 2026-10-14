@@ -13,6 +13,14 @@ export interface HandObjectAttachment {
 }
 export interface HandObjectPose extends MotionSample { objectId: string; attachment?: HandObjectAttachment }
 export interface GrabObject { id: string; position: Vec3; quaternion: MotionSample['quaternion']; dimensions: Vec3; scale: Vec3 }
+// A wrapping grip need not reach the anatomical limits of a tightly closed fist.
+export const GRAB_CLOSE_AMOUNT = .4;
+export interface HandGrabDiagnostics {
+  status: 'no-object' | 'tracking' | 'low-confidence' | 'incomplete-grip' | 'no-palm' | 'open-hand' | 'too-large' | 'too-far' | 'ready' | 'closing' | 'holding' | 'releasing';
+  grip?: number;
+  /** Distance from the solved palm to the selected object's bounds, in meters. */
+  distance?: number;
+}
 export function gripAmount(hand: HandSnapshot): number | undefined {
   if (!hand.articulation) return;
   const fingers = ['index', 'middle', 'ring'] as const;
@@ -30,11 +38,13 @@ function contactDistance(frame: MotionSample, object: GrabObject) {
 export function createHandGrab() {
   let armed = false, closingAt: number | undefined, openingAt: number | undefined, lastSeen = -Infinity, lastTime = -Infinity;
   let held: { id: string; side: HandSnapshot['side']; position: Vector3; rotation: Quaternion } | undefined;
+  let diagnostics: HandGrabDiagnostics = { status: 'no-object' };
   const poses = new Map<string, HandObjectPose>();
   return {
-    reset() { armed = false; closingAt = openingAt = undefined; lastSeen = lastTime = -Infinity; held = undefined; poses.clear(); },
-    release() { held = undefined; armed = false; closingAt = openingAt = undefined; },
+    reset() { armed = false; closingAt = openingAt = undefined; lastSeen = lastTime = -Infinity; held = undefined; poses.clear(); diagnostics = { status: 'no-object' }; },
+    release() { held = undefined; armed = false; closingAt = openingAt = undefined; diagnostics = { status: 'open-hand' }; },
     held: () => held?.id,
+    diagnostics: (): HandGrabDiagnostics => ({ ...diagnostics }),
     poses: () => [...poses.values()].map(pose => ({ ...structuredClone(pose), ...(held?.id === pose.objectId ? {
       attachment: { side: held.side, position: held.position.toArray(), quaternion: held.rotation.toArray() },
     } : {}) })),
@@ -52,23 +62,33 @@ export function createHandGrab() {
         poses.set(held.id, { objectId: held.id, time, position: held.position.clone().applyQuaternion(rotation).add(new Vector3(...frame.position)).toArray(),
           quaternion: rotation.multiply(held.rotation).normalize().toArray() });
       }
-      if (amount === undefined || !frame || !object) { closingAt = openingAt = undefined; return; }
+      const current = object && (poses.get(object.id) ?? { position: object.position, quaternion: object.quaternion });
+      const distance = frame && object && current ? contactDistance(frame, { ...object, ...current }) : undefined;
+      const trackingStatus = hand?.phase === 'visible' && hand.confidence < .6 ? 'low-confidence' : 'tracking';
+      diagnostics = { status: !object ? 'no-object' : !visible ? trackingStatus : amount === undefined ? 'incomplete-grip' : 'no-palm',
+        ...(amount !== undefined ? { grip: amount } : {}), ...(distance !== undefined ? { distance } : {}) };
+      if (amount === undefined || !frame || !object || !current || distance === undefined) { closingAt = openingAt = undefined; return; }
+      const tooLarge = Math.max(...object.dimensions.map((value, axis) => value * object.scale[axis])) > .6;
+      const contactStatus = tooLarge ? 'too-large' : distance > .09 ? 'too-far' : 'ready';
+      diagnostics.status = held ? 'holding' : !armed && amount > .28 ? 'open-hand' : contactStatus;
       if (amount <= .28) {
         closingAt = undefined;
         if (!held) armed = true;
-        else { openingAt ??= time; if (time - openingAt >= .1) { held = undefined; armed = true; } }
-      } else if (amount >= .6) {
+        else { openingAt ??= time; diagnostics.status = 'releasing'; if (time - openingAt >= .1) { held = undefined; armed = true; diagnostics.status = contactStatus; } }
+      } else if (amount >= GRAB_CLOSE_AMOUNT) {
         openingAt = undefined;
         if (held || !armed) return;
         closingAt ??= time;
+        diagnostics.status = 'closing';
         if (time - closingAt < .12) return;
         armed = false; closingAt = undefined;
-        const current = poses.get(object.id) ?? { position: object.position, quaternion: object.quaternion };
-        if (Math.max(...object.dimensions.map((value, axis) => value * object.scale[axis])) > .6 || contactDistance(frame, { ...object, ...current }) > .09) return;
+        diagnostics.status = contactStatus;
+        if (tooLarge || distance > .09) return;
         const rotation = new Quaternion(...frame.quaternion).invert();
         held = { id: object.id, side: hand!.side, position: new Vector3(...current.position).sub(new Vector3(...frame.position)).applyQuaternion(rotation),
           rotation: rotation.multiply(new Quaternion(...current.quaternion)) };
         poses.set(object.id, { objectId: object.id, time, position: [...current.position], quaternion: [...current.quaternion] });
+        diagnostics.status = 'holding';
       } else { closingAt = openingAt = undefined; }
     },
   };

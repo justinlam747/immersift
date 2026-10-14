@@ -1,17 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { Euler, Quaternion, Vector3 } from 'three';
 import { createHandGrab, grabObjectAt, grabbedObjectTake, gripAmount, makeReachCup, type GrabObject } from '../src/core/handGrab';
-import { FINGER_FLEXION_LIMITS, type HandArticulation } from '../src/core/handPose';
+import { FINGER_FLEXION_LIMITS, handArticulation, type HandArticulation } from '../src/core/handPose';
 import type { HandSnapshot } from '../src/core/phoneHands';
 import { defaultCameraRecording, type MotionSample } from '../src/core/phoneMotion';
 import { makeProject, parseProject, putKey, type Vec3 } from '../src/core/project';
 import { propGeometrySchema } from '../src/core/propGeometry';
+import { reachHandPacket } from './fixtures/reachHands';
 
 function hand(amount: number, overrides: Partial<HandSnapshot> = {}): HandSnapshot {
   const curls = Object.fromEntries(Object.entries(FINGER_FLEXION_LIMITS)
     .map(([finger, limits]) => [finger, limits.map(angle => angle * amount)])) as HandArticulation['curls'];
   return { side: 'Left', phase: 'visible', weight: 1, confidence: .95, captureAge: 0, target: [0, 1, 0],
     screen: [.5, .5], velocity: [0, 0], landmarks: [], articulation: { curls, trackedFingers: ['thumb', 'index', 'middle', 'ring', 'pinky'] }, ...overrides };
+}
+function articulatedHand(angles: Vec3): HandSnapshot {
+  const packet = reachHandPacket(0, 0, angles), observed = packet.hands[0];
+  return hand(0, { landmarks: observed.landmarks,
+    articulation: handArticulation(observed.landmarks, packet.intrinsics, observed.side, observed.worldLandmarks) });
 }
 function frame(time: number, position: Vec3 = [0, 1.05, 0], quaternion: MotionSample['quaternion'] = [0, 0, 0, 1]): MotionSample {
   return { time, position, quaternion };
@@ -35,6 +41,85 @@ describe('one-hand prop pickup', () => {
     expect(gripAmount(hand(1, { articulation: undefined }))).toBeUndefined();
     const partial = hand(1); partial.articulation!.trackedFingers = ['thumb', 'index', 'middle'];
     expect(gripAmount(partial)).toBeUndefined();
+  });
+
+  it('recognizes a wrapped cup grip from native hand geometry without demanding a full fist', () => {
+    const grab = createHandGrab(), wrapped = articulatedHand([.8, 1.25, .6]);
+    wrapped.articulation!.curls.index.forEach((angle, joint) => expect(angle).toBeCloseTo([.8, 1.25, .6][joint]));
+    expect(gripAmount(wrapped)).toBeGreaterThan(.4);
+    expect(gripAmount(wrapped)).toBeLessThan(.6);
+    grab.update(0, articulatedHand([0, 0, 0]), frame(0), cup);
+    grab.update(.02, wrapped, frame(.02), cup);
+    grab.update(.1, wrapped, frame(.1), cup);
+    expect(grab.held()).toBeUndefined();
+    grab.update(.16, wrapped, frame(.16), cup);
+    expect(grab.held()).toBe(cup.id);
+    grab.update(.3, wrapped, frame(.3, [.2, 1.2, 0]), cup);
+    expectVector(grab.poses()[0].position, [.25, 1.15, 0]);
+    grab.update(.4, articulatedHand([0, 0, 0]), frame(.4), cup);
+    grab.update(.51, articulatedHand([0, 0, 0]), frame(.51), cup);
+    expect(grab.held()).toBeUndefined();
+  });
+
+  it('does not mistake a slight finger bend for a deliberate cup grip', () => {
+    const grab = createHandGrab(), relaxed = articulatedHand([.6, .9, .5]);
+    expect(gripAmount(relaxed)).toBeGreaterThan(.28);
+    expect(gripAmount(relaxed)).toBeLessThan(.4);
+    grab.update(0, articulatedHand([0, 0, 0]), frame(0), cup);
+    for (const time of [.02, .2, 1]) grab.update(time, relaxed, frame(time), cup);
+    expect(grab.held()).toBeUndefined();
+    expect(grab.poses()).toEqual([]);
+  });
+
+  it('explains missing input and an unarmed closed hand before reporting a usable grip', () => {
+    const grab = createHandGrab();
+    expect(grab.diagnostics()).toEqual({ status: 'no-object' });
+    grab.update(0, hand(1), frame(0));
+    expect(grab.diagnostics().status).toBe('no-object');
+    grab.update(.02, hand(1), undefined, cup);
+    expect(grab.diagnostics()).toEqual({ status: 'no-palm', grip: 1 });
+    const partial = hand(1); partial.articulation!.trackedFingers = ['thumb', 'index', 'middle'];
+    grab.update(.04, partial, frame(.04), cup);
+    expect(grab.diagnostics()).toEqual({ status: 'incomplete-grip', distance: 0 });
+    grab.update(.06, undefined, frame(.06), cup);
+    expect(grab.diagnostics()).toEqual({ status: 'tracking', distance: 0 });
+    grab.update(.08, hand(1), frame(.08), cup);
+    expect(grab.diagnostics()).toEqual({ status: 'open-hand', grip: 1, distance: 0 });
+    expect(grab.held()).toBeUndefined();
+    grab.update(.1, hand(0), frame(.1), cup);
+    expect(grab.diagnostics()).toEqual({ status: 'ready', grip: 0, distance: 0 });
+  });
+
+  it('reports contact blockers and the measured palm gap before the hand closes', () => {
+    const grab = createHandGrab();
+    grab.update(0, hand(0), frame(0), { ...cup, scale: [5, 5, 5] });
+    expect(grab.diagnostics()).toEqual({ status: 'too-large', grip: 0, distance: 0 });
+    grab.update(.02, hand(0), frame(.02, [0, 1.05, -.2]), cup);
+    expect(grab.diagnostics()).toMatchObject({ status: 'too-far', grip: 0 });
+    expect(grab.diagnostics().distance).toBeCloseTo(.15);
+    expect(grab.held()).toBeUndefined();
+  });
+
+  it('reports closing, holding and releasing while preserving isolated diagnostics across reset', () => {
+    const grab = createHandGrab(), wrapped = articulatedHand([.8, 1.25, .6]);
+    grab.update(0, hand(0), frame(0), cup);
+    grab.update(.02, wrapped, frame(.02), cup);
+    expect(grab.diagnostics()).toMatchObject({ status: 'closing', distance: 0 });
+    expect(grab.diagnostics().grip).toBeCloseTo(gripAmount(wrapped)!);
+    grab.update(.16, wrapped, frame(.16), cup);
+    expect(grab.diagnostics().status).toBe('holding');
+    const saved = grab.diagnostics(); saved.status = 'too-far'; saved.distance = 99; saved.grip = 0;
+    expect(grab.diagnostics()).toMatchObject({ status: 'holding', distance: 0 });
+    expect(grab.diagnostics().grip).toBeCloseTo(gripAmount(wrapped)!);
+    grab.update(.2, hand(0), frame(.2), cup);
+    expect(grab.diagnostics().status).toBe('releasing');
+    expect(grab.held()).toBe(cup.id);
+    grab.update(.31, hand(0), frame(.31), cup);
+    expect(grab.diagnostics().status).toBe('ready');
+    expect(grab.held()).toBeUndefined();
+    grab.reset();
+    expect(grab.diagnostics()).toEqual({ status: 'no-object' });
+    expect(saved).toEqual({ status: 'too-far', distance: 99, grip: 0 });
   });
 
   it('attaches at the current hand-to-cup offset and follows translation and rotation without snapping', () => {
@@ -86,14 +171,14 @@ describe('one-hand prop pickup', () => {
     grab.update(.01, hand(1), frame(.01), cup);
     grab.update(.1, hand(1), frame(.1), cup);
     expect(grab.held()).toBeUndefined();
-    grab.update(.11, hand(.4), frame(.11), cup);
+    grab.update(.11, hand(.34), frame(.11), cup);
     grab.update(.13, hand(1), frame(.13), cup);
     grab.update(.26, hand(1), frame(.26), cup);
     expect(grab.held()).toBe(cup.id);
-    grab.update(.3, hand(.45), frame(.3, [.1, 1.1, 0]), cup);
+    grab.update(.3, hand(.34), frame(.3, [.1, 1.1, 0]), cup);
     expect(grab.held()).toBe(cup.id);
     grab.update(.4, hand(0), frame(.4, [.2, 1.2, 0]), cup);
-    grab.update(.45, hand(.4), frame(.45, [.2, 1.2, 0]), cup);
+    grab.update(.45, hand(.34), frame(.45, [.2, 1.2, 0]), cup);
     expect(grab.held()).toBe(cup.id);
     grab.update(.5, hand(0), frame(.5, [.3, 1.3, 0]), cup);
     grab.update(.61, hand(0), frame(.61, [.3, 1.3, 0]), cup);
@@ -125,6 +210,7 @@ describe('one-hand prop pickup', () => {
     grab.update(.2, hand(1, overrides), frame(.2), cup);
     expect(grab.held()).toBeUndefined();
     expect(grab.poses()).toEqual([]);
+    expect(grab.diagnostics()).toEqual({ status: 'articulation' in overrides ? 'incomplete-grip' : 'confidence' in overrides ? 'low-confidence' : 'tracking', distance: 0 });
   });
 
   it('accepts consistently delayed fresh grip packets and rejects captures beyond the shared age limit', () => {

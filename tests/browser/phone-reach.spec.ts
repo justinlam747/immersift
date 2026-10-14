@@ -39,7 +39,7 @@ async function openReach(page: Page) {
   return controls;
 }
 
-test('one MediaPipe arm amplifies short reach, grips a nearby cup and saves matching arm and cup motion', async ({ page }) => {
+test('one MediaPipe arm amplifies short reach, wraps a nearby cup and saves matching arm and cup motion', async ({ page }) => {
   const controls = await openReach(page);
   await controls.getByRole('button', { name: 'Add test cup', exact: true }).click();
   const cupId = (await capture(page)).phone.grabTargetId!;
@@ -50,7 +50,7 @@ test('one MediaPipe arm amplifies short reach, grips a nearby cup and saves matc
   await once(socket, 'open');
   // This physical wrist is short of the cup. Amplification brings the solved palm
   // into contact; simply closing the fingers at 1x must not grab it remotely.
-  let seq = 0, curl = 0, wrist: Vec3 = [-.075, -.155, -.32];
+  let seq = 0, curl: number | Vec3 = 0, wrist: Vec3 = [-.075, -.155, -.32];
   const timer = setInterval(() => {
     if (socket.readyState !== WebSocket.OPEN) return;
     const time = ++seq / 15;
@@ -89,21 +89,28 @@ test('one MediaPipe arm amplifies short reach, grips a nearby cup and saves matc
     const closedAt = seq;
     await expect.poll(() => seq - closedAt).toBeGreaterThan(5);
     expect((await capture(page)).phone.heldObjectId).toBeNull();
+    await expect(controls.getByRole('status')).toHaveText('Open your hand before grabbing.');
     curl = 0;
     await expect.poll(async () => gripAmount((await capture(page)).hands[0]) ?? 1).toBeLessThan(.2);
     await amplification.press('Home');
     for (let step = 0; step < 13; step++) await amplification.press('ArrowRight');
     await expect.poll(async () => (await capture(page)).phone.handReachScale).toBe(1.65);
     await expect.poll(contactDistance).toBeLessThan(.09);
+    await expect(controls.getByRole('status')).toHaveText('Close your grip to grab.');
+    await expect(controls.getByLabel('Grab measurements', { exact: true })).toContainText('Palm distance');
     const right = Object.fromEntries(Object.entries(open.pov!.joints!).filter(([target]) =>
       target.endsWith('.R') && (/^(arm|forearm|hand)\./.test(target) || target.startsWith('finger.'))));
     await controls.getByRole('button', { name: 'Record reach', exact: true }).click();
     await expect.poll(async () => (await capture(page)).phone.recording).toBe(true);
     await expect(smoothing).toBeDisabled();
     await expect(amplification).toBeDisabled();
-    curl = 1.4;
+    // A wrapped hand, rather than the near-full fist used by the remote-grab check.
+    curl = [.8, 1.25, .6];
     await expect.poll(async () => (await capture(page)).phone.heldObjectId, { timeout: 8000 }).toBe(cupId);
+    const wrappedGrip = gripAmount((await capture(page)).hands[0])!;
+    expect(wrappedGrip).toBeGreaterThan(.4); expect(wrappedGrip).toBeLessThan(.6);
     await expect(controls.getByRole('status')).toHaveText('Holding Reach test cup');
+    await expect(controls.getByLabel('Grab measurements', { exact: true })).toContainText('closes at 40%');
     const grabbed = (await capture(page)).objects.find(pose => pose.objectId === cupId)!;
     expect(grabbed).toBeDefined();
     wrist = [-.075, -.045, -.32];

@@ -11,7 +11,7 @@ import { createHandPredictor, handInputs, trackedHands, type HandInput, type Han
 import { HAND_RECEIPT_TIMEOUT, MAX_HAND_CAPTURE_AGE } from '../core/handTrackingPolicy';
 import { createMediaPipeHands } from '../core/mediaPipeHands';
 import { handFilterModes, type HandFilterMode } from '../core/handSmoothing';
-import { createHandGrab, grabObjectAt, grabbedObjectTake, type HandObjectPose } from '../core/handGrab';
+import { createHandGrab, grabObjectAt, grabbedObjectTake, type HandObjectPose, type HandGrabDiagnostics } from '../core/handGrab';
 import { createHandCalibration, type HandCalibrationState } from '../core/handCalibration';
 import { createHandWorldMapper } from '../core/handWorld';
 import { studio } from '../core/store';
@@ -55,6 +55,7 @@ export interface PhoneCameraController {
   setHandTracking(enabled: boolean): void;
   setGrabTarget(objectId: string | null): boolean;
   objectPoses(): HandObjectPose[];
+  grabDiagnostics(): HandGrabDiagnostics;
   setTrackedHand(side: TrackedHand): boolean;
   setHandInput(input: HandInput): boolean;
   setHandFilter(filter: HandFilterMode): boolean;
@@ -544,6 +545,7 @@ export function createPhoneCamera(id: string = uid(), initialHandInput: HandInpu
       hands.reset(); handPacket = undefined; update({ handCalibration: calibration.get() }); return true;
     },
     cancelHandCalibration() { if (take) return; clearHands(); },
+    grabDiagnostics: () => grab.diagnostics(),
     handDebug() {
       return { hands: state.handInput === 'mediapipe' ? sampleMediaPipeHands() : hands.sample(performance.now() / 1000, latest ? { cameraPosition: latest.position, cameraQuaternion: latest.rawQuaternion ?? latest.quaternion } : undefined),
         ...(state.handTracking && !state.paused && handPacket && performance.now() - handReceivedAt < HAND_RECEIPT_TIMEOUT * 1000 ? { observation: handPacket } : {}),
