@@ -29,7 +29,9 @@ Copy `.env.example` to `.env` to configure optional server providers. `FAL_KEY` 
 
 **Cards** provides touch-friendly vertical navigation and explicit input selection. **Canvas** adds pan, zoom, draggable nodes and typed connections. Both edit the same persisted graph. Incompatible or cyclic connections are rejected.
 
-## Optional character motion
+## Director and character motion
+
+The **Director** microphone button opens the existing conversational assistant for scene changes, placement, animation and camera direction. It supports text, appearance references and optional voice through the configured Gemini connection. Its draft and conversation remain available when switching to Objects or Workflow.
 
 Add a **Text to Motion** node and a **Character** node. Connect Motion → Character → Reference Render. Choose an existing idle/walk/jog/run clip, or enter a motion prompt for the existing Hunyuan adapter. Prepare motion and preview it on a humanoid. Completed canonical animations are cached in the workflow and included in reference rendering. Characters animate independently; no contact simulation or body capture is required.
 
@@ -49,6 +51,6 @@ npm run build
 npm run test:browser -- tests/browser/mvp-workflow.spec.ts
 ```
 
-Vitest includes canonical `tests/**/*.test.ts` only. Browser acceptance uses installed Edge and isolated mock servers; it exercises real reference encoding but makes no paid provider calls. The new MVP suite covers take cards, typed connections, reference/generation branching, history, reload and phone-sized layouts. Older browser suites for removed Director/timeline/hand/splat UI remain archival coverage of the former product.
+Vitest includes canonical `tests/**/*.test.ts` only. Browser acceptance uses installed Edge and isolated mock servers; it exercises real reference encoding but makes no paid provider calls. The new MVP suite covers take cards, typed connections, reference/generation branching, history, reload and phone-sized layouts. Director chat and layout suites cover the restored assistant. Older browser suites for removed timeline/hand/splat UI remain archival coverage of the former product.
 
 Native ARKit/device validation, live provider acceptance and the PRD's text/static/spatial-reference product experiment remain external acceptance steps. Automated web tests do not establish improved video adherence or certify a native iOS editor.

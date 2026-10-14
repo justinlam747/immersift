@@ -18,8 +18,33 @@ test('keeps automatic chat compact and secondary options collapsed', async ({ pa
   await expect(page.locator('.director-message.user')).toHaveCount(0);
   await page.getByText('Options', { exact: true }).click();
   await page.setViewportSize({ width: 390, height: 844 });
+  const menu = (await page.getByRole('button', { name: 'Scene menu', exact: true }).boundingBox())!;
+  expect(menu.x + menu.width).toBeLessThanOrEqual(390);
   await expect(composer).toBeVisible();
   await expect(page.getByRole('button', { name: 'Send to director' })).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: info.outputPath('director-compact-mobile.png') });
+});
+
+test('Director keeps its draft when switching between scene tools and shot workflows', async ({ page }) => {
+  await page.goto('/#editor');
+  await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
+  const director = page.getByRole('complementary', { name: 'Director', exact: true });
+  await page.getByRole('button', { name: 'Director', exact: true }).click();
+  await director.getByRole('textbox', { name: 'Message director' }).fill('Frame a slow push-in through the park');
+  await page.getByRole('button', { name: 'Shot workflow', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Workflow editor', exact: true })).toBeVisible();
+  await expect(director).toHaveCount(0);
+  await page.getByRole('button', { name: 'Director', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Workflow editor', exact: true })).toHaveCount(0);
+  await expect(director.getByRole('textbox', { name: 'Message director' })).toHaveValue('Frame a slow push-in through the park');
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click();
+  await page.getByRole('button', { name: 'Objects', exact: true }).click();
+  await expect(director).toHaveCount(0);
+  await page.getByRole('button', { name: 'Director', exact: true }).click();
+  await expect(director.getByRole('textbox', { name: 'Message director' })).toHaveValue('Frame a slow push-in through the park');
+  await page.getByRole('button', { name: 'Close director', exact: true }).click();
+  await expect(director).toHaveCount(0);
+  await page.getByRole('button', { name: 'Director', exact: true }).click();
+  await expect(director.getByRole('textbox', { name: 'Message director' })).toHaveValue('Frame a slow push-in through the park');
 });

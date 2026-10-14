@@ -37,9 +37,9 @@ async function waitForNode(page: Page, id: string, status = 'completed') {
   expect(node.status, node.error?.message).toBe(status);
 }
 
-test('MVP keeps camera and mesh controls while retired capture, Director and timeline flows are absent', async ({ page }) => {
+test('MVP keeps Director, camera and mesh controls while retired capture and timeline flows are absent', async ({ page }) => {
   await ready(page);
-  await expect(page.getByRole('button', { name: 'Director', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Director', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Scene Knowledge', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Toggle Mapping feed', exact: true })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Scene playback', exact: true })).toBeVisible();
@@ -60,7 +60,7 @@ test('MVP keeps camera and mesh controls while retired capture, Director and tim
   await expect(page.getByRole('region', { name: 'POV hand tracking', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Close phone mapping', exact: true }).click();
   await page.goto('/#knowledge');
-  await expect(page.getByRole('button', { name: 'Director', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Director', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: /Scene Knowledge/i })).toHaveCount(0);
 });
 

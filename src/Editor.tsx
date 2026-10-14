@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Diamond, Download, FolderOpen, HelpCircle, MoreHorizontal, Pencil, Redo2, Save, Shapes, Smartphone, Undo2, Workflow, X } from 'lucide-react';
+import { Check, Diamond, Download, FolderOpen, HelpCircle, Mic, MoreHorizontal, Pencil, Redo2, Save, Shapes, Smartphone, Undo2, Workflow, X } from 'lucide-react';
 import { openSceneFile, saveSceneFile, openSavedProject, saveCurrentProject } from './core/projectSession';
 import { SCENE_FILE_ACCEPT } from './core/sceneFile';
 import ProjectNameDialog from './components/ProjectNameDialog';
@@ -11,6 +11,7 @@ import Viewport from './scene/Viewport';
 import { phoneMappings } from './scene/phoneCamera';
 import ScenePlaybackControls from './components/ScenePlaybackControls';
 import Inspector from './components/Inspector';
+import DirectorPanel from './components/DirectorPanel';
 import PhoneCameraPanel from './components/PhoneCameraPanel';
 import OutputPage from './components/OutputPage';
 import WorkflowPanel from './components/WorkflowPanel';
@@ -26,7 +27,8 @@ export default function Editor({ onHome, onOutput, onOutputClose, outputOpen = f
   const s = useStudioFields('preview', 'project', 'objectId', 'status', 'phoneControl', 'exporting', 'undoCount', 'redoCount', 'showRig', 'showGrid', 'renderDistance', 'selectionActive', 'playing');
   const [toolsHost, setToolsHost] = useState<HTMLDivElement | null>(null);
   const [floatingHost, setFloatingHost] = useState<HTMLDivElement | null>(null);
-  const [sidePanel, setSidePanel] = useState<'objects' | 'projects' | 'phone' | null>(null);
+  const [sidePanel, setSidePanel] = useState<'objects' | 'projects' | 'phone' | 'director' | null>(null);
+  const [directorMounted, setDirectorMounted] = useState(false);
   const [workflowOpen, setWorkflowOpen] = useState(false);
   const [outputMounted, setOutputMounted] = useState(() => outputOpen || !!s.project.generation || hasStoredOutput());
   useEffect(() => { if (outputOpen || s.project.generation) setOutputMounted(true); }, [outputOpen, s.project.generation]);
@@ -49,6 +51,8 @@ export default function Editor({ onHome, onOutput, onOutputClose, outputOpen = f
     finally { setSaving(false); setMenu(false); }
   }
   function toggleSide(panel: typeof sidePanel) {
+    if (panel === 'director') setDirectorMounted(true);
+    setWorkflowOpen(false);
     if (outputOpen) onOutputClose();
     setSidePanel(current => current === panel ? null : panel);
     studio.patch({ preview: null, playing: false }); setMenu(false);
@@ -120,9 +124,10 @@ export default function Editor({ onHome, onOutput, onOutputClose, outputOpen = f
     <header className="app-header" inert={saving || s.exporting}>
       <div ref={setToolsHost} className="header-transform-tools" />
       <div className="header-actions">
-        <button className={`button secondary editor-workflow ${workflowOpen ? 'is-on' : ''}`} aria-label="Shot workflow" aria-expanded={workflowOpen} onClick={() => { setWorkflowOpen(value => !value); studio.patch({ preview: null, playing: false }); }}><Workflow size={17} /><span>Workflow</span></button>
+        <button className={`button secondary editor-workflow ${workflowOpen ? 'is-on' : ''}`} aria-label="Shot workflow" aria-expanded={workflowOpen} onClick={() => { setWorkflowOpen(value => !value); setSidePanel(null); studio.patch({ preview: null, playing: false, directorPicking: false }); }}><Workflow size={17} /><span>Workflow</span></button>
         <button className={`icon-button editor-output ${outputOpen ? 'is-on' : ''}`} aria-label="Output" title="Output" aria-expanded={outputOpen} onClick={onOutput}><Download size={16} /></button>
         <button className={`icon-button ${sidePanel === 'phone' ? 'is-on' : ''}`} aria-label="Phone mapping" title="Pair phones for camera tracking and POV navigation" aria-expanded={sidePanel === 'phone'} onClick={() => toggleSide('phone')}><Smartphone size={19} /></button>
+        <button className={`icon-button ${sidePanel === 'director' ? 'is-on' : ''}`} aria-label="Director" title="Talk to Director" aria-expanded={sidePanel === 'director'} disabled={s.phoneControl} onClick={() => toggleSide('director')}><Mic size={18} /></button>
         <div className="menu-wrap" ref={menuRef} inert={s.phoneControl}>
           <button ref={menuButton} className={`icon-button ${menu ? 'is-on' : ''}`} aria-label="Scene menu" aria-expanded={menu} aria-controls="scene-menu" onClick={() => setMenu(!menu)}><MoreHorizontal size={22} /></button>
           {menu && <div id="scene-menu" className="scene-menu">
@@ -169,6 +174,7 @@ export default function Editor({ onHome, onOutput, onOutputClose, outputOpen = f
     </main>
     {sidePanel === 'objects' && <ObjectsPanel onClose={() => setSidePanel(null)} />}
     {sidePanel === 'phone' && <PhoneCameraPanel onClose={() => setSidePanel(null)} />}
+    {directorMounted && <DirectorPanel open={sidePanel === 'director'} active={active} onOpen={() => toggleSide('director')} onClose={() => setSidePanel(null)} />}
     {sidePanel === 'projects' && <ProjectsPanel onClose={() => setSidePanel(null)} onOpen={async id => {
       setSaving(true); studio.patch({ playing: false });
       try { await openSavedProject(id); setSidePanel(null); }

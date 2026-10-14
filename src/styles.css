@@ -706,5 +706,10 @@ summary { font-size: 11px; color: var(--muted); cursor: pointer; padding: 6px 0;
 :focus, :focus-visible, :focus-within { outline: none !important; }
 
 .viewport-tools-divider { width: 1px; align-self: stretch; margin: 5px 6px; background: var(--line); }
+@media (max-width: 700px) {
+  .header-actions { flex-shrink: 0; }
+  .header-transform-tools { min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .header-transform-tools .viewport-tools { width: max-content; }
+}
 
 .blender-shading-icon { width: 18px; height: 18px; background: currentColor; mask-size: contain; mask-position: center; mask-repeat: no-repeat; }
