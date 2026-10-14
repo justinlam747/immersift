@@ -6,6 +6,10 @@ test('Camera is available in the view selector before adding a scene camera', as
   const selector = page.getByRole('combobox', { name: 'View 1 type', exact: true });
   await selector.selectOption({ label: 'Camera' });
   await expect(selector).toHaveValue('camera:__shot_camera__');
+  await page.getByRole('button', { name: 'Orbit', exact: true }).click();
+  await expect(selector).toHaveValue('editor');
+  await page.getByRole('button', { name: 'Camera view', exact: true }).click();
+  await expect(selector).toHaveValue('camera:__shot_camera__');
   await expect(page.locator('.composition-pane')).toHaveAttribute('data-view', 'camera:__shot_camera__');
   await selector.selectOption('editor');
   await selector.selectOption({ label: 'Camera' });
