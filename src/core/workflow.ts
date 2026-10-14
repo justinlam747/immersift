@@ -4,11 +4,12 @@ import { validateAnimation } from './clips';
 import { validateProject, type AnimationAsset, type Project } from './project';
 import { DEFAULT_VIDEO_MODEL, DEFAULT_VIDEO_RESOLUTION, VIDEO_MODELS, videoModelConditioning } from './videoModels';
 
-export const WORKFLOW_NODE_TYPES = ['scene', 'character', 'text-to-motion', 'camera-take', 'reference-render', 'ai-generation', 'output'] as const;
+export const WORKFLOW_NODE_TYPES = ['scene', 'character', 'text-to-motion', 'camera-take', 'reference-render', 'reference', 'ai-generation', 'output'] as const;
 export type WorkflowNodeType = typeof WORKFLOW_NODE_TYPES[number];
-export type WorkflowPortType = 'scene' | 'character' | 'motion' | 'camera-trajectory' | 'reference-video' | 'render-metadata' | 'generated-video' | 'generation-metadata' | 'comparison';
+export type WorkflowPortType = 'scene' | 'character' | 'motion' | 'camera-trajectory' | 'reference-video' | 'reference-context' | 'render-metadata' | 'generated-video' | 'generation-metadata' | 'comparison';
 export interface WorkflowPort { id: string; label: string; type: WorkflowPortType; required?: boolean; multiple?: boolean }
 export interface WorkflowConfigMap {
+  reference: { assetIds: string[]; description: string };
   scene: { environmentAssetId?: string; sceneSignature?: string; projectSnapshot?: WorkflowSceneSnapshot };
   character: { objectId: string; position?: [number, number, number]; rotation?: [number, number, number] };
   'text-to-motion': { prompt: string; model: 'fal-ai/hunyuan-motion' | 'prepared-clips'; duration: number; fallbackClipId?: string };
@@ -21,6 +22,7 @@ export type WorkflowConfig = WorkflowConfigMap[WorkflowNodeType];
 export type WorkflowSceneSnapshot = Omit<Project, 'workflow' | 'generation' | 'cameraTakes' | 'selectedCameraTakeId'>;
 type VideoOutput = { portId: string; type: 'reference-video' | 'generated-video'; assetId: string; format: 'mp4'; duration: number };
 export type WorkflowOutput =
+  | { portId: string; type: 'reference-context'; references: WorkflowReference[] }
   | { portId: string; type: 'scene'; sceneId: string; projectSnapshot?: WorkflowSceneSnapshot }
   | { portId: string; type: 'character'; objectId: string }
   | { portId: string; type: 'motion'; animation: AnimationAsset }
@@ -33,6 +35,7 @@ export interface WorkflowRevision {
   inputRevisionIds: Record<string, string[]>; inputOutputs?: Record<string, WorkflowOutput[]>; outputs: WorkflowOutput[];
   projectSnapshot?: WorkflowSceneSnapshot;
 }
+export interface WorkflowReference { sourceNodeId: string; label: string; assetIds: string[]; description: string }
 export interface WorkflowNodeError { code: string; message: string; remediation: string }
 export interface WorkflowExecution { jobId: string; kind: 'motion' | 'generation'; configRevision: number; inputRevisionIds: string[]; projectSnapshot?: WorkflowSceneSnapshot; startedAt: string }
 export type WorkflowNode<T extends WorkflowNodeType = WorkflowNodeType> = T extends WorkflowNodeType ? {
@@ -53,10 +56,12 @@ export class WorkflowError extends Error {
 }
 function fail(code: string, message: string, remediation = 'Review the node settings and connections.'): never { throw new WorkflowError(code, message, remediation); }
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/);
+const workflowReferencesSchema = z.array(z.object({ sourceNodeId: id, label: z.string().min(1).max(120), assetIds: z.array(id).max(9), description: z.string().max(1000) }).strict()).max(32);
 const duration = z.number().finite().min(1 / 30).max(MAX_COMPOSITION_DURATION);
 const animationDuration = z.number().finite().min(.5).max(10).refine(value => Math.abs(value * 30 - Math.round(value * 30)) < 1e-5, 'Choose a duration aligned to 30 FPS.');
 const vec = z.tuple([z.number().finite().min(-10000).max(10000), z.number().finite().min(-10000).max(10000), z.number().finite().min(-10000).max(10000)]);
 const configSchemas = {
+  reference: z.object({ assetIds: z.array(id).max(9), description: z.string().max(1000) }).strict(),
   scene: z.object({ environmentAssetId: id.optional(), sceneSignature: z.string().max(100).optional(), projectSnapshot: z.custom<WorkflowSceneSnapshot>(value => { validateSnapshot(value); return true; }).optional() }).strict(),
   character: z.object({ objectId: id, position: vec.optional(), rotation: vec.optional() }).strict(),
   'text-to-motion': z.object({ prompt: z.string().max(4000), model: z.enum(['fal-ai/hunyuan-motion', 'prepared-clips']), duration: animationDuration, fallbackClipId: id.optional() }).strict(),
@@ -65,8 +70,9 @@ const configSchemas = {
   'ai-generation': z.object({ provider: z.string().trim().min(1).max(80), model: z.string().trim().min(1).max(200), prompt: z.string().max(4000), resolution: z.enum(['480p', '720p']), duration: z.number().int().min(4).max(10), appearanceAssetIds: z.array(id).max(9) }).strict(),
   output: z.object({ selectedAssetId: id.optional() }).strict(),
 };
-export const WORKFLOW_NODE_LABELS: Record<WorkflowNodeType, string> = { scene: 'Scene', character: 'Character', 'text-to-motion': 'Text to Motion', 'camera-take': 'Camera Take', 'reference-render': 'Reference Render', 'ai-generation': 'Generate Video', output: 'Compare Outputs' };
+export const WORKFLOW_NODE_LABELS: Record<WorkflowNodeType, string> = { scene: 'Scene', character: 'Character', 'text-to-motion': 'Text to Motion', 'camera-take': 'Camera Take', 'reference-render': 'Reference Render', reference: 'Reference', 'ai-generation': 'Generate Video', output: 'Compare Outputs' };
 export const defaultWorkflowConfig = <T extends WorkflowNodeType>(type: T): WorkflowConfigMap[T] => ({
+  reference: { assetIds: [], description: '' },
   scene: {}, character: { objectId: 'humanoid' },
   'text-to-motion': { prompt: '', model: 'prepared-clips', duration: 5 },
   'camera-take': { takeId: 'unassigned' },
@@ -78,12 +84,13 @@ export const defaultWorkflowConfig = <T extends WorkflowNodeType>(type: T): Work
 export function workflowPorts(type: WorkflowNodeType): { inputs: WorkflowPort[]; outputs: WorkflowPort[] } {
   const port = (id: string, label: string, type: WorkflowPortType, required = false, multiple = false): WorkflowPort => ({ id, label, type, ...(required ? { required } : {}), ...(multiple ? { multiple } : {}) });
   switch (type) {
+    case 'reference': return { inputs: [port('references', 'References', 'reference-context', false, true)], outputs: [port('references', 'References + descriptions', 'reference-context')] };
     case 'scene': return { inputs: [], outputs: [port('scene', 'Scene', 'scene')] };
     case 'character': return { inputs: [port('motion', 'Motion', 'motion')], outputs: [port('character', 'Character', 'character')] };
     case 'text-to-motion': return { inputs: [], outputs: [port('motion', 'Motion', 'motion')] };
     case 'camera-take': return { inputs: [], outputs: [port('trajectory', 'Camera trajectory', 'camera-trajectory')] };
     case 'reference-render': return { inputs: [port('scene', 'Scene', 'scene', true), port('characters', 'Characters', 'character', false, true), port('camera', 'Camera trajectory', 'camera-trajectory', true)], outputs: [port('video', 'Reference video', 'reference-video'), port('metadata', 'Render metadata', 'render-metadata')] };
-    case 'ai-generation': return { inputs: [port('reference', 'Reference video', 'reference-video')], outputs: [port('video', 'Generated video', 'generated-video'), port('metadata', 'Generation metadata', 'generation-metadata')] };
+    case 'ai-generation': return { inputs: [port('reference', 'Reference video', 'reference-video'), port('appearance', 'References + descriptions', 'reference-context', false, true)], outputs: [port('video', 'Generated video', 'generated-video'), port('metadata', 'Generation metadata', 'generation-metadata')] };
     case 'output': return { inputs: [port('reference', 'Reference video', 'reference-video'), port('generated', 'Generated outputs', 'generated-video', true, true)], outputs: [port('comparison', 'Comparison', 'comparison')] };
   }
 }
@@ -105,6 +112,39 @@ export function workflowDownstream(graph: WorkflowGraph, nodeId: string): string
   visit(nodeId); return [...found];
 }
 export function currentWorkflowRevision(node: WorkflowNode): WorkflowRevision | undefined { return node.revisions.find(revision => revision.id === node.activeRevisionId); }
+function validateWorkflowReferences(references: WorkflowReference[]) {
+  return workflowReferencesSchema.parse(references);
+}
+export function mergeWorkflowReferences(references: WorkflowReference[]): WorkflowReference[] {
+  return validateWorkflowReferences([...new Map(references.map(reference => [reference.sourceNodeId, reference])).values()]);
+}
+/** Preview live connected reference drafts; execution uses frozen input outputs. */
+export function workflowReferenceDraft(graph: WorkflowGraph, nodeId: string): WorkflowReference[] {
+  const visited = new Set<string>(), references: WorkflowReference[] = [];
+  const visit = (id: string) => {
+    if (visited.has(id)) return; visited.add(id);
+    const node = findNode(graph, id);
+    for (const edge of graph.connections.filter(edge => edge.toNodeId === id && node.inputs.find(port => port.id === edge.toPortId)?.type === 'reference-context')) visit(edge.fromNodeId);
+    if (node.type === 'reference' && (node.config.assetIds.length || node.config.description.trim())) references.push({ sourceNodeId: node.id, label: node.label, ...node.config });
+  };
+  visit(nodeId); return mergeWorkflowReferences(references);
+}
+export function workflowGenerationReferences(node: WorkflowNode<'ai-generation'>, references: WorkflowReference[]) {
+  references = mergeWorkflowReferences(references);
+  const assetIds = [...new Set([...node.config.appearanceAssetIds, ...references.flatMap(reference => reference.assetIds)])];
+  if (assetIds.length > 9) fail('REFERENCE_LIMIT', 'Choose up to nine appearance images across the connected references.', 'Remove images or disconnect a reference.');
+  if (assetIds.length && !workflowProviderCapabilities().find(capability => capability.provider === node.config.provider && capability.model === node.config.model)?.conditioning.includes('appearance-image')) fail('UNSUPPORTED_CONDITIONING', 'This model cannot use appearance images.');
+  const prompt = [node.config.prompt.trim(), ...references.filter(reference => reference.description.trim()).map(reference => `Reference direction (${reference.label}): ${reference.description.trim()}`)].filter(Boolean).join('\n');
+  if (prompt.length > 4000) fail('PROMPT_LIMIT', 'The prompt and connected reference descriptions exceed 4,000 characters.', 'Shorten the prompt or reference descriptions.');
+  return { assetIds, prompt };
+}
+export function attachWorkflowReferenceImage(graph: WorkflowGraph, nodeId: string, assetId: string): WorkflowGraph {
+  if (graph.nodes.some(node => node.execution || node.status === 'running')) fail('WORKFLOW_RUNNING', 'The workflow started running during upload. Finish the run, then choose the image again.');
+  const node = graph.nodes.find(node => node.id === nodeId);
+  if (node?.type === 'reference') return updateWorkflowNode(graph, nodeId, { assetIds: [...new Set([...node.config.assetIds, assetId])] });
+  if (node?.type === 'ai-generation') return updateWorkflowNode(graph, nodeId, { appearanceAssetIds: [...new Set([...node.config.appearanceAssetIds, assetId])] });
+  return graph;
+}
 function invalidate(graph: WorkflowGraph, nodeIds: string[]): WorkflowGraph {
   const ids = new Set(nodeIds);
   return { ...graph, nodes: graph.nodes.map(node => ids.has(node.id) ? { ...node, status: node.revisions.length ? 'stale' : 'pending', error: undefined, jobId: undefined } : node) };
@@ -135,8 +175,10 @@ export function updateWorkflowNode<T extends WorkflowNodeType>(graph: WorkflowGr
   return validateWorkflow(next, capabilities);
 }
 export function renameWorkflowNode(graph: WorkflowGraph, nodeId: string, label: string): WorkflowGraph {
-  const name = z.string().trim().min(1).max(120).parse(label); findNode(graph, nodeId);
-  return { ...graph, nodes: graph.nodes.map(node => node.id === nodeId ? { ...node, label: name } : node) };
+  const name = z.string().trim().min(1).max(120).parse(label), node = findNode(graph, nodeId);
+  if (name === node.label) return graph;
+  const next = { ...graph, nodes: graph.nodes.map(node => node.id === nodeId ? { ...node, label: name } : node) };
+  return node.type === 'reference' ? invalidate(next, [nodeId, ...workflowDownstream(next, nodeId)]) : next;
 }
 export function branchWorkflowNode(graph: WorkflowGraph, nodeId: string, options: { id?: string; label?: string } = {}): WorkflowGraph {
   const source = findNode(graph, nodeId), node = createWorkflowNode(source.type, structuredClone(source.config), { id: options.id, label: options.label ?? `${source.label} variation`, position: source.position ? { x: source.position.x + 40, y: source.position.y + 80 } : undefined });
@@ -210,6 +252,7 @@ function validateSnapshot(value: unknown): WorkflowSceneSnapshot {
 function validateOutput(value: WorkflowOutput, ports: WorkflowPort[]) {
   if (!value || !ports.some(port => port.id === value.portId && port.type === value.type)) fail('OUTPUT_TYPE_MISMATCH', 'A cached output does not match its declared port.');
   switch (value.type) {
+    case 'reference-context': validateWorkflowReferences(value.references); break;
     case 'scene': id.parse(value.sceneId); if (value.projectSnapshot !== undefined) validateSnapshot(value.projectSnapshot); break;
     case 'character': id.parse(value.objectId); break;
     case 'motion': validateAnimation(value.animation); break;
@@ -227,6 +270,8 @@ export function validateWorkflow(input: unknown, capabilities = workflowProvider
     if (!node || !id.safeParse(node.id).success || nodes.has(node.id) || !WORKFLOW_NODE_TYPES.includes(node.type) || node.configVersion !== 1 || !Number.isSafeInteger(node.configRevision) || node.configRevision < 1 || !['pending', 'running', 'completed', 'stale', 'failed'].includes(node.status) || !Array.isArray(node.revisions) || node.revisions.length > 1000) fail('INVALID_NODE', 'Invalid or unsupported workflow node.');
     z.string().trim().min(1).max(120).parse(node.label); node.config = configSchemas[node.type].parse(node.config) as WorkflowNode['config'];
     const expectedPorts = workflowPorts(node.type);
+    // Older generation nodes predate reusable appearance-reference inputs.
+    if (node.type === 'ai-generation' && JSON.stringify(node.inputs) === JSON.stringify(expectedPorts.inputs.slice(0, 1))) node.inputs = expectedPorts.inputs;
     if (JSON.stringify(node.inputs) !== JSON.stringify(expectedPorts.inputs) || JSON.stringify(node.outputs) !== JSON.stringify(expectedPorts.outputs)) fail('INVALID_PORTS', 'Node ports do not match its declared type.');
     if (!Array.isArray(node.dependencies) || !node.dependencies.every(dependency => id.safeParse(dependency).success)) fail('INVALID_DEPENDENCIES', 'Invalid workflow dependency references.');
     if (node.position !== undefined) z.object({ x: z.number().finite(), y: z.number().finite() }).strict().parse(node.position);

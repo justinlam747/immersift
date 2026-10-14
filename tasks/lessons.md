@@ -441,3 +441,8 @@ The Output sidebar replaces the earlier separate-page and preview-approval workf
 ## MediaPipe-only diagnostic baseline - 2026-10-13
 
 - A diagnostic pipeline must bypass derived evidence at every boundary: native depth/elbow collection, relay segmentation, desktop fusion and display smoothing. Keep live RGB and camera control independent, clear incompatible tracking history on restoration, and require a fresh starting pose when changing from an external camera reference to humanoid eyes. Verify that contradictory depth and elbow packets leave the raw baseline unchanged and that restoring Fusion resumes inference. See `src/core/mediaPipeHands.ts`, `src/scene/phoneCamera.ts`, `server/phoneRelay.ts`, `ios/CompositionCamera/MotionController.swift`, and `tests/phone-sensor-relay.test.ts`.
+
+## Reusable reference nodes - 2026-10-13
+
+- Treat a node label as an execution input when it enters the compiled prompt. Renaming a Reference must invalidate its cached output and downstream consumers, while ordinary display-only renames can retain completed results. Verify the renamed label reaches the next generation request. See `src/core/workflow.ts` and `tests/workflow-session.test.ts`.
+- Keep live connected-reference previews separate from frozen execution outputs. Compile descriptions and deduplicated image IDs through the same helper for preview and submission, but run generation from prepared input revisions so newer drafts cannot silently change an earlier execution. Verify chained references, disconnected sources and edited drafts. See `src/core/workflow.ts`, `src/core/workflowSession.ts`, and `tests/workflow-references.test.ts`.

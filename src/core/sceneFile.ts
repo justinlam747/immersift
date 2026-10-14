@@ -58,6 +58,7 @@ export function sceneAssetReferences(project: Project): { id: string; role: Asse
   }
   function snapshot(value?: WorkflowSceneSnapshot) { if (value) sceneAssetReferences(value).forEach(ref => add(ref.id, ref.role)); }
   function output(value: WorkflowOutput) {
+    if (value.type === 'reference-context') value.references.forEach(reference => reference.assetIds.forEach(id => add(id, 'reference')));
     if (value.type === 'reference-video') add(value.assetId, 'guide');
     else if (value.type === 'generated-video') add(value.assetId, 'output');
     else if (value.type === 'scene') snapshot(value.projectSnapshot);
@@ -65,6 +66,7 @@ export function sceneAssetReferences(project: Project): { id: string; role: Asse
     else if (value.type === 'generation-metadata' && typeof value.metadata.referenceAssetId === 'string') add(value.metadata.referenceAssetId, 'guide');
   }
   for (const node of project.workflow?.nodes ?? []) {
+    if (node.type === 'reference') node.config.assetIds.forEach(id => add(id, 'reference'));
     if (node.type === 'scene') snapshot(node.config.projectSnapshot);
     if (node.type === 'ai-generation') node.config.appearanceAssetIds.forEach(id => add(id, 'reference'));
     snapshot(node.execution?.projectSnapshot);
@@ -73,6 +75,7 @@ export function sceneAssetReferences(project: Project): { id: string; role: Asse
       snapshot(revision.projectSnapshot);
       if ('projectSnapshot' in revision.config) snapshot(revision.config.projectSnapshot);
       if ('appearanceAssetIds' in revision.config) revision.config.appearanceAssetIds.forEach(id => add(id, 'reference'));
+      if ('assetIds' in revision.config) revision.config.assetIds.forEach(id => add(id, 'reference'));
     }
   }
   return [...refs].map(([id, role]) => ({ id, role }));

@@ -6,7 +6,7 @@ import { CAMERA_ID, clipTimelineTime, isSceneCamera, sample, translateObject, ui
 import { sceneSignature } from './proposals';
 import { studio } from './store';
 import { exportGuide } from '../scene/guideExport';
-import { addWorkflowNode, beginWorkflowNode, completeWorkflowNode, connectWorkflow, createWorkflow, createWorkflowNode, currentWorkflowRevision, failWorkflowNode, updateWorkflowNode, workflowExecutionOrder, workflowInputs, type WorkflowGraph, type WorkflowNode, type WorkflowOutput, type WorkflowSceneSnapshot } from './workflow';
+import { addWorkflowNode, beginWorkflowNode, completeWorkflowNode, connectWorkflow, createWorkflow, createWorkflowNode, currentWorkflowRevision, failWorkflowNode, mergeWorkflowReferences, updateWorkflowNode, workflowExecutionOrder, workflowGenerationReferences, workflowInputs, type WorkflowGraph, type WorkflowNode, type WorkflowOutput, type WorkflowSceneSnapshot } from './workflow';
 import type { VideoModelId } from './videoModels';
 
 /** Strip workspace state and take backlinks from a frozen render source. */
@@ -189,7 +189,13 @@ export async function runWorkflowNode(targetId: string, options: { force?: boole
       const terminalFailure = (message: string): never => { change(graph => ({ ...graph, nodes: graph.nodes.map(node => node.id === id ? { ...node, execution: undefined, jobId: undefined } : node) })); throw new Error(message); };
       try {
         if (node.status === 'running') change(value => ({ ...value, nodes: value.nodes.map(value => value.id === id ? { ...value, status: 'pending' } : value) }));
-        if (node.type === 'scene') {
+        if (node.type === 'reference') {
+          const inherited = (inputs.references ?? []).flatMap(output => output.type === 'reference-context' ? output.references : []);
+          const references = mergeWorkflowReferences([...inherited, ...(node.config.assetIds.length || node.config.description.trim() ? [{ sourceNodeId: node.id, label: node.label, ...node.config }] : [])]);
+          if (!references.length) throw new Error('Add a reference image, describe the reference, or connect an earlier Reference node.');
+          change(value => beginWorkflowNode(value, id));
+          output = [{ portId: 'references', type: 'reference-context', references }];
+        } else if (node.type === 'scene') {
           snapshot = node.config.projectSnapshot ?? workflowSceneSnapshot(project);
           change(value => beginWorkflowNode(value, id));
           output = [{ portId: 'scene', type: 'scene', sceneId: projectId, projectSnapshot: snapshot }];
@@ -232,21 +238,22 @@ export async function runWorkflowNode(targetId: string, options: { force?: boole
         } else if (node.type === 'ai-generation') {
           const reference = inputs.reference?.find(output => output.type === 'reference-video');
           if (reference?.type !== 'reference-video') throw new Error('This MVP model needs a rendered reference video.');
-          if (!node.config.prompt.trim()) throw new Error('Enter a video prompt before generating.');
+          const appearance = workflowGenerationReferences(node, (inputs.appearance ?? []).flatMap(output => output.type === 'reference-context' ? output.references : []));
+          if (!appearance.prompt) throw new Error('Enter a video prompt or connect a described reference before generating.');
           if (reference.duration !== node.config.duration) throw new Error('Video duration must match the connected reference. Render a whole 4–10 second shot.');
           const edge = graph.connections.find(edge => edge.toNodeId === id && edge.toPortId === 'reference')!, parent = graph.nodes.find(node => node.id === edge.fromNodeId)!;
           const revision = currentWorkflowRevision(parent);
           if (!revision?.projectSnapshot) throw new Error('Render this reference again to save its source scene.');
           snapshot = pendingExecution?.projectSnapshot ?? revision.projectSnapshot;
           const aspectRatio = parent.type === 'reference-render' ? parent.config.aspectRatio : '16:9';
-          const source: Project = { ...snapshot, generation: { guideAssetId: reference.assetId, sourceSignature: sceneSignature(snapshot), referenceAssetIds: node.config.appearanceAssetIds, excludedReferenceAssetIds: snapshot.objects.flatMap(object => object.referenceAssetIds), videoModel: node.config.model as VideoModelId, videoResolution: node.config.resolution, aspectRatio } };
+          const source: Project = { ...snapshot, generation: { guideAssetId: reference.assetId, sourceSignature: sceneSignature(snapshot), referenceAssetIds: appearance.assetIds, excludedReferenceAssetIds: snapshot.objects.flatMap(object => object.referenceAssetIds).filter(id => !appearance.assetIds.includes(id)), videoModel: node.config.model as VideoModelId, videoResolution: node.config.resolution, aspectRatio } };
           const jobId = pendingJobId ?? uid();
           change(value => beginWorkflowNode(value, id, execution('generation', jobId, snapshot))); await services.save(current());
           let job: Job;
-          try { job = await services.job(jobId); } catch (error) { if (!(error instanceof ApiError && error.status === 404)) throw error; job = await services.generate(source, node.config.prompt, jobId); }
+          try { job = await services.job(jobId); } catch (error) { if (!(error instanceof ApiError && error.status === 404)) throw error; job = await services.generate(source, appearance.prompt, jobId); }
           while (!['completed', 'failed'].includes(job.status)) { await services.wait(); current(); job = await services.job(job.id); }
           if (job.status === 'failed' || !job.outputAssetId) terminalFailure(job.error ?? 'Video generation returned no output.');
-          output = [{ portId: 'video', type: 'generated-video', assetId: job.outputAssetId!, format: 'mp4', duration: job.duration }, { portId: 'metadata', type: 'generation-metadata', metadata: { jobId: job.id, provider: node.config.provider, model: node.config.model, prompt: node.config.prompt, referenceAssetId: reference.assetId, costUsd: job.costEstimate?.totalUsd ?? null } }];
+          output = [{ portId: 'video', type: 'generated-video', assetId: job.outputAssetId!, format: 'mp4', duration: job.duration }, { portId: 'metadata', type: 'generation-metadata', metadata: { jobId: job.id, provider: node.config.provider, model: node.config.model, prompt: appearance.prompt, referenceAssetId: reference.assetId, costUsd: job.costEstimate?.totalUsd ?? null } }];
         } else {
           change(value => beginWorkflowNode(value, id));
           const reference = inputs.reference?.find(output => output.type === 'reference-video');

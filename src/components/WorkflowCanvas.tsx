@@ -10,8 +10,8 @@ function CreativeNode({ data, selected }: NodeProps<CardNode>) {
   const node = data.node;
   return <div className={`workflow-canvas-card ${selected ? 'selected' : ''}`}><strong>{node.label}</strong><span>{node.status === 'completed' ? 'Ready' : node.status}</span>
     <WorkflowNodeMedia node={node} takes={data.takes} />
-    <div className="workflow-canvas-ports">{node.inputs.map(port => <div key={port.id}><Handle type="target" position={Position.Left} id={port.id} style={{ top: '50%', left: -22 }} /><small>{port.label}</small></div>)}</div>
-    <div className="workflow-canvas-ports outputs">{node.outputs.filter(port => port.type !== 'render-metadata' && port.type !== 'generation-metadata').map(port => <div key={port.id}><small>{port.label}</small><Handle type="source" position={Position.Right} id={port.id} style={{ top: '50%', right: -22 }} /></div>)}</div>
+    <div className="workflow-canvas-ports">{node.inputs.map(port => <div key={port.id}><Handle type="target" position={Position.Left} id={port.id} aria-label={`${node.label} ${port.label} input`} style={{ top: '50%', left: -22 }} /><small>{port.label}</small></div>)}</div>
+    <div className="workflow-canvas-ports outputs">{node.outputs.filter(port => port.type !== 'render-metadata' && port.type !== 'generation-metadata').map(port => <div key={port.id}><small>{port.label}</small><Handle type="source" position={Position.Right} id={port.id} aria-label={`${node.label} ${port.label} output`} style={{ top: '50%', right: -22 }} /></div>)}</div>
   </div>;
 }
 const nodeTypes = { creative: CreativeNode };

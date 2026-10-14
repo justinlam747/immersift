@@ -27,5 +27,12 @@
 @media (max-width: 700px) { .workflow-panel.has-detail .workflow-tools { display: none; } .editor-workflow { width: 32px; min-width: 32px; height: 32px; padding: 0; justify-content: center; border-radius: 50%; }.editor-workflow span { display: none; }.workflow-panel { inset: 54px 0 0; border-radius: 0; }.workflow-heading { padding: 12px; }.workflow-heading span { display: none; }.workflow-tools { flex-wrap: wrap; padding: 10px 12px; }.workflow-body { position: relative; }.workflow-detail { position: absolute; inset: 0; background: var(--panel); z-index: 2; border: 0; padding: 18px; }.workflow-cards { grid-template-columns: 1fr; padding: 12px; gap: 12px; }.workflow-add { width: 100%; }.workflow-add select { flex: 1 1 100%; }.workflow-card-actions button { min-height: 40px; font-size: 12px; }.workflow-heading h2 { font-size: 17px; } }
 
 .workflow-node-video { display: block; width: 100%; aspect-ratio: 16 / 9; margin-top: 12px; border-radius: 8px; background: #171717; }
+.workflow-reference-media { margin-top: 12px; }
+.workflow-reference-media p { font-size: 12px; line-height: 1.6; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 100px; overflow-y: auto; }
+.workflow-received-references { display: grid; gap: 10px; max-height: 300px; overflow-y: auto; }
+.workflow-received-references h4 { margin: 0; }
+.workflow-received-references article { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
+.workflow-received-references p, .workflow-reference-prompt p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.workflow-reference-prompt { font-size: 12px; line-height: 1.6; }
 .workflow-add .duration-label { width: auto; }
 .workflow-add .duration-label select { width: auto; }

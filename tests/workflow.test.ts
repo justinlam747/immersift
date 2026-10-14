@@ -20,8 +20,8 @@ function completeBranches(graph = graphFixture()) {
   return completeWorkflowNode(graph, 'sibling', videoOutputs('generated-video', 'output-two'), { revisionId: 'sibling-v1' });
 }
 describe('typed reusable workflow graph', () => {
-  it('creates the seven versioned node types with stable IDs and explicit ports', () => {
-    expect(WORKFLOW_NODE_TYPES).toHaveLength(7);
+  it('creates versioned node types with stable IDs and explicit ports', () => {
+    expect(WORKFLOW_NODE_TYPES).toHaveLength(8);
     for (const type of WORKFLOW_NODE_TYPES) {
       const node = createWorkflowNode(type, {}, { id: `node-${type}` });
       expect(node).toMatchObject({ type, configVersion: 1, configRevision: 1, status: 'pending', revisions: [], dependencies: [] });

@@ -1,26 +1,38 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, assetUrl } from '../core/api';
 import { PREPARED_MOTIONS } from '../core/preparedMotion';
 import type { Project } from '../core/project';
 import { MAX_COMPOSITION_DURATION } from '../core/composition';
 import { VIDEO_MODELS, estimateVideoCost, formatVideoCost } from '../core/videoModels';
-import { updateWorkflowNode, type WorkflowGraph, type WorkflowNode } from '../core/workflow';
+import { attachWorkflowReferenceImage, updateWorkflowNode, type WorkflowGraph, type WorkflowNode } from '../core/workflow';
+import { studio } from '../core/store';
+import WorkflowReferencePreview from './WorkflowReferencePreview';
 
 export default function WorkflowNodeSettings({ node, project, disabled, change }: { node: WorkflowNode; project: Project; disabled: boolean; change: (operation: (graph: WorkflowGraph) => WorkflowGraph) => void }) {
   const [error, setError] = useState(''), [uploading, setUploading] = useState(false);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const update = (config: Record<string, unknown>) => change(graph => updateWorkflowNode(graph, node.id, config));
   const number = (label: string, value: number, field: string, min: number, max: number, step = 1) => <label className="field-label">{label}<input aria-label={label} type="number" key={`${node.id}-${value}`} defaultValue={value} min={min} max={max} step={step} onBlur={event => { const value = event.target.valueAsNumber; if (Number.isFinite(value) && value >= min && value <= max) update({ [field]: value }); }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }} /></label>;
   async function upload(file?: File) {
-    if (!file || node.type !== 'ai-generation') return;
+    if (!file || (node.type !== 'ai-generation' && node.type !== 'reference')) return;
     setError(''); setUploading(true);
     try {
       if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 30_000_000) throw new Error('Choose a PNG, JPEG or WebP under 30 MB.');
       const asset = await api.upload(file, 'reference');
+      if (!mounted.current || studio.get().project.id !== project.id) return;
       // Use the latest graph because uploads may finish after other settings change.
-      change(graph => { const current = graph.nodes.find(value => value.id === node.id); return current?.type === 'ai-generation' ? updateWorkflowNode(graph, node.id, { appearanceAssetIds: [...new Set([...current.config.appearanceAssetIds, asset.id])] }) : graph; });
-    } catch (error) { setError((error as Error).message); } finally { setUploading(false); }
+      change(graph => attachWorkflowReferenceImage(graph, node.id, asset.id));
+    } catch (error) { if (mounted.current) setError((error as Error).message); } finally { if (mounted.current) setUploading(false); }
   }
   return <fieldset disabled={disabled || uploading} className="workflow-settings">
+    {(node.type === 'reference' || node.type === 'ai-generation') && project.workflow && <WorkflowReferencePreview graph={project.workflow} node={node} />}
+    {node.type === 'reference' && <>
+      <label className="field-label">Describe this reference<textarea aria-label="Reference description" maxLength={1000} value={node.config.description} onChange={event => update({ description: event.target.value })} placeholder="Describe what later nodes should preserve: colors, materials, lighting or character details." /></label>
+      <label className="field-label">Reference images<input aria-label="Workflow reference image" type="file" accept="image/png,image/jpeg,image/webp" disabled={node.config.assetIds.length >= 9} onChange={event => { void upload(event.target.files?.[0]); event.target.value = ''; }} /></label>
+      <div className="workflow-images">{node.config.assetIds.map(id => <div key={id}><img src={assetUrl(id)} alt="Reference image" /><button type="button" className="text-link" aria-label="Remove reference image" onClick={() => update({ assetIds: node.config.assetIds.filter(value => value !== id) })}>Remove</button></div>)}</div>
+      <p>Connect References + descriptions to another Reference node or Generate Video. Both the images and your description carry forward. Running a later node prepares its connected references automatically.</p>
+    </>}
     {node.type === 'scene' && <p>Uses the current scene and environment. Scene edits refresh dependent references; each completed render keeps its original scene.</p>}
     {node.type === 'camera-take' && <><label className="field-label">Camera take<select aria-label="Camera take" value={node.config.takeId} onChange={event => update({ takeId: event.target.value })}><option value="unassigned">Choose a take</option>{project.cameraTakes?.map(take => <option key={take.id} value={take.id}>{take.name} · {take.duration.toFixed(1)}s</option>)}</select></label>{number('Movement scale', node.config.movementScale ?? project.cameraTakes?.find(take => take.id === node.config.takeId)?.movementScale ?? 1, 'movementScale', .5, 10, .1)}</>}
     {node.type === 'character' && <><label className="field-label">Humanoid<select aria-label="Humanoid" value={node.config.objectId} onChange={event => update({ objectId: event.target.value })}>{project.objects.filter(object => object.kind === 'humanoid' && !object.hidden).map(object => <option key={object.id} value={object.id}>{object.name}</option>)}</select></label><p>Place the character in the scene. Connect a Motion node to animate it independently.</p></>}

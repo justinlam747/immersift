@@ -1,8 +1,10 @@
 import { assetUrl } from '../core/api';
 import type { CameraTake } from '../core/cameraTakes';
 import { currentWorkflowRevision, type WorkflowNode } from '../core/workflow';
+import WorkflowReferenceMedia from './WorkflowReferenceMedia';
 
 export default function WorkflowNodeMedia({ node, takes }: { node: WorkflowNode; takes?: CameraTake[] }) {
+  if (node.type === 'reference') return <WorkflowReferenceMedia node={node} />;
   const video = currentWorkflowRevision(node)?.outputs.find(output => output.type === 'reference-video' || output.type === 'generated-video');
   const take = node.type === 'camera-take' ? takes?.find(take => take.id === node.config.takeId) : undefined;
   const assetId = video && (video.type === 'reference-video' || video.type === 'generated-video') ? video.assetId : take?.referenceAssetIds?.at(-1);

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CAMERA_ID, HUMANOID_ID, makeCamera, makeProject, parseProject, sample, type Project } from '../src/core/project';
 import type { Job } from '../src/core/api';
-import { addWorkflowNode, branchWorkflowNode, connectWorkflow, createWorkflowNode, currentWorkflowRevision, updateWorkflowNode, type WorkflowGraph } from '../src/core/workflow';
+import { addWorkflowNode, branchWorkflowNode, connectWorkflow, createWorkflowNode, currentWorkflowRevision, renameWorkflowNode, updateWorkflowNode, type WorkflowGraph } from '../src/core/workflow';
 import type { WorkflowServices } from '../src/core/workflowSession';
 import { insertClip } from '../src/core/clips';
 import { preparedMotion } from '../src/core/preparedMotion';
@@ -59,6 +59,42 @@ beforeEach(async () => {
 afterEach(() => { studio.persistNow(); vi.unstubAllGlobals(); });
 
 describe('saved reference-to-generation workflows', () => {
+  it('passes reusable reference images and descriptions through chains and preserves frozen generation inputs', async () => {
+    const first = branch(), fake = fakeServices();
+    const reference = createWorkflowNode('reference', { assetIds: ['appearance-a'], description: 'Preserve the red coat.' }, { label: 'Wardrobe' });
+    const direction = createWorkflowNode('reference', { description: 'Use warm window light.' }, { label: 'Lighting' });
+    editGraph(graph => {
+      let next = addWorkflowNode(addWorkflowNode(graph, reference), direction);
+      next = connectWorkflow(next, { fromNodeId: reference.id, fromPortId: 'references', toNodeId: direction.id, toPortId: 'references' });
+      next = connectWorkflow(next, { fromNodeId: direction.id, fromPortId: 'references', toNodeId: first.generation.id, toPortId: 'appearance' });
+      return connectWorkflow(next, { fromNodeId: reference.id, fromPortId: 'references', toNodeId: first.generation.id, toPortId: 'appearance' });
+    });
+    await session.runWorkflowNode(first.generation.id, { services: fake.services });
+    expect(fake.services.generate).toHaveBeenCalledOnce();
+    const [source, prompt] = fake.services.generate.mock.calls[0];
+    expect(source.generation!.referenceAssetIds).toEqual(['appearance-a']);
+    expect(prompt.match(/Preserve the red coat\./g)).toHaveLength(1); expect(prompt).toContain('Use warm window light.');
+    const revision = structuredClone(nodes().generation.revisions[0]);
+    expect(revision.inputOutputs!.appearance[0]).toMatchObject({ type: 'reference-context', references: [{ description: 'Preserve the red coat.' }, { description: 'Use warm window light.' }] });
+    editGraph(graph => updateWorkflowNode(graph, reference.id, { description: 'Preserve the blue coat.' }));
+    expect(nodes().generation.status).toBe('stale');
+    await session.runWorkflowNode(first.generation.id, { services: fake.services });
+    expect(fake.services.render).toHaveBeenCalledOnce();
+    expect(fake.services.generate.mock.calls[1][1]).toContain('Preserve the blue coat.');
+    expect(nodes().generation.revisions[0]).toEqual(revision);
+    editGraph(graph => renameWorkflowNode(graph, reference.id, 'Coat identity'));
+    expect(nodes().generation.status).toBe('stale');
+    await session.runWorkflowNode(first.generation.id, { services: fake.services });
+    expect(fake.services.generate.mock.calls[2][1]).toContain('Reference direction (Coat identity)');
+    expect(parseProject(JSON.stringify(studio.get().project)).workflow).toEqual(JSON.parse(JSON.stringify(studio.get().project.workflow)));
+  });
+  it('rejects combined reference limits before submitting video generation', async () => {
+    const first = branch(), fake = fakeServices();
+    const reference = createWorkflowNode('reference', { assetIds: Array.from({ length: 9 }, (_, i) => `appearance-${i}`), description: 'Keep this look.' });
+    editGraph(graph => connectWorkflow(addWorkflowNode(updateWorkflowNode(graph, first.generation.id, { appearanceAssetIds: ['additional'] }), reference), { fromNodeId: reference.id, fromPortId: 'references', toNodeId: first.generation.id, toPortId: 'appearance' }));
+    await expect(session.runWorkflowNode(first.generation.id, { services: fake.services })).rejects.toThrow('up to nine');
+    expect(fake.services.generate).not.toHaveBeenCalled();
+  });
   it('renders once for two styles, reruns only an edited generation and preserves each completed revision', async () => {
     const first = branch(), fake = fakeServices();
     let secondId = '';
