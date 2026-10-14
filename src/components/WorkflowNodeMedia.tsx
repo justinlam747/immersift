@@ -1,0 +1,11 @@
+import { assetUrl } from '../core/api';
+import type { CameraTake } from '../core/cameraTakes';
+import { currentWorkflowRevision, type WorkflowNode } from '../core/workflow';
+
+export default function WorkflowNodeMedia({ node, takes }: { node: WorkflowNode; takes?: CameraTake[] }) {
+  const video = currentWorkflowRevision(node)?.outputs.find(output => output.type === 'reference-video' || output.type === 'generated-video');
+  const take = node.type === 'camera-take' ? takes?.find(take => take.id === node.config.takeId) : undefined;
+  const assetId = video && (video.type === 'reference-video' || video.type === 'generated-video') ? video.assetId : take?.referenceAssetIds?.at(-1);
+  if (!assetId) return null;
+  return <video className="workflow-node-video nodrag nopan nowheel" controls playsInline preload="metadata" src={assetUrl(assetId)} aria-label={`${node.label} preview`} onClick={event => event.stopPropagation()} />;
+}

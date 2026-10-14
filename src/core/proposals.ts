@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MAX_COMPOSITION_DURATION } from './composition';
 import { humanoidAppearanceSchema } from './humanoidAppearance';
 import { propGeometrySchema } from './propGeometry';
 import { BONES, makeObject, relativePosition, sample, uid, validateProject, type Project, type SceneObject, type Track, type Vec3 } from './project';
@@ -10,7 +11,7 @@ export const objectSpecSchema = z.object({ name: z.string().trim().min(1).max(12
   .refine(object => !object.modelAssetId || !object.geometry, 'Models cannot include procedural geometry.')
   .refine(object => object.appearance === undefined || object.kind === 'humanoid', 'Appearance requires a humanoid.');
 export type ObjectSpec = z.infer<typeof objectSpecSchema>;
-const keySchema = z.object({ time: z.number().finite().min(0).max(10), value: vector, ease: z.enum(['smooth', 'linear']) }).strict();
+const keySchema = z.object({ time: z.number().finite().min(0).max(MAX_COMPOSITION_DURATION), value: vector, ease: z.enum(['smooth', 'linear']) }).strict();
 export const proposalContentSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('object'), object: objectSpecSchema }).strict(),
   z.object({ kind: z.literal('composition'), placements: z.array(z.object({ objectId: id, position: vector, rotation: vector }).strict()).min(1).max(32) }).strict(),

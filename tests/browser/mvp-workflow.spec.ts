@@ -27,6 +27,7 @@ async function workflow(page: Page) {
   await page.getByRole('button', { name: 'Shot workflow', exact: true }).click();
   const panel = page.getByRole('region', { name: 'Workflow editor', exact: true });
   await expect(panel).toBeVisible();
+  await panel.getByRole('button', { name: 'List', exact: true }).click();
   return panel;
 }
 

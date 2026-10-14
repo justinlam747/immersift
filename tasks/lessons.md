@@ -1,5 +1,9 @@
 # Implementation lessons
 
+## Longer composition references - 2026-10-13
+
+- Extending composition duration requires auditing every time boundary, including Director context, surface probes, late proposal clamping, saved camera takes and per-track sample limits. Share the composition limit while retaining provider-specific generation limits. Size guide uploads for the encoder's bitrate and maximum duration rather than reusing image-upload limits; verify a full-length encoded reference, late-frame motion, playback and reload. See `src/core/composition.ts`, `src/core/project.ts`, `src/core/surfaceProbes.ts`, `server/media.ts`, `server/app.ts`, `tests/composition-duration.test.ts`, and `tests/composition-upload.test.ts`.
+
 ## Reusable takes and workflow revisions - 2026-10-13
 
 - Restoring authoring tools beside derived previews requires checking every mutation entry point. Hide the editable source timeline during a preview, block key creation and deletion shortcuts, and derive transport duration from the preview scene. Verify that keyboard actions preserve the source project and ending preview restores timeline access. See `src/Editor.tsx`, `src/components/ScenePlaybackControls.tsx`, and `tests/browser/mvp-workflow.spec.ts`.

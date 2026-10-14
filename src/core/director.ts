@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MAX_COMPOSITION_DURATION } from './composition';
 import { directorAgentSettingsSchema, directorViewSchema, type DirectorAssessment, type DirectorToolTrace } from './directorAgent';
 import { MAX_ENVIRONMENT_REFERENCES, environmentRequestSchema, environmentSchema, type Environment } from './environment';
 import { Vector3 } from 'three';
@@ -18,8 +19,8 @@ export const probeSceneSurfaceArgsSchema = z.object({ probeId: id.optional() }).
 
 const vector = z.tuple([z.number().finite().min(-10000).max(10000), z.number().finite().min(-10000).max(10000), z.number().finite().min(-10000).max(10000)]);
 const dimensions = objectSpecSchema.shape.dimensions;
-const time = z.number().finite().min(0).max(10);
-const duration = z.number().finite().min(.5).max(10);
+const time = z.number().finite().min(0).max(MAX_COMPOSITION_DURATION);
+const duration = z.number().finite().min(.5).max(MAX_COMPOSITION_DURATION);
 const floorPoint = z.tuple([z.number().finite().min(-20).max(20), z.literal(0), z.number().finite().min(-20).max(20)]);
 const floorOffset = z.tuple([z.number().finite().min(-40).max(40), z.literal(0), z.number().finite().min(-40).max(40)]);
 const tracks = z.array(z.object({ target: z.string().max(40), channel: z.enum(['position', 'rotation', 'scale']), keys: z.array(z.object({ time, value: vector, ease: z.enum(['linear', 'smooth']) }).strict()).min(2).max(60) }).strict()).min(1).max(40);
@@ -39,7 +40,7 @@ export const directorActionSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('delete_object'), objectId: id }).strict(),
   z.object({ kind: z.literal('camera_pose'), position: vector, rotation: vector }).strict(),
   z.object({ kind: z.literal('animate'), objectId: id, name: z.string().trim().min(1).max(120), start: time, duration, tracks, replaceClipId: id.optional() }).strict(),
-  z.object({ kind: z.literal('generate_motion'), objectId: id.optional(), prompt: z.string().trim().min(1).max(4000), start: time, duration, replaceClipId: id.optional() }).strict(),
+  z.object({ kind: z.literal('generate_motion'), objectId: id.optional(), prompt: z.string().trim().min(1).max(4000), start: time, duration: duration.max(10), replaceClipId: id.optional() }).strict(),
   z.object({ kind: z.literal('retime_clip'), clipId: id, start: time, duration }).strict(),
 ]);
 export type DirectorAction = z.infer<typeof directorActionSchema>;

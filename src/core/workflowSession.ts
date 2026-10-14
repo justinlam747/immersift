@@ -53,12 +53,14 @@ export function addTakeBranch(project: Project, takeId: string): Project {
   const take = project.cameraTakes!.find(take => take.id === takeId)!;
   const duration = Math.max(4, Math.ceil(take.duration));
   const render = createWorkflowNode('reference-render', { duration }, { position: { x: 360, y: graph.nodes.length * 100 } });
+  let result = addWorkflowNode(graph, render);
+  result = connectWorkflow(result, { fromNodeId: scene.id, fromPortId: 'scene', toNodeId: render.id, toPortId: 'scene' });
+  result = connectWorkflow(result, { fromNodeId: camera.id, fromPortId: 'trajectory', toNodeId: render.id, toPortId: 'camera' });
+  if (duration > 10) return { ...next, workflow: result };
   const generation = createWorkflowNode('ai-generation', { duration }, { position: { x: 720, y: graph.nodes.length * 100 } });
   const comparison = createWorkflowNode('output', {}, { position: { x: 1080, y: graph.nodes.length * 100 } });
-  let result = addWorkflowNode(addWorkflowNode(addWorkflowNode(graph, render), generation), comparison);
+  result = addWorkflowNode(addWorkflowNode(result, generation), comparison);
   for (const connection of [
-    { fromNodeId: scene.id, fromPortId: 'scene', toNodeId: render.id, toPortId: 'scene' },
-    { fromNodeId: camera.id, fromPortId: 'trajectory', toNodeId: render.id, toPortId: 'camera' },
     { fromNodeId: render.id, fromPortId: 'video', toNodeId: generation.id, toPortId: 'reference' },
     { fromNodeId: render.id, fromPortId: 'video', toNodeId: comparison.id, toPortId: 'reference' },
     { fromNodeId: generation.id, fromPortId: 'video', toNodeId: comparison.id, toPortId: 'generated' },

@@ -1,4 +1,5 @@
 import { humanoidAppearanceSchema, type HumanoidAppearance } from './humanoidAppearance';
+import { MAX_COMPOSITION_DURATION } from './composition';
 import { VIDEO_MODELS, DEFAULT_VIDEO_MODEL, type VideoModelId, type VideoResolution } from './videoModels';
 import { Euler, MathUtils, Matrix4, Quaternion, Vector3 } from 'three';
 import { environmentSchema, type Environment } from './environment';
@@ -328,7 +329,7 @@ export function validateProject(input: unknown): Project {
   const p = structuredClone(input) as Project;
   const known = new Set([...BONES, ...FINGER_JOINTS].map(joint => joint.id));
   if (!p || p.version !== 2 || !validId(p.id) || p.rig !== 'take-one-mannequin-v1' || p.fps !== 30 || typeof p.name !== 'string' || p.name.length > 120 ||
-    !Number.isFinite(p.duration) || p.duration < 2 || p.duration > 10 ||
+    !Number.isFinite(p.duration) || p.duration < 2 || p.duration > MAX_COMPOSITION_DURATION ||
     !Array.isArray(p.objects) || p.objects.length > 32 || !Array.isArray(p.tracks) || p.tracks.length > 115 + MAX_SCENE_CAMERAS * 2) throw new Error('This file is not a compatible composition scene.');
   if (p.camera !== undefined && (!p.camera || !validVec(p.camera.position) || !validVec(p.camera.rotation))) throw new Error('Invalid camera pose.');
   if (p.camera?.lens !== undefined) p.camera.lens = cameraLensSchema.parse(p.camera.lens);
@@ -402,7 +403,7 @@ export function validateProject(input: unknown): Project {
     }
   }
   for (const track of p.tracks) {
-    if (!track || !['position', 'rotation', 'scale'].includes(track.channel) || !Array.isArray(track.keys) || track.keys.length > 1000 ||
+    if (!track || !['position', 'rotation', 'scale'].includes(track.channel) || !Array.isArray(track.keys) || track.keys.length > MAX_COMPOSITION_DURATION * 30 + 1 ||
       (cameraIds.has(track.objectId) ? (track.target !== 'model' || track.channel === 'scale') :
         (!objects.has(track.objectId) || (track.target !== 'model' && (objects.get(track.objectId)?.kind !== 'humanoid' || !known.has(track.target) || (track.channel !== 'rotation' && !(track.target === 'hips' && track.channel === 'position'))))))) throw new Error('Unsupported object or bone track.');
     const id = `${track.objectId}:${trackId(track.target, track.channel)}`;
@@ -437,7 +438,7 @@ export function validateProject(input: unknown): Project {
       if (!clip || !validId(clip.id) || ids.has(clip.id) || !hasTarget(p, clip.objectId) || typeof clip.name !== 'string' || !clip.name.trim() || clip.name.length > 120 ||
         !['prepared', 'ai', 'edited'].includes(clip.source) || !Number.isFinite(clip.start) || clip.start < 0 || !Number.isFinite(clip.duration) || clip.duration < 1 / 30 - 1e-8 ||
         clip.start + clip.duration > p.duration + 1e-8 || Math.abs(clip.start * 30 - Math.round(clip.start * 30)) > .0001 || Math.abs(clip.duration * 30 - Math.round(clip.duration * 30)) > .0001 ||
-        !Number.isFinite(clip.sourceDuration) || clip.sourceDuration < 1 / 30 || clip.sourceDuration > 10 || !Number.isFinite(clip.sourceStart) || !Number.isFinite(clip.sourceEnd) ||
+        !Number.isFinite(clip.sourceDuration) || clip.sourceDuration < 1 / 30 || clip.sourceDuration > MAX_COMPOSITION_DURATION || !Number.isFinite(clip.sourceStart) || !Number.isFinite(clip.sourceEnd) ||
         clip.sourceStart < 0 || clip.sourceEnd > clip.sourceDuration + 1e-8 || clip.sourceEnd - clip.sourceStart < 1e-8 ||
         (ends.get(clip.objectId) ?? 0) > clip.start + 1e-8 || !Array.isArray(clip.tracks)) throw new Error('Invalid or overlapping animation blocks.');
       if (clip.tracks.some(t => t.objectId !== clip.objectId || t.keys.some(k => k.time > clip.sourceDuration + 1e-8))) throw new Error('Invalid animation block tracks.');

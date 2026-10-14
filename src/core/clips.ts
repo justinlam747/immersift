@@ -1,4 +1,5 @@
 import { CAMERA_ID, HUMANOID_ID, clipTimelineTime, isSceneCamera, makeCamera, makeObject, makeProject, snapTime, uid, validateProject, type AnimationAsset, type AnimationClip, type Project, type Track } from './project';
+import { MAX_COMPOSITION_DURATION } from './composition';
 
 export function clipProject(project: Project, clip: AnimationClip): Project {
   return { ...project, clips: undefined, velocities: undefined, tracks: clip.tracks, duration: Math.max(2, clip.sourceDuration) };
@@ -59,13 +60,13 @@ export function saveUnblockedKeyframes(project: Project, objectId: string, gapSt
 export function insertClip(project: Project, input: AnimationAsset, objectId: string, start: number): Project {
   const asset = validateAnimation(input), kind = isSceneCamera(project, objectId) ? 'camera' : project.objects.find(o => o.id === objectId)?.kind;
   if (kind !== asset.kind) throw new Error(`Select a ${asset.kind === 'humanoid' ? 'character' : asset.kind} for this animation.`);
-  const at = snapTime(start, 10);
+  const at = snapTime(start, MAX_COMPOSITION_DURATION);
   const clip: AnimationClip = { id: uid(), name: asset.name, source: asset.source, objectId, start: at, duration: asset.range?.duration ?? asset.duration,
     sourceDuration: asset.duration, sourceStart: asset.range?.start ?? 0, sourceEnd: asset.range?.end ?? asset.duration, tracks: copyTracks(asset.tracks, objectId),
     ...(asset.lens ? { lens: { ...asset.lens } } : {}),
     ...(asset.velocityKeys ? { velocityKeys: asset.velocityKeys.map(key => ({ ...key, id: uid() })) } : {}), ...(asset.velocityWindow ? { velocityWindow: asset.velocityWindow } : {}) };
   const duration = Math.max(project.duration, Math.ceil(at + clip.duration));
-  if (duration > 10) throw new Error('This scene supports 10 seconds. Shorten or remove a block to make room.');
+  if (duration > MAX_COMPOSITION_DURATION) throw new Error('This scene supports 60 seconds. Shorten or remove a block to make room.');
   return validateProject({ ...project, duration, velocities: project.velocities?.map(track => ({ ...track, duration: track.duration ?? project.duration })), clips: [...project.clips ?? [], clip] });
 }
 export function transformClip(project: Project, id: string, start: number, duration: number): Project {

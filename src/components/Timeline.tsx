@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { COMPOSITION_DURATIONS, compositionRulerTicks } from '../core/composition';
 import { ArrowLeft, Diamond, Plus, Trash2 } from 'lucide-react';
 import { BONES, clipSceneTime, getSceneCamera, hasTarget, motionSceneTime, type Channel, type Track, type Keyframe } from '../core/project';
 import { studio, useStudioFields } from '../core/store';
@@ -77,10 +78,10 @@ export default function Timeline({ collapsed = false, onOpenKeys }: { collapsed?
       <TimelineTransport keyTimes={keyTimes} duration={duration} offset={offset} />
       <div className="timeline-actions"><button className="button key-button" aria-label="Add key" title="Add key" onClick={studio.addKey} disabled={!hasTarget(s.project, s.objectId) || s.playing}><Plus size={15} /><span>Add key</span></button></div>
       <TimelineModeSelect />
-      {!clip && <label className="duration-label">Duration <select aria-label="Timeline duration" value={s.project.duration} onChange={e => studio.duration(Number(e.target.value))}>{Array.from({ length: 9 }, (_, i) => i + 2).map(n => <option key={n} value={n}>{n} s</option>)}</select></label>}
+      {!clip && <label className="duration-label">Duration <select aria-label="Timeline duration" value={s.project.duration} onChange={e => studio.duration(Number(e.target.value))}>{COMPOSITION_DURATIONS.map(n => <option key={n} value={n}>{n} s</option>)}</select></label>}
     </div>
     <div className="timeline-content"><div className="timeline-tracks">
-      <div className="timeline-ruler"><div className="ruler-label">{clip ? 'Keyframes' : <TimelineObjectSelect />}</div><div className="ruler-ticks">{Array.from({ length: Math.floor(duration) + 1 }, (_, i) => <span key={i} style={{ left: `${i / duration * 100}%` }}>{i}<small>s</small></span>)}</div></div>
+      <div className="timeline-ruler"><div className="ruler-label">{clip ? 'Keyframes' : <TimelineObjectSelect />}</div><div className="ruler-ticks">{compositionRulerTicks(duration).map(time => <span key={time} style={{ left: `${time / duration * 100}%` }}>{time}<small>s</small></span>)}</div></div>
       <div className="lanes">{lanes.map(lane => <Lane key={`${lane.target}:${lane.channel}`} {...lane} duration={duration} offset={offset} track={tracks.find(t => t.objectId === s.objectId && t.target === lane.target && t.channel === lane.channel)} />)}</div>
       <TimelinePlayhead duration={duration} offset={offset} />
     </div>

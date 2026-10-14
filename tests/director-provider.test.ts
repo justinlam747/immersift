@@ -17,7 +17,8 @@ describe('Gemini director provider', () => {
     expect(JSON.stringify(directorProviderSchema)).toContain('create_object');
     for (const kind of ['generate_object', 'generate_character', 'pose_character']) expect(JSON.stringify(directorProviderSchema)).toContain(kind);
     expect(JSON.stringify(directorProviderSchema)).not.toContain('"const"');
-    expect(directorResponseSchema.safeParse({ kind: 'proposal', message: 'Bad', actions: [{ kind: 'retime_clip', clipId: 'clip', start: 20, duration: 2 }] }).success).toBe(false);
+    expect(directorResponseSchema.safeParse({ kind: 'proposal', message: 'Bad', actions: [{ kind: 'retime_clip', clipId: 'clip', start: 61, duration: 2 }] }).success).toBe(false);
+    expect(directorResponseSchema.safeParse({ kind: 'proposal', message: 'Retimed', actions: [{ kind: 'retime_clip', clipId: 'clip', start: 20, duration: 2 }] }).success).toBe(true);
     vi.stubEnv('GEMINI_API_KEY', 'test');
     const fetchMock = vi.fn().mockResolvedValue(Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify({ kind: 'message', message: 'Pick a point on the floor.' }) }] } }] }));
     vi.stubGlobal('fetch', fetchMock);

@@ -75,7 +75,9 @@ export async function createApp(options: { dataDir?: string; providers?: (store:
     if (!Buffer.isBuffer(req.body)) throw new AppError(400, 'INVALID_SCENE_VIDEO', 'Upload an MP4, MOV or WebM scene video.');
     res.status(201).json(await saveSceneVideo(store, req.body));
   });
-  app.post('/api/assets', express.raw({ type: ['image/*', 'video/*', 'application/octet-stream'], limit: '50mb' }), async (req, res) => {
+  const assetUpload = express.raw({ type: ['image/*', 'video/*', 'application/octet-stream'], limit: '50mb' });
+  const guideUpload = express.raw({ type: ['video/*', 'application/octet-stream'], limit: '100mb' });
+  app.post('/api/assets', (req, res, next) => (req.query.role === 'guide' ? guideUpload : assetUpload)(req, res, next), async (req, res) => {
     if (!Buffer.isBuffer(req.body) || !req.body.length) throw new AppError(400, 'EMPTY_ASSET', 'Upload an image or guide video.');
     if (req.query.role === 'texture') return res.status(201).json(await saveHumanoidTexture(store, req.body));
     if (req.query.role === 'skybox') return res.status(201).json(await saveSkybox(store, req.body));

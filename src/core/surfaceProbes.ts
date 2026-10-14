@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MAX_COMPOSITION_DURATION } from './composition';
 
 const vector = z.tuple([z.number().finite().min(-10000).max(10000), z.number().finite().min(-10000).max(10000), z.number().finite().min(-10000).max(10000)]);
 export const surfaceProbeSchema = z.object({
@@ -9,7 +10,7 @@ export const surfaceProbeSchema = z.object({
   }).strict().nullable(),
 }).strict();
 export const surfaceProbeSnapshotSchema = z.object({
-  projectId: z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/), signature: z.string().max(100), time: z.number().finite().min(0).max(10),
+  projectId: z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/), signature: z.string().max(100), time: z.number().finite().min(0).max(MAX_COMPOSITION_DURATION),
   probes: z.array(surfaceProbeSchema).max(12),
 }).strict();
 export type SurfaceProbe = z.infer<typeof surfaceProbeSchema>;

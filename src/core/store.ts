@@ -14,6 +14,7 @@ import { objectPosition, translateObject } from './project';
 import { cameraLensSchema, type CameraLens } from './cameraOptics';
 import type { AnimationClip } from './project';
 import { restoreRenderDistance, validRenderDistance, RENDER_DISTANCE_STORAGE } from './renderDistance';
+import { MAX_COMPOSITION_DURATION } from './composition';
 import { createCameraTake, previewCameraTake, type CreateCameraTakeOptions } from './cameraTakes';
 import { cameraTake } from './phoneMotion';
 import { deleteWorkflowNode, workflowDownstream, workflowExecutionOrder, type WorkflowGraph } from './workflow';
@@ -640,6 +641,7 @@ export const studio = {
   },
   rename: (name: string) => commit({ ...state.project, name: name.slice(0, 120) || 'Untitled take' }),
   duration: (duration: number) => {
+    if (!Number.isFinite(duration) || duration < 2 || duration > MAX_COMPOSITION_DURATION || duration === state.project.duration) return;
     const highest = Math.max(0, ...state.project.tracks.flatMap(t => t.keys.map(k => k.time)), ...state.project.clips?.map(clip => clip.start + clip.duration) ?? [], ...state.project.velocities?.flatMap(track => [track.duration ?? 0, ...track.keys.map(key => key.time)]) ?? []);
     if (duration < highest) { emit({ status: `Move or delete keys after ${duration}s before shortening the timeline.` }); return; }
     commit({ ...state.project, duration, velocities: state.project.velocities?.map(track => ({ ...track, duration: track.duration ?? state.project.duration })) }); emit({ time: Math.min(state.time, duration) });

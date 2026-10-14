@@ -142,7 +142,7 @@ export default function Editor({ onHome, onOutput, onOutputClose, outputOpen = f
     <header className="app-header" inert={saving || s.exporting}>
       <div ref={setToolsHost} className="header-transform-tools" />
       <div className="header-actions">
-        <button className={`button secondary editor-workflow ${workflowOpen ? 'is-on' : ''}`} aria-label="Shot workflow" aria-expanded={workflowOpen} onClick={() => { setWorkflowOpen(value => !value); setSidePanel(null); studio.patch({ preview: null, playing: false, directorPicking: false }); }}><Workflow size={17} /><span>Workflow</span></button>
+        <button className={`icon-button editor-workflow ${workflowOpen ? 'is-on' : ''}`} aria-label="Shot workflow" title="Shot workflow" aria-expanded={workflowOpen} onClick={() => { setWorkflowOpen(value => !value); setSidePanel(null); studio.patch({ preview: null, playing: false, directorPicking: false }); }}><Workflow size={17} /></button>
         <button className={`icon-button editor-output ${outputOpen ? 'is-on' : ''}`} aria-label="Output" title="Output" aria-expanded={outputOpen} onClick={onOutput}><Download size={16} /></button>
         <button className={`icon-button ${sidePanel === 'phone' ? 'is-on' : ''}`} aria-label="Phone mapping" title="Pair phones for camera tracking and POV navigation" aria-expanded={sidePanel === 'phone'} onClick={() => toggleSide('phone')}><Smartphone size={19} /></button>
         <button className={`icon-button ${sidePanel === 'director' ? 'is-on' : ''}`} aria-label="Director" title="Talk to Director" aria-expanded={sidePanel === 'director'} disabled={s.phoneControl} onClick={() => toggleSide('director')}><Mic size={18} /></button>

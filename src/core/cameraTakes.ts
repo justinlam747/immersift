@@ -1,4 +1,5 @@
 import { Quaternion } from 'three';
+import { MAX_COMPOSITION_DURATION } from './composition';
 import { z } from 'zod';
 import { cameraLensSchema, type CameraLens } from './cameraOptics';
 import { cameraRecordingSchema, type CameraRecording } from './phoneSettings';
@@ -27,8 +28,8 @@ const quaternionSchema = z.tuple([z.number().finite(), z.number().finite(), z.nu
 const takeSchema = z.object({
   version: z.literal(1), id: idSchema, projectId: idSchema, cameraId: idSchema,
   name: z.string().trim().min(1).max(120), createdAt: z.string().datetime(),
-  duration: z.number().finite().min(1 / 30).max(10),
-  samples: z.array(z.object({ time: z.number().finite().min(0).max(10), position: vectorSchema, quaternion: quaternionSchema }).strict()).min(2).max(4000),
+  duration: z.number().finite().min(1 / 30).max(MAX_COMPOSITION_DURATION),
+  samples: z.array(z.object({ time: z.number().finite().min(0).max(MAX_COMPOSITION_DURATION), position: vectorSchema, quaternion: quaternionSchema }).strict()).min(2).max(4000),
   tracks: z.array(z.unknown()).min(2).max(2),
   fieldOfView: z.number().finite().min(1).max(179), movementScale: z.number().finite().min(.5).max(10),
   startingTransform: z.object({ position: vectorSchema, rotation: vectorSchema, lens: cameraLensSchema.optional() }).strict(),

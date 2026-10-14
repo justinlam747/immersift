@@ -103,7 +103,7 @@ describe('director commands', () => {
     const next = applyDirectorActions(makeProject(), [action], { 0: waveAsset() });
     expect(next.clips).toHaveLength(1);
     expect(() => applyDirectorActions(next, [action], {}, true)).toThrow('overlapping');
-    expect(() => applyDirectorActions(makeProject(), [{ ...action, start: 9 }], {}, true)).toThrow('10 seconds');
+    expect(() => applyDirectorActions(makeProject(), [{ ...action, start: 59 }], {}, true)).toThrow('60 seconds');
     const replaced = applyDirectorActions(next, [{ ...action, replaceClipId: next.clips![0].id }], { 0: waveAsset() });
     expect(replaced.clips).toHaveLength(1);
   });

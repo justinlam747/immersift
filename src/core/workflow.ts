@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MAX_COMPOSITION_DURATION } from './composition';
 import { validateAnimation } from './clips';
 import { validateProject, type AnimationAsset, type Project } from './project';
 import { DEFAULT_VIDEO_MODEL, DEFAULT_VIDEO_RESOLUTION, VIDEO_MODELS, videoModelConditioning } from './videoModels';
@@ -52,7 +53,7 @@ export class WorkflowError extends Error {
 }
 function fail(code: string, message: string, remediation = 'Review the node settings and connections.'): never { throw new WorkflowError(code, message, remediation); }
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/);
-const duration = z.number().finite().min(1 / 30).max(10);
+const duration = z.number().finite().min(1 / 30).max(MAX_COMPOSITION_DURATION);
 const animationDuration = z.number().finite().min(.5).max(10).refine(value => Math.abs(value * 30 - Math.round(value * 30)) < 1e-5, 'Choose a duration aligned to 30 FPS.');
 const vec = z.tuple([z.number().finite().min(-10000).max(10000), z.number().finite().min(-10000).max(10000), z.number().finite().min(-10000).max(10000)]);
 const configSchemas = {
@@ -60,7 +61,7 @@ const configSchemas = {
   character: z.object({ objectId: id, position: vec.optional(), rotation: vec.optional() }).strict(),
   'text-to-motion': z.object({ prompt: z.string().max(4000), model: z.enum(['fal-ai/hunyuan-motion', 'prepared-clips']), duration: animationDuration, fallbackClipId: id.optional() }).strict(),
   'camera-take': z.object({ takeId: id, fieldOfView: z.number().finite().min(1).max(179).optional(), movementScale: z.number().finite().positive().max(100).optional() }).strict(),
-  'reference-render': z.object({ fps: z.union([z.literal(24), z.literal(30)]), aspectRatio: z.enum(['16:9', '9:16']), resolution: z.literal('720p'), duration: animationDuration.refine(value => value >= 2, 'Reference shots must be at least two seconds.') }).strict(),
+  'reference-render': z.object({ fps: z.union([z.literal(24), z.literal(30)]), aspectRatio: z.enum(['16:9', '9:16']), resolution: z.literal('720p'), duration: duration.refine(value => value >= 2 && Math.abs(value * 30 - Math.round(value * 30)) < 1e-5, 'Choose a reference duration of 2–60 seconds aligned to 30 FPS.') }).strict(),
   'ai-generation': z.object({ provider: z.string().trim().min(1).max(80), model: z.string().trim().min(1).max(200), prompt: z.string().max(4000), resolution: z.enum(['480p', '720p']), duration: z.number().int().min(4).max(10), appearanceAssetIds: z.array(id).max(9) }).strict(),
   output: z.object({ selectedAssetId: id.optional() }).strict(),
 };
