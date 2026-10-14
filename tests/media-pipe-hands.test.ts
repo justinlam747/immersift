@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { Quaternion, Vector3 } from 'three';
 import { createMediaPipeHands } from '../src/core/mediaPipeHands';
 import { palmSpan } from '../src/core/handGeometry';
+import { handFilterModes } from '../src/core/handSmoothing';
 import type { HandSide, PhoneHands } from '../src/core/phoneHands';
 import type { Vec3 } from '../src/core/project';
 
@@ -207,4 +208,93 @@ it('keeps a continuous 15 Hz feed visible despite admitted camera processing lat
     expect(expired.target).toEqual(last!.target);
     expect(tracker.ingest(packet(91), 6.2, { captureAge: .31 })).toBe(false);
   }
+});
+
+it('steadies Euro wrist jitter and still follows a deliberate reach', () => {
+  const tracker = createMediaPipeHands(); tracker.setFilter('one-euro');
+  let rawSquared = 0, filteredSquared = 0, last;
+  for (let frame = 1; frame <= 150; frame++) {
+    const measured = physical.clone().add(new Vector3(.012 * Math.sin(frame * 2.4), .009 * Math.cos(frame * 1.9), .01 * Math.sin(frame * 2.1)));
+    last = track(tracker, packet(frame, measured))[0];
+    if (frame > 30) { rawSquared += measured.distanceToSquared(physical); filteredSquared += local(last).distanceToSquared(physical); }
+  }
+  expect(Math.sqrt(filteredSquared / rawSquared)).toBeLessThan(.35);
+  for (let frame = 151; frame <= 225; frame++) {
+    const reach = Math.min(1, (frame - 150) / 45), target = physical.clone().add(new Vector3(.12, .08, -.2).multiplyScalar(reach));
+    last = track(tracker, packet(frame, target))[0];
+    expect(local(last).distanceTo(target)).toBeLessThan(.055);
+  }
+  expect(local(last!).distanceTo(physical.clone().add(new Vector3(.12, .08, -.2)))).toBeLessThan(.01);
+});
+
+it('switches filters live without changing displayed pose, visibility, learned scale or observation freshness', () => {
+  const tracker = createMediaPipeHands();
+  for (let frame = 1; frame <= 60; frame++) track(tracker, packet(frame, physical, 'Left', .8));
+  for (const [index, mode] of [...handFilterModes, 'kalman', 'one-euro'].entries()) {
+    const now = 2 + index * .001, before = tracker.sample(now, view)[0];
+    tracker.setFilter(mode as typeof handFilterModes[number]);
+    const after = tracker.sample(now, view)[0];
+    expect(after.target).toEqual(before.target); expect(after.articulation).toEqual(before.articulation);
+    expect(after.phase).toBe(before.phase); expect(after.weight).toBe(before.weight); expect(after.captureAge).toBe(before.captureAge);
+    expect(after.side).toBe('Left'); expect(tracker.sample(now, view)[1].weight).toBe(0);
+  }
+  const input = packet(61, physical, 'Left', .8);
+  input.hands[0].worldLandmarks = input.hands[0].worldLandmarks!.map(point => new Vector3(...point).multiplyScalar(1.15).toArray());
+  const afterSizeNoise = track(tracker, input)[0];
+  expect(local(afterSizeNoise).distanceTo(physical)).toBeLessThan(.001);
+  const expired = tracker.sample(2.4, view)[0];
+  tracker.setFilter('kalman');
+  const switchedExpired = tracker.sample(2.4, view)[0];
+  expect(switchedExpired.phase).toBe('returning'); expect(switchedExpired.captureAge).toBe(expired.captureAge);
+  expect(switchedExpired.target).toEqual(expired.target); expect(switchedExpired.weight).toBe(expired.weight);
+});
+
+it('preserves Euro mode through reset and side changes while clearing prior-hand filter history', () => {
+  const tracker = createMediaPipeHands(); tracker.setFilter('one-euro');
+  for (let frame = 1; frame <= 45; frame++) track(tracker, packet(frame, physical, 'Left', .8));
+  tracker.reset();
+  const fresh = createMediaPipeHands(); fresh.setFilter('one-euro');
+  for (let frame = 1; frame <= 5; frame++) {
+    const input = packet(frame, new Vector3(.15, -.1, -.6), 'Right', frame > 1 ? .8 : 0);
+    expect(track(tracker, input)).toEqual(track(fresh, input));
+  }
+  const moved = new Vector3(-.2, .1, -.4), input = packet(6, moved, 'Left');
+  const switched = track(tracker, input);
+  expect(switched[1].weight).toBe(0); expect(switched[0].weight).toBeLessThan(.1);
+  expect(local(switched[0]).distanceTo(moved)).toBeLessThan(.001);
+  expect(switched[0].articulation!.curls.index[1]).toBeCloseTo(0);
+});
+
+it('retains Euro thumb direction in the palm frame and never presents malformed fingers as a fresh fist', () => {
+  const tracker = createMediaPipeHands(); tracker.setFilter('one-euro');
+  let before;
+  for (let frame = 1; frame <= 30; frame++) before = track(tracker, packet(frame))[0];
+  const rotation = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), .8);
+  let rotated;
+  for (let frame = 31; frame <= 60; frame++) rotated = track(tracker, packet(frame, physical, 'Left', 0, rotation))[0];
+  expect(new Quaternion(...rotated!.articulation!.palmQuaternion!).angleTo(new Quaternion(...before!.articulation!.palmQuaternion!))).toBeGreaterThan(.7);
+  expect(new Vector3(...rotated!.articulation!.thumbDirection!).distanceTo(new Vector3(...before!.articulation!.thumbDirection!))).toBeLessThan(1e-6);
+  expect(local(rotated!).distanceTo(physical)).toBeLessThan(.001);
+  for (let frame = 61; frame <= 90; frame++) track(tracker, packet(frame, physical, 'Left', .8));
+  const invalid = packet(91); invalid.hands[0].worldLandmarks![7] = [...invalid.hands[0].worldLandmarks![6]];
+  const malformed = track(tracker, invalid)[0];
+  expect(malformed.phase).toBe('visible'); expect(malformed.articulation).toBeUndefined();
+  tracker.setFilter('kalman'); expect(tracker.sample(invalid.time, view)[0].articulation).toBeUndefined();
+  tracker.setFilter('one-euro'); expect(tracker.sample(invalid.time, view)[0].articulation).toBeUndefined();
+});
+
+it('keeps Euro loss and reacquisition bounded and rejects stale or nonmonotonic captures', () => {
+  const tracker = createMediaPipeHands(); tracker.setFilter('one-euro'); let before;
+  for (let frame = 1; frame <= 45; frame++) before = track(tracker, packet(frame))[0];
+  tracker.ingest({ ...packet(46), hands: [] }, 46 / 30);
+  const lost = tracker.sample(46 / 30, view)[0];
+  expect(lost.phase).toBe('returning'); expect(lost.weight).toBeLessThan(before!.weight); expect(lost.target).toEqual(before!.target);
+  const rest = tracker.sample(5, view)[0]; expect(rest.phase).toBe('resting');
+  const returned = track(tracker, packet(151, new Vector3(.2, .1, -.7)))[0];
+  expect(returned.weight).toBeLessThan(.15); expect(local(returned).distanceTo(local(rest))).toBeLessThanOrEqual(.8 / 30 + 1e-9);
+  const beforeRejected = tracker.sample(151 / 30, view)[0];
+  expect(tracker.ingest(packet(151, physical), 5.04)).toBe(false);
+  expect(tracker.ingest({ ...packet(152), time: NaN }, 5.04)).toBe(false);
+  expect(tracker.ingest(packet(152), 5.04, { captureAge: .31 })).toBe(false);
+  expect(tracker.sample(151 / 30, view)[0]).toEqual(beforeRejected);
 });

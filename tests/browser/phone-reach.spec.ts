@@ -39,7 +39,7 @@ async function openReach(page: Page) {
   return controls;
 }
 
-test('one MediaPipe arm grips a cup through the real relay and saves matching arm and cup motion', async ({ page }) => {
+test('one MediaPipe arm swaps smoothing filters, grips a cup and saves matching arm and cup motion', async ({ page }) => {
   const controls = await openReach(page);
   await controls.getByRole('button', { name: 'Add test cup', exact: true }).click();
   const cupId = (await capture(page)).phone.grabTargetId!;
@@ -62,6 +62,14 @@ test('one MediaPipe arm grips a cup through the real relay and saves matching ar
     await controls.getByRole('button', { name: 'Set starting pose', exact: true }).click();
     await expect.poll(async () => (await capture(page)).phone.aligned).toBe(true);
     await expect.poll(async () => (await capture(page)).hands[0]?.weight).toBeGreaterThan(.95);
+    const smoothing = controls.getByRole('combobox', { name: 'Hand smoothing', exact: true });
+    await expect(smoothing).toHaveValue('kalman');
+    for (const filter of ['one-euro', 'kalman', 'one-euro'] as const) {
+      await smoothing.selectOption(filter);
+      await expect.poll(async () => (await capture(page)).phone.handFilter).toBe(filter);
+      expect((await capture(page)).phone).toMatchObject({ aligned: true, handTracking: true, trackedHand: 'Left' });
+    }
+    await expect(controls.getByText('MediaPipe + One Euro', { exact: false })).toBeVisible();
     const open = await capture(page);
     expect(open.phone.handInput).toBe('mediapipe');
     expect(open.hands[1]).toMatchObject({ side: 'Right', weight: 0 });
@@ -77,6 +85,7 @@ test('one MediaPipe arm grips a cup through the real relay and saves matching ar
       target.endsWith('.R') && (/^(arm|forearm|hand)\./.test(target) || target.startsWith('finger.'))));
     await controls.getByRole('button', { name: 'Record reach', exact: true }).click();
     await expect.poll(async () => (await capture(page)).phone.recording).toBe(true);
+    await expect(smoothing).toBeDisabled();
     curl = 1.4;
     await expect.poll(async () => (await capture(page)).phone.heldObjectId, { timeout: 8000 }).toBe(cupId);
     await expect(controls.getByRole('status')).toHaveText('Holding Reach test cup');
@@ -110,6 +119,9 @@ test('one MediaPipe arm grips a cup through the real relay and saves matching ar
     await expect.poll(async () => (await capture(page)).phone.heldObjectId).toBeNull();
     await controls.getByRole('button', { name: 'Stop & save reach', exact: true }).click();
     await expect.poll(async () => (await capture(page)).phone.recording).toBe(false);
+    await expect(smoothing).toBeEnabled();
+    await expect(smoothing).toHaveValue('one-euro');
+    expect((await capture(page)).phone.handFilter).toBe('one-euro');
     const project = (await capture(page)).project;
     const arm = project.clips!.find(clip => clip.objectId === 'humanoid')!;
     const cup = project.clips!.find(clip => clip.objectId === cupId)!;

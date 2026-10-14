@@ -8,6 +8,7 @@ describe('phone settings protocol', () => {
       { mode: 'camera' }, { mode: 'pov' },
       { horizontalAssist: false }, { recordingOptions: { intervalFrames: 30 } }, { recordingOptions: { ease: 'ease-out' } },
       { preview: { mode: 'jpeg' } }, { preview: { quality: 'high', fps: 60 } }, { handTracking: true }, { trackedHand: 'Right' }, { trackedHand: 'Both' },
+      { handFilter: 'kalman' }, { handFilter: 'one-euro' },
       { handMount: 'head' }, { handMount: 'tripod' }, { handCameraOffset: [.25, -.2, 1] }, { handCameraYaw: Math.PI },
       { locomotion: { stride: 1.4 } }, { locomotion: { playback: { walk: .25 } } },
     ]) expect(phoneMessageSchema.safeParse({ type: 'settings', ...patch }).success).toBe(true);
@@ -20,6 +21,7 @@ describe('phone settings protocol', () => {
       { recordingOptions: { intervalFrames: 31 } }, { recordingOptions: { ease: 'cubic' } }, { recordingOptions: { extra: true } },
       { preview: {} }, { preview: { mode: 'video' } }, { preview: { quality: 'ultra' } }, { preview: { fps: 120 } },
       { preview: { extra: true } }, { handTracking: 1 }, { trackedHand: 'Neither' }, { locomotion: {} },
+      { handFilter: 'euro' }, { handFilter: null }, { handFilter: 1 },
       { handMount: 'desk' }, { handCameraOffset: [0, 0] }, { handCameraOffset: [0, 4, 0] }, { handCameraOffset: [NaN, 0, 0] }, { handCameraYaw: Math.PI + .01 },
       { locomotion: { stride: .3 } }, { locomotion: { idleThreshold: .6 } }, { locomotion: { jogThreshold: 4.1 } },
       { locomotion: { runThreshold: Infinity } }, { locomotion: { playback: {} } },
@@ -31,6 +33,8 @@ describe('phone settings protocol', () => {
       recordingOptions: { intervalFrames: 6, ease: 'smooth' }, preview: { mode: 'webrtc', quality: 'standard', fps: 30 },
       locomotion: defaultLocomotionSettings };
     expect(phoneStateSchema.safeParse(state).success).toBe(true);
+    expect(phoneStateSchema.safeParse({ ...state, handFilter: 'one-euro' }).success).toBe(true);
+    expect(phoneStateSchema.safeParse({ ...state, handFilter: 'euro' }).success).toBe(false);
     expect(phoneStateSchema.safeParse({ ...state, locomotion: { ...defaultLocomotionSettings, jogThreshold: .3, idleThreshold: .4 } }).success).toBe(false);
     expect(phoneStateSchema.safeParse({ ...state, preview: { ...state.preview, extra: true } }).success).toBe(false);
   });

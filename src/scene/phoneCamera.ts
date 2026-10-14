@@ -10,6 +10,7 @@ import { createPovWalk, defaultLocomotionSettings, locomotionModes, locomotionSe
 import { createHandPredictor, handInputs, trackedHands, type HandInput, type HandSide, type TrackedHand, type HandSnapshot, type PhoneHands } from '../core/phoneHands';
 import { MAX_HAND_CAPTURE_AGE } from '../core/handTrackingPolicy';
 import { createMediaPipeHands } from '../core/mediaPipeHands';
+import { handFilterModes, type HandFilterMode } from '../core/handSmoothing';
 import { createHandGrab, grabObjectAt, grabbedObjectTake, type HandObjectPose } from '../core/handGrab';
 import { createHandCalibration, type HandCalibrationState } from '../core/handCalibration';
 import { createHandWorldMapper } from '../core/handWorld';
@@ -26,7 +27,7 @@ export interface PhoneCameraState {
   aligned: boolean; recording: boolean; elapsed: number; message: string;
   paused: boolean; translationScale: number; horizontalAssist: boolean;
   preview: PreviewState;
-  handTracking: boolean; trackedHand: TrackedHand; handInput: HandInput;
+  handTracking: boolean; trackedHand: TrackedHand; handInput: HandInput; handFilter: HandFilterMode;
   grabTargetId: string | null; heldObjectId: string | null;
   handMount: HandMount; handCameraOffset: Vec3; handCameraYaw: number;
   handCalibration: HandCalibrationState;
@@ -56,6 +57,7 @@ export interface PhoneCameraController {
   objectPoses(): HandObjectPose[];
   setTrackedHand(side: TrackedHand): boolean;
   setHandInput(input: HandInput): boolean;
+  setHandFilter(filter: HandFilterMode): boolean;
   setHandMount(mount: HandMount): boolean;
   setHandCameraOffset(offset: Vec3): boolean;
   setHandCameraYaw(yaw: number): boolean;
@@ -106,7 +108,7 @@ export function createPhoneCamera(id: string = uid(), initialHandInput: HandInpu
   const calibration = createHandCalibration();
   let state: PhoneCameraState = { mode: 'camera', targetId: CAMERA_ID, pairing: null, connected: false, tracking: 'waiting', aligned: false, recording: false, paused: false, translationScale: 5, horizontalAssist: true, elapsed: 0, message: '', preview: initialPreviewState, recordingOptions: defaultCameraRecording,
     lens: { ...defaultCameraLens }, lensAvailable: false, cameraName: 'Camera', lastTake: null, reviewPlaying: false, reviewTime: 0,
-    handTracking: false, handInput: initialHandInput, trackedHand: initialHandInput === 'mediapipe' ? 'Left' : 'Both', grabTargetId: null, heldObjectId: null, handMount: 'head', handCameraOffset: [0, 0, 0], handCameraYaw: 0, handCalibration: calibration.get(), locomotion: structuredClone(defaultLocomotionSettings), locomotionTest: { enabled: false, speed: 1.1, direction: 1, mode: 'auto' } };
+    handTracking: false, handInput: initialHandInput, handFilter: 'kalman', trackedHand: initialHandInput === 'mediapipe' ? 'Left' : 'Both', grabTargetId: null, heldObjectId: null, handMount: 'head', handCameraOffset: [0, 0, 0], handCameraYaw: 0, handCalibration: calibration.get(), locomotion: structuredClone(defaultLocomotionSettings), locomotionTest: { enabled: false, speed: 1.1, direction: 1, mode: 'auto' } };
   const defaults = structuredClone(state);
   const listeners = new Set<() => void>();
   let events: EventSource | undefined, watch: ReturnType<typeof setInterval> | undefined;
@@ -123,6 +125,7 @@ export function createPhoneCamera(id: string = uid(), initialHandInput: HandInpu
   let handWorld: ReturnType<typeof createHandWorldMapper> | undefined;
   let cachedPovOptics: PhonePovOptics | undefined;
   let handPacket: PhoneHands | undefined, handStatus = 'Waiting for hand detector', handReceivedAt = -Infinity;
+  function mediaPipeStatus() { return `MediaPipe + ${state.handFilter === 'one-euro' ? 'One Euro' : 'Kalman'} · one arm · estimated reach`; }
   const sensors = new PhoneSensors(snapshot => {
     if (state.handInput === 'mediapipe' || !snapshot.frame || state.mode !== 'pov' || !state.handTracking || !state.aligned || state.paused || !latest || latest.tracking !== 'normal') return false;
     const age = Math.max(0, latest.time - snapshot.frame.time + (performance.now() - receivedAt) / 1000);
@@ -161,7 +164,7 @@ export function createPhoneCamera(id: string = uid(), initialHandInput: HandInpu
     stateDirty = false; stateSending = true;
     const request = new AbortController(); stateRequest = request;
     const body = JSON.stringify({ aligned: state.aligned, recording: state.recording, paused: state.paused, translationScale: state.translationScale, mode: state.mode,
-      handTracking: state.handTracking, handInput: state.handInput, trackedHand: state.trackedHand, horizontalAssist: state.horizontalAssist, recordingOptions: state.recordingOptions,
+      handTracking: state.handTracking, handInput: state.handInput, handFilter: state.handFilter, trackedHand: state.trackedHand, horizontalAssist: state.horizontalAssist, recordingOptions: state.recordingOptions,
       handMount: state.handMount, handCameraOffset: state.handCameraOffset, handCameraYaw: state.handCameraYaw,
       preview: { mode: state.preview.mode, quality: state.preview.quality, fps: state.preview.fps }, locomotion: state.locomotion,
       lens: state.lens, lensAvailable: state.lensAvailable, elapsed: state.elapsed, cameraName: state.cameraName,
@@ -368,7 +371,7 @@ export function createPhoneCamera(id: string = uid(), initialHandInput: HandInpu
         if (state.handInput === 'fused') calibration.observe(selected);
         if (state.handCalibration !== calibration.get()) update({ handCalibration: calibration.get() });
         handPacket = selected; handReceivedAt = performance.now();
-        handStatus = event.status === 'unavailable' ? event.message ?? 'Hand detector unavailable' : state.handInput === 'mediapipe' ? 'MediaPipe + Kalman · one arm · estimated reach' : 'Tracking hands';
+        handStatus = event.status === 'unavailable' ? event.message ?? 'Hand detector unavailable' : state.handInput === 'mediapipe' ? mediaPipeStatus() : 'Tracking hands';
       }
       return;
     }
@@ -388,6 +391,7 @@ export function createPhoneCamera(id: string = uid(), initialHandInput: HandInpu
         }
         if (settings.handTracking !== undefined) controller.setHandTracking(settings.handTracking);
         if (settings.handInput !== undefined) controller.setHandInput(settings.handInput);
+        if (settings.handFilter !== undefined) controller.setHandFilter(settings.handFilter);
         if (settings.trackedHand !== undefined) controller.setTrackedHand(settings.trackedHand);
         if (settings.handMount !== undefined) controller.setHandMount(settings.handMount);
         if (settings.handCameraOffset !== undefined) controller.setHandCameraOffset(settings.handCameraOffset);
@@ -499,6 +503,15 @@ export function createPhoneCamera(id: string = uid(), initialHandInput: HandInpu
       if (input === 'mediapipe' && state.handMount === 'tripod' && state.aligned) stopTake('MediaPipe-only uses the humanoid eyes. Set the starting pose again.');
       clearHands(true);
       update({ handInput: input, ...(input === 'mediapipe' ? { handMount: 'head' as const, ...(state.trackedHand === 'Both' ? { trackedHand: 'Left' as const } : {}) } : {}) });
+      sendState(); return true;
+    },
+    setHandFilter(filter) {
+      const s = studio.get();
+      if (take || s.exporting || s.preview || state.handInput !== 'mediapipe' || !handFilterModes.includes(filter)) { sendState(); return false; }
+      if (filter === state.handFilter) return true;
+      mediaPipeHands.setFilter(filter);
+      update({ handFilter: filter });
+      if (handPacket && handPacket.status !== 'unavailable') handStatus = mediaPipeStatus();
       sendState(); return true;
     },
     setHandMount(mount) { return handMountSchema.safeParse(mount).success && (state.handInput !== 'mediapipe' || mount === 'head') ? changeHandReference({ handMount: mount }) : false; },
@@ -770,6 +783,7 @@ export function createPhoneCamera(id: string = uid(), initialHandInput: HandInpu
       receivedAt = 0; povJoints = {}; povScale = [1, 1, 1]; povModelScale = [1, 1, 1]; povHipsOffset = [0, 0, 0]; testHipsOffset = [0, 0, 0];
       update({ tracking: 'waiting', elapsed: 0, handCalibration: calibration.get(), preview: preview?.state ?? { ...initialPreviewState } });
       if (projectChanged) {
+        mediaPipeHands.setFilter(defaults.handFilter);
         update({ ...structuredClone(defaults), handCalibration: calibration.get(), ...cameraState('camera', CAMERA_ID), message: 'Project changed. Pair the phone for this scene.' });
         void preview?.configure(initialPreviewState.mode, initialPreviewState.fps, initialPreviewState.quality);
       }

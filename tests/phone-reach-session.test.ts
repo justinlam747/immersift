@@ -76,6 +76,59 @@ afterEach(() => {
 });
 
 describe('MediaPipe reach recording session', () => {
+  it('switches smoothing on a live held cup without resetting alignment, hand weight, or grip', async () => {
+    await connect();
+    expect(phone!.get().handFilter).toBe('kalman');
+    const moved = gripAndMove(), before = phone!.handDebug().hands[0];
+    for (const filter of ['one-euro', 'kalman', 'one-euro'] as const) {
+      expect(phone!.setHandFilter(filter)).toBe(true);
+      expect(phone!.get()).toMatchObject({ handFilter: filter, aligned: true, trackedHand: 'Left', heldObjectId: 'cup' });
+      const hand = phone!.handDebug().hands[0];
+      expect(hand.target).toEqual(before.target);
+      expect(hand.weight).toBeCloseTo(before.weight);
+      expect(hand.captureAge).toBeCloseTo(before.captureAge!);
+      expect(phone!.objectPoses().find(pose => pose.objectId === 'cup')!.position).toEqual(moved.position);
+    }
+    frames(12, 1.4);
+    expect(phone!.get().heldObjectId).toBe('cup');
+    frames(20, 0);
+    expect(phone!.get().heldObjectId).toBeNull();
+  });
+
+  it('acknowledges remote filter changes, locks them during a take, and retains the choice on resume', async () => {
+    await connect();
+    stream.send({ type: 'settings', handFilter: 'one-euro' });
+    expect(phone!.get().handFilter).toBe('one-euro');
+    expect(phone!.handDebug().status).toContain('One Euro');
+    expect(phone!.setHandFilter('invalid' as never)).toBe(false);
+    phone!.record();
+    expect(phone!.get().recording).toBe(true);
+    expect(phone!.setHandFilter('kalman')).toBe(false);
+    stream.send({ type: 'settings', handFilter: 'kalman' });
+    expect(phone!.get().handFilter).toBe('one-euro');
+    frames(10);
+    phone!.pause(); phone!.resume(); frames(15);
+    expect(phone!.get().handFilter).toBe('one-euro');
+    phone!.stop();
+    expect(phone!.setHandFilter('kalman')).toBe(true);
+    await vi.waitFor(() => {
+      const states = vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('/state'));
+      expect(JSON.parse(states.at(-1)![1]!.body as string).handFilter).toBe('kalman');
+    });
+  });
+
+  it('resets filter choice with a new project and rejects changes for the legacy fused tracker', async () => {
+    await connect();
+    expect(phone!.setHandFilter('one-euro')).toBe(true);
+    studio.openProject(makeProject());
+    expect(phone!.get()).toMatchObject({ handFilter: 'kalman', aligned: false, handTracking: false });
+    const fused = createPhoneCamera('fused-test', 'fused', { legacyHands: true });
+    try {
+      expect(fused.setHandFilter('one-euro')).toBe(false);
+      expect(fused.get().handFilter).toBe('kalman');
+    } finally { fused.dispose(); }
+  });
+
   it.each([.2, .26])('keeps continuous observations delayed by %ss stable and allows a deliberate cup grip despite changing side scores', async latency => {
     await connect();
     const delayed = { latency, alternatingSideScore: true };

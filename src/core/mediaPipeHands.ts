@@ -2,6 +2,7 @@ import { Quaternion, Vector3 } from 'three';
 import { palmProjection } from './handGeometry';
 import { HAND_RECEIPT_TIMEOUT, isHandCaptureFresh } from './handTrackingPolicy';
 import { handArticulation, type HandArticulation } from './handPose';
+import { createOneEuroFilter, createOneEuroPoseFilter, handFilterModes, type HandFilterMode } from './handSmoothing';
 import { ASSUMED_HAND_DEPTH, handCameraPoint, smoothArticulation, type PhoneHands, type HandSide, type HandSnapshot } from './phoneHands';
 import type { MotionSample } from './phoneMotion';
 
@@ -31,22 +32,41 @@ function wristAxis() {
   };
 }
 
-/** One chosen hand, RGB geometry and a Kalman wrist; no segmentation, sensor depth or occlusion extrapolation. */
+/** One chosen hand and RGB geometry; no segmentation, sensor depth or occlusion extrapolation. */
 export function createMediaPipeHands() {
   let selectedSide: HandSide = 'Left', lastSeq = -1, lastTime = -1;
+  let filterMode: HandFilterMode = 'kalman';
   let observed = false, seenAt = -Infinity, captureTime = -Infinity, sampledAt: number | undefined;
   let captureAgeAtReceipt = 0, geometryQuality = 0, learnedWidth: number | undefined, widthLearningStarted = -Infinity;
   const widths: number[] = [];
   let packet: PhoneHands | undefined, hand: PhoneHands['hands'][number] | undefined;
   let axes = [wristAxis(), wristAxis(), wristAxis()], position: Vector3 | undefined, displayed: Vector3 | undefined;
+  const euroAxes = [createOneEuroFilter({ beta: 8 }), createOneEuroFilter({ beta: 8 }), createOneEuroFilter({ beta: 8 })];
+  const euroPose = createOneEuroPoseFilter();
   let articulation: HandArticulation | undefined, displayedPose: HandArticulation | undefined, weight = 0;
   function clear() {
     observed = false; seenAt = captureTime = -Infinity; sampledAt = undefined; packet = undefined; hand = undefined;
     axes = [wristAxis(), wristAxis(), wristAxis()]; position = displayed = undefined;
+    euroAxes.forEach(axis => axis.reset()); euroPose.reset();
     articulation = displayedPose = undefined; weight = 0;
     captureAgeAtReceipt = geometryQuality = 0; learnedWidth = undefined; widthLearningStarted = -Infinity; widths.length = 0;
   }
   return {
+    setFilter(mode: HandFilterMode) {
+      if (!handFilterModes.includes(mode) || mode === filterMode) return;
+      filterMode = mode;
+      // Change only estimator state. Identity, size learning and observation freshness survive a live swap.
+      axes = [wristAxis(), wristAxis(), wristAxis()];
+      const seed = displayed ?? position;
+      if (seed) {
+        position = seed.clone();
+        seed.toArray().forEach((value, axis) => {
+          axes[axis].observe(value, 0, geometryQuality, true); euroAxes[axis].reset(value, captureTime);
+        });
+      } else euroAxes.forEach(axis => axis.reset());
+      articulation = articulation ? displayedPose ?? articulation : undefined;
+      euroPose.reset(articulation, captureTime);
+    },
     resolve(input: PhoneHands, side: HandSide): PhoneHands {
       if (side !== selectedSide) { selectedSide = side; clear(); }
       // Never borrow the other hand when the chosen hand is out of frame.
@@ -57,7 +77,8 @@ export function createMediaPipeHands() {
     },
     ingest(input: PhoneHands, now: number, options: { captureAge?: number; resolved?: boolean } = {}) {
       const age = options.captureAge ?? 0;
-      if (!Number.isFinite(now) || !isHandCaptureFresh(age) || input.seq <= lastSeq || input.time <= lastTime) return false;
+      if (!Number.isFinite(now) || !Number.isFinite(input.seq) || !Number.isFinite(input.time)
+        || !isHandCaptureFresh(age) || input.seq <= lastSeq || input.time <= lastTime) return false;
       lastSeq = input.seq; lastTime = input.time; observed = false;
       const candidate = input.hands.find(value => value.side === selectedSide), wrist = candidate?.landmarks[0];
       if (input.status !== 'tracking' || !candidate || candidate.confidence < .5 || !wrist
@@ -82,9 +103,20 @@ export function createMediaPipeHands() {
       const measurement = handCameraPoint([wrist[0], wrist[1]], input.intrinsics, range);
       const gap = input.time - captureTime, restart = gap > .3;
       const dt = Math.max(.001, Math.min(.1, gap));
-      position = new Vector3(...measurement.toArray().map((value, axis) => axes[axis].observe(value, dt, geometryQuality, restart)));
+      position = new Vector3(...measurement.toArray().map((value, axis) => {
+        if (filterMode === 'kalman') return axes[axis].observe(value, dt, geometryQuality, restart);
+        // Bound an isolated landmark jump before estimating adaptive speed, as the Kalman residual does.
+        const previous = position?.getComponent(axis);
+        const bounded = previous === undefined || restart ? value : previous
+          + Math.max(-.1, Math.min(.1, value - previous)) * (.25 + .75 * geometryQuality);
+        return euroAxes[axis].filter(bounded, input.time) ?? bounded;
+      }));
       displayed ??= position.clone();
       articulation = handArticulation(candidate.landmarks, input.intrinsics, selectedSide, candidate.worldLandmarks);
+      if (filterMode === 'one-euro') {
+        if (articulation) articulation = euroPose.filter(articulation, input.time);
+        else euroPose.reset();
+      }
       packet = input; hand = candidate; captureTime = input.time; seenAt = now; captureAgeAtReceipt = age; observed = true;
       return true;
     },
@@ -99,7 +131,8 @@ export function createMediaPipeHands() {
       if (visible && position && displayed) {
         const delta = position.clone().sub(displayed).multiplyScalar(1 - Math.exp(-dt / .07));
         displayed.add(delta.clampLength(0, .8 * dt));
-        if (articulation) displayedPose = smoothArticulation(articulation, displayedPose, 1 - Math.exp(-dt / .1));
+        // Euro already smooths captures adaptively; only short render interpolation remains in that mode.
+        if (articulation) displayedPose = smoothArticulation(articulation, displayedPose, 1 - Math.exp(-dt / (filterMode === 'one-euro' ? .035 : .1)));
       }
       return (['Left', 'Right'] as const).map(side => {
         if (side !== selectedSide || !packet || !hand || !displayed || !view) return {
