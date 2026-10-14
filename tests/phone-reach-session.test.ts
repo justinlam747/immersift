@@ -23,11 +23,13 @@ let phone: PhoneCameraController | undefined, stream: ReachEvents, seq = 0, now 
 let handPosition: Vec3 = [.25, 1.05, -.4];
 const unregister: (() => void)[] = [];
 const cupPosition: Vec3 = [.25, 1, -.4];
-function frames(count: number, curl = 0) {
+function frames(count: number, curl = 0, options: { latency?: number; alternatingSideScore?: boolean } = {}) {
   for (let frame = 0; frame < count; frame++) {
     const time = ++seq / 30; now = 5000 + time * 1000;
     stream.send({ type: 'pose', version: 1, seq, time, tracking: 'normal', position: [0, 0, 0], quaternion: [0, 0, 0, 1] });
-    stream.send(reachHandPacket(seq, time, curl));
+    const observation = reachHandPacket(seq, time - (options.latency ?? 0), curl);
+    if (options.alternatingSideScore) observation.hands[0].confidence = seq % 2 ? .69 : .71;
+    stream.send(observation);
   }
 }
 async function connect() {
@@ -74,6 +76,27 @@ afterEach(() => {
 });
 
 describe('MediaPipe reach recording session', () => {
+  it.each([.2, .26])('keeps continuous observations delayed by %ss stable and allows a deliberate cup grip despite changing side scores', async latency => {
+    await connect();
+    const delayed = { latency, alternatingSideScore: true };
+    // Allow captures older than the previous low-latency stream to catch up first.
+    frames(45, 0, delayed);
+    for (let tick = 0; tick < 30; tick++) {
+      frames(1, 0, delayed);
+      const hand = phone!.handDebug().hands[0];
+      expect(hand.phase).toBe('visible');
+      expect(hand.weight).toBeGreaterThan(.95);
+      expect(hand.captureAge).toBeCloseTo(latency);
+    }
+    phone!.record(); frames(30, 1.4, delayed);
+    expect(phone!.get().heldObjectId).toBe('cup');
+    frames(15, 0, delayed);
+    expect(phone!.get().heldObjectId).toBeNull();
+    phone!.stop();
+    expect(phone!.get().lastTake).not.toBeNull();
+    expect(studio.get().project.clips).toHaveLength(2);
+  });
+
   it('retakes only the recorded interaction and preserves authored character and cup motion outside its window', async () => {
     const project = structuredClone(studio.get().project);
     project.tracks = [

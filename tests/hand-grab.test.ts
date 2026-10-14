@@ -117,7 +117,7 @@ describe('one-hand prop pickup', () => {
   });
 
   it.each([
-    { phase: 'predicting' as const }, { confidence: .5 }, { weight: .5 }, { captureAge: .25 }, { articulation: undefined },
+    { phase: 'predicting' as const }, { confidence: .5 }, { weight: .5 }, { captureAge: .31 }, { articulation: undefined },
   ])('does not attach using stale, low quality or unobserved grip evidence: %j', overrides => {
     const grab = createHandGrab();
     grab.update(0, hand(0), frame(0), cup);
@@ -125,6 +125,18 @@ describe('one-hand prop pickup', () => {
     grab.update(.2, hand(1, overrides), frame(.2), cup);
     expect(grab.held()).toBeUndefined();
     expect(grab.poses()).toEqual([]);
+  });
+
+  it('accepts consistently delayed fresh grip packets and rejects captures beyond the shared age limit', () => {
+    for (const age of [.2, .3]) {
+      const grab = createHandGrab();
+      grab.update(0, hand(0, { captureAge: age }), frame(0), cup);
+      grab.update(.02, hand(1, { captureAge: age }), frame(.02), cup);
+      grab.update(.16, hand(1, { captureAge: age }), frame(.16), cup);
+      expect(grab.held()).toBe(cup.id);
+      expect(grab.poses()[0].attachment?.side).toBe('Left');
+      grab.release(); expect(grab.poses()[0].attachment).toBeUndefined();
+    }
   });
 
   it('restricts grabbing to small objects and clears held state if its selected object disappears or changes', () => {

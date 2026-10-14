@@ -24,7 +24,7 @@ import { createEnvironmentController } from './environment';
 import { createSkyboxController } from './skybox';
 import { createFrameScheduler } from './frameScheduler';
 import { createLiveCameraSmoothing } from './liveCameraSmoothing';
-import { createLivePovSmoothing } from './livePovSmoothing';
+import { createLiveHandObjects, createLivePovSmoothing, readPovHandFrame } from './livePovSmoothing';
 import { createSceneSampler } from '../core/sceneSampler';
 import { createDesktopCameraDrafts } from './desktopCameraDrafts';
 import { applyHandIk } from './handIk';
@@ -339,13 +339,8 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       return model ? applyHandIk(model, pose, targets) : pose.joints ?? {};
     });
     const unregisterHandFrame = registerPhoneHandFrame((objectId, side, time) => {
-      const model = models.get(objectId), suffix = side === 'Left' ? 'L' : 'R';
-      const wrist = model?.bones.get(`hand.${suffix}`), middle = model?.bones.get(`finger.middle.1.${suffix}`);
-      if (!wrist) return;
-      model!.root.updateMatrixWorld(true);
-      const position = wrist.getWorldPosition(new THREE.Vector3());
-      if (middle) position.lerp(middle.getWorldPosition(new THREE.Vector3()), .65);
-      return { time, position: position.toArray(), quaternion: wrist.getWorldQuaternion(new THREE.Quaternion()).toArray() };
+      const model = models.get(objectId);
+      return model && readPovHandFrame(model, side, time);
     });
     function selectedRoot() { return isSceneCamera(studio.get().project, studio.get().objectId) ? selectedCamera().camera : selectedModel()?.root ?? props.get(studio.get().objectId)?.root; }
 
@@ -676,6 +671,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
     let wasPhoneControlled = false, lastPhoneTargets = '', lastCameraFrameTarget: string | null = null;
     const liveCameraSmoothing = new Map<string, ReturnType<typeof createLiveCameraSmoothing>>();
     const livePovSmoothing = new Map<string, ReturnType<typeof createLivePovSmoothing>>();
+    const liveHandObjects = new Map<string, ReturnType<typeof createLiveHandObjects>>();
     scheduler = createFrameScheduler(dt => {
       if (desktopProjectId !== studio.get().project.id) {
         cameraDrafts.clear(); editorViews.clear(); activeEditorKey = ''; blur(); desktopPov.reset(); selectDesktopCamera(null); desktopProjectId = studio.get().project.id;
@@ -716,6 +712,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       const smoothingKeys = new Set(controls.map(mapping => `${mapping.id}:${mapping.controller.get().targetId}`));
       for (const key of liveCameraSmoothing.keys()) if (!smoothingKeys.has(key)) liveCameraSmoothing.delete(key);
       for (const key of livePovSmoothing.keys()) if (!smoothingKeys.has(key)) livePovSmoothing.delete(key);
+      for (const key of liveHandObjects.keys()) if (!smoothingKeys.has(key)) liveHandObjects.delete(key);
       const primary = primaryPhoneMapping(controls);
       const pov = primary?.controller.pov();
       const offlineId = feedIdsRef.current?.includes('pov') && !pov && !s.playing && !s.preview ? povTargetRef.current : '';
@@ -770,7 +767,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
           let smooth = livePovSmoothing.get(key);
           if (!smooth) { smooth = createLivePovSmoothing(); livePovSmoothing.set(key, smooth); }
           const settings = mapping.controller.get();
-          performance = smooth.update(rawPerformance, dt, settings.paused || dt === 0 || settings.handTracking && settings.handInput === 'mediapipe');
+          performance = smooth.update(rawPerformance, dt, { paused: settings.paused });
         }
         if (performance) {
           const model = models.get(performance.objectId);
@@ -796,9 +793,16 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
         }
       }
       for (const mapping of phoneMappings.get()) {
-        if (mapping.controller.get().aligned && !s.playing) for (const pose of mapping.controller.objectPoses()) {
-          const prop = props.get(pose.objectId);
-          if (prop) { prop.root.position.fromArray(pose.position); prop.root.quaternion.fromArray(pose.quaternion); }
+        const settings = mapping.controller.get();
+        if (settings.aligned && !s.playing) {
+          const key = `${mapping.id}:${settings.targetId}`;
+          let objects = liveHandObjects.get(key);
+          if (!objects) { objects = createLiveHandObjects(); liveHandObjects.set(key, objects); }
+          const model = models.get(settings.targetId ?? '');
+          for (const pose of objects.update(mapping.controller.objectPoses(), side => model && readPovHandFrame(model, side, s.time), dt)) {
+            const prop = props.get(pose.objectId);
+            if (prop) { prop.root.position.fromArray(pose.position); prop.root.quaternion.fromArray(pose.quaternion); }
+          }
         }
         const test = mapping.controller.testPose(dt);
         const model = test && models.get(test.objectId);

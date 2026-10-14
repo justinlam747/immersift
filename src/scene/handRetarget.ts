@@ -2,7 +2,7 @@ import { Bone, Matrix4, Quaternion, Vector3 } from 'three';
 import { FINGERS, type FingerName } from '../core/fingerRig';
 import type { HandArticulation } from '../core/handPose';
 
-interface FingerFrame { finger: FingerName; id: string; bone: Bone; open: Quaternion; hinge: Vector3; index: number }
+interface FingerFrame { finger: FingerName; id: string; bone: Bone; open: Quaternion; hinge: Vector3; axis: Vector3; index: number }
 interface HandFrame { hand: Bone; inverseBasis?: Quaternion; fingers: FingerFrame[] }
 
 /** Cache geometry in the neutral rig before authored poses or live tracking change its bones. */
@@ -60,7 +60,7 @@ export function createHandRetargeter(bones: ReadonlyMap<string, Bone>) {
         const open = bone.parent.getWorldQuaternion(new Quaternion()).invert().multiply(world);
         bone.quaternion.copy(open); bone.updateMatrixWorld(true);
         cached.push({ finger, id: `finger.${finger}.${segment + 1}.${side}`, bone, open,
-          hinge: hinge.clone().applyQuaternion(world.clone().invert()), index: segment });
+          hinge: hinge.clone().applyQuaternion(world.clone().invert()), axis, index: segment });
       }
       chain.forEach((bone, segment) => bone!.quaternion.copy(originals[segment]));
       chain[0]!.updateMatrixWorld(true);
@@ -78,9 +78,25 @@ export function createHandRetargeter(bones: ReadonlyMap<string, Bone>) {
         frame.hand.quaternion.copy(frame.hand.parent.getWorldQuaternion(new Quaternion()).invert().multiply(world));
         changed.push(`hand.${side}`);
       }
+      const palm = frame.inverseBasis && frame.hand.getWorldQuaternion(new Quaternion()).multiply(frame.inverseBasis.clone().invert());
+      const thumbDirection = pose.thumbDirection && palm ? new Vector3(...pose.thumbDirection).applyQuaternion(palm).normalize() : undefined;
+      const thumbHinge = thumbDirection && palm ? new Vector3().crossVectors(thumbDirection,
+        new Vector3(0, 0, side === 'L' ? -1 : 1).applyQuaternion(palm)).normalize() : undefined;
       for (const joint of frame.fingers) {
         if (pose.trackedFingers && !pose.trackedFingers.includes(joint.finger)) continue;
-        joint.bone.quaternion.copy(joint.open).multiply(new Quaternion().setFromAxisAngle(joint.hinge, pose.curls[joint.finger][joint.index]));
+        joint.bone.quaternion.copy(joint.open);
+        if (joint.finger === 'thumb' && thumbDirection && thumbHinge && thumbHinge.lengthSq() > .5) {
+          joint.bone.updateWorldMatrix(true, false);
+          const world = joint.bone.getWorldQuaternion(new Quaternion());
+          if (joint.index === 0 && joint.bone.parent) {
+            world.premultiply(new Quaternion().setFromUnitVectors(joint.axis.clone().applyQuaternion(world).normalize(), thumbDirection));
+            joint.bone.quaternion.copy(joint.bone.parent.getWorldQuaternion(new Quaternion()).invert().multiply(world));
+          } else {
+            const hinge = thumbHinge.clone().applyQuaternion(world.invert());
+            joint.bone.quaternion.multiply(new Quaternion().setFromAxisAngle(hinge, pose.curls.thumb[joint.index]));
+          }
+          joint.bone.updateMatrixWorld(true);
+        } else joint.bone.quaternion.multiply(new Quaternion().setFromAxisAngle(joint.hinge, pose.curls[joint.finger][joint.index]));
         changed.push(joint.id);
       }
       if (changed.length) frame.hand.updateMatrixWorld(true);

@@ -86,7 +86,13 @@ export function smoothArticulation(target: HandArticulation, previous: HandArtic
   }) as [number, number, number];
   const palmQuaternion = target.palmQuaternion ? new Quaternion(...(previous?.palmQuaternion ?? target.palmQuaternion))
     .slerp(new Quaternion(...target.palmQuaternion), alpha).normalize().toArray() as HandArticulation['palmQuaternion'] : undefined;
-  return { curls, palmQuaternion, ...(target.trackedFingers ? { trackedFingers: target.trackedFingers } : {}) };
+  let thumbDirection: HandArticulation['thumbDirection'];
+  if (target.thumbDirection) {
+    const before = new Vector3(...(previous?.thumbDirection ?? target.thumbDirection)).normalize();
+    const rotation = new Quaternion().setFromUnitVectors(before, new Vector3(...target.thumbDirection).normalize());
+    thumbDirection = before.applyQuaternion(new Quaternion().slerp(rotation, alpha)).normalize().toArray() as Vec3;
+  }
+  return { curls, palmQuaternion, ...(thumbDirection ? { thumbDirection } : {}), ...(target.trackedFingers ? { trackedFingers: target.trackedFingers } : {}) };
 }
 function worldArticulation(articulation: HandArticulation | undefined, rotation: PhoneHands['cameraQuaternion'], previous?: HandArticulation) {
   if (!articulation) return previous;

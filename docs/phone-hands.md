@@ -2,7 +2,7 @@
 
 ## Try it
 
-The active capture path uses **MediaPipe + Kalman**, one selected arm (Left by default), with no segmentation or depth fusion. Wrist position and velocity use a constant-velocity Kalman filter; finger curls and palm rotation are smoothed. A conservative palm-size estimate supplies reach, bounded to 25–85 cm. This is a monocular estimate, not measured physical depth. Opposite-hand observations are ignored instead of relabeled.
+The active capture path uses **MediaPipe + Kalman**, one selected arm (Left by default), with no segmentation or depth fusion. Wrist position and velocity use a constant-velocity Kalman filter; finger curls, thumb opposition and palm rotation are smoothed. Reach fits the perspective projection of several palm bases and learns a stable palm width during the first second instead of trusting changing per-frame model scale. Unreliable fits retain the previous reach; the estimate stays bounded to 25–85 cm. This is a monocular estimate, not measured physical depth. Opposite-hand observations are ignored instead of relabeled.
 
 1. Run `npm run dev:phone`. Rebuild and install the iPhone companion from `ios/CompositionCamera.xcodeproj` on a Mac; the target includes the pinned MediaPipe package and bundled hand model.
 2. Add a character, open **Phone mapping**, select **POV**, and pair the phone. In **Reach and grab**, enable **Hand tracking** and choose Left or Right.
@@ -11,6 +11,8 @@ The active capture path uses **MediaPipe + Kalman**, one selected arm (Left by d
 5. Choose **Record reach**, perform the pickup, and **Stop & save reach**. Character and cup motion are saved as synchronized editable animation blocks in one undoable operation. Retaking removes both only if neither saved block has been edited. The cup has no gravity simulation; release leaves it at the last captured transform.
 
 The live phone feed and MediaPipe landmarks run continuously on separate bounded paths, targeting 15–30 Hz according to device load. There is no periodic still-photo analysis or segmentation worker in this path. A missing hand fades the selected arm toward a neutral pose at the body's side; it returns gradually when confidently visible again. Elbow bend stays in the outward anatomical hemisphere, including behind the shoulder. Neither tracking loss nor a detection from the opposite hand moves the other arm. Tracking quality, heating and actual pickup feel still require a physical iPhone test.
+
+Tracking and grip share a 300 ms maximum capture age. Visibility also checks time since the last accepted observation separately, so continuous 150–200 ms delayed frames can remain visible while a stopped feed still expires. Left/right classification certainty selects the hand; palm projection consistency supplies geometric quality. At display rate, the full character pose interpolates between packets and a held prop follows that rendered palm. Recorded samples retain their capture timing. Thumb-base direction is retained in the palm frame, separately from joint flexion, so moving the thumb across the palm does not disappear into curl-only mapping.
 
 The older fusion and calibration implementation below remains available for compatibility tests; it is not part of this focused capture workflow.
 ## Behavior

@@ -14,7 +14,7 @@ export function reachHandPacket(seq: number, time: number, curl = 0, side: HandS
     }
   });
   return { type: 'hands', version: 1, seq, time, status: 'tracking', intrinsics: [1, 1, .5, .5], cameraPosition: [0, 0, 0], cameraQuaternion: new Quaternion().toArray(),
-    hands: [{ side, confidence: .95, worldLandmarks: points.map(point => point.toArray()), landmarks: points.map(point => {
+    hands: [{ side, confidence: .95, worldLandmarks: points.map(point => [point.x, -point.y, -point.z]), landmarks: points.map(point => {
       const world = point.clone().add(new Vector3(...wrist)); return [.5 + world.x / -world.z, .5 - world.y / -world.z, point.z] as Vec3;
     }) }] };
 }

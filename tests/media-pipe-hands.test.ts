@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { Quaternion, Vector3 } from 'three';
 import { createMediaPipeHands } from '../src/core/mediaPipeHands';
+import { palmSpan } from '../src/core/handGeometry';
 import type { HandSide, PhoneHands } from '../src/core/phoneHands';
 import type { Vec3 } from '../src/core/project';
 
@@ -81,7 +82,7 @@ it('freezes the target through camera loss, lowers gradually and raises graduall
   const lost = tracker.sample(2, view)[0], resting = tracker.sample(5, view)[0];
   expect(lost.weight).toBeGreaterThan(0); expect(lost.weight).toBeLessThan(.4);
   expect(resting.weight).toBe(0); expect(resting.phase).toBe('resting');
-  expect(resting.confidence).toBe(.95); expect(resting.target).toEqual(before!.target);
+  expect(resting.confidence).toBeCloseTo(.95); expect(resting.target).toEqual(before!.target);
   const returned = track(tracker, packet(151, new Vector3(.2, .1, -.7)))[0];
   expect(returned.weight).toBeGreaterThan(0); expect(returned.weight).toBeLessThan(.15);
   expect(local(returned).distanceTo(local(resting))).toBeLessThanOrEqual(.8 / 30 + 1e-9);
@@ -128,4 +129,82 @@ it('rejects stale captures, weak or conflicting handedness, and rests when the f
   tracker.reset(); expect(tracker.ingest(tracker.resolve(packet(1, physical, 'Right'), 'Right'), 5)).toBe(true);
   const reset = tracker.sample(5, view);
   expect(reset[0].confidence).toBe(0); expect(reset[1].phase).toBe('visible'); expect(reset[1].weight).toBeLessThan(.1);
+});
+
+it('keeps a stationary off-axis wrist at the same range while the palm turns in perspective', () => {
+  for (const degrees of [0, 30, 50, 65, 80]) {
+    const input = packet(1, physical, 'Left', 0, new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), degrees * Math.PI / 180));
+    const hand = input.hands[0], width = new Vector3(...hand.worldLandmarks![5]).distanceTo(new Vector3(...hand.worldLandmarks![17]));
+    expect(width / palmSpan(hand.landmarks, input.intrinsics, hand.worldLandmarks)!).toBeCloseTo(physical.length(), 5);
+  }
+});
+
+it('does not turn relative 3D scale noise or a noisy edge-on palm angle into reach', () => {
+  for (const mode of ['scale', 'angle'] as const) {
+    const tracker = createMediaPipeHands(), values: number[] = [];
+    for (let frame = 1; frame <= 240; frame++) {
+      const yaw = mode === 'angle' ? 65 * Math.PI / 180 : 0;
+      const input = packet(frame, physical, 'Left', 0, new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), yaw));
+      const error = Math.sin(frame / 30 * 2 * Math.PI);
+      input.hands[0].worldLandmarks = input.hands[0].worldLandmarks!.map(point => {
+        const value = new Vector3(...point);
+        if (mode === 'scale') value.multiplyScalar(1 + .1 * error);
+        else value.applyAxisAngle(new Vector3(0, 1, 0), 2 * Math.PI / 180 * error);
+        return value.toArray();
+      });
+      const hand = track(tracker, input)[0];
+      if (frame > 60) values.push(local(hand).length());
+    }
+    expect(Math.max(...values) - Math.min(...values)).toBeLessThan(.006);
+    expect(values.at(-1)).toBeCloseTo(physical.length(), 2);
+  }
+});
+
+it('holds the last range instead of correcting from collapsed or inconsistent palm geometry', () => {
+  const tracker = createMediaPipeHands(); let before;
+  for (let frame = 1; frame <= 45; frame++) before = track(tracker, packet(frame))[0];
+  for (let frame = 46; frame <= 65; frame++) {
+    const input = packet(frame);
+    if (frame < 56) for (const index of [5, 9, 13, 17]) input.hands[0].landmarks[index] = [...input.hands[0].landmarks[0]];
+    else input.hands[0].worldLandmarks![9] = [.3, -.3, .3];
+    expect(palmSpan(input.hands[0].landmarks, input.intrinsics, input.hands[0].worldLandmarks)).toBeUndefined();
+    const hand = track(tracker, input)[0];
+    expect(local(hand).distanceTo(local(before!))).toBeLessThan(.001);
+    expect(hand.confidence).toBeLessThan(.6);
+    expect(hand.phase).toBe('visible');
+  }
+});
+
+it('uses geometry quality rather than handedness certainty for selected-hand tracking', () => {
+  const tracker = createMediaPipeHands();
+  for (let frame = 1; frame <= 150; frame++) {
+    const input = packet(frame); input.hands[0].confidence = frame % 2 ? .69 : .71;
+    const hand = track(tracker, input)[0];
+    expect(hand.phase).toBe('visible');
+    if (frame > 90) { expect(hand.weight).toBeGreaterThan(.99); expect(hand.confidence).toBeGreaterThan(.9); }
+  }
+  const conflict = packet(151); conflict.hands[0].handedness = { side: 'Right', confidence: .99 };
+  tracker.ingest(conflict, conflict.time);
+  expect(tracker.sample(conflict.time, view)[0].phase).toBe('returning');
+});
+
+it('keeps a continuous 15 Hz feed visible despite admitted camera processing latency', () => {
+  for (const captureAge of [.15, .2]) {
+    const tracker = createMediaPipeHands(); let last;
+    for (let tick = 4; tick <= 360; tick++) {
+      const now = tick / 60;
+      if (tick % 4 === 0) {
+        const input = packet(tick / 4); input.time = now - captureAge;
+        tracker.ingest(tracker.resolve(input, 'Left'), now, { captureAge });
+      }
+      last = tracker.sample(now, view)[0];
+      expect(last.phase).toBe('visible');
+      expect(last.captureAge).toBeGreaterThanOrEqual(captureAge - 1e-9);
+      if (tick > 180) expect(last.weight).toBeGreaterThan(.99);
+    }
+    const expired = tracker.sample(6.2, view)[0];
+    expect(expired.phase).toBe('returning'); expect(expired.weight).toBeLessThan(last!.weight);
+    expect(expired.target).toEqual(last!.target);
+    expect(tracker.ingest(packet(91), 6.2, { captureAge: .31 })).toBe(false);
+  }
 });

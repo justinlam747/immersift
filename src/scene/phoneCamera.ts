@@ -8,6 +8,7 @@ import { alignPhone, cameraTake, cameraRecordingSchema, defaultCameraRecording, 
 import { alignPhonePov, interpolatePovSample, povTake, type PovAnchor, type PovSample } from '../core/phonePov';
 import { createPovWalk, defaultLocomotionSettings, locomotionModes, locomotionSettingsSchema, type LocomotionSettings, type LocomotionOverride, type LocomotionMode } from '../core/phoneWalk';
 import { createHandPredictor, handInputs, trackedHands, type HandInput, type HandSide, type TrackedHand, type HandSnapshot, type PhoneHands } from '../core/phoneHands';
+import { MAX_HAND_CAPTURE_AGE } from '../core/handTrackingPolicy';
 import { createMediaPipeHands } from '../core/mediaPipeHands';
 import { createHandGrab, grabObjectAt, grabbedObjectTake, type HandObjectPose } from '../core/handGrab';
 import { createHandCalibration, type HandCalibrationState } from '../core/handCalibration';
@@ -97,6 +98,9 @@ export function registerPhoneHandPose(handler: NonNullable<typeof handPose>) {
 let handFrame: ((objectId: string, side: HandSide, time: number) => MotionSample | undefined) | undefined;
 export function registerPhoneHandFrame(handler: NonNullable<typeof handFrame>) {
   handFrame = handler; return () => { if (handFrame === handler) handFrame = undefined; };
+}
+export function readPhoneHandFrame(objectId: string, side: HandSide, time: number): MotionSample | undefined {
+  return handFrame?.(objectId, side, time);
 }
 export function createPhoneCamera(id: string = uid(), initialHandInput: HandInput = 'mediapipe', compatibility: { legacyHands?: boolean } = {}): PhoneCameraController {
   const calibration = createHandCalibration();
@@ -325,7 +329,7 @@ export function createPhoneCamera(id: string = uid(), initialHandInput: HandInpu
           livePov.joints = handPose(state.targetId, { ...livePov, scale: povScale }, mappedTargets);
           if (state.handInput === 'mediapipe') {
             const selected = mappedTargets[0];
-            grab.update(pose.time, selected, selected && handFrame?.(state.targetId, selected.side, pose.time), grabObjectAt(studio.get().project, state.grabTargetId, studio.get().time));
+            grab.update(pose.time, selected, selected && readPhoneHandFrame(state.targetId, selected.side, pose.time), grabObjectAt(studio.get().project, state.grabTargetId, studio.get().time));
             if ((grab.held() ?? null) !== state.heldObjectId) update({ heldObjectId: grab.held() ?? null });
           }
         }
@@ -355,7 +359,7 @@ export function createPhoneCamera(id: string = uid(), initialHandInput: HandInpu
     if (event.type === 'pulse') { preview?.pulse(event.streamId, event.id); return; }
     if (event.type === 'diagnostics') { preview?.diagnostics(event); return; }
     if (event.type === 'hands') {
-      if (state.mode !== 'pov' || !state.handTracking || !state.aligned || state.paused || !latest || latest.tracking !== 'normal' || performance.now() - receivedAt > 500 || latest.time - event.time > .25 || event.time - latest.time > .1) return;
+      if (state.mode !== 'pov' || !state.handTracking || !state.aligned || state.paused || !latest || latest.tracking !== 'normal' || performance.now() - receivedAt > 500 || latest.time - event.time > (state.handInput === 'mediapipe' ? MAX_HAND_CAPTURE_AGE : .25) || event.time - latest.time > .1) return;
       const now = performance.now(), tracker = state.handInput === 'mediapipe' ? mediaPipeHands : hands;
       const resolved = state.handInput === 'mediapipe' ? mediaPipeHands.resolve(event, state.trackedHand === 'Right' ? 'Right' : 'Left') : hands.resolve(event);
       const selected = { ...resolved, hands: resolved.hands.filter(hand => state.trackedHand === 'Both' || hand.side === state.trackedHand) };

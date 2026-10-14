@@ -3,8 +3,15 @@ import { cameraTake, type CameraRecording, type MotionSample } from './phoneMoti
 import { FINGER_FLEXION_LIMITS } from './handPose';
 import { makeObject, sample, toQuaternion, uid, type AnimationAsset, type Project, type SceneObject, type Vec3 } from './project';
 import type { HandSnapshot } from './phoneHands';
+import { isHandCaptureFresh } from './handTrackingPolicy';
 
-export interface HandObjectPose extends MotionSample { objectId: string }
+export interface HandObjectAttachment {
+  side: HandSnapshot['side'];
+  /** Prop transform relative to the solved palm at the contact point. */
+  position: Vec3;
+  quaternion: MotionSample['quaternion'];
+}
+export interface HandObjectPose extends MotionSample { objectId: string; attachment?: HandObjectAttachment }
 export interface GrabObject { id: string; position: Vec3; quaternion: MotionSample['quaternion']; dimensions: Vec3; scale: Vec3 }
 export function gripAmount(hand: HandSnapshot): number | undefined {
   if (!hand.articulation) return;
@@ -22,17 +29,19 @@ function contactDistance(frame: MotionSample, object: GrabObject) {
 /** A deliberate close near one prop latches its current transform; no snapping or remote grabbing. */
 export function createHandGrab() {
   let armed = false, closingAt: number | undefined, openingAt: number | undefined, lastSeen = -Infinity, lastTime = -Infinity;
-  let held: { id: string; position: Vector3; rotation: Quaternion } | undefined;
+  let held: { id: string; side: HandSnapshot['side']; position: Vector3; rotation: Quaternion } | undefined;
   const poses = new Map<string, HandObjectPose>();
   return {
     reset() { armed = false; closingAt = openingAt = undefined; lastSeen = lastTime = -Infinity; held = undefined; poses.clear(); },
     release() { held = undefined; armed = false; closingAt = openingAt = undefined; },
     held: () => held?.id,
-    poses: () => [...poses.values()].map(pose => structuredClone(pose)),
+    poses: () => [...poses.values()].map(pose => ({ ...structuredClone(pose), ...(held?.id === pose.objectId ? {
+      attachment: { side: held.side, position: held.position.toArray(), quaternion: held.rotation.toArray() },
+    } : {}) })),
     update(time: number, hand: HandSnapshot | undefined, frame: MotionSample | undefined, object?: GrabObject) {
       if (!Number.isFinite(time) || time <= lastTime) return;
       lastTime = time;
-      const visible = !!hand && hand.phase === 'visible' && hand.confidence >= .6 && hand.weight >= .6 && (hand.captureAge ?? 0) < .2;
+      const visible = !!hand && hand.phase === 'visible' && hand.confidence >= .6 && hand.weight >= .6 && isHandCaptureFresh(hand.captureAge ?? 0);
       const amount = visible ? gripAmount(hand) : undefined;
       if (amount !== undefined) lastSeen = time;
       if (!object || held && held.id !== object.id || time - lastSeen > .5) {
@@ -57,7 +66,7 @@ export function createHandGrab() {
         const current = poses.get(object.id) ?? { position: object.position, quaternion: object.quaternion };
         if (Math.max(...object.dimensions.map((value, axis) => value * object.scale[axis])) > .6 || contactDistance(frame, { ...object, ...current }) > .09) return;
         const rotation = new Quaternion(...frame.quaternion).invert();
-        held = { id: object.id, position: new Vector3(...current.position).sub(new Vector3(...frame.position)).applyQuaternion(rotation),
+        held = { id: object.id, side: hand!.side, position: new Vector3(...current.position).sub(new Vector3(...frame.position)).applyQuaternion(rotation),
           rotation: rotation.multiply(new Quaternion(...current.quaternion)) };
         poses.set(object.id, { objectId: object.id, time, position: [...current.position], quaternion: [...current.quaternion] });
       } else { closingAt = openingAt = undefined; }

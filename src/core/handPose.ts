@@ -6,6 +6,8 @@ import { handGeometry } from './handGeometry';
 export interface HandArticulation {
   curls: Record<FingerName, [number, number, number]>;
   palmQuaternion?: [number, number, number, number];
+  /** CMC-to-MCP direction in the palm frame; retains thumb opposition independently of curl. */
+  thumbDirection?: Vec3;
   /** Omitted for legacy poses; a tracked pose only drives fingers observed at least once. */
   trackedFingers?: FingerName[];
 }
@@ -25,6 +27,19 @@ export const FINGER_LANDMARK_CHAINS: Record<FingerName, readonly number[]> = {
 /** Bend-plane flexion excludes spreading and backward extension from closing a grip. */
 export function fingerFlexion(finger: FingerName, segments: Vector3[], palmNormal: Vector3): [number, number, number] | undefined {
   if (segments.length !== 4 || segments.some(segment => !Number.isFinite(segment.lengthSq()) || segment.lengthSq() < 1e-12)) return;
+  if (finger === 'thumb') {
+    // Opposition can put the thumb perpendicular to its wrist ray. Projecting every
+    // segment onto that fixed ray makes atan2 jump by pi with tiny depth noise.
+    const base = segments[0], proximal = segments[1];
+    const ray = proximal.clone().addScaledVector(palmNormal, -proximal.dot(palmNormal));
+    if (ray.lengthSq() < proximal.lengthSq() * .01) ray.copy(base).addScaledVector(palmNormal, -base.dot(palmNormal));
+    if (ray.lengthSq() < 1e-12) return;
+    const hinge = new Vector3().crossVectors(ray.normalize(), palmNormal).normalize();
+    const elevation = (segment: Vector3) => Math.atan2(segment.dot(palmNormal), new Vector3().crossVectors(segment, palmNormal).length());
+    const bend = (a: Vector3, b: Vector3) => Math.atan2(new Vector3().crossVectors(a, b).dot(hinge), a.dot(b));
+    return [elevation(proximal) - elevation(base), bend(proximal, segments[2]), bend(segments[2], segments[3])]
+      .map((value, joint) => Math.max(0, Math.min(FINGER_FLEXION_LIMITS.thumb[joint], value))) as [number, number, number];
+  }
   const ray = segments[0].clone().addScaledVector(palmNormal, -segments[0].dot(palmNormal));
   if (ray.lengthSq() < 1e-12) return;
   ray.normalize();
@@ -59,5 +74,7 @@ export function handArticulation(landmarks: Vec3[], intrinsics: readonly [number
     curls[finger] = flexion;
   }
   const palmQuaternion = new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(x, y, z)).normalize().toArray() as HandArticulation['palmQuaternion'];
-  return { curls, palmQuaternion };
+  const thumb = points[2].clone().sub(points[1]).normalize();
+  const thumbDirection: Vec3 = [thumb.dot(x), thumb.dot(y), thumb.dot(z)];
+  return { curls, palmQuaternion, thumbDirection };
 }

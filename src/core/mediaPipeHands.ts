@@ -1,5 +1,6 @@
 import { Quaternion, Vector3 } from 'three';
-import { palmSpan } from './handGeometry';
+import { palmProjection } from './handGeometry';
+import { HAND_RECEIPT_TIMEOUT, isHandCaptureFresh } from './handTrackingPolicy';
 import { handArticulation, type HandArticulation } from './handPose';
 import { ASSUMED_HAND_DEPTH, handCameraPoint, smoothArticulation, type PhoneHands, type HandSide, type HandSnapshot } from './phoneHands';
 import type { MotionSample } from './phoneMotion';
@@ -34,6 +35,8 @@ function wristAxis() {
 export function createMediaPipeHands() {
   let selectedSide: HandSide = 'Left', lastSeq = -1, lastTime = -1;
   let observed = false, seenAt = -Infinity, captureTime = -Infinity, sampledAt: number | undefined;
+  let captureAgeAtReceipt = 0, geometryQuality = 0, learnedWidth: number | undefined, widthLearningStarted = -Infinity;
+  const widths: number[] = [];
   let packet: PhoneHands | undefined, hand: PhoneHands['hands'][number] | undefined;
   let axes = [wristAxis(), wristAxis(), wristAxis()], position: Vector3 | undefined, displayed: Vector3 | undefined;
   let articulation: HandArticulation | undefined, displayedPose: HandArticulation | undefined, weight = 0;
@@ -41,6 +44,7 @@ export function createMediaPipeHands() {
     observed = false; seenAt = captureTime = -Infinity; sampledAt = undefined; packet = undefined; hand = undefined;
     axes = [wristAxis(), wristAxis(), wristAxis()]; position = displayed = undefined;
     articulation = displayedPose = undefined; weight = 0;
+    captureAgeAtReceipt = geometryQuality = 0; learnedWidth = undefined; widthLearningStarted = -Infinity; widths.length = 0;
   }
   return {
     resolve(input: PhoneHands, side: HandSide): PhoneHands {
@@ -53,33 +57,42 @@ export function createMediaPipeHands() {
     },
     ingest(input: PhoneHands, now: number, options: { captureAge?: number; resolved?: boolean } = {}) {
       const age = options.captureAge ?? 0;
-      if (!Number.isFinite(now) || !Number.isFinite(age) || age < 0 || age > .3 || input.seq <= lastSeq || input.time <= lastTime) return false;
+      if (!Number.isFinite(now) || !isHandCaptureFresh(age) || input.seq <= lastSeq || input.time <= lastTime) return false;
       lastSeq = input.seq; lastTime = input.time; observed = false;
       const candidate = input.hands.find(value => value.side === selectedSide), wrist = candidate?.landmarks[0];
-      if (input.status !== 'tracking' || !candidate || candidate.confidence < .7 || !wrist
+      if (input.status !== 'tracking' || !candidate || candidate.confidence < .5 || !wrist
         || candidate.landmarks.length !== 21 || candidate.landmarks.some(point => point.some(value => !Number.isFinite(value)))
         || wrist[0] < 0 || wrist[0] > 1 || wrist[1] < 0 || wrist[1] > 1
-        || candidate.handedness && candidate.handedness.confidence >= .75 && candidate.handedness.side !== selectedSide) return true;
+        || candidate.handedness && candidate.handedness.confidence >= .5 && candidate.handedness.side !== selectedSide) return true;
       // Apparent palm size changes with reach. This is a bounded monocular estimate, never measured depth.
       // Palm-base width is much less affected by making a fist than fingertip spread.
-      const span = palmSpan(candidate.landmarks, input.intrinsics, candidate.worldLandmarks);
-      const width = candidate.worldLandmarks ? new Vector3(...candidate.worldLandmarks[5]).distanceTo(new Vector3(...candidate.worldLandmarks[17])) : .08;
-      const palmWidth = width >= .04 && width <= .12 ? width : .08;
-      const range = span ? Math.max(.25, Math.min(.85, palmWidth / span)) : position?.length() ?? ASSUMED_HAND_DEPTH;
+      const palm = palmProjection(candidate.landmarks, input.intrinsics, candidate.worldLandmarks);
+      if (palm?.width !== undefined && palm.width >= .04 && palm.width <= .12) {
+        if (learnedWidth === undefined) widthLearningStarted = input.time;
+        // Hand size is constant. Bootstrap a robust width, then stop per-frame model-scale noise moving the wrist.
+        if (input.time - widthLearningStarted <= 1) {
+          if (widths.length === 61) widths.shift();
+          widths.push(palm.width);
+          const sorted = [...widths].sort((a, b) => a - b), middle = Math.floor(sorted.length / 2);
+          learnedWidth = sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+        }
+      }
+      geometryQuality = palm?.quality ?? .55;
+      const range = palm ? Math.max(.25, Math.min(.85, (learnedWidth ?? .08) / palm.span)) : position?.length() ?? ASSUMED_HAND_DEPTH;
       const measurement = handCameraPoint([wrist[0], wrist[1]], input.intrinsics, range);
       const gap = input.time - captureTime, restart = gap > .3;
       const dt = Math.max(.001, Math.min(.1, gap));
-      position = new Vector3(...measurement.toArray().map((value, axis) => axes[axis].observe(value, dt, candidate.confidence, restart)));
+      position = new Vector3(...measurement.toArray().map((value, axis) => axes[axis].observe(value, dt, geometryQuality, restart)));
       displayed ??= position.clone();
       articulation = handArticulation(candidate.landmarks, input.intrinsics, selectedSide, candidate.worldLandmarks);
-      packet = input; hand = candidate; captureTime = input.time; seenAt = now - age; observed = true;
+      packet = input; hand = candidate; captureTime = input.time; seenAt = now; captureAgeAtReceipt = age; observed = true;
       return true;
     },
     sample(now: number, view?: MotionSample): HandSnapshot[] {
       const elapsed = sampledAt === undefined ? 1 / 60 : Math.max(0, now - sampledAt);
-      const dt = Math.min(.1, elapsed), age = Math.max(0, now - seenAt);
+      const dt = Math.min(.1, elapsed), receiptAge = Math.max(0, now - seenAt), age = captureAgeAtReceipt + receiptAge;
       sampledAt = now;
-      const visible = observed && age < .18 && !!view;
+      const visible = observed && receiptAge < HAND_RECEIPT_TIMEOUT && isHandCaptureFresh(age) && !!view;
       // Arm IK blends from its body-side rest pose. Both loss and reacquisition deliberately take time.
       weight += ((visible ? 1 : 0) - weight) * (1 - Math.exp(-elapsed / (visible ? .32 : .45)));
       if (weight < .003) weight = 0;
@@ -98,7 +111,7 @@ export function createMediaPipeHands() {
           .multiply(new Quaternion(...displayedPose.palmQuaternion)).normalize().toArray() as HandArticulation['palmQuaternion'] } : {}) } : undefined;
         return { side, phase: visible ? 'visible' : weight ? 'returning' : 'resting', weight, target: target.toArray(),
           screen: [hand.landmarks[0][0], hand.landmarks[0][1]], velocity: [0, 0], landmarks: hand.landmarks,
-          confidence: hand.confidence, articulation: pose, depthSource: 'assumed', captureAge: age } as HandSnapshot;
+          confidence: geometryQuality, articulation: pose, depthSource: 'assumed', captureAge: age } as HandSnapshot;
       });
     },
     reset() { clear(); lastSeq = lastTime = -1; },

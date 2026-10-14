@@ -5,17 +5,20 @@ import type { Project, Track, Vec3 } from '../../src/core/project';
 import type { HandSnapshot } from '../../src/core/phoneHands';
 import type { HandObjectPose } from '../../src/core/handGrab';
 import type { PhoneCameraController, PhoneCameraState } from '../../src/scene/phoneCamera';
+import type { MotionSample } from '../../src/core/phoneMotion';
 import { reachHandPacket } from '../fixtures/reachHands';
 
 interface ReachCapture {
   phone: PhoneCameraState; hands: HandSnapshot[]; pov: ReturnType<PhoneCameraController['pov']>;
-  objects: HandObjectPose[]; project: Project;
+  objects: HandObjectPose[]; project: Project; palm?: MotionSample;
 }
 async function capture(page: Page): Promise<ReachCapture> {
   return page.evaluate(async () => {
     const phonePath = '/src/scene/phoneCamera.ts', storePath = '/src/core/store.ts';
-    const { phoneCamera } = await import(phonePath), { studio } = await import(storePath);
-    return { phone: phoneCamera.get(), hands: phoneCamera.handDebug().hands, pov: phoneCamera.pov(), objects: phoneCamera.objectPoses(), project: studio.get().project };
+    const { phoneCamera, readPhoneHandFrame } = await import(phonePath), { studio } = await import(storePath);
+    const pov = phoneCamera.pov();
+    return { phone: phoneCamera.get(), hands: phoneCamera.handDebug().hands, pov, objects: phoneCamera.objectPoses(), project: studio.get().project,
+      palm: pov && readPhoneHandFrame(pov.objectId, 'Left', pov.time) };
   });
 }
 const distance = (a: number[], b: number[]) => Math.hypot(...a.map((value, axis) => value - b[axis]));
@@ -45,13 +48,15 @@ test('one MediaPipe arm grips a cup through the real relay and saves matching ar
   const code = (await capture(page)).phone.pairing!.code;
   const socket = new WebSocket(`ws://127.0.0.1:${process.env.TEST_PHONE_PORT || 3004}/phone?code=${code}`);
   await once(socket, 'open');
-  let seq = 0, curl = 0, wrist: Vec3 = [-.15, -.18, -.45];
+  // The palm extends above the wrist. Put the observed hand near the cup rim,
+  // with the wrist and fingers inside the phone image rather than gripping remotely.
+  let seq = 0, curl = 0, wrist: Vec3 = [-.13, -.24, -.5];
   const timer = setInterval(() => {
     if (socket.readyState !== WebSocket.OPEN) return;
-    const time = ++seq / 30;
+    const time = ++seq / 15;
     socket.send(JSON.stringify({ type: 'pose', version: 1, seq, time, tracking: 'normal', position: [0, 0, 0], quaternion: [0, 0, 0, 1] }));
     socket.send(JSON.stringify(reachHandPacket(seq, time, curl, 'Left', wrist)));
-  }, 34);
+  }, 67);
   try {
     await expect.poll(async () => (await capture(page)).phone.tracking).toBe('normal');
     await controls.getByRole('button', { name: 'Set starting pose', exact: true }).click();
@@ -60,6 +65,14 @@ test('one MediaPipe arm grips a cup through the real relay and saves matching ar
     const open = await capture(page);
     expect(open.phone.handInput).toBe('mediapipe');
     expect(open.hands[1]).toMatchObject({ side: 'Right', weight: 0 });
+    expect(open.hands[0].landmarks.every(([x, y]) => x >= 0 && x <= 1 && y >= 0 && y <= 1)).toBe(true);
+    await expect.poll(async () => {
+      const view = await capture(page), cup = view.project.objects.find(object => object.id === cupId)!;
+      if (!view.palm) return Infinity;
+      const closest = view.palm.position.map((value, axis) => Math.max(cup.position[axis] - (axis === 1 ? 0 : cup.dimensions[axis] / 2),
+        Math.min(cup.position[axis] + cup.dimensions[axis] / (axis === 1 ? 1 : 2), value)));
+      return distance(view.palm.position, closest);
+    }).toBeLessThan(.09);
     const right = Object.fromEntries(Object.entries(open.pov!.joints!).filter(([target]) =>
       target.endsWith('.R') && (/^(arm|forearm|hand)\./.test(target) || target.startsWith('finger.'))));
     await controls.getByRole('button', { name: 'Record reach', exact: true }).click();
@@ -69,7 +82,23 @@ test('one MediaPipe arm grips a cup through the real relay and saves matching ar
     await expect(controls.getByRole('status')).toHaveText('Holding Reach test cup');
     const grabbed = (await capture(page)).objects.find(pose => pose.objectId === cupId)!;
     expect(grabbed).toBeDefined();
-    wrist = [-.15, -.04, -.45];
+    wrist = [-.13, -.08, -.5];
+    const interpolatedFrames = await page.evaluate(async () => {
+      const path = '/src/scene/phoneCamera.ts';
+      const { phoneCamera, readPhoneHandFrame } = await import(path);
+      let previous: { time: number; position: number[] } | undefined, advances = 0;
+      for (let frame = 0; frame < 36; frame++) {
+        await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+        const pose = phoneCamera.pov();
+        const palm = pose && readPhoneHandFrame(pose.objectId, 'Left', pose.time);
+        if (palm) {
+          if (previous && palm.time === previous.time && Math.hypot(...palm.position.map((value: number, axis: number) => value - previous!.position[axis])) > .00001) advances++;
+          previous = { time: palm.time, position: palm.position };
+        }
+      }
+      return advances;
+    });
+    expect(interpolatedFrames).toBeGreaterThan(2);
     await expect.poll(async () => {
       const object = (await capture(page)).objects.find(pose => pose.objectId === cupId);
       return object ? distance(object.position, grabbed.position) : 0;

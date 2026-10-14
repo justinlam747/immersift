@@ -77,7 +77,7 @@ export default function HandTrackingOverlay({ controller, docked = false, active
       if (debug.paused && frozen) debug = { ...frozen, sensors: debug.sensors, sensorEpoch: debug.sensorEpoch, paused: true }; else frozen = debug;
       const state = controller.get(), nextSession = (state.pairing?.id ?? 'waiting') + ':' + debug.sensorEpoch;
       if (nextSession !== session) { session = nextSession; map.reset(); rgb.reset(); sam.reset(); depth = masks = undefined; depthSource = undefined; depthKey = maskKey = decodedKey = ''; previewTimes = []; }
-      const label = debug.paused ? 'Paused' : debug.status + ' · ' + debug.hands.map(hand => hand.side + ': ' + hand.phase + (hand.phase === 'resting' ? '' : ', ' + (hand.depthSource ?? 'assumed') + ' depth, ±' + Math.round((hand.uncertainty ?? 0) * 100) + ' cm')).join(' · ');
+      const label = debug.paused ? 'Paused' : debug.status + ' · ' + debug.hands.map(hand => hand.side + ': ' + hand.phase + (hand.phase === 'resting' ? '' : ', ' + (hand.depthSource ?? 'assumed') + ' depth' + (hand.uncertainty === undefined ? '' : ', ±' + Math.round(hand.uncertainty * 100) + ' cm'))).join(' · ');
       if (label !== lastLabel) { status.current!.textContent = label; lastLabel = label; }
       const { frame, video, analysis } = debug.sensors, analysisFrame = debug.sensors.analysisFrame ?? frame;
       const matched = analysis && analysisFrame && analysis.seq === analysisFrame.seq && analysis.time === analysisFrame.time ? analysis : undefined;
@@ -102,7 +102,7 @@ export default function HandTrackingOverlay({ controller, docked = false, active
         : 'RGB / depth waiting · ' + debug.sensors.segmentation.message;
       if (sensorLabel !== lastSensor) { sensorStatus.current!.textContent = sensorLabel; lastSensor = sensorLabel; }
       const stageText = ['prediction', 'rgb', 'depth', 'silhouette'].map(name => debug.hands.filter(hand => hand.phase !== 'resting').map(hand => {
-        if (state.handInput === 'mediapipe') return hand.side + ': ' + (name === 'rgb' ? 'Direct MediaPipe landmarks; assumed 45 cm reach' : 'Disabled · MediaPipe-only mode');
+        if (state.handInput === 'mediapipe') return hand.side + ': ' + (name === 'prediction' ? 'Kalman wrist + display smoothing' : name === 'rgb' ? 'MediaPipe palm geometry; estimated reach' : 'Disabled · RGB-only capture');
         const stage = hand.fusion?.stages.find(stage => stage.name === name);
         const age = hand.fusion && (hand.fusion.captureAge ?? 0) > .01 ? ' [capture ' + hand.fusion.seq + ', ' + Math.round((hand.fusion.captureAge ?? 0) * 1000) + ' ms ago]' : '';
         return hand.side + ': ' + (stage ? stage.status + ' — ' + stage.detail + age : name === 'prediction' ? hand.phase + '; bounded motion estimate' : name === 'rgb' ? 'MediaPipe landmark bearing' : name === 'depth' ? (hand.depthSource ?? 'assumed') + ' range' : 'waiting for matched SAM mask');
