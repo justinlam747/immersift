@@ -6,7 +6,20 @@ import type { PhoneSensorSnapshot } from '../../src/core/phoneSensors';
 
 const viewport = (page: Page) => page.getByRole('region', { name: 'Scene editor', exact: true });
 const canvas = (page: Page) => page.getByLabel('Interactive 3D character viewport', { exact: true });
-const toggle = (page: Page, name: string) => viewport(page).getByRole('button', { name: `Toggle ${name} feed`, exact: true });
+const feedControl = (page: Page, name: string) => viewport(page).locator('.composition-view-header select[aria-label$=" type"]').filter({ has: page.locator('option:checked').filter({ hasText: new RegExp('^' + name + '$') }) });
+const toggle = (page: Page, name: string) => ({ click: async () => {
+  const control = feedControl(page, name);
+  if (await control.count()) {
+    const header = control.first().locator('..');
+    const close = header.getByRole('button', { name: /^Close view / });
+    if (await close.count()) await close.click(); else await control.selectOption('editor');
+  } else {
+    const count = await page.locator('.composition-pane').count();
+    const corner = page.getByRole('button', { name: 'Split view ' + count, exact: true });
+    await corner.focus(); await corner.press('Enter');
+    await page.getByRole('combobox', { name: 'View ' + (count + 1) + ' type', exact: true }).selectOption({ label: name });
+  }
+} });
 const mappingToggle = (page: Page) => viewport(page).getByRole('button', { name: 'Toggle Mapping feed', exact: true });
 async function state(page: Page) {
   return page.evaluate(async () => { const path = '/src/core/store.ts'; return (await import(path)).studio.get(); });
@@ -16,7 +29,7 @@ async function openProject(page: Page, project = makeProject()) {
   await expect(viewport(page)).toHaveAttribute('aria-busy', 'false', { timeout: 20_000 });
   await page.evaluate(async project => { const path = '/src/core/store.ts'; (await import(path)).studio.openProject(project); }, project);
   await expect.poll(async () => (await state(page)).project.id).toBe(project.id);
-  await expect(toggle(page, 'Robot POV')).toBeEnabled();
+  await expect(page.getByRole('combobox', { name: 'View 1 type', exact: true })).toBeEnabled();
   return (await state(page)).project;
 }
 async function position(page: Page): Promise<Vec3 | undefined> {
@@ -24,7 +37,7 @@ async function position(page: Page): Promise<Vec3 | undefined> {
 }
 const distance = (a: Vec3, b: Vec3) => Math.hypot(...a.map((value, axis) => value - b[axis]));
 async function robotOnly(page: Page) {
-  await toggle(page, 'Robot POV').click(); await toggle(page, 'Editor').click();
+  await toggle(page, 'POV').click(); await toggle(page, 'Editor').click();
   await expect(viewport(page)).toHaveAttribute('data-pov-source', 'keyboard');
   await canvas(page).click({ position: { x: 180, y: 190 } });
   await expect(canvas(page)).toBeFocused();
@@ -80,16 +93,16 @@ test('focus loss, text input, hidden POV and project changes release held moveme
   expect(await position(page)).toEqual(focused); await page.keyboard.up('w');
   const mode = (await state(page)).mode; await input.pressSequentially('wads'); await page.waitForTimeout(100);
   expect(await position(page)).toEqual(focused); expect((await state(page)).mode).toBe(mode);
-  await toggle(page, 'Robot POV').click(); await expect(toggle(page, 'Robot POV')).toHaveAttribute('aria-pressed', 'false');
+  await toggle(page, 'POV').click(); await expect(feedControl(page, 'POV')).toHaveCount(0);
   await expect.poll(async () => await position(page)).toBeUndefined();
-  await toggle(page, 'Robot POV').click(); await expect(viewport(page)).toHaveAttribute('data-pov-source', 'keyboard');
+  await toggle(page, 'POV').click(); await expect(viewport(page)).toHaveAttribute('data-pov-source', 'keyboard');
   const restored = (await position(page))!; await page.waitForTimeout(180); expect(await position(page)).toEqual(restored);
   await canvas(page).click({ position: { x: 180, y: 190 } }); await page.keyboard.down('w'); await page.waitForTimeout(100);
   const replacement = makeProject(); replacement.name = 'Replacement robot'; replacement.objects[0].position = [4, 0, 2];
   try {
     await page.evaluate(async project => { const path = '/src/core/store.ts'; (await import(path)).studio.openProject(project); }, replacement);
-    await expect(toggle(page, 'Robot POV')).toHaveAttribute('aria-pressed', 'false');
-    await toggle(page, 'Robot POV').click(); await expect.poll(async () => await position(page)).toEqual([4, 0, 2]);
+    await expect(feedControl(page, 'POV')).toHaveCount(0);
+    await toggle(page, 'POV').click(); await expect.poll(async () => await position(page)).toEqual([4, 0, 2]);
     await page.waitForTimeout(180); expect(await position(page)).toEqual([4, 0, 2]);
   } finally { await page.keyboard.up('w'); }
 });
@@ -107,19 +120,19 @@ test('scene cameras and the third mapping screen hide and return independently w
     const button = overlay.getByRole('button', { name: view, exact: true }); await button.click(); await expect(button).toHaveAttribute('aria-pressed', 'true');
   }
   await expect(overlay.getByLabel('Hand sensor status')).toContainText('waiting');
-  await toggle(page, 'Camera2').click(); await expect(toggle(page, 'Camera2')).toHaveAttribute('aria-pressed', 'true');
-  await toggle(page, 'Camera1').click(); await expect(toggle(page, 'Camera1')).toHaveAttribute('aria-pressed', 'false');
-  await expect(toggle(page, 'Camera2')).toHaveAttribute('aria-pressed', 'true'); await expect(pane).toBeVisible();
-  await toggle(page, 'Camera1').click(); await expect(toggle(page, 'Camera1')).toHaveAttribute('aria-pressed', 'true');
+  await toggle(page, 'Camera2').click(); await expect(feedControl(page, 'Camera2')).toHaveCount(1);
+  await toggle(page, 'Camera1').click(); await expect(feedControl(page, 'Camera1')).toHaveCount(0);
+  await expect(feedControl(page, 'Camera2')).toHaveCount(1); await expect(pane).toBeVisible();
+  await toggle(page, 'Camera1').click(); await expect(feedControl(page, 'Camera1')).toHaveCount(1);
   await mappingToggle(page).click(); await expect(pane).toBeHidden();
-  await expect(toggle(page, 'Robot POV')).toHaveAttribute('aria-pressed', 'true'); await expect(toggle(page, 'Camera1')).toHaveAttribute('aria-pressed', 'true');
+  await expect(feedControl(page, 'POV')).toHaveCount(1); await expect(feedControl(page, 'Camera1')).toHaveCount(1);
   await mappingToggle(page).click(); await expect(pane).toBeVisible();
   await page.waitForTimeout(400); // Capture the completed slide, rather than its intermediate pane layout.
   await page.screenshot({ path: test.info().outputPath('independent-viewport-feeds.png') });
   expect((await state(page)).project).toEqual(original);
 });
 
-test('timeline playback keeps Robot POV visible and ignores walking input while it plays', async ({ page }) => {
+test('timeline playback keeps POV visible and ignores walking input while it plays', async ({ page }) => {
   let project = putKey(makeProject(), 'model', 'position', 0, [0, 0, 0], 'linear');
   project = putKey(project, 'model', 'position', 5, [2, 0, 0], 'linear');
   const box = makeObject('box'); box.position = [0, 0, 4]; box.dimensions = [1, 2, 1]; project.objects.push(box);
@@ -127,8 +140,8 @@ test('timeline playback keeps Robot POV visible and ignores walking input while 
   await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Animate', exact: true }).click();
   await robotOnly(page); await page.getByRole('button', { name: 'Play timeline', exact: true }).click();
   await expect.poll(async () => (await state(page)).time).toBeGreaterThan(.2);
-  await expect(viewport(page).getByRole('button', { name: 'Hide Robot POV feed', exact: true })).toBeVisible();
-  await expect(toggle(page, 'Robot POV')).toHaveAttribute('aria-pressed', 'true');
+  await expect(feedControl(page, 'POV')).toBeVisible();
+  await expect(feedControl(page, 'POV')).toHaveCount(1);
   await expect.poll(async () => await position(page)).toBeUndefined();
   await canvas(page).click({ position: { x: 180, y: 190 } });
   await page.keyboard.down('w'); await page.keyboard.down('ArrowLeft');
@@ -152,11 +165,17 @@ test('timeline playback keeps Robot POV visible and ignores walking input while 
   const paused = (await position(page))!; await page.waitForTimeout(160); expect(await position(page)).toEqual(paused);
 });
 
-test('Editor gizmo hit testing uses its pane bounds after Robot POV is placed beside it', async ({ page }) => {
+test('Editor gizmo hit testing uses a lower pane beside POV', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const original = await openProject(page); await robotOnly(page); await toggle(page, 'Editor').click();
+  const rightPane = feedControl(page, 'Editor').locator('..').locator('..');
+  const rightBox = (await rightPane.boundingBox())!, grip = (await page.getByRole('button', { name: 'Split view 2', exact: true }).boundingBox())!;
+  await page.mouse.move(grip.x + 18, grip.y + 18); await page.mouse.down();
+  await page.mouse.move(grip.x + 18, rightBox.y + rightBox.height / 2, { steps: 12 }); await page.mouse.up();
+  const lower = (await feedControl(page, 'Editor').last().locator('..').locator('..').boundingBox())!, sceneBounds = (await canvas(page).boundingBox())!;
+  await canvas(page).click({ position: { x: lower.x - sceneBounds.x + lower.width * .1, y: lower.y - sceneBounds.y + lower.height * .2 } });
   await page.evaluate(async () => { const path = '/src/core/store.ts'; (await import(path)).studio.patch({ objectId: 'humanoid', selected: 'model', mode: 'translate', selectionActive: true, showRig: false }); });
-  const heading = viewport(page).getByRole('button', { name: 'Hide Editor feed', exact: true }).locator('..');
+  const heading = feedControl(page, 'Editor').last().locator('..').locator('..');
   await expect(heading).toBeVisible();
   const bounds = (await canvas(page).boundingBox())!, editor = (await heading.boundingBox())!;
   expect(editor.x).toBeGreaterThan(bounds.x + bounds.width * .4);
@@ -166,12 +185,12 @@ test('Editor gizmo hit testing uses its pane bounds after Robot POV is placed be
     const copy = document.createElement('canvas'); copy.width = image.width; copy.height = image.height; const ctx = copy.getContext('2d')!; ctx.drawImage(image, 0, 0);
     const pixels = ctx.getImageData(0, 0, copy.width, copy.height).data, points: { x: number; y: number }[] = [];
     const sx = copy.width / region.canvasWidth, sy = copy.height / region.canvasHeight;
-    for (let y = Math.ceil(100 * sy); y < copy.height - 60 * sy; y++) for (let x = Math.ceil(region.editorX * sx); x < (region.editorX + region.editorWidth) * sx; x++) {
+    for (let y = Math.ceil((region.editorY + 40) * sy); y < (region.editorY + region.editorHeight - 20) * sy; y++) for (let x = Math.ceil(region.editorX * sx); x < (region.editorX + region.editorWidth) * sx; x++) {
       const index = (y * copy.width + x) * 4;
       if (pixels[index] > 175 && pixels[index + 1] < 75 && pixels[index + 2] < 75) points.push({ x: x / sx, y: y / sy });
     }
     points.sort((a, b) => b.x - a.x); return points.length ? points[Math.floor(points.length * .25)] : undefined;
-  }, { encoded: png, region: { editorX: editor.x - bounds.x, editorWidth: editor.width, canvasWidth: bounds.width, canvasHeight: bounds.height } });
+  }, { encoded: png, region: { editorX: editor.x - bounds.x, editorY: editor.y - bounds.y, editorHeight: editor.height, editorWidth: editor.width, canvasWidth: bounds.width, canvasHeight: bounds.height } });
   expect(handle, 'The visible red translation handle should appear in the Editor pane').toBeTruthy();
   await page.mouse.move(bounds.x + handle!.x, bounds.y + handle!.y); await page.mouse.down();
   try { await page.mouse.move(bounds.x + handle!.x + 55, bounds.y + handle!.y, { steps: 12 }); }
