@@ -80,13 +80,13 @@ export default function EnvironmentPanel() {
       </div></details>
       {!staging && (worldId || environment.meshAssetId) && <div className="skybox-controls environment-mesh"><h4>Textured mesh</h4>
         {environment.meshAssetId ? <>
-          <label className="field-label">Environment view<select aria-label="Environment view" value={environment.renderMode ?? 'splat'} onChange={event => { update({ renderMode: event.target.value as Environment['renderMode'] }); void saveCurrentProject().catch(reason => { if (mounted.current && latestScope.current === meshScope) setError(reason.message); }); }}><option value="splat">Gaussian splat</option><option value="mesh">Textured mesh</option></select></label>
+          {environment.format !== 'glb' && <label className="field-label">Environment view<select aria-label="Environment view" value={environment.renderMode ?? 'splat'} onChange={event => { update({ renderMode: event.target.value as Environment['renderMode'] }); void saveCurrentProject().catch(reason => { if (mounted.current && latestScope.current === meshScope) setError(reason.message); }); }}><option value="splat">Gaussian splat</option><option value="mesh">Textured mesh</option></select></label>}
           <a className="button secondary download-link" style={{ color: 'inherit' }} href={assetUrl(environment.meshAssetId, true)} download>Download mesh GLB</a>
         </> : <>
           <p className="panel-copy">First export: ~${ENVIRONMENT_MESH_COST.usd.toFixed(2)} USD ({ENVIRONMENT_MESH_COST.credits.toLocaleString()} credits).</p>
           <button className="button secondary" disabled={meshPending || meshReady} onClick={() => void generateMesh()}>{meshPending ? 'Generating mesh…' : meshReady ? 'Mesh ready' : meshJob?.status === 'failed' ? 'Resume mesh generation' : 'Generate textured mesh'}</button>
           {meshPending && <p role="status" className="panel-copy">Generating mesh...</p>}
-          {meshReady && <p role="status" className="panel-copy">Mesh ready. Finish preview to apply.</p>}
+          {meshReady && <p role="status" className="panel-copy">Mesh ready. Finish capture or preview to apply.</p>}
           {meshJob?.status === 'failed' && <p role="alert" className="inline-error">{meshJob.error || 'Mesh generation failed. Resume to try again.'}</p>}
         </>}
       </div>}

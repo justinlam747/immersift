@@ -37,20 +37,22 @@ async function waitForNode(page: Page, id: string, status = 'completed') {
   expect(node.status, node.error?.message).toBe(status);
 }
 
-test('MVP keeps Director, camera and mesh controls while retired capture and timeline flows are absent', async ({ page }) => {
+test('studio keeps Director, timeline, Gaussian and GLB controls alongside workflows', async ({ page }) => {
   await ready(page);
   await expect(page.getByRole('button', { name: 'Director', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Scene Knowledge', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Toggle Mapping feed', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('region', { name: 'Scene playback', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Expand timeline', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Scene menu', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Animate', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Show timeline', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Show skeleton', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Animate', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Show timeline', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Show skeleton', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Objects', exact: true }).click();
   await expect(page.getByLabel('Objects section', { exact: true }).locator('option')).toHaveText(['Scene objects', 'Saved objects', 'Environment']);
   await page.getByLabel('Objects section', { exact: true }).selectOption('environment');
   await expect(page.getByRole('button', { name: 'Import GLB environment', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Import environment', exact: true })).toBeVisible();
+  await expect(page.getByLabel('Environment file', { exact: true })).toHaveAttribute('accept', '.spz,.ply,.splat');
   await expect(page.getByLabel('Mesh environment file', { exact: true })).toHaveAttribute('accept', '.glb');
   await expect(page.getByLabel('Environment view', { exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Close objects panel', exact: true }).click();
@@ -62,6 +64,22 @@ test('MVP keeps Director, camera and mesh controls while retired capture and tim
   await page.goto('/#knowledge');
   await expect(page.getByRole('button', { name: 'Director', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: /Scene Knowledge/i })).toHaveCount(0);
+});
+
+test('take previews use their own playback range and protect source timeline edits', async ({ page }) => {
+  await ready(page); await composeCamera(page);
+  const panel = await workflow(page);
+  await panel.getByRole('button', { name: 'Save camera take', exact: true }).click();
+  const before = await project(page);
+  await panel.getByRole('button', { name: 'Preview', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Scene playback', exact: true })).toBeVisible();
+  await expect(page.getByLabel('Scene playback time', { exact: true })).toHaveAttribute('max', '5');
+  await expect(page.locator('.timeline-panel')).toHaveCount(0);
+  await page.keyboard.press('k'); await page.keyboard.press('Delete');
+  expect(await project(page)).toEqual(before);
+  await expect(page.getByRole('button', { name: 'End preview', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'End preview', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Expand timeline', exact: true })).toBeVisible();
 });
 
 test('camera take cards render an actual reference, preserve generation branches and survive reload', async ({ page }, info) => {

@@ -1,6 +1,6 @@
 # Immersift
 
-A spatial reference studio for AI video. Compose a mesh scene, record a handheld or POV camera take, render a reference, and reuse it across generation branches.
+A spatial reference studio for AI video. Compose a Gaussian splat or mesh scene, animate it or record a handheld/POV camera take, render a reference, and reuse it across generation branches.
 
 The repository contains the React/Three.js studio, a local Express server, and an iPhone ARKit camera companion. The studio has responsive card and canvas workflow views; it is not a native iOS/iPadOS scene editor. See the [dependency audit](docs/mvp-refactor-inventory.md) and [MVP workflow details](docs/mvp-workflows.md).
 
@@ -19,7 +19,7 @@ Copy `.env.example` to `.env` to configure optional server providers. `FAL_KEY` 
 
 ## Make a reference
 
-1. Open or create a project. In **Objects → Environment**, import a self-contained static GLB exported in meters with Y up. Place optional humanoid proxies and boxes using the existing scene controls.
+1. Open or create a project. In **Objects → Environment**, import a World Labs SPZ, Gaussian PLY/SPLAT, or self-contained static GLB exported in meters with Y up. Director can also generate an environment when its provider is configured. Place optional humanoid proxies and boxes using the existing scene controls.
 2. Enter Camera view for desktop positioning, or use **Phone mapping** for handheld/POV navigation. Run `npm run dev:phone` for the bridge. The Swift project is `ios/CompositionCamera.xcodeproj`; installation and tracking acceptance require macOS/Xcode and a physical iPhone. See [phone setup](docs/phone-camera.md); hand capture controls from older versions are retired.
 3. Record one or more phone takes. Each recording retains its own trajectory and metadata, even when the active timeline is replaced. Alternatively choose **Workflow → Save camera take** to capture an existing scene camera's animation.
 4. Open **Workflow**. Preview, select, rename or duplicate takes. Choose **Reference branch** to create a connected Scene → Camera Take → Reference Render → Generate Video → Compare Outputs workflow.
@@ -33,11 +33,13 @@ Copy `.env.example` to `.env` to configure optional server providers. `FAL_KEY` 
 
 The **Director** microphone button opens the existing conversational assistant for scene changes, placement, animation and camera direction. It supports text, appearance references and optional voice through the configured Gemini connection. Its draft and conversation remain available when switching to Objects or Workflow.
 
+The **Timeline** starts collapsed at the bottom of the scene. Expand it to edit animation blocks, camera/object keyframes, value curves and velocity timing. **Scene menu → Show timeline** saves visibility across reloads; **Animate** opens it again. Use **K** to save a key, **Delete** to remove the selected key or clip, and **Show skeleton** with the joint selector to pose humanoids. GLB import remains available alongside Gaussian imports; environments with both representations expose **Environment view** to switch between splats and textured meshes.
+
 Add a **Text to Motion** node and a **Character** node. Connect Motion → Character → Reference Render. Choose an existing idle/walk/jog/run clip, or enter a motion prompt for the existing Hunyuan adapter. Prepare motion and preview it on a humanoid. Completed canonical animations are cached in the workflow and included in reference rendering. Characters animate independently; no contact simulation or body capture is required.
 
 ## Persistence and recovery
 
-Project v2 is extended with a take library and versioned workflow graph. Compatible legacy camera clips are promoted into deterministic take IDs on load. Canonical tracks, easing, rotation paths and velocity timing remain supported. Saved environments with an existing mesh use that mesh; splat-only projects keep their data and show a replacement notice before rendering.
+Project v2 is extended with a take library and versioned workflow graph. Compatible legacy camera clips are promoted into deterministic take IDs on load. Canonical tracks, easing, rotation paths and velocity timing remain supported. Saved Gaussian and mesh environments retain their selected representation in the viewport, previews and reference renders.
 
 Prompt changes invalidate their downstream generation/comparison nodes while keeping rendered references and unrelated motion. Camera-node replacement invalidates its render branch. Each completed revision retains its configuration, input revisions, source scene and media IDs. Provider jobs are saved before submission; interrupted checks resume the same job ID. Portable copies clear workspace-specific pending jobs.
 
@@ -51,6 +53,6 @@ npm run build
 npm run test:browser -- tests/browser/mvp-workflow.spec.ts
 ```
 
-Vitest includes canonical `tests/**/*.test.ts` only. Browser acceptance uses installed Edge and isolated mock servers; it exercises real reference encoding but makes no paid provider calls. The new MVP suite covers take cards, typed connections, reference/generation branching, history, reload and phone-sized layouts. Director chat and layout suites cover the restored assistant. Older browser suites for removed timeline/hand/splat UI remain archival coverage of the former product.
+Vitest includes canonical `tests/**/*.test.ts` only. Browser acceptance uses installed Edge and isolated mock servers; it exercises real reference encoding but makes no paid provider calls. The MVP suite covers take cards, typed connections, reference/generation branching, history, reload and phone-sized layouts. Director, environment-import, environment-mesh, render-mode-environment and timeline suites cover the restored controls. Hand capture remains retired.
 
 Native ARKit/device validation, live provider acceptance and the PRD's text/static/spatial-reference product experiment remain external acceptance steps. Automated web tests do not establish improved video adherence or certify a native iOS editor.

@@ -72,7 +72,7 @@ export async function renderGuideSnapshot(source: Project, fallbackCamera: THREE
   applyCharacterLighting({ ambient, key: keyLight, rim }, project.characterLighting);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshStandardMaterial({ color: '#e6e4df', roughness: 1 }));
   ground.rotation.x = -Math.PI / 2; ground.position.y = -.015; ground.receiveShadow = true; scene.add(ground);
-  const skybox = createSkyboxController(scene, ground), environment = createEnvironmentController(scene, ground, undefined, { legacySplats: false });
+  const skybox = createSkyboxController(scene, ground), environment = createEnvironmentController(scene, ground);
   const models = new Map<string, Mannequin>(), props = new Map<string, ReturnType<typeof createProp>>();
   let disposed = false;
   const objects = project.objects.filter(object => !object.hidden);

@@ -29,7 +29,7 @@ async function workshop(page: Page) {
 test('generates a Marble mesh explicitly, downloads it and saves mesh view through reload', async ({ page }, testInfo) => {
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   await workshop(page); await openEnvironment(page);
-  await expect(page.getByText(/First export costs approximately \$2.80 USD/)).toBeVisible();
+  await expect(page.getByText(/First export: ~\$2.80 USD/)).toBeVisible();
   await page.getByRole('button', { name: 'Generate textured mesh', exact: true }).click();
   const download = page.getByRole('link', { name: 'Download mesh GLB' }); await expect(download).toBeVisible();
   const generated = await project(page); expect(generated.environment!.meshAssetId).toBeTruthy();

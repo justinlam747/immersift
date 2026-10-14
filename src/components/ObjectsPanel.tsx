@@ -1,4 +1,4 @@
-import EnvironmentPanel from './MeshEnvironmentPanel';
+import EnvironmentPanel from './EnvironmentPanel';
 import { useEffect, useState } from 'react';
 import { Box, Camera, Image, Move3D, Plus, Rotate3D, Save, Trash2, X } from 'lucide-react';
 import { api, assetUrl, type SavedObject } from '../core/api';

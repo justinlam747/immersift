@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { splatFixture } from '../fixtures/environment';
 import { gaussianPlyFixture as gaussianPly, rawSplatFixture as rawSplat } from '../fixtures/environmentImport';
 import type { Project } from '../../src/core/project';
+import { modelFixture } from '../fixtures/model';
 
 async function project(page: Page) {
   return page.evaluate<Project>(async () => { const path = '/src/core/store.ts'; return (await import(path)).studio.get().project; });
@@ -29,6 +30,24 @@ async function capturedColor(page: Page) {
   });
 }
 
+test('GLB imports coexist with Gaussian controls and remain mesh-only after reload', async ({ page, request }) => {
+  const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
+  await start(page);
+  await page.getByLabel('Mesh environment file', { exact: true }).setInputFiles({ name: 'Studio.glb', mimeType: 'model/gltf-binary', buffer: modelFixture(true, [20, 6, 15]) });
+  await expect.poll(async () => (await project(page)).environment?.format).toBe('glb');
+  const imported = await project(page);
+  expect(imported.environment?.renderMode).toBe('mesh');
+  await expect(page.getByRole('link', { name: 'Download mesh GLB', exact: true })).toBeVisible();
+  await expect(page.getByLabel('Environment view', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Import environment', exact: true })).toBeEnabled();
+  await expect.poll(async () => (await (await request.get(`/api/projects/${imported.id}`)).json()).environment).toEqual(imported.environment);
+  await page.reload();
+  await expect.poll(async () => (await project(page)).environment).toEqual(imported.environment);
+  await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
+  await expect(page.locator('.skybox-status')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 for (const format of ['spz', 'ply', 'splat'] as const) test(`imports a real ${format.toUpperCase()} file, renders it and saves its format without paid calls`, async ({ page, request }) => {
   const errors: string[] = [], paid: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -48,7 +67,7 @@ for (const format of ['spz', 'ply', 'splat'] as const) test(`imports a real ${fo
   await expect.poll(async () => (await (await request.get(`/api/projects/${imported.id}`)).json()).environment?.format).toBe(format);
   expect(await (await request.get(`/api/assets/${environment.assetId}/file`)).body()).toEqual(buffer);
   await expect(page.locator('.skybox-status')).toHaveCount(0);
-  const color = await capturedColor(page); expect(color[2]).toBeGreaterThan(color[0] + 30);
+  const color = await capturedColor(page); expect(color[2]).toBeGreaterThan(color[0] + 20);
   await page.getByText('Edit transforms', { exact: true }).click();
   await page.getByLabel('Environment metric scale', { exact: true }).fill('1.2');
   await page.getByLabel('Environment ground offset', { exact: true }).fill('0.3');

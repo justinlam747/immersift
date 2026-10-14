@@ -10,7 +10,7 @@ PRD v2.0 is implemented on the existing studio and iPhone camera companion. This
 
 `src/core/workflowSession.ts` executes a selected target and its ancestors through the existing API/exporter. It preserves provider job IDs across interrupted polling. A provider-reported terminal failure permits a new retry; a transport failure keeps the existing execution scope for recovery. Graph revisions and all referenced media participate in server validation and `.immersift` packaging.
 
-The Scene node captures mesh appearance and object state independently of camera motion. A Camera Take supplies a trajectory. Reference rendering uses the existing canonical sampler and owned export scene. Shortening a shot preserves the original easing and velocity integral. Characters connected to a render operate independently and can use an optional cached motion asset. Environment-only shots remain valid.
+The Scene node captures Gaussian or mesh appearance and object state independently of camera motion. A Camera Take supplies a trajectory. Reference rendering uses the existing canonical sampler and owned export scene. Shortening a shot preserves the original easing and velocity integral. Characters connected to a render operate independently and can use an optional cached motion asset. Environment-only shots remain valid. The restored timeline edits canonical keys, clips, value curves and velocity timing alongside the take library and workflows.
 
 ## Provider adapters
 
