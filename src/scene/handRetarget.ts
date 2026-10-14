@@ -1,9 +1,10 @@
 import { Bone, Matrix4, Quaternion, Vector3 } from 'three';
 import { FINGERS, type FingerName } from '../core/fingerRig';
 import type { HandArticulation } from '../core/handPose';
+import { constrainWristSwing } from '../core/handConstraints';
 
 interface FingerFrame { finger: FingerName; id: string; bone: Bone; open: Quaternion; hinge: Vector3; axis: Vector3; index: number }
-interface HandFrame { hand: Bone; inverseBasis?: Quaternion; fingers: FingerFrame[] }
+interface HandFrame { hand: Bone; neutral: Quaternion; inverseBasis?: Quaternion; fingers: FingerFrame[] }
 
 /** Cache geometry in the neutral rig before authored poses or live tracking change its bones. */
 export function createHandRetargeter(bones: ReadonlyMap<string, Bone>) {
@@ -66,16 +67,20 @@ export function createHandRetargeter(bones: ReadonlyMap<string, Bone>) {
       chain[0]!.updateMatrixWorld(true);
       if (cached.length === 3) fingers.push(...cached);
     }
-    frames.set(side, { hand, inverseBasis, fingers });
+    frames.set(side, { hand, neutral: hand.quaternion.clone(), inverseBasis, fingers });
   }
   return {
-    apply(side: 'L' | 'R', pose: HandArticulation): string[] {
+    apply(side: 'L' | 'R', pose: HandArticulation, constrainWrist = false): string[] {
       const frame = frames.get(side);
       if (!frame) return [];
       const changed: string[] = [];
       if (pose.palmQuaternion && frame.inverseBasis && frame.hand.parent) {
         const world = new Quaternion(...pose.palmQuaternion).multiply(frame.inverseBasis);
         frame.hand.quaternion.copy(frame.hand.parent.getWorldQuaternion(new Quaternion()).invert().multiply(world));
+        if (constrainWrist) {
+          const axis = new Vector3(0, 1, 0).applyQuaternion(frame.inverseBasis.clone().invert()).normalize();
+          frame.hand.quaternion.copy(frame.neutral.clone().multiply(constrainWristSwing(frame.neutral.clone().invert().multiply(frame.hand.quaternion), axis)));
+        }
         changed.push(`hand.${side}`);
       }
       const palm = frame.inverseBasis && frame.hand.getWorldQuaternion(new Quaternion()).multiply(frame.inverseBasis.clone().invert());

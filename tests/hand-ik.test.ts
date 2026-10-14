@@ -222,6 +222,30 @@ function palmFrame(rig: Awaited<ReturnType<typeof model>>, side: 'L' | 'R') {
   const y = rig.bones.get(`finger.middle.1.${side}`)!.getWorldPosition(new Vector3()).sub(wrist); y.addScaledVector(x, -y.dot(x)).normalize();
   return new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(x, y, new Vector3().crossVectors(x, y)));
 }
+it('constrains an active tracked wrist against folding backward while preserving a legal forearm-axis palm roll', async () => {
+  const rig = await model();
+  try {
+    const performance = armPerformance();
+    for (const side of ['L', 'R'] as const) {
+      const target: HandSnapshot = { side: side === 'L' ? 'Left' : 'Right', active: true, phase: 'visible', weight: 1,
+        target: [side === 'L' ? .25 : -.25, 1.3, .3], screen: [.5, .5], velocity: [0, 0], landmarks: [], confidence: .95 };
+      applyHandIk(rig, performance, [target]);
+      const neutralPalm = palmFrame(rig, side), neutralForward = new Vector3(0, 1, 0).applyQuaternion(neutralPalm);
+      const bendAxis = new Vector3(1, 0, 0).applyQuaternion(neutralPalm);
+      const folded = new Quaternion().setFromAxisAngle(bendAxis, Math.PI).multiply(neutralPalm);
+      applyHandIk(rig, performance, [{ ...target, articulation: { ...articulation(), palmQuaternion: folded.toArray() } }]);
+      const boundedPalm = palmFrame(rig, side), boundedForward = new Vector3(0, 1, 0).applyQuaternion(boundedPalm);
+      expect(boundedForward.angleTo(neutralForward)).toBeLessThanOrEqual(Math.PI * 75 / 180 + .00001);
+      expect(boundedPalm.angleTo(folded)).toBeGreaterThan(Math.PI / 2);
+      expectWristReaches(rig, target);
+      const rolled = new Quaternion().setFromAxisAngle(neutralForward, Math.PI).multiply(neutralPalm);
+      applyHandIk(rig, performance, [{ ...target, articulation: { ...articulation(), palmQuaternion: rolled.toArray() } }]);
+      expect(palmFrame(rig, side).angleTo(rolled)).toBeLessThan(.00001);
+      expect(new Vector3(0, 1, 0).applyQuaternion(palmFrame(rig, side)).angleTo(neutralForward)).toBeLessThan(.00001);
+      expectWristReaches(rig, target);
+    }
+  } finally { rig.dispose(); }
+});
 it.each([false, true])('matches the physical camera view of both real rig hands, palm facing eyes: %s', async facingEyes => {
   const rig = await model();
   try {

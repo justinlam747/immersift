@@ -37,9 +37,10 @@ function track(tracker: ReturnType<typeof createMediaPipeHands>, input: PhoneHan
 }
 const local = (snapshot: { target: Vec3 }) => new Vector3(...snapshot.target).sub(new Vector3(...view.position));
 
-it('isolates the chosen arm and ignores depth, elbow cues and native AR world coordinates', () => {
+it('isolates the chosen arm, preserves capture depth, and rejects implausible range and elbow or AR world cues', () => {
   const tracker = createMediaPipeHands(), selected = tracker.resolve(packet(), 'Left');
-  expect(selected.hands).toHaveLength(1); expect(selected.hands[0].depth).toBeUndefined(); expect(selected.hands[0].forearm).toBeUndefined();
+  expect(selected.hands).toHaveLength(1); expect(selected.hands[0].depth).toBe(1.8);
+  expect(selected.hands[0].depthQuality).toEqual({ support: 20, spread: .01 }); expect(selected.hands[0].forearm).toBeUndefined();
   expect(tracker.ingest(selected, 1)).toBe(true);
   const [left, right] = tracker.sample(1, view);
   expect(local(left).distanceTo(physical)).toBeLessThan(.001);
@@ -50,6 +51,55 @@ it('isolates the chosen arm and ignores depth, elbow cues and native AR world co
   const missing = tracker.sample(1.03, view);
   expect(missing[0].phase).toBe('returning'); expect(missing[1].confidence).toBe(0);
   expect(missing[0].target).toEqual(left.target);
+});
+
+it('uses reliable LiDAR camera-plane depth for off-axis reach with either wrist filter', () => {
+  const observedWrist = new Vector3(-.2, -.15, -.5), depth = .7;
+  const expected = observedWrist.clone().multiplyScalar(depth / -observedWrist.z);
+  for (const filter of handFilterModes) {
+    const tracker = createMediaPipeHands(); tracker.setFilter(filter);
+    const input = packet(1, observedWrist); input.hands[0].depth = depth;
+    const hand = track(tracker, input)[0];
+    expect(hand.depthSource).toBe('sensor');
+    expect(local(hand).distanceTo(expected)).toBeLessThan(.001);
+    expect(local(hand).length()).toBeGreaterThan(depth);
+    expect(local(hand).distanceTo(observedWrist)).toBeGreaterThan(.2);
+  }
+});
+
+it('falls back to palm geometry when depth is absent, unsupported, noisy or inconsistent with the hand', () => {
+  for (const kind of ['absent', 'quality-absent', 'unsupported', 'noisy', 'background'] as const) {
+    const input = packet();
+    input.hands[0].depth = .7;
+    if (kind === 'absent') { delete input.hands[0].depth; delete input.hands[0].depthQuality; }
+    else if (kind === 'quality-absent') delete input.hands[0].depthQuality;
+    else if (kind === 'unsupported') input.hands[0].depthQuality!.support = 3;
+    else if (kind === 'noisy') input.hands[0].depthQuality!.spread = .08;
+    else input.hands[0].depth = 1.1;
+    const tracker = createMediaPipeHands(), hand = track(tracker, input)[0];
+    expect(hand.depthSource).toBe('assumed');
+    expect(local(hand).distanceTo(physical)).toBeLessThan(.001);
+  }
+});
+
+it('rejects an isolated depth spike and accepts a persistent changed distance without a reach jump', () => {
+  const tracker = createMediaPipeHands(); tracker.setFilter('one-euro'); let previous;
+  const depthPacket = (seq: number, depth: number) => {
+    const input = packet(seq); input.hands[0].depth = depth; return input;
+  };
+  for (let frame = 1; frame <= 45; frame++) previous = track(tracker, depthPacket(frame, .4))[0];
+  const spike = track(tracker, depthPacket(46, .75))[0];
+  expect(spike.depthSource).toBe('assumed');
+  expect(local(spike).distanceTo(local(previous!))).toBeLessThan(.001);
+  const recovered = track(tracker, depthPacket(47, .4))[0];
+  expect(recovered.depthSource).toBe('sensor');
+  expect(local(recovered).distanceTo(local(previous!))).toBeLessThan(.001);
+  expect(track(tracker, depthPacket(48, .75))[0].depthSource).toBe('assumed');
+  const confirmed = track(tracker, depthPacket(49, .75))[0];
+  expect(confirmed.depthSource).toBe('sensor');
+  expect(local(confirmed).distanceTo(local(recovered))).toBeLessThanOrEqual(.8 / 30 + 1e-9);
+  for (let frame = 50; frame <= 109; frame++) previous = track(tracker, depthPacket(frame, .75))[0];
+  expect(local(previous!).distanceTo(physical.clone().multiplyScalar(.75 / -physical.z))).toBeLessThan(.01);
 });
 
 it('suppresses stationary camera landmark jitter while retaining the physical wrist location', () => {

@@ -8,7 +8,7 @@ import { alignPhone, cameraTake, cameraRecordingSchema, defaultCameraRecording, 
 import { alignPhonePov, interpolatePovSample, povTake, type PovAnchor, type PovSample } from '../core/phonePov';
 import { createPovWalk, defaultLocomotionSettings, locomotionModes, locomotionSettingsSchema, type LocomotionSettings, type LocomotionOverride, type LocomotionMode } from '../core/phoneWalk';
 import { createHandPredictor, handInputs, trackedHands, type HandInput, type HandSide, type TrackedHand, type HandSnapshot, type PhoneHands } from '../core/phoneHands';
-import { MAX_HAND_CAPTURE_AGE } from '../core/handTrackingPolicy';
+import { HAND_RECEIPT_TIMEOUT, MAX_HAND_CAPTURE_AGE } from '../core/handTrackingPolicy';
 import { createMediaPipeHands } from '../core/mediaPipeHands';
 import { handFilterModes, type HandFilterMode } from '../core/handSmoothing';
 import { createHandGrab, grabObjectAt, grabbedObjectTake, type HandObjectPose } from '../core/handGrab';
@@ -64,7 +64,7 @@ export interface PhoneCameraController {
   startHandCalibration(side: HandSide, restDistance: number, reachDistance: number): boolean;
   saveHandCalibration(): boolean;
   cancelHandCalibration(): void;
-  handDebug(): { hands: HandSnapshot[]; status: string; paused: boolean; sensors: PhoneSensorSnapshot; sensorEpoch: number };
+  handDebug(): { hands: HandSnapshot[]; observation?: PhoneHands; status: string; paused: boolean; sensors: PhoneSensorSnapshot; sensorEpoch: number };
   povOptics(): PhonePovOptics | undefined;
   setLens(value: CameraLens): boolean;
   reviewing(): { targetId: string; mode: 'camera' | 'pov'; eyeOffset?: Vec3 } | undefined;
@@ -125,7 +125,7 @@ export function createPhoneCamera(id: string = uid(), initialHandInput: HandInpu
   let handWorld: ReturnType<typeof createHandWorldMapper> | undefined;
   let cachedPovOptics: PhonePovOptics | undefined;
   let handPacket: PhoneHands | undefined, handStatus = 'Waiting for hand detector', handReceivedAt = -Infinity;
-  function mediaPipeStatus() { return `MediaPipe + ${state.handFilter === 'one-euro' ? 'One Euro' : 'Kalman'} · one arm · estimated reach`; }
+  function mediaPipeStatus() { return `MediaPipe + ${state.handFilter === 'one-euro' ? 'One Euro' : 'Kalman'} · one arm · measured/estimated reach`; }
   const sensors = new PhoneSensors(snapshot => {
     if (state.handInput === 'mediapipe' || !snapshot.frame || state.mode !== 'pov' || !state.handTracking || !state.aligned || state.paused || !latest || latest.tracking !== 'normal') return false;
     const age = Math.max(0, latest.time - snapshot.frame.time + (performance.now() - receivedAt) / 1000);
@@ -530,6 +530,7 @@ export function createPhoneCamera(id: string = uid(), initialHandInput: HandInpu
     cancelHandCalibration() { if (take) return; clearHands(); },
     handDebug() {
       return { hands: state.handInput === 'mediapipe' ? mediaPipeHands.sample(performance.now() / 1000, livePov?.view) : hands.sample(performance.now() / 1000, latest ? { cameraPosition: latest.position, cameraQuaternion: latest.rawQuaternion ?? latest.quaternion } : undefined),
+        ...(state.handTracking && !state.paused && handPacket && performance.now() - handReceivedAt < HAND_RECEIPT_TIMEOUT * 1000 ? { observation: handPacket } : {}),
         status: !state.handTracking ? 'Hand tracking off' : performance.now() - handReceivedAt > 500 && handPacket?.status !== 'unavailable' ? 'Waiting for hand detector' : handStatus, paused: state.paused, sensors: sensors.snapshot(), sensorEpoch: sensors.captureEpoch };
     },
     povOptics() {

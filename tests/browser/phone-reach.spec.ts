@@ -194,3 +194,51 @@ test('live hand camera displays consecutive RGB frames from the sensor socket wi
     if (!page.isClosed()) await page.evaluate(async () => { const path = '/src/scene/phoneCamera.ts'; (await import(path)).phoneCamera.disconnect(); });
   }
 });
+
+test('live phone feed overlays recent MediaPipe landmarks and clears them when disabled or expired', async ({ page }) => {
+  const controls = await openReach(page);
+  await expect.poll(async () => !!(await capture(page)).phone.pairing).toBe(true);
+  const code = (await capture(page)).phone.pairing!.code;
+  const phoneUrl = `ws://127.0.0.1:${process.env.TEST_PHONE_PORT || 3004}`;
+  const socket = new WebSocket(`${phoneUrl}/phone?code=${code}`); await once(socket, 'open');
+  await expect.poll(async () => (await capture(page)).phone.connected).toBe(true);
+  const sensors = new WebSocket(`${phoneUrl}/sensors?code=${code}`); await once(sensors, 'open');
+  const jpeg = await page.evaluate(() => {
+    const canvas = document.createElement('canvas'); canvas.width = 160; canvas.height = 90;
+    const context = canvas.getContext('2d')!; context.fillStyle = '#fff'; context.fillRect(0, 0, 160, 90);
+    return canvas.toDataURL('image/jpeg', .85).split(',')[1];
+  });
+  let seq = 0, sendImagesAndHands = true;
+  const timer = setInterval(() => {
+    const time = ++seq / 20;
+    if (socket.readyState !== WebSocket.OPEN) return;
+    socket.send(JSON.stringify({ type: 'pose', version: 1, seq, time, tracking: 'normal', position: [0, 0, 0], quaternion: [0, 0, 0, 1] }));
+    if (!sendImagesAndHands) return;
+    socket.send(JSON.stringify(reachHandPacket(seq, time - .05, 0, 'Left', [0, 0, -.5])));
+    if (sensors.readyState === WebSocket.OPEN) sensors.send(JSON.stringify({ type: 'sensor-video', version: 1, seq, time,
+      rgb: { width: 160, height: 90, jpeg } }));
+  }, 50);
+  const canvas = controls.getByLabel('Live hand camera feed', { exact: true });
+  const pixel = () => canvas.evaluate((element: HTMLCanvasElement) => Array.from(element.getContext('2d')!.getImageData(80, 45, 1, 1).data));
+  const green = async () => { const color = await pixel(); return color[1] > 180 && color[0] < 130 && color[2] < 200; };
+  const white = async () => (await pixel()).slice(0, 3).every(value => value > 240);
+  try {
+    await expect.poll(async () => (await capture(page)).phone.tracking).toBe('normal');
+    await controls.getByRole('button', { name: 'Set starting pose', exact: true }).click();
+    await expect.poll(async () => (await capture(page)).phone.aligned).toBe(true);
+    const toggle = controls.getByRole('button', { name: 'Hand landmarks', exact: true });
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(green).toBe(true);
+    await expect(controls.getByText(/MediaPipe landmarks · approximate \d+ ms offset/)).toBeVisible();
+    await toggle.click(); await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await expect.poll(white).toBe(true);
+    await toggle.click(); await expect.poll(green).toBe(true);
+    sendImagesAndHands = false;
+    // RGB stays unchanged: observation expiry itself must redraw and remove the skeleton.
+    await expect.poll(white).toBe(true);
+    await expect(controls.getByText('Waiting for matching hand landmarks', { exact: true })).toBeVisible();
+  } finally {
+    clearInterval(timer); sensors.close(); socket.close();
+    if (!page.isClosed()) await page.evaluate(async () => { const path = '/src/scene/phoneCamera.ts'; (await import(path)).phoneCamera.disconnect(); });
+  }
+});

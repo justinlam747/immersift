@@ -3,7 +3,8 @@ import { palmProjection } from './handGeometry';
 import { HAND_RECEIPT_TIMEOUT, isHandCaptureFresh } from './handTrackingPolicy';
 import { handArticulation, type HandArticulation } from './handPose';
 import { createOneEuroFilter, createOneEuroPoseFilter, handFilterModes, type HandFilterMode } from './handSmoothing';
-import { ASSUMED_HAND_DEPTH, handCameraPoint, smoothArticulation, type PhoneHands, type HandSide, type HandSnapshot } from './phoneHands';
+import { createHandPoseConstraints } from './handConstraints';
+import { ASSUMED_HAND_DEPTH, handCameraPoint, measuredHandRange, smoothArticulation, type PhoneHands, type HandSide, type HandSnapshot } from './phoneHands';
 import type { MotionSample } from './phoneMotion';
 
 /** One position/velocity Kalman state. Predictions advance only on a new camera capture. */
@@ -32,7 +33,7 @@ function wristAxis() {
   };
 }
 
-/** One chosen hand and RGB geometry; no segmentation, sensor depth or occlusion extrapolation. */
+/** One chosen hand: RGB geometry, optional reliable capture-time LiDAR range, no SAM or occlusion extrapolation. */
 export function createMediaPipeHands() {
   let selectedSide: HandSide = 'Left', lastSeq = -1, lastTime = -1;
   let filterMode: HandFilterMode = 'kalman';
@@ -43,11 +44,14 @@ export function createMediaPipeHands() {
   let axes = [wristAxis(), wristAxis(), wristAxis()], position: Vector3 | undefined, displayed: Vector3 | undefined;
   const euroAxes = [createOneEuroFilter({ beta: 8 }), createOneEuroFilter({ beta: 8 }), createOneEuroFilter({ beta: 8 })];
   const euroPose = createOneEuroPoseFilter();
+  const poseConstraints = createHandPoseConstraints();
+  let depthSource: 'sensor' | 'assumed' = 'assumed', rangeBefore: number | undefined, depthPending: number | undefined;
   let articulation: HandArticulation | undefined, displayedPose: HandArticulation | undefined, weight = 0;
   function clear() {
     observed = false; seenAt = captureTime = -Infinity; sampledAt = undefined; packet = undefined; hand = undefined;
     axes = [wristAxis(), wristAxis(), wristAxis()]; position = displayed = undefined;
     euroAxes.forEach(axis => axis.reset()); euroPose.reset();
+    poseConstraints.reset(); depthSource = 'assumed'; rangeBefore = depthPending = undefined;
     articulation = displayedPose = undefined; weight = 0;
     captureAgeAtReceipt = geometryQuality = 0; learnedWidth = undefined; widthLearningStarted = -Infinity; widths.length = 0;
   }
@@ -72,6 +76,7 @@ export function createMediaPipeHands() {
       // Never borrow the other hand when the chosen hand is out of frame.
       const chosen = input.hands.find(candidate => candidate.side === side);
       return { ...input, hands: chosen ? [{ side, confidence: chosen.confidence, landmarks: chosen.landmarks,
+        ...(chosen.depth !== undefined ? { depth: chosen.depth, depthQuality: chosen.depthQuality } : {}),
         ...(chosen.handedness ? { handedness: chosen.handedness } : {}),
         ...(chosen.worldLandmarks ? { worldLandmarks: chosen.worldLandmarks } : {}) }] : [] };
     },
@@ -99,7 +104,19 @@ export function createMediaPipeHands() {
         }
       }
       geometryQuality = palm?.quality ?? .55;
-      const range = palm ? Math.max(.25, Math.min(.85, (learnedWidth ?? .08) / palm.span)) : position?.length() ?? ASSUMED_HAND_DEPTH;
+      const estimated = palm ? Math.max(.25, Math.min(.85, (learnedWidth ?? .08) / palm.span)) : position?.length() ?? ASSUMED_HAND_DEPTH;
+      const measured = measuredHandRange(input, selectedSide), quality = candidate.depthQuality;
+      const reliable = measured && quality && quality.support >= 4 && quality.spread <= .04
+        && measured.distance >= .15 && measured.distance <= 1.2
+        && (!palm || measured.distance >= estimated * .5 && measured.distance <= estimated * 1.8);
+      let range = estimated; depthSource = 'assumed';
+      if (reliable) {
+        const sudden = rangeBefore !== undefined && input.time - captureTime < .15 && Math.abs(measured.distance - rangeBefore) > .18;
+        const confirmed = depthPending !== undefined && Math.abs(depthPending - measured.distance) < .06;
+        if (!sudden || confirmed) { range = measured.distance; depthSource = 'sensor'; depthPending = undefined; }
+        else { depthPending = measured.distance; range = rangeBefore!; }
+      } else depthPending = undefined;
+      rangeBefore = range;
       const measurement = handCameraPoint([wrist[0], wrist[1]], input.intrinsics, range);
       const gap = input.time - captureTime, restart = gap > .3;
       const dt = Math.max(.001, Math.min(.1, gap));
@@ -113,6 +130,7 @@ export function createMediaPipeHands() {
       }));
       displayed ??= position.clone();
       articulation = handArticulation(candidate.landmarks, input.intrinsics, selectedSide, candidate.worldLandmarks);
+      if (articulation) articulation = poseConstraints.constrain(articulation, input.time);
       if (filterMode === 'one-euro') {
         if (articulation) articulation = euroPose.filter(articulation, input.time);
         else euroPose.reset();
@@ -144,7 +162,7 @@ export function createMediaPipeHands() {
           .multiply(new Quaternion(...displayedPose.palmQuaternion)).normalize().toArray() as HandArticulation['palmQuaternion'] } : {}) } : undefined;
         return { side, phase: visible ? 'visible' : weight ? 'returning' : 'resting', weight, target: target.toArray(),
           screen: [hand.landmarks[0][0], hand.landmarks[0][1]], velocity: [0, 0], landmarks: hand.landmarks,
-          confidence: geometryQuality, articulation: pose, depthSource: 'assumed', captureAge: age } as HandSnapshot;
+          confidence: geometryQuality, articulation: pose, depthSource, captureAge: age } as HandSnapshot;
       });
     },
     reset() { clear(); lastSeq = lastTime = -1; },

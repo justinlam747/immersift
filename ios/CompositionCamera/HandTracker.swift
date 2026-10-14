@@ -159,6 +159,10 @@ final class HandTracker {
                     if mediaPipeOnly {
                         var hand: [String: Any] = ["side": side, "confidence": Double(category.score), "landmarks": points]
                         if let geometry { hand["worldLandmarks"] = geometry }
+                        if let depth = self.handDepth(frame, landmarks: points, worldLandmarks: geometry) {
+                            hand["depth"] = self.rounded(depth.value)
+                            hand["depthQuality"] = ["support": depth.support, "spread": self.rounded(depth.spread)]
+                        }
                         hands.append(hand)
                         continue
                     }
