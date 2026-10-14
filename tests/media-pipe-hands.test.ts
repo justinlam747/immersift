@@ -487,3 +487,85 @@ it('keeps Euro loss and reacquisition bounded and rejects stale or nonmonotonic 
   expect(tracker.ingest(packet(152), 5.04, { captureAge: .31 })).toBe(false);
   expect(tracker.sample(151 / 30, view)[0]).toEqual(beforeRejected);
 });
+
+it('amplifies the filtered wrist reach at either rig scale without changing sensed depth or articulation', () => {
+  for (const mode of handFilterModes) for (const scale of [1, 2]) {
+    const trackers = [1, 1.5].map(gain => {
+      const tracker = createMediaPipeHands(); tracker.setFilter(mode); expect(tracker.setReachScale(gain)).toBe(true);
+      tracker.setReference({ cameraPosition: [0, 0, 0], cameraQuaternion: [0, 0, 0, 1] }, view, scale, [0, 0, 0]);
+      return tracker;
+    });
+    for (let frame = 1; frame <= 90; frame++) {
+      const wrist = physical.clone().add(new Vector3(.1, -.08, -.15).multiplyScalar(Math.max(0, Math.min(1, (frame - 30) / 30))));
+      const input = worldPacket(frame, wrist), hands = trackers.map(tracker => {
+        tracker.ingest(tracker.resolve(input, 'Left'), input.time);
+        return tracker.sample(input.time, view)[0];
+      });
+      expect(local(hands[1]).distanceTo(local(hands[0]).multiplyScalar(1.5))).toBeLessThan(1e-9);
+      expect(hands[1].depthSource).toBe('sensor'); expect(hands[1].captureAge).toBe(hands[0].captureAge);
+      expect(hands[1].articulation).toEqual(hands[0].articulation);
+    }
+  }
+});
+
+it('keeps an amplified world wrist anchored through camera pitch and translation instead of following the virtual head', () => {
+  for (const mode of handFilterModes) {
+    const tracker = createMediaPipeHands(); tracker.setFilter(mode); tracker.setReachScale(1.5);
+    tracker.setReference({ cameraPosition: [0, 0, 0], cameraQuaternion: [0, 0, 0, 1] }, view, 1, [0, 0, 0]);
+    for (let frame = 1; frame <= 90; frame++) {
+      const amount = Math.max(0, (frame - 30) / 60), camera = new Vector3(.06, -.04, .02).multiplyScalar(amount);
+      const rotation = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -.25 * amount);
+      const input = worldPacket(frame, physical, camera, rotation);
+      tracker.ingest(tracker.resolve(input, 'Left'), input.time);
+      const hand = tracker.sample(input.time, { ...view, position: [3, 2.1, -4], quaternion: [0, 1, 0, 0] })[0];
+      expect(local(hand).distanceTo(physical.clone().multiplyScalar(1.5))).toBeLessThan(1e-6);
+    }
+  }
+});
+
+it('adds virtual walking once while amplifying camera-relative reach, including a scaled humanoid', () => {
+  for (const mode of handFilterModes) for (const scale of [1, 2]) {
+    const tracker = createMediaPipeHands(); tracker.setFilter(mode); tracker.setReachScale(1.5);
+    tracker.setReference({ cameraPosition: [0, 0, 0], cameraQuaternion: [0, 0, 0, 1] }, view, scale, [0, 0, 0]);
+    const camera = new Vector3(.1, -.2, .05), input = worldPacket(1, physical.clone().add(camera), camera);
+    tracker.ingest(tracker.resolve(input, 'Left'), input.time);
+    const hand = tracker.sample(input.time, view, { cameraPosition: camera.toArray(), bodyPosition: [.3, 0, -.4] })[0];
+    const expected = physical.clone().add(new Vector3(0, camera.y, 0)).multiplyScalar(scale * 1.5).add(new Vector3(.3, 0, -.4));
+    expect(local(hand).distanceTo(expected)).toBeLessThan(1e-6);
+  }
+});
+
+it('smoothly changes live reach amplification without resetting grip, observation age or physical filter state', () => {
+  for (const mode of handFilterModes) {
+    const tracker = createMediaPipeHands(); tracker.setFilter(mode); let before;
+    for (let frame = 1; frame <= 60; frame++) before = track(tracker, packet(frame, physical, 'Left', .8))[0];
+    expect(tracker.setReachScale(1.5)).toBe(true);
+    expect(tracker.sample(2, view)[0]).toEqual(before);
+    const changed = tracker.sample(2.02, view)[0], expectedGain = 1 + .5 * (1 - Math.exp(-.02 / .12));
+    expect(local(changed).distanceTo(physical.clone().multiplyScalar(expectedGain))).toBeLessThan(1e-6);
+    expect(changed.articulation!.curls.index[1]).toBeCloseTo(.8, 3);
+    expect(changed.captureAge).toBeCloseTo(.02); expect(changed.phase).toBe('visible');
+    expect(changed.weight).toBeGreaterThanOrEqual(before!.weight);
+    for (const invalid of [NaN, Infinity, .99, 2.01]) {
+      expect(tracker.setReachScale(invalid)).toBe(false);
+      expect(tracker.sample(2.02, view)[0]).toEqual(changed);
+    }
+    const malformed = packet(61); malformed.hands[0].worldLandmarks![7] = [...malformed.hands[0].worldLandmarks![6]];
+    tracker.ingest(tracker.resolve(malformed, 'Left'), malformed.time);
+    expect(tracker.sample(malformed.time, view)[0].articulation).toBeUndefined();
+    tracker.setReachScale(1.8);
+    expect(tracker.sample(malformed.time, view)[0].articulation).toBeUndefined();
+  }
+});
+
+it('retains the selected reach amplification through reference, reset, side and filter changes', () => {
+  const tracker = createMediaPipeHands(); tracker.setReachScale(1.5);
+  expect(local(track(tracker, packet())[0]).distanceTo(physical.clone().multiplyScalar(1.5))).toBeLessThan(1e-6);
+  tracker.setFilter('one-euro'); tracker.reset();
+  const right = packet(1, physical, 'Right'); right.hands[0].depth = .5;
+  expect(local(track(tracker, right)[1]).distanceTo(physical.clone().multiplyScalar(1.5))).toBeLessThan(1e-6);
+  tracker.setReference({ cameraPosition: right.cameraPosition, cameraQuaternion: right.cameraQuaternion }, view, 2, [0, 0, 0]);
+  expect(local(track(tracker, right)[1]).distanceTo(physical.clone().multiplyScalar(3))).toBeLessThan(1e-6);
+  tracker.clearReference();
+  expect(local(track(tracker, right)[1]).distanceTo(physical.clone().multiplyScalar(1.5))).toBeLessThan(1e-6);
+});

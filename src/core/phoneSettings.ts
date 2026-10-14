@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 const nonEmpty = (value: object) => Object.values(value).some(setting => setting !== undefined);
+export const handReachScaleSchema = z.number().finite().min(1).max(2);
 export const cameraRecordingSchema = z.object({
   intervalFrames: z.number().int().min(1).max(30),
   ease: z.enum(['linear', 'smooth', 'ease-in', 'ease-out']),

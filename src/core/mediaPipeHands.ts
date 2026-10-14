@@ -6,6 +6,7 @@ import { createOneEuroFilter, createOneEuroPoseFilter, handFilterModes, type Han
 import { createHandPoseConstraints } from './handConstraints';
 import { ASSUMED_HAND_DEPTH, handCameraPoint, measuredHandRange, smoothArticulation, type PhoneHands, type HandSide, type HandSnapshot } from './phoneHands';
 import type { MotionSample } from './phoneMotion';
+import { handReachScaleSchema } from './phoneSettings';
 import type { Vec3 } from './project';
 
 type HandCamera = Pick<PhoneHands, 'cameraPosition' | 'cameraQuaternion'>;
@@ -44,6 +45,7 @@ export function createMediaPipeHands() {
   let reference: HandReference | undefined;
   let selectedSide: HandSide = 'Left', lastSeq = -1, lastTime = -1;
   let filterMode: HandFilterMode = 'kalman';
+  let reachScale = 1, displayedReachScale = 1;
   let observed = false, seenAt = -Infinity, captureTime = -Infinity, sampledAt: number | undefined;
   let captureAgeAtReceipt = 0, geometryQuality = 0, learnedWidth: number | undefined, widthLearningStarted = -Infinity;
   const widths: number[] = [];
@@ -55,6 +57,7 @@ export function createMediaPipeHands() {
   let depthSource: 'sensor' | 'assumed' = 'assumed', rangeBefore: number | undefined, depthPending: number | undefined;
   let articulation: HandArticulation | undefined, displayedPose: HandArticulation | undefined, weight = 0;
   function clear() {
+    displayedReachScale = reachScale;
     observed = false; seenAt = captureTime = -Infinity; sampledAt = undefined; packet = undefined; hand = undefined;
     axes = [wristAxis(), wristAxis(), wristAxis()]; position = displayed = undefined;
     euroAxes.forEach(axis => axis.reset()); euroPose.reset();
@@ -63,6 +66,13 @@ export function createMediaPipeHands() {
     captureAgeAtReceipt = geometryQuality = 0; learnedWidth = undefined; widthLearningStarted = -Infinity; widths.length = 0;
   }
   return {
+    /** Amplify the estimated reach without changing physical depth or estimator state. */
+    setReachScale(value: number) {
+      if (!handReachScaleSchema.safeParse(value).success) return false;
+      reachScale = value;
+      if (!displayed) displayedReachScale = value;
+      return true;
+    },
     /** Calibrate ARKit's fixed world into the humanoid's starting eye/body frame. */
     setReference(camera: HandCamera, view: MotionSample, scale: number, bodyPosition: Vec3) {
       if (!finitePosition(camera.cameraPosition) || !validRotation(camera.cameraQuaternion)
@@ -170,6 +180,7 @@ export function createMediaPipeHands() {
       const elapsed = sampledAt === undefined ? 1 / 60 : Math.max(0, now - sampledAt);
       const dt = Math.min(.1, elapsed), receiptAge = Math.max(0, now - seenAt), age = captureAgeAtReceipt + receiptAge;
       sampledAt = now;
+      displayedReachScale += (reachScale - displayedReachScale) * (1 - Math.exp(-elapsed / .12));
       const visible = observed && receiptAge < HAND_RECEIPT_TIMEOUT && isHandCaptureFresh(age) && !!view;
       // Arm IK blends from its body-side rest pose. Both loss and reacquisition deliberately take time.
       weight += ((visible ? 1 : 0) - weight) * (1 - Math.exp(-elapsed / (visible ? .32 : .45)));
@@ -187,15 +198,16 @@ export function createMediaPipeHands() {
         const rotation = new Quaternion(...view.quaternion), target = displayed.clone();
         if (reference) {
           // Estimator distances, variances and speed limits stay in physical meters at every rig scale.
-          target.multiplyScalar(reference.scale).add(reference.eyePosition);
+          const effectiveScale = reference.scale * displayedReachScale;
+          target.multiplyScalar(effectiveScale).add(reference.eyePosition);
           if (context && finitePosition(context.cameraPosition) && finitePosition(context.bodyPosition)) {
             // Walking may use head steering or a movement multiplier. Apply only the difference
             // from physical SLAM travel; vertical capture motion always remains world anchored.
             const correction = new Vector3(...context.bodyPosition).sub(reference.bodyPosition)
-              .sub(new Vector3(...context.cameraPosition).sub(reference.cameraPosition).applyQuaternion(reference.rotation).multiplyScalar(reference.scale));
+              .sub(new Vector3(...context.cameraPosition).sub(reference.cameraPosition).applyQuaternion(reference.rotation).multiplyScalar(effectiveScale));
             target.x += correction.x; target.z += correction.z;
           }
-        } else target.applyQuaternion(rotation).add(new Vector3(...view.position));
+        } else target.multiplyScalar(displayedReachScale).applyQuaternion(rotation).add(new Vector3(...view.position));
         // A malformed current finger observation must not expose a cached fist as a fresh grip.
         const pose = displayedPose && (!visible || articulation) ? { ...displayedPose, ...(!reference && displayedPose.palmQuaternion ? { palmQuaternion: rotation.clone()
           .multiply(new Quaternion(...displayedPose.palmQuaternion)).normalize().toArray() as HandArticulation['palmQuaternion'] } : {}) } : undefined;

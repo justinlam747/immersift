@@ -76,6 +76,42 @@ afterEach(() => {
 });
 
 describe('MediaPipe reach recording session', () => {
+  it('changes reach amplification without losing alignment, hand observations or a held cup', async () => {
+    await connect();
+    expect(phone!.get().handReachScale).toBe(1);
+    const moved = gripAndMove(), before = phone!.handDebug().hands[0];
+    stream.send({ type: 'settings', handReachScale: 1.4 });
+    expect(phone!.get()).toMatchObject({ handReachScale: 1.4, aligned: true, heldObjectId: 'cup' });
+    const unchanged = phone!.handDebug().hands[0];
+    expect(unchanged.weight).toBe(before.weight); expect(unchanged.captureAge).toBe(before.captureAge);
+    expect(unchanged.articulation).toEqual(before.articulation);
+    for (const value of [0, .99, 2.01, NaN, Infinity]) expect(phone!.setHandReachScale(value)).toBe(false);
+    frames(20, 1.4);
+    expect(phone!.get().heldObjectId).toBe('cup');
+    expect(phone!.objectPoses().find(pose => pose.objectId === 'cup')!.position).toEqual(moved.position);
+    expect(phone!.handDebug().status).toContain('1.40× reach');
+    await vi.waitFor(() => {
+      const states = vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('/state'));
+      expect(JSON.parse(states.at(-1)![1]!.body as string).handReachScale).toBe(1.4);
+    });
+    frames(15, 0); expect(phone!.get().heldObjectId).toBeNull();
+  });
+
+  it('locks reach amplification for recording and export while preserving it across pause, hand changes and reconnect', async () => {
+    await connect(); expect(phone!.setHandReachScale(1.5)).toBe(true);
+    phone!.record(); expect(phone!.get().recording).toBe(true);
+    expect(phone!.setHandReachScale(2)).toBe(false);
+    stream.send({ type: 'settings', handReachScale: 2 });
+    frames(10); phone!.pause(); phone!.resume(); frames(15); phone!.stop();
+    expect(phone!.get().handReachScale).toBe(1.5);
+    expect(phone!.setTrackedHand('Right')).toBe(true);
+    phone!.setHandTracking(false); phone!.setHandTracking(true);
+    await phone!.pair();
+    expect(phone!.get().handReachScale).toBe(1.5);
+    studio.patch({ exporting: true }); expect(phone!.setHandReachScale(2)).toBe(false); studio.patch({ exporting: false });
+    expect(phone!.setHandReachScale(2)).toBe(true);
+  });
+
   it('switches smoothing on a live held cup without resetting alignment, hand weight, or grip', async () => {
     await connect();
     expect(phone!.get().handFilter).toBe('kalman');
@@ -120,11 +156,13 @@ describe('MediaPipe reach recording session', () => {
   it('resets filter choice with a new project and rejects changes for the legacy fused tracker', async () => {
     await connect();
     expect(phone!.setHandFilter('one-euro')).toBe(true);
+    expect(phone!.setHandReachScale(1.5)).toBe(true);
     studio.openProject(makeProject());
-    expect(phone!.get()).toMatchObject({ handFilter: 'kalman', aligned: false, handTracking: false });
+    expect(phone!.get()).toMatchObject({ handFilter: 'kalman', handReachScale: 1, aligned: false, handTracking: false });
     const fused = createPhoneCamera('fused-test', 'fused', { legacyHands: true });
     try {
       expect(fused.setHandFilter('one-euro')).toBe(false);
+      expect(fused.setHandReachScale(1.5)).toBe(false);
       expect(fused.get().handFilter).toBe('kalman');
     } finally { fused.dispose(); }
   });

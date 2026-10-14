@@ -26,6 +26,10 @@ export default function ReachCaptureControls({ controller, phone }: { controller
       controller.setHandInput('mediapipe'); controller.setHandTracking(event.target.checked);
     }} /></label>
     <label className="field-label"><span>Hand smoothing</span><select aria-label="Hand smoothing" value={phone.handFilter} disabled={locked || phone.handInput !== 'mediapipe'} onChange={event => controller.setHandFilter(event.target.value as PhoneCameraState['handFilter'])}><option value="kalman">Kalman</option><option value="one-euro">One Euro</option></select></label>
+    <label className="field-label"><span>Reach amplification <span aria-label="Reach amplification value">{phone.handReachScale.toFixed(2)}×</span></span>
+      <input type="range" aria-label="Reach amplification" min={1} max={2} step={.05} value={phone.handReachScale} disabled={locked || phone.handInput !== 'mediapipe'} onChange={event => controller.setHandReachScale(Number(event.target.value))} />
+    </label>
+    <p className="small-copy">Try 1.3–1.5× to reach the cup with less physical extension. The character's arm length still limits its reach.</p>
     <p className="small-copy">{phone.handInput === 'mediapipe' ? `MediaPipe + ${phone.handFilter === 'one-euro' ? 'One Euro' : 'Kalman'} · one arm. SLAM anchors the hand in 3D from Set starting pose; depth estimates reach. Gradual rest when hidden, smooth return when visible.` : 'Fused hand tracking uses its own motion filter.'}</p>
     {phone.handTracking && phone.connected && <ReachCameraFeed controller={controller} />}
     <label className="field-label"><span>Arm</span><select aria-label="Tracked arm" value={phone.trackedHand === 'Right' ? 'Right' : 'Left'} disabled={locked} onChange={event => controller.setTrackedHand(event.target.value as 'Left' | 'Right')}><option value="Left">Left</option><option value="Right">Right</option></select></label>

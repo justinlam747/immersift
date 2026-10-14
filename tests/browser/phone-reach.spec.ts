@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { WebSocket } from 'ws';
 import type { Project, Track, Vec3 } from '../../src/core/project';
 import type { HandSnapshot } from '../../src/core/phoneHands';
-import type { HandObjectPose } from '../../src/core/handGrab';
+import { gripAmount, type HandObjectPose } from '../../src/core/handGrab';
 import type { PhoneCameraController, PhoneCameraState } from '../../src/scene/phoneCamera';
 import type { MotionSample } from '../../src/core/phoneMotion';
 import { reachHandPacket } from '../fixtures/reachHands';
@@ -39,7 +39,7 @@ async function openReach(page: Page) {
   return controls;
 }
 
-test('one MediaPipe arm swaps smoothing filters, grips a cup and saves matching arm and cup motion', async ({ page }) => {
+test('one MediaPipe arm amplifies short reach, grips a nearby cup and saves matching arm and cup motion', async ({ page }) => {
   const controls = await openReach(page);
   await controls.getByRole('button', { name: 'Add test cup', exact: true }).click();
   const cupId = (await capture(page)).phone.grabTargetId!;
@@ -48,9 +48,9 @@ test('one MediaPipe arm swaps smoothing filters, grips a cup and saves matching 
   const code = (await capture(page)).phone.pairing!.code;
   const socket = new WebSocket(`ws://127.0.0.1:${process.env.TEST_PHONE_PORT || 3004}/phone?code=${code}`);
   await once(socket, 'open');
-  // The palm extends above the wrist. Put the observed hand near the cup rim,
-  // with the wrist and fingers inside the phone image rather than gripping remotely.
-  let seq = 0, curl = 0, wrist: Vec3 = [-.13, -.24, -.5];
+  // This physical wrist is short of the cup. Amplification brings the solved palm
+  // into contact; simply closing the fingers at 1x must not grab it remotely.
+  let seq = 0, curl = 0, wrist: Vec3 = [-.075, -.155, -.32];
   const timer = setInterval(() => {
     if (socket.readyState !== WebSocket.OPEN) return;
     const time = ++seq / 15;
@@ -74,24 +74,39 @@ test('one MediaPipe arm swaps smoothing filters, grips a cup and saves matching 
     expect(open.phone.handInput).toBe('mediapipe');
     expect(open.hands[1]).toMatchObject({ side: 'Right', weight: 0 });
     expect(open.hands[0].landmarks.every(([x, y]) => x >= 0 && x <= 1 && y >= 0 && y <= 1)).toBe(true);
-    await expect.poll(async () => {
+    const contactDistance = async () => {
       const view = await capture(page), cup = view.project.objects.find(object => object.id === cupId)!;
       if (!view.palm) return Infinity;
       const closest = view.palm.position.map((value, axis) => Math.max(cup.position[axis] - (axis === 1 ? 0 : cup.dimensions[axis] / 2),
         Math.min(cup.position[axis] + cup.dimensions[axis] / (axis === 1 ? 1 : 2), value)));
       return distance(view.palm.position, closest);
-    }).toBeLessThan(.09);
+    };
+    const amplification = controls.getByRole('slider', { name: 'Reach amplification', exact: true });
+    await expect(amplification).toHaveValue('1');
+    await expect.poll(contactDistance).toBeGreaterThan(.12);
+    curl = 1.4;
+    await expect.poll(async () => gripAmount((await capture(page)).hands[0]) ?? 0).toBeGreaterThan(.65);
+    const closedAt = seq;
+    await expect.poll(() => seq - closedAt).toBeGreaterThan(5);
+    expect((await capture(page)).phone.heldObjectId).toBeNull();
+    curl = 0;
+    await expect.poll(async () => gripAmount((await capture(page)).hands[0]) ?? 1).toBeLessThan(.2);
+    await amplification.press('Home');
+    for (let step = 0; step < 13; step++) await amplification.press('ArrowRight');
+    await expect.poll(async () => (await capture(page)).phone.handReachScale).toBe(1.65);
+    await expect.poll(contactDistance).toBeLessThan(.09);
     const right = Object.fromEntries(Object.entries(open.pov!.joints!).filter(([target]) =>
       target.endsWith('.R') && (/^(arm|forearm|hand)\./.test(target) || target.startsWith('finger.'))));
     await controls.getByRole('button', { name: 'Record reach', exact: true }).click();
     await expect.poll(async () => (await capture(page)).phone.recording).toBe(true);
     await expect(smoothing).toBeDisabled();
+    await expect(amplification).toBeDisabled();
     curl = 1.4;
     await expect.poll(async () => (await capture(page)).phone.heldObjectId, { timeout: 8000 }).toBe(cupId);
     await expect(controls.getByRole('status')).toHaveText('Holding Reach test cup');
     const grabbed = (await capture(page)).objects.find(pose => pose.objectId === cupId)!;
     expect(grabbed).toBeDefined();
-    wrist = [-.13, -.08, -.5];
+    wrist = [-.075, -.045, -.32];
     const interpolatedFrames = await page.evaluate(async () => {
       const path = '/src/scene/phoneCamera.ts';
       const { phoneCamera, readPhoneHandFrame } = await import(path);
@@ -120,6 +135,8 @@ test('one MediaPipe arm swaps smoothing filters, grips a cup and saves matching 
     await controls.getByRole('button', { name: 'Stop & save reach', exact: true }).click();
     await expect.poll(async () => (await capture(page)).phone.recording).toBe(false);
     await expect(smoothing).toBeEnabled();
+    await expect(amplification).toBeEnabled();
+    await expect(amplification).toHaveValue('1.65');
     await expect(smoothing).toHaveValue('one-euro');
     expect((await capture(page)).phone.handFilter).toBe('one-euro');
     const project = (await capture(page)).project;
