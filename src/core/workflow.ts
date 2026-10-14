@@ -4,9 +4,9 @@ import { validateAnimation } from './clips';
 import { validateProject, type AnimationAsset, type Project } from './project';
 import { DEFAULT_VIDEO_MODEL, DEFAULT_VIDEO_RESOLUTION, VIDEO_MODELS, videoModelConditioning } from './videoModels';
 
-export const WORKFLOW_NODE_TYPES = ['scene', 'character', 'text-to-motion', 'camera-take', 'reference-render', 'reference', 'ai-generation', 'output'] as const;
+export const WORKFLOW_NODE_TYPES = ['scene', 'character', 'text-to-motion', 'camera-take', 'reference-render', 'reference', 'ai-generation', 'output', 'video-output'] as const;
 export type WorkflowNodeType = typeof WORKFLOW_NODE_TYPES[number];
-export type WorkflowPortType = 'scene' | 'character' | 'motion' | 'camera-trajectory' | 'reference-video' | 'reference-context' | 'render-metadata' | 'generated-video' | 'generation-metadata' | 'comparison';
+export type WorkflowPortType = 'scene' | 'character' | 'motion' | 'camera-trajectory' | 'reference-video' | 'reference-context' | 'render-metadata' | 'generated-video' | 'generation-metadata' | 'comparison' | 'video';
 export interface WorkflowPort { id: string; label: string; type: WorkflowPortType; required?: boolean; multiple?: boolean }
 export interface WorkflowConfigMap {
   reference: { assetIds: string[]; description: string };
@@ -17,6 +17,7 @@ export interface WorkflowConfigMap {
   'reference-render': { fps: 24 | 30; aspectRatio: '16:9' | '9:16'; resolution: '720p'; duration: number };
   'ai-generation': { provider: string; model: string; prompt: string; resolution: '480p' | '720p'; duration: number; appearanceAssetIds: string[] };
   output: { selectedAssetId?: string };
+  'video-output': { clipOrder: string[]; fps: 24 | 30; aspectRatio: '16:9' | '9:16' };
 }
 export type WorkflowConfig = WorkflowConfigMap[WorkflowNodeType];
 export type WorkflowSceneSnapshot = Omit<Project, 'workflow' | 'generation' | 'cameraTakes' | 'selectedCameraTakeId'>;
@@ -66,11 +67,12 @@ const configSchemas = {
   character: z.object({ objectId: id, position: vec.optional(), rotation: vec.optional() }).strict(),
   'text-to-motion': z.object({ prompt: z.string().max(4000), model: z.enum(['fal-ai/hunyuan-motion', 'prepared-clips']), duration: animationDuration, fallbackClipId: id.optional() }).strict(),
   'camera-take': z.object({ takeId: id, fieldOfView: z.number().finite().min(1).max(179).optional(), movementScale: z.number().finite().positive().max(100).optional() }).strict(),
-  'reference-render': z.object({ fps: z.union([z.literal(24), z.literal(30)]), aspectRatio: z.enum(['16:9', '9:16']), resolution: z.literal('720p'), duration: duration.refine(value => value >= 2 && Math.abs(value * 30 - Math.round(value * 30)) < 1e-5, 'Choose a reference duration of 2–60 seconds aligned to 30 FPS.') }).strict(),
+  'reference-render': z.object({ fps: z.union([z.literal(24), z.literal(30)]), aspectRatio: z.enum(['16:9', '9:16']), resolution: z.literal('720p'), duration: duration.refine(value => Math.abs(value * 30 - Math.round(value * 30)) < 1e-5, 'Choose a reference duration aligned to 30 FPS.') }).strict(),
   'ai-generation': z.object({ provider: z.string().trim().min(1).max(80), model: z.string().trim().min(1).max(200), prompt: z.string().max(4000), resolution: z.enum(['480p', '720p']), duration: z.number().int().min(4).max(10), appearanceAssetIds: z.array(id).max(9) }).strict(),
   output: z.object({ selectedAssetId: id.optional() }).strict(),
+  'video-output': z.object({ clipOrder: z.array(id).max(16).refine(values => new Set(values).size === values.length, 'Each clip must appear only once.'), fps: z.union([z.literal(24), z.literal(30)]), aspectRatio: z.enum(['16:9', '9:16']) }).strict(),
 };
-export const WORKFLOW_NODE_LABELS: Record<WorkflowNodeType, string> = { scene: 'Scene', character: 'Character', 'text-to-motion': 'Text to Motion', 'camera-take': 'Camera Take', 'reference-render': 'Reference Render', reference: 'Reference', 'ai-generation': 'Generate Video', output: 'Compare Outputs' };
+export const WORKFLOW_NODE_LABELS: Record<WorkflowNodeType, string> = { scene: 'Scene', character: 'Character', 'text-to-motion': 'Text to Motion', 'camera-take': 'Camera Take', 'reference-render': 'Reference Render', reference: 'Reference', 'ai-generation': 'Generate Video', output: 'Compare Outputs', 'video-output': 'Output' };
 export const defaultWorkflowConfig = <T extends WorkflowNodeType>(type: T): WorkflowConfigMap[T] => ({
   reference: { assetIds: [], description: '' },
   scene: {}, character: { objectId: 'humanoid' },
@@ -79,6 +81,7 @@ export const defaultWorkflowConfig = <T extends WorkflowNodeType>(type: T): Work
   'reference-render': { fps: 30, aspectRatio: '16:9', resolution: '720p', duration: 5 },
   'ai-generation': { provider: 'fal', model: DEFAULT_VIDEO_MODEL, prompt: '', resolution: DEFAULT_VIDEO_RESOLUTION, duration: 5, appearanceAssetIds: [] },
   output: {},
+  'video-output': { clipOrder: [], fps: 30, aspectRatio: '16:9' },
 }[type] as WorkflowConfigMap[T]);
 
 export function workflowPorts(type: WorkflowNodeType): { inputs: WorkflowPort[]; outputs: WorkflowPort[] } {
@@ -92,7 +95,18 @@ export function workflowPorts(type: WorkflowNodeType): { inputs: WorkflowPort[];
     case 'reference-render': return { inputs: [port('scene', 'Scene', 'scene', true), port('characters', 'Characters', 'character', false, true), port('camera', 'Camera trajectory', 'camera-trajectory', true)], outputs: [port('video', 'Reference video', 'reference-video'), port('metadata', 'Render metadata', 'render-metadata')] };
     case 'ai-generation': return { inputs: [port('reference', 'Reference video', 'reference-video'), port('appearance', 'References + descriptions', 'reference-context', false, true)], outputs: [port('video', 'Generated video', 'generated-video'), port('metadata', 'Generation metadata', 'generation-metadata')] };
     case 'output': return { inputs: [port('reference', 'Reference video', 'reference-video'), port('generated', 'Generated outputs', 'generated-video', true, true)], outputs: [port('comparison', 'Comparison', 'comparison')] };
+    case 'video-output': return { inputs: [port('clips', 'Videos', 'video', true, true)], outputs: [port('video', 'Joined video', 'generated-video')] };
   }
+}
+export function workflowPortsCompatible(source: WorkflowPortType, target: WorkflowPortType): boolean {
+  return source === target || target === 'video' && (source === 'reference-video' || source === 'generated-video');
+}
+/** Explicit clip order survives graph layout changes and appends newly connected shots. */
+export function workflowVideoConnections(graph: WorkflowGraph, nodeId: string): WorkflowConnection[] {
+  const node = findNode(graph, nodeId), edges = graph.connections.filter(edge => edge.toNodeId === nodeId);
+  if (node.type !== 'video-output') return edges;
+  const ranks = new Map(node.config.clipOrder.map((id, index) => [id, index]));
+  return edges.sort((a, b) => (ranks.get(a.id) ?? Infinity) - (ranks.get(b.id) ?? Infinity));
 }
 export function createWorkflow(idValue: string = crypto.randomUUID()): WorkflowGraph { return { version: 1, id: idValue, nodes: [], connections: [] }; }
 export function createWorkflowNode<T extends WorkflowNodeType>(type: T, config: Partial<WorkflowConfigMap[T]> = {}, options: { id?: string; label?: string; position?: { x: number; y: number } } = {}): WorkflowNode<T> {
@@ -181,9 +195,12 @@ export function renameWorkflowNode(graph: WorkflowGraph, nodeId: string, label: 
   return node.type === 'reference' ? invalidate(next, [nodeId, ...workflowDownstream(next, nodeId)]) : next;
 }
 export function branchWorkflowNode(graph: WorkflowGraph, nodeId: string, options: { id?: string; label?: string } = {}): WorkflowGraph {
-  const source = findNode(graph, nodeId), node = createWorkflowNode(source.type, structuredClone(source.config), { id: options.id, label: options.label ?? `${source.label} variation`, position: source.position ? { x: source.position.x + 40, y: source.position.y + 80 } : undefined });
+  const source = findNode(graph, nodeId), incoming = graph.connections.filter(edge => edge.toNodeId === nodeId);
+  const edgeIds = new Map(incoming.map(edge => [edge.id, crypto.randomUUID()]));
+  const config = source.type === 'video-output' ? { ...source.config, clipOrder: source.config.clipOrder.flatMap(id => edgeIds.has(id) ? [edgeIds.get(id)!] : []) } : structuredClone(source.config);
+  const node = createWorkflowNode(source.type, config, { id: options.id, label: options.label ?? `${source.label} variation`, position: source.position ? { x: source.position.x + 40, y: source.position.y + 80 } : undefined });
   let next = addWorkflowNode(graph, node);
-  for (const edge of graph.connections.filter(edge => edge.toNodeId === nodeId)) next = connectWorkflow(next, { fromNodeId: edge.fromNodeId, fromPortId: edge.fromPortId, toNodeId: node.id, toPortId: edge.toPortId });
+  for (const edge of incoming) next = connectWorkflow(next, { id: edgeIds.get(edge.id), fromNodeId: edge.fromNodeId, fromPortId: edge.fromPortId, toNodeId: node.id, toPortId: edge.toPortId });
   return next;
 }
 export function deleteWorkflowNode(graph: WorkflowGraph, nodeId: string, confirmReferenced = false): WorkflowGraph {
@@ -207,7 +224,7 @@ export function workflowExecutionPlan(graph: WorkflowGraph, targetNodeIds?: stri
 }
 export function workflowInputs(graph: WorkflowGraph, nodeId: string): Record<string, WorkflowOutput[]> {
   const node = findNode(graph, nodeId), inputs: Record<string, WorkflowOutput[]> = {};
-  for (const edge of graph.connections.filter(edge => edge.toNodeId === nodeId)) {
+  for (const edge of workflowVideoConnections(graph, nodeId)) {
     const parent = findNode(graph, edge.fromNodeId), revision = currentWorkflowRevision(parent);
     if (parent.status !== 'completed' || !revision) fail('DEPENDENCY_NOT_READY', `${parent.label} needs to run first.`, 'Run the upstream node, then retry.');
     const output = revision.outputs.find(output => output.portId === edge.fromPortId);
@@ -230,7 +247,7 @@ export function completeWorkflowNode(graph: WorkflowGraph, nodeId: string, outpu
   if (expectedConfigRevision !== undefined && expectedConfigRevision !== node.configRevision) fail('STALE_EXECUTION', 'This node changed while its output was being prepared.', 'Run the node again with the current settings.');
   const inputOutputs = workflowInputs(graph, nodeId);
   const inputRevisionIds: Record<string, string[]> = {};
-  for (const edge of graph.connections.filter(edge => edge.toNodeId === nodeId)) (inputRevisionIds[edge.toPortId] ??= []).push(findNode(graph, edge.fromNodeId).activeRevisionId!);
+  for (const edge of workflowVideoConnections(graph, nodeId)) (inputRevisionIds[edge.toPortId] ??= []).push(findNode(graph, edge.fromNodeId).activeRevisionId!);
   const expectedInputs = options.expectedInputRevisionIds ?? node.execution?.inputRevisionIds;
   if (expectedInputs !== undefined && JSON.stringify([...expectedInputs].sort()) !== JSON.stringify(Object.values(inputRevisionIds).flat().sort())) fail('STALE_EXECUTION', 'An upstream output changed while this node was running.', 'Run the node again using the current reference.');
   const revision: WorkflowRevision = { id: options.revisionId ?? crypto.randomUUID(), createdAt: options.createdAt ?? new Date().toISOString(), configRevision: node.configRevision, config: structuredClone(node.config), inputRevisionIds, inputOutputs, outputs: structuredClone(outputs), ...(options.projectSnapshot ? { projectSnapshot: structuredClone(options.projectSnapshot) } : {}) };
@@ -250,7 +267,7 @@ function validateSnapshot(value: unknown): WorkflowSceneSnapshot {
   return validateProject(snapshot);
 }
 function validateOutput(value: WorkflowOutput, ports: WorkflowPort[]) {
-  if (!value || !ports.some(port => port.id === value.portId && port.type === value.type)) fail('OUTPUT_TYPE_MISMATCH', 'A cached output does not match its declared port.');
+  if (!value || !ports.some(port => port.id === value.portId && workflowPortsCompatible(value.type, port.type))) fail('OUTPUT_TYPE_MISMATCH', 'A cached output does not match its declared port.');
   switch (value.type) {
     case 'reference-context': validateWorkflowReferences(value.references); break;
     case 'scene': id.parse(value.sceneId); if (value.projectSnapshot !== undefined) validateSnapshot(value.projectSnapshot); break;
@@ -260,6 +277,7 @@ function validateOutput(value: WorkflowOutput, ports: WorkflowPort[]) {
     case 'reference-video': case 'generated-video': id.parse(value.assetId); duration.parse(value.duration); if (value.format !== 'mp4') fail('VIDEO_FORMAT_UNSUPPORTED', 'Workflow videos must use MP4.'); break;
     case 'render-metadata': case 'generation-metadata': z.record(z.string().max(120), z.union([z.string().max(4000), z.number().finite(), z.boolean(), z.null()])).parse(value.metadata); break;
     case 'comparison': z.array(id).max(100).parse(value.outputAssetIds); id.optional().parse(value.referenceAssetId); id.optional().parse(value.selectedAssetId); if (value.selectedAssetId && !value.outputAssetIds.includes(value.selectedAssetId)) fail('INVALID_SELECTION', 'The selected result must be one of the comparison outputs.'); break;
+    default: fail('OUTPUT_TYPE_MISMATCH', 'A cached output must contain a supported media type.');
   }
 }
 export function validateWorkflow(input: unknown, capabilities = workflowProviderCapabilities()): WorkflowGraph {
@@ -295,7 +313,7 @@ export function validateWorkflow(input: unknown, capabilities = workflowProvider
         for (const [portId, values] of Object.entries(revision.inputOutputs)) {
           const port = node.inputs.find(port => port.id === portId);
           if (!port || !Array.isArray(values) || values.length > 256 || (!port.multiple && values.length > 1)) fail('INVALID_REVISION', 'Saved revision inputs do not match declared ports.');
-          for (const value of values) { if (value?.type !== port.type) fail('OUTPUT_TYPE_MISMATCH', 'A saved input has an incompatible media type.'); validateOutput(value, [{ ...port, id: value.portId }]); }
+          for (const value of values) { if (!value || !workflowPortsCompatible(value.type, port.type)) fail('OUTPUT_TYPE_MISMATCH', 'A saved input has an incompatible media type.'); validateOutput(value, [{ ...port, id: value.portId }]); }
         }
       }
       if (revision.projectSnapshot !== undefined) validateSnapshot(revision.projectSnapshot);
@@ -311,7 +329,7 @@ export function validateWorkflow(input: unknown, capabilities = workflowProvider
   for (const edge of graph.connections) {
     if (!edge || !id.safeParse(edge.id).success || connections.has(edge.id)) fail('INVALID_CONNECTION', 'Invalid or duplicate workflow connection.');
     const from = findNode(graph, edge.fromNodeId), to = findNode(graph, edge.toNodeId), output = from.outputs.find(port => port.id === edge.fromPortId), port = to.inputs.find(port => port.id === edge.toPortId);
-    if (!output || !port || output.type !== port.type) fail('PORT_TYPE_MISMATCH', 'These workflow ports are not compatible.', 'Connect nodes that declare the same media type.');
+    if (!output || !port || !workflowPortsCompatible(output.type, port.type)) fail('PORT_TYPE_MISMATCH', 'These workflow ports are not compatible.', 'Connect compatible media outputs.');
     const destination = `${to.id}:${port.id}`, link = `${from.id}:${output.id}:${destination}`;
     if (links.has(link) || occupied.has(destination) && !port.multiple) fail('INPUT_OCCUPIED', 'This input already has a connection.', 'Disconnect the existing input before replacing it.');
     if (to.type === 'ai-generation' && output.type === 'reference-video') {
@@ -321,6 +339,7 @@ export function validateWorkflow(input: unknown, capabilities = workflowProvider
     occupied.add(destination); links.add(link); connections.add(edge.id);
   }
   for (const node of graph.nodes) {
+    if (node.type === 'video-output' && graph.connections.filter(edge => edge.toNodeId === node.id).length > 16) fail('CLIP_LIMIT', 'An Output supports up to 16 videos.', 'Disconnect a clip or create another Output.');
     const actual = [...new Set(graph.connections.filter(edge => edge.toNodeId === node.id).map(edge => edge.fromNodeId))];
     if (actual.length !== node.dependencies.length || actual.some(parent => !node.dependencies.includes(parent))) fail('INVALID_DEPENDENCIES', 'Saved dependency references do not match the connections.');
     if (node.status === 'completed') {

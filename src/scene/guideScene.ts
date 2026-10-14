@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { MAX_COMPOSITION_DURATION } from '../core/composition';
 import { CAMERA_ID, HUMANOID_DIMENSIONS, cameraLensAt, sample, toQuaternion, type Project, type Vec3 } from '../core/project';
 import { applyCameraLens, createCameraOpticsRenderer } from './cameraOptics';
 import { createEnvironmentController } from './environment';
@@ -52,6 +53,9 @@ export async function renderGuideSnapshot(source: Project, fallbackCamera: THREE
   // Clone synchronously before asset loading. Editor edits and camera navigation
   // after clicking Generate cannot affect these owned scene instances.
   const project = structuredClone(source), fallback = fallbackCamera.clone();
+  // Blocks can be shorter than the editor's two-second composition minimum.
+  const duration = options.duration ?? project.duration;
+  if (!Number.isFinite(duration) || duration < 1 / 30 || duration > MAX_COMPOSITION_DURATION) throw new Error('Choose a render duration between one frame and 60 seconds.');
   options.signal?.throwIfAborted();
   const renderer = new THREE.WebGLRenderer({ antialias: !project.environment || project.environment.renderMode === 'mesh', preserveDrawingBuffer: true });
   const portrait = options.aspectRatio === '9:16', outputWidth = portrait ? 720 : 1280, outputHeight = portrait ? 1280 : 720;
@@ -116,12 +120,12 @@ export async function renderGuideSnapshot(source: Project, fallbackCamera: THREE
     };
     const encoder = await createGuideEncoder(renderer.domElement, options.signal, options.fps);
     let blob: Blob;
-    if (encoder) blob = await renderGuideFrames(renderer.domElement, project.duration, drawFrame, encoder, options);
+    if (encoder) blob = await renderGuideFrames(renderer.domElement, duration, drawFrame, encoder, options);
     else {
       // Older browsers still use independent owned scene state. Only this
       // compatibility path needs real-time playback and a visible browser tab.
       await drawFrame(0);
-      blob = await recordCanvas(renderer.domElement, project.duration, draw, options);
+      blob = await recordCanvas(renderer.domElement, duration, draw, options);
     }
     return { blob, project };
   } finally {

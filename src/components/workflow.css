@@ -27,6 +27,24 @@
 @media (max-width: 700px) { .workflow-panel.has-detail .workflow-tools { display: none; } .editor-workflow { width: 32px; min-width: 32px; height: 32px; padding: 0; justify-content: center; border-radius: 50%; }.editor-workflow span { display: none; }.workflow-panel { inset: 54px 0 0; border-radius: 0; }.workflow-heading { padding: 12px; }.workflow-heading span { display: none; }.workflow-tools { flex-wrap: wrap; padding: 10px 12px; }.workflow-body { position: relative; }.workflow-detail { position: absolute; inset: 0; background: var(--panel); z-index: 2; border: 0; padding: 18px; }.workflow-cards { grid-template-columns: 1fr; padding: 12px; gap: 12px; }.workflow-add { width: 100%; }.workflow-add select { flex: 1 1 100%; }.workflow-card-actions button { min-height: 40px; font-size: 12px; }.workflow-heading h2 { font-size: 17px; } }
 
 .workflow-node-video { display: block; width: 100%; aspect-ratio: 16 / 9; margin-top: 12px; border-radius: 8px; background: #171717; }
+.workflow-node-download { display: inline-block; margin-top: 8px; font-size: 12px; }
+.workflow-block-picker { flex: 0 0 auto; padding: 16px 20px; border-bottom: 1px solid var(--line); max-height: 45%; overflow: auto; }
+.workflow-block-picker header { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
+.workflow-block-picker h3 { margin: 0; font-size: 15px; }
+.workflow-block-picker p { margin: 6px 0 12px; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.workflow-block-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+.workflow-block-list > label { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+.workflow-block-list input { flex: 0 0 auto; accent-color: var(--accent); }
+.workflow-block-list span { min-width: 0; display: grid; gap: 4px; }
+.workflow-block-list strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.workflow-block-list small { color: var(--muted); font-size: 11px; }
+.workflow-block-picker footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 12px; }
+.workflow-output-clips h4 { margin: 0 0 8px; }
+.workflow-output-clips ol { margin: 0; padding-left: 22px; font-size: 12px; }
+.workflow-output-clips li { padding: 5px 0; }
+.workflow-output-clips li > span { display: inline-block; width: calc(100% - 70px); vertical-align: middle; overflow-wrap: anywhere; }
+.workflow-output-clips li > div { display: inline-flex; vertical-align: middle; }
+.workflow-output-clips .icon-button { width: 30px; height: 32px; }
 .workflow-reference-media { margin-top: 12px; }
 .workflow-reference-media p { font-size: 12px; line-height: 1.6; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 100px; overflow-y: auto; }
 .workflow-received-references { display: grid; gap: 10px; max-height: 300px; overflow-y: auto; }

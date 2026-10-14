@@ -44,7 +44,7 @@ export function imageMime(bytes: Buffer): string {
 }
 export async function saveGuide(store: FileStore, bytes: Buffer, duration: number, settings: { fps: number; aspectRatio: string } = { fps: 30, aspectRatio: '16:9' }) {
   if (!ffmpeg) throw new AppError(503, 'ENCODER_MISSING', 'The video encoder is unavailable. Reinstall server dependencies.');
-  if (!Number.isFinite(duration) || duration < 2 || duration > MAX_COMPOSITION_DURATION) throw new AppError(400, 'INVALID_DURATION', 'Guide duration must be between 2 and 60 seconds.');
+  if (!Number.isFinite(duration) || duration < 1 / 30 || duration > MAX_COMPOSITION_DURATION) throw new AppError(400, 'INVALID_DURATION', 'Guide duration must be between one frame and 60 seconds.');
   if (![24, 30].includes(settings.fps) || !['16:9', '9:16'].includes(settings.aspectRatio)) throw new AppError(400, 'INVALID_RENDER_SETTINGS', 'Choose 24 or 30 FPS and 16:9 or 9:16 framing.');
   const width = settings.aspectRatio === '9:16' ? 720 : 1280, height = settings.aspectRatio === '9:16' ? 1280 : 720;
   const format = bytes.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3])) ? 'matroska' : bytes.toString('ascii', 4, 8) === 'ftyp' ? 'mov' : null;

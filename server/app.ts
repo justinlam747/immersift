@@ -21,6 +21,7 @@ import { applyProposal, objectSpecSchema } from '../src/core/proposals';
 import { projectPreview } from '../src/core/projectPreview';
 import { FileStore, AppError, type ProjectRecord } from './storage';
 import { firstFrame, lastFrame, imageMime, saveGuide, videoExportAvailable } from './media';
+import { assembleWorkflowVideo } from './workflowVideo';
 import { liveProviders, type Providers } from './providers';
 import { Jobs } from './jobs';
 import { ImageJobs } from './imageJobs';
@@ -101,6 +102,7 @@ export async function createApp(options: { dataDir?: string; providers?: (store:
     res.status(201).json(await importSceneFile(store, req.body));
   });
   app.use(express.json({ limit: MAX_SCENE_JSON_BYTES }));
+  app.post('/api/workflow/assemble', async (req, res) => res.status(201).json(await assembleWorkflowVideo(store, req.body)));
   app.post('/api/scene-files/export', async (req, res, next) => {
     const { file, name } = await exportSceneFile(store, parseProject(JSON.stringify(req.body)));
     res.download(file, name, error => {

@@ -30,6 +30,14 @@ beforeEach(() => { vi.clearAllMocks(); fakes.renders.length = 0; fakes.ready.moc
 afterEach(() => vi.unstubAllGlobals());
 
 describe('owned guide snapshots', () => {
+  it('renders the requested block duration while retaining a valid full scene snapshot', async () => {
+    vi.stubGlobal('VideoFrame', class { close() {} });
+    const source = { ...makeProject(), objects: [] };
+    const result = await renderGuideSnapshot(source, new PerspectiveCamera(), { duration: .1, fps: 30 });
+    expect(result.project.duration).toBe(source.duration);
+    expect(fakes.renders).toHaveLength(3);
+    await expect(renderGuideSnapshot(source, new PerspectiveCamera(), { duration: 0 })).rejects.toThrow('render duration');
+  });
   it('captures source and Orbit framing before loading and leaves the live editor playing at its playhead', async () => {
     vi.stubGlobal('VideoFrame', class { close() {} });
     const source = { ...makeProject(), duration: .1, objects: [makeObject('box')] };

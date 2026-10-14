@@ -29,7 +29,8 @@ function fakeServices() {
   const motion = vi.fn<WorkflowServices['motion']>(async () => { throw new Error('A motion backend must be optional.'); });
   const motionJob = vi.fn<WorkflowServices['motionJob']>(async () => { throw new Error('A motion backend must be optional.'); });
   const wait = vi.fn<WorkflowServices['wait']>(async () => undefined);
-  return { services: { render, upload, frame, generate, job, save, motion, motionJob, wait }, jobs, saved };
+  const assemble = vi.fn<WorkflowServices['assemble']>(async () => ({ id: 'joined-video', role: 'output', mimeType: 'video/mp4', size: 12, duration: 6.5, width: 1280, height: 720, createdAt: new Date().toISOString() }));
+  return { services: { render, upload, frame, generate, job, save, motion, motionJob, wait, assemble }, jobs, saved };
 }
 
 function nodes(graph = studio.get().project.workflow!) {
@@ -59,6 +60,58 @@ beforeEach(async () => {
 afterEach(() => { studio.persistNow(); vi.unstubAllGlobals(); });
 
 describe('saved reference-to-generation workflows', () => {
+  it('imports individual blocks, renders only the chosen shot, then joins and reorders cached videos', async () => {
+    let project = studio.get().project;
+    for (const [name, duration, start] of [['Push in', 2.5, 1], ['Orbit cup', 4, 4]] as const) project = insertClip(project, {
+      id: `asset-${Math.round(duration * 30)}`, name, kind: 'camera', source: 'edited', duration,
+      tracks: [{ objectId: CAMERA_ID, target: 'model', channel: 'position', keys: [
+        { id: `start-${Math.round(duration * 30)}`, time: 0, value: [0, 1, 3], ease: 'smooth' },
+        { id: `end-${Math.round(duration * 30)}`, time: duration, value: [2, 1, 1], ease: 'linear' },
+      ] }],
+    }, CAMERA_ID, start);
+    const source = structuredClone(project);
+    studio.openProject(session.importCameraBlocks(project, project.clips!.map(clip => clip.id)));
+    const renders = studio.get().project.workflow!.nodes.filter(node => node.type === 'reference-render');
+    expect(renders.map(node => node.config.duration)).toEqual([2.5, 4]);
+    expect(studio.get().project.cameraTakes!.map(take => take.name)).toEqual(['Push in', 'Orbit cup']);
+    expect(studio.get().project.workflow!.nodes.filter(node => node.type === 'ai-generation')).toHaveLength(1);
+    expect(studio.get().project.clips).toEqual(source.clips);
+    const fake = fakeServices();
+    await session.runWorkflowNode(renders[0].id, { services: fake.services });
+    expect(fake.services.render).toHaveBeenCalledOnce();
+    expect(fake.services.render.mock.calls[0][0]!.duration).toBe(2.5);
+    expect(sample(fake.services.render.mock.calls[0][0]!.project!, 'model', 'position', 1, CAMERA_ID)).toEqual(sample(source, 'model', 'position', 2, CAMERA_ID));
+    expect(studio.get().project.workflow!.nodes.find(node => node.id === renders[1].id)!.status).toBe('pending');
+    const joined = createWorkflowNode('video-output');
+    editGraph(graph => {
+      let next = addWorkflowNode(graph, joined);
+      for (const [index, render] of renders.entries()) next = connectWorkflow(next, { id: `join-${index}`, fromNodeId: render.id, fromPortId: 'video', toNodeId: joined.id, toPortId: 'clips' });
+      return updateWorkflowNode(next, joined.id, { clipOrder: ['join-1', 'join-0'] });
+    });
+    await session.runWorkflowNode(joined.id, { services: fake.services });
+    expect(fake.services.render).toHaveBeenCalledTimes(2);
+    expect(fake.services.generate).not.toHaveBeenCalled();
+    expect(fake.services.assemble).toHaveBeenLastCalledWith({ assetIds: ['reference_2', 'reference_1'], fps: 30, aspectRatio: '16:9' });
+    const firstRevision = structuredClone(currentWorkflowRevision(studio.get().project.workflow!.nodes.find(node => node.id === joined.id)!)!);
+    editGraph(graph => updateWorkflowNode(graph, joined.id, { clipOrder: ['join-0', 'join-1'] }));
+    await session.runWorkflowNode(joined.id, { services: fake.services });
+    expect(fake.services.assemble).toHaveBeenLastCalledWith({ assetIds: ['reference_1', 'reference_2'], fps: 30, aspectRatio: '16:9' });
+    expect(fake.services.render).toHaveBeenCalledTimes(2);
+    expect(studio.get().project.workflow!.nodes.find(node => node.id === joined.id)!.revisions[0]).toEqual(firstRevision);
+    expect(parseProject(JSON.stringify(studio.get().project)).workflow!.nodes.find(node => node.id === joined.id)!.revisions).toHaveLength(2);
+  });
+
+  it('renders a one-frame block without padding the media to the scene minimum', async () => {
+    const project = insertClip(studio.get().project, { id: 'one-frame', name: 'Cut', kind: 'camera', source: 'edited', duration: 1 / 30, tracks: [] }, CAMERA_ID, 0);
+    studio.openProject(session.importCameraBlocks(project, [project.clips![0].id]));
+    const render = studio.get().project.workflow!.nodes.find(node => node.type === 'reference-render')!;
+    const fake = fakeServices();
+    await session.runWorkflowNode(render.id, { services: fake.services });
+    expect(fake.services.render.mock.calls[0][0]).toMatchObject({ duration: 1 / 30, project: { duration: 2 } });
+    expect(fake.services.upload.mock.calls[0][2]).toBe(1 / 30);
+    expect(() => session.importCameraBlocks(studio.get().project, ['missing-block'])).toThrow();
+    expect(studio.get().project.cameraTakes).toHaveLength(1);
+  });
   it('passes reusable reference images and descriptions through chains and preserves frozen generation inputs', async () => {
     const first = branch(), fake = fakeServices();
     const reference = createWorkflowNode('reference', { assetIds: ['appearance-a'], description: 'Preserve the red coat.' }, { label: 'Wardrobe' });

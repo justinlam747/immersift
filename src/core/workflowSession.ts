@@ -1,13 +1,14 @@
 import { api, ApiError, type Job, type MotionJob } from './api';
-import { previewCameraTake } from './cameraTakes';
+import { createCameraTakeFromClip, previewCameraTake } from './cameraTakes';
 import { insertClip } from './clips';
 import { preparedMotion, type PreparedMotion } from './preparedMotion';
+import { MAX_COMPOSITION_DURATION } from './composition';
 import { CAMERA_ID, clipTimelineTime, isSceneCamera, sample, translateObject, uid, validateProject, type Project, type Vec3 } from './project';
 import { sceneSignature } from './proposals';
 import { studio } from './store';
 import { exportGuide } from '../scene/guideExport';
 import { addWorkflowNode, beginWorkflowNode, completeWorkflowNode, connectWorkflow, createWorkflow, createWorkflowNode, currentWorkflowRevision, failWorkflowNode, mergeWorkflowReferences, updateWorkflowNode, workflowExecutionOrder, workflowGenerationReferences, workflowInputs, type WorkflowGraph, type WorkflowNode, type WorkflowOutput, type WorkflowSceneSnapshot } from './workflow';
-import type { VideoModelId } from './videoModels';
+import { DEFAULT_VIDEO_MODEL, videoDurationValid, type VideoModelId } from './videoModels';
 
 /** Strip workspace state and take backlinks from a frozen render source. */
 export function workflowSceneSnapshot(project: Project): WorkflowSceneSnapshot {
@@ -46,18 +47,18 @@ export function synchronizeWorkflow(project: Project): Project {
   return graph === project.workflow ? project : { ...project, workflow: graph };
 }
 
-export function addTakeBranch(project: Project, takeId: string): Project {
+export function addTakeBranch(project: Project, takeId: string, options: { labelWithTake?: boolean } = {}): Project {
   const next = synchronizeWorkflow(project), graph = next.workflow!;
   const scene = graph.nodes.find(node => node.type === 'scene')!, camera = graph.nodes.find(node => node.type === 'camera-take' && node.config.takeId === takeId);
   if (!camera) throw new Error('Choose a saved camera take.');
   const take = project.cameraTakes!.find(take => take.id === takeId)!;
-  const duration = Math.max(4, Math.ceil(take.duration));
-  const render = createWorkflowNode('reference-render', { duration }, { position: { x: 360, y: graph.nodes.length * 100 } });
+  const duration = take.duration;
+  const render = createWorkflowNode('reference-render', { duration }, { ...(options.labelWithTake ? { label: `${take.name} · Render`.slice(0, 120) } : {}), position: { x: 360, y: graph.nodes.length * 100 } });
   let result = addWorkflowNode(graph, render);
   result = connectWorkflow(result, { fromNodeId: scene.id, fromPortId: 'scene', toNodeId: render.id, toPortId: 'scene' });
   result = connectWorkflow(result, { fromNodeId: camera.id, fromPortId: 'trajectory', toNodeId: render.id, toPortId: 'camera' });
-  if (duration > 10) return { ...next, workflow: result };
-  const generation = createWorkflowNode('ai-generation', { duration }, { position: { x: 720, y: graph.nodes.length * 100 } });
+  if (!videoDurationValid(DEFAULT_VIDEO_MODEL, duration)) return { ...next, workflow: result };
+  const generation = createWorkflowNode('ai-generation', { duration }, { ...(options.labelWithTake ? { label: `${take.name} · Generate`.slice(0, 120) } : {}), position: { x: 720, y: graph.nodes.length * 100 } });
   const comparison = createWorkflowNode('output', {}, { position: { x: 1080, y: graph.nodes.length * 100 } });
   result = addWorkflowNode(addWorkflowNode(result, generation), comparison);
   for (const connection of [
@@ -68,12 +69,24 @@ export function addTakeBranch(project: Project, takeId: string): Project {
   return { ...next, workflow: result };
 }
 
+/** Freeze timeline edits into independent takes before building their render branches. */
+export function importCameraBlocks(project: Project, clipIds: string[]): Project {
+  if (!clipIds.length) throw new Error('Choose at least one camera block.');
+  if (project.workflow?.nodes.some(node => node.execution || node.status === 'running')) throw new Error('Finish the current workflow run before importing camera blocks.');
+  // Build and validate every take before changing the project, so imports are atomic.
+  const takes = [...new Set(clipIds)].map(id => createCameraTakeFromClip(project, id));
+  let next: Project = { ...project, cameraTakes: [...project.cameraTakes ?? [], ...takes] };
+  for (const take of takes) next = addTakeBranch(next, take.id, { labelWithTake: true });
+  return validateProject(next);
+}
+
 export interface WorkflowServices {
   render: typeof exportGuide; upload: typeof api.upload; frame: typeof api.guideFrame;
   generate: typeof api.generate; job: typeof api.job; motion: typeof api.generateMotion; motionJob: typeof api.motionJob;
   save: typeof api.saveProject; wait: () => Promise<void>;
+  assemble: typeof api.assembleWorkflowVideo;
 }
-const defaults: WorkflowServices = { render: exportGuide, upload: api.upload, frame: api.guideFrame, generate: api.generate, job: api.job, motion: api.generateMotion, motionJob: api.motionJob, save: api.saveProject, wait: () => new Promise(resolve => setTimeout(resolve, 2000)) };
+const defaults: WorkflowServices = { render: exportGuide, upload: api.upload, frame: api.guideFrame, generate: api.generate, job: api.job, motion: api.generateMotion, motionJob: api.motionJob, save: api.saveProject, assemble: api.assembleWorkflowVideo, wait: () => new Promise(resolve => setTimeout(resolve, 2000)) };
 const running = new Set<string>();
 
 function sceneFromInput(inputs: Record<string, WorkflowOutput[]>): WorkflowSceneSnapshot {
@@ -160,7 +173,7 @@ export function referenceProject(project: Project, graph: WorkflowGraph, node: E
   }
   result.velocities = undefined;
   // The render duration explicitly defines the shot; samples hold their final pose.
-  result.duration = node.config.duration;
+  result.duration = Math.max(2, node.config.duration);
   result.clips = result.clips?.filter(clip => clip.start < result.duration).map(clip => ({ ...clip, duration: Math.min(clip.duration, result.duration - clip.start), sourceEnd: clipTimelineTime(clip, result.duration) }));
   result.tracks = result.tracks.map(track => ({ ...track, keys: track.keys.filter(key => key.time <= result.duration) }));
   return validateProject(result);
@@ -229,7 +242,7 @@ export async function runWorkflowNode(targetId: string, options: { force?: boole
           const renderProject = referenceProject(project, graph, node); snapshot = workflowSceneSnapshot(renderProject);
           change(value => beginWorkflowNode(value, id)); studio.patch({ exporting: true, playing: false });
           try {
-            const rendered = await services.render({ project: renderProject, fps: node.config.fps, aspectRatio: node.config.aspectRatio });
+            const rendered = await services.render({ project: renderProject, duration: node.config.duration, fps: node.config.fps, aspectRatio: node.config.aspectRatio });
             const video = await services.upload(rendered.blob, 'guide', node.config.duration, node.config);
             output = [{ portId: 'video', type: 'reference-video', assetId: video.id, format: 'mp4', duration: node.config.duration }, { portId: 'metadata', type: 'render-metadata', metadata: { fps: node.config.fps, aspectRatio: node.config.aspectRatio, width: video.width ?? 1280, height: video.height ?? 720 } }];
             const cameraOutput = inputs.camera?.[0];
@@ -254,6 +267,14 @@ export async function runWorkflowNode(targetId: string, options: { force?: boole
           while (!['completed', 'failed'].includes(job.status)) { await services.wait(); current(); job = await services.job(job.id); }
           if (job.status === 'failed' || !job.outputAssetId) terminalFailure(job.error ?? 'Video generation returned no output.');
           output = [{ portId: 'video', type: 'generated-video', assetId: job.outputAssetId!, format: 'mp4', duration: job.duration }, { portId: 'metadata', type: 'generation-metadata', metadata: { jobId: job.id, provider: node.config.provider, model: node.config.model, prompt: appearance.prompt, referenceAssetId: reference.assetId, costUsd: job.costEstimate?.totalUsd ?? null } }];
+        } else if (node.type === 'video-output') {
+          const clips = (inputs.clips ?? []).filter((output): output is Extract<WorkflowOutput, { assetId: string }> => output.type === 'reference-video' || output.type === 'generated-video');
+          if (!clips.length || clips.length > 16) throw new Error('Connect between one and 16 rendered or generated videos.');
+          if (clips.reduce((sum, clip) => sum + clip.duration, 0) > MAX_COMPOSITION_DURATION + 1e-6) throw new Error('The joined output must be 60 seconds or less.');
+          change(value => beginWorkflowNode(value, id));
+          const video = await services.assemble({ assetIds: clips.map(clip => clip.assetId), fps: node.config.fps, aspectRatio: node.config.aspectRatio });
+          if (!video.duration) throw new Error('The joined video has no duration. Retry the Output node.');
+          output = [{ portId: 'video', type: 'generated-video', assetId: video.id, format: 'mp4', duration: video.duration }];
         } else {
           change(value => beginWorkflowNode(value, id));
           const reference = inputs.reference?.find(output => output.type === 'reference-video');

@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createCameraTake, previewCameraTake, sampleCameraTake } from '../src/core/cameraTakes';
+import { createCameraTake, createCameraTakeFromClip, previewCameraTake, sampleCameraTake } from '../src/core/cameraTakes';
 import { cameraTake, type MotionSample } from '../src/core/phoneMotion';
-import { CAMERA_ID, makeCamera, makeProject, parseProject, sample, toQuaternion, validateProject } from '../src/core/project';
-import { insertClip, transformClip } from '../src/core/clips';
+import { CAMERA_ID, makeCamera, makeProject, parseProject, putKey, sample, toQuaternion, validateProject, type Project } from '../src/core/project';
+import { animationFromTracks, insertClip, splitClip, transformClip } from '../src/core/clips';
 import { studio } from '../src/core/store';
 import { addWorkflowNode, beginWorkflowNode, completeWorkflowNode, connectWorkflow, createWorkflow, createWorkflowNode, disconnectWorkflow, updateWorkflowNode } from '../src/core/workflow';
 import { preparedMotion } from '../src/core/preparedMotion';
@@ -12,6 +12,106 @@ function captured() {
   return { samples, asset: cameraTake(samples, { intervalFrames: 10, ease: 'linear' }) };
 }
 const scene = () => ({ ...makeProject(), camera: makeCamera() });
+
+describe('camera timeline block imports', () => {
+  it('freezes a split and retimed block with exact easing, velocity and full-turn playback', () => {
+    let source: Project = { ...scene(), duration: 8 };
+    source = putKey(source, 'model', 'position', 0, [0, 1, 2], 'ease-in', undefined, CAMERA_ID);
+    source = putKey(source, 'model', 'position', 8, [8, 3, -2], 'linear', undefined, CAMERA_ID);
+    source = putKey(source, 'model', 'rotation', 0, [0, 0, 0], 'smooth', undefined, CAMERA_ID);
+    source = putKey(source, 'model', 'rotation', 8, [0, 720, 0], 'linear', undefined, CAMERA_ID);
+    source.velocities = [{ objectId: CAMERA_ID, duration: 8, keys: [{ id: 'slow-start', time: 0, speed: .5 }, { id: 'fast-end', time: 8, speed: 2 }] }];
+    const animation = animationFromTracks(source, CAMERA_ID, 'Orbit product', 'edited');
+    let project = insertClip({ ...scene(), duration: 10, cameraTakes: [] }, animation, CAMERA_ID, 1);
+    project = transformClip(project, project.clips![0].id, 1, 7);
+    project = splitClip(project, project.clips![0].id, 3.3);
+    const clip = project.clips![1], frozen = structuredClone(project);
+    const take = createCameraTakeFromClip(project, clip.id);
+    const saved = parseProject(JSON.stringify({ ...project, cameraTakes: [take] }));
+    const preview = previewCameraTake(saved, take.id);
+    expect(take.duration).toBe(clip.duration);
+    expect(take.recording.originalClipId).toBe(clip.id);
+    expect(take.playbackClip).toMatchObject({ start: 0, duration: clip.duration, sourceStart: clip.sourceStart, sourceEnd: clip.sourceEnd, sourceDuration: 8 });
+    for (const time of [0, .017, .731, 2.225, clip.duration]) {
+      for (const channel of ['position', 'rotation'] as const) {
+        const expected = sample(frozen, 'model', channel, clip.start + time, CAMERA_ID);
+        sample(preview, 'model', channel, time, CAMERA_ID).forEach((value, axis) => expect(value).toBeCloseTo(expected[axis], 10));
+      }
+      const expectedRotation = toQuaternion(sample(frozen, 'model', 'rotation', clip.start + time, CAMERA_ID));
+      expect(toQuaternion(sample(preview, 'model', 'rotation', time, CAMERA_ID)).angleTo(expectedRotation)).toBeLessThan(1e-7);
+      const motion = sampleCameraTake(take, time);
+      motion.position.forEach((value, axis) => expect(value).toBeCloseTo(sample(frozen, 'model', 'position', clip.start + time, CAMERA_ID)[axis], 10));
+      expect(Math.abs(motion.quaternion.reduce((sum, value, axis) => sum + value * expectedRotation.toArray()[axis], 0))).toBeCloseTo(1, 10);
+    }
+    expect(sample(preview, 'model', 'rotation', clip.duration, CAMERA_ID)[1]).toBeCloseTo(720);
+    project.clips![1].tracks[0].keys[0].value[0] = 999;
+    project.camera!.position[0] = 999;
+    expect(take.playbackClip!.tracks[0].keys[0].value[0]).not.toBe(999);
+    expect(take.startingTransform.position[0]).not.toBe(999);
+    expect(saved.cameraTakes![0]).toEqual(JSON.parse(JSON.stringify(take)));
+  });
+
+  it('isolates the selected endpoint and preserves a secondary camera lens and missing rotation fallback', () => {
+    const lens = { focalLength: 50, aperture: 2.8, exposure: 1, focusDistance: 2 };
+    const source: Project = { ...scene(), cameraTakes: [], cameras: [{ ...makeCamera(), id: 'side-camera', name: 'Side camera', rotation: [10, 25, 0], lens: { ...lens, focalLength: 28 } }] };
+    const animation = { id: 'side-move', name: 'Side move', kind: 'camera' as const, source: 'edited' as const, duration: 2, lens,
+      tracks: [{ objectId: CAMERA_ID, target: 'model', channel: 'position' as const, keys: [{ id: 'move-start', time: 0, value: [0, 1, 2] as [number, number, number], ease: 'linear' as const }, { id: 'move-end', time: 2, value: [4, 1, 2] as [number, number, number], ease: 'linear' as const }] }] };
+    let project = insertClip(source, animation, 'side-camera', 1);
+    const selected = project.clips![0];
+    project = insertClip(project, { ...animation, name: 'Next move', tracks: animation.tracks.map(track => ({ ...track, keys: track.keys.map(key => ({ ...key, value: [99, 1, 2] as [number, number, number] })) })) }, 'side-camera', 3);
+    expect(sample(project, 'model', 'position', 3, 'side-camera')[0]).toBe(99);
+    const take = createCameraTakeFromClip(project, selected.id);
+    expect(take.cameraId).toBe('side-camera');
+    expect(take.lens).toEqual(lens);
+    expect(take.startingTransform).toMatchObject({ position: [0, 1, 2], rotation: [10, 25, 0] });
+    expect(take.tracks.map(track => track.channel)).toEqual(['position', 'rotation']);
+    const preview = previewCameraTake({ ...project, cameraTakes: [take] }, take.id);
+    expect(sample(preview, 'model', 'position', 2, CAMERA_ID)).toEqual([4, 1, 2]);
+    expect(sample(preview, 'model', 'rotation', .7, CAMERA_ID)).toEqual([10, 25, 0]);
+    expect(preview.clips!.find(clip => clip.objectId === CAMERA_ID)!.lens).toEqual(lens);
+    expect(project.cameras![0].lens!.focalLength).toBe(28);
+  });
+
+  it.each([1 / 30, 4.5, 60])('preserves a %s-second block without extending its trajectory', duration => {
+    const project = insertClip({ ...scene(), duration: Math.max(2, duration), cameraTakes: [] }, { ...captured().asset, duration, tracks: [] }, CAMERA_ID, 0);
+    const take = createCameraTakeFromClip(project, project.clips![0].id);
+    expect(take.duration).toBe(duration);
+    expect(take.samples.at(-1)!.time).toBeCloseTo(duration, 12);
+    expect(take.samples).toHaveLength(Math.round(duration * 30) + 1);
+    expect(take.playbackClip!.duration).toBe(duration);
+    expect(() => parseProject(JSON.stringify({ ...project, cameraTakes: [take] }))).not.toThrow();
+  });
+
+  it('retains capture provenance when an existing recording is edited into a new block', () => {
+    const { asset, samples } = captured(), source = scene();
+    const original = createCameraTake(source, asset, { samples, movementScale: 5, source: 'phone', settings: { intervalFrames: 10, ease: 'smooth' }, trackingQuality: 'limited' });
+    let project = insertClip({ ...source, cameraTakes: [original] }, asset, CAMERA_ID, 1);
+    project.clips![0].cameraTakeId = original.id;
+    project = transformClip(project, project.clips![0].id, 1, 2);
+    const clip = project.clips![0], createdAt = '2026-10-14T12:00:00.000Z';
+    const imported = createCameraTakeFromClip(project, clip.id, { id: 'workflow-camera-import', name: 'Edited recording', createdAt });
+    expect(imported).toMatchObject({ id: 'workflow-camera-import', name: 'Edited recording', createdAt, cameraId: CAMERA_ID, duration: 2, movementScale: 5,
+      recording: { source: 'phone', originalClipId: clip.id, settings: { intervalFrames: 10, ease: 'smooth' }, trackingQuality: 'limited' } });
+    expect(imported.playbackClip!.cameraTakeId).toBeUndefined();
+    expect(project.cameraTakes).toEqual([original]);
+    expect(original.duration).toBe(1);
+  });
+
+  it('rejects missing and noncamera blocks and malformed frozen playback', () => {
+    const project = insertClip({ ...scene(), cameraTakes: [] }, captured().asset, CAMERA_ID, 0);
+    const take = createCameraTakeFromClip(project, project.clips![0].id);
+    const validate = (playbackClip: unknown) => validateProject({ ...project, cameraTakes: [{ ...take, playbackClip }] });
+    expect(() => createCameraTakeFromClip(project, 'missing')).toThrow();
+    const character = insertClip(scene(), preparedMotion('idle', 2), 'humanoid', 0);
+    expect(() => createCameraTakeFromClip(character, character.clips![0].id)).toThrow();
+    expect(() => validate({ ...take.playbackClip, duration: .5 })).toThrow();
+    expect(() => validate({ ...take.playbackClip, start: 1 })).toThrow();
+    expect(() => validate({ ...take.playbackClip, objectId: 'other-camera' })).toThrow();
+    expect(() => validate({ ...take.playbackClip, cameraTakeId: take.id })).toThrow();
+    expect(() => validate({ ...take.playbackClip, sourceEnd: Infinity })).toThrow();
+    expect(() => validate(null)).toThrow();
+  });
+});
 
 describe('independent saved camera takes', () => {
   beforeEach(() => { studio.openProject(scene()); studio.patch({ exporting: false, phoneControl: false }); });

@@ -20,14 +20,42 @@ function completeBranches(graph = graphFixture()) {
   return completeWorkflowNode(graph, 'sibling', videoOutputs('generated-video', 'output-two'), { revisionId: 'sibling-v1' });
 }
 describe('typed reusable workflow graph', () => {
+  it('orders mixed rendered/generated videos and preserves immutable output revisions', () => {
+    let graph = addWorkflowNode(completeBranches(), createWorkflowNode('video-output', {}, { id: 'joined' }));
+    graph = connectWorkflow(graph, { id: 'render-edge', fromNodeId: 'render', fromPortId: 'video', toNodeId: 'joined', toPortId: 'clips' });
+    graph = connectWorkflow(graph, { id: 'gen-edge', fromNodeId: 'generation', fromPortId: 'video', toNodeId: 'joined', toPortId: 'clips' });
+    graph = updateWorkflowNode(graph, 'joined', { clipOrder: ['gen-edge', 'render-edge'] });
+    expect(workflowInputs(graph, 'joined').clips.map(value => 'assetId' in value && value.assetId)).toEqual(['output-one', 'reference-one']);
+    const branched = branchWorkflowNode(graph, 'joined', { id: 'joined-copy' });
+    expect(workflowInputs(branched, 'joined-copy').clips.map(value => 'assetId' in value && value.assetId)).toEqual(['output-one', 'reference-one']);
+    graph = completeWorkflowNode(graph, 'joined', [{ portId: 'video', type: 'generated-video', assetId: 'joined-mp4', format: 'mp4', duration: 10 }]);
+    const revision = structuredClone(currentWorkflowRevision(graph.nodes.find(node => node.id === 'joined')!)!);
+    expect(revision.inputRevisionIds.clips).toEqual(['generation-v1', 'render-v1']);
+    const forged = structuredClone(graph);
+    currentWorkflowRevision(forged.nodes.find(node => node.id === 'joined')!)!.inputOutputs!.clips[0] = { portId: 'video', type: 'video' } as unknown as WorkflowOutput;
+    expect(() => validateWorkflow(forged)).toThrow('supported media type');
+    expect(parseProject(JSON.stringify({ ...makeProject(), workflow: graph })).workflow).toEqual(graph);
+    graph = updateWorkflowNode(graph, 'joined', { clipOrder: ['render-edge', 'gen-edge'] });
+    expect(graph.nodes.find(node => node.id === 'joined')!.status).toBe('stale');
+    expect(currentWorkflowRevision(graph.nodes.find(node => node.id === 'joined')!)).toEqual(revision);
+    expect(graph.nodes.find(node => node.id === 'generation')!.status).toBe('completed');
+    graph = disconnectWorkflow(graph, 'render-edge');
+    expect(workflowInputs(graph, 'joined').clips).toHaveLength(1);
+    expect(() => connectWorkflow(graph, { fromNodeId: 'take', fromPortId: 'trajectory', toNodeId: 'joined', toPortId: 'clips' })).toThrow('not compatible');
+    expect(() => updateWorkflowNode(graph, 'joined', { clipOrder: ['gen-edge', 'gen-edge'] })).toThrow('only once');
+  });
   it('creates versioned node types with stable IDs and explicit ports', () => {
-    expect(WORKFLOW_NODE_TYPES).toHaveLength(8);
+    expect(WORKFLOW_NODE_TYPES).toHaveLength(9);
     for (const type of WORKFLOW_NODE_TYPES) {
       const node = createWorkflowNode(type, {}, { id: `node-${type}` });
       expect(node).toMatchObject({ type, configVersion: 1, configRevision: 1, status: 'pending', revisions: [], dependencies: [] });
       expect(node.outputs.length).toBeGreaterThan(0);
       expect(validateWorkflow(addWorkflowNode(createWorkflow(), node)).nodes[0]).toEqual(node);
     }
+  });
+  it('allows short reference blocks but rejects durations outside the timeline frame grid', () => {
+    expect(createWorkflowNode('reference-render', { duration: 1 / 30 }).config.duration).toBe(1 / 30);
+    expect(() => createWorkflowNode('reference-render', { duration: 2.51 })).toThrow('aligned to 30 FPS');
   });
   it('rejects incompatible media, occupied ports and forged port declarations', () => {
     const graph = graphFixture();

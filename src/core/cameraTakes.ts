@@ -4,12 +4,14 @@ import { z } from 'zod';
 import { cameraLensSchema, type CameraLens } from './cameraOptics';
 import { cameraRecordingSchema, type CameraRecording } from './phoneSettings';
 import { interpolateMotionSample, type MotionSample } from './phoneMotion';
-import { CAMERA_ID, cameraLensAt, fromQuaternion, getSceneCamera, makeCamera, sample, sampleTrack, toQuaternion, uid, validId, validateProject, type AnimationAsset, type Project, type ShotCamera, type Track, type Vec3 } from './project';
+import { CAMERA_ID, cameraLensAt, clipSourceTime, fromQuaternion, getSceneCamera, makeCamera, sample, sampleTrack, toQuaternion, uid, validId, validateProject, type AnimationAsset, type AnimationClip, type Project, type ShotCamera, type Track, type Vec3 } from './project';
 
 /** A saved world-space trajectory, independent of the editable scene timeline. */
 export interface CameraTake {
   version: 1; id: string; projectId: string; name: string; createdAt: string;
   cameraId: string; duration: number; samples: MotionSample[]; tracks: Track[];
+  /** A frozen timeline source window preserves easing and velocity at any render frame rate. */
+  playbackClip?: AnimationClip;
   fieldOfView: number; movementScale: number; startingTransform: ShotCamera;
   lens?: CameraLens; thumbnailAssetId?: string; referenceAssetIds?: string[];
   recording: { source: 'phone' | 'desktop' | 'legacy'; fps: 30; sampleCount: number; originalClipId?: string; settings?: CameraRecording; trackingQuality?: 'normal' | 'limited' | 'unknown' };
@@ -31,6 +33,7 @@ const takeSchema = z.object({
   duration: z.number().finite().min(1 / 30).max(MAX_COMPOSITION_DURATION),
   samples: z.array(z.object({ time: z.number().finite().min(0).max(MAX_COMPOSITION_DURATION), position: vectorSchema, quaternion: quaternionSchema }).strict()).min(2).max(4000),
   tracks: z.array(z.unknown()).min(2).max(2),
+  playbackClip: z.unknown().optional(),
   fieldOfView: z.number().finite().min(1).max(179), movementScale: z.number().finite().min(.5).max(10),
   startingTransform: z.object({ position: vectorSchema, rotation: vectorSchema, lens: cameraLensSchema.optional() }).strict(),
   lens: cameraLensSchema.optional(), thumbnailAssetId: idSchema.optional(), referenceAssetIds: z.array(idSchema).max(256).optional(),
@@ -50,6 +53,12 @@ export function validateCameraTakes(input: unknown, projectId: string): CameraTa
     validateProject({ version: 2, id: projectId, rig: 'take-one-mannequin-v1', name: '', fps: 30,
       objects: [], camera: take.startingTransform, tracks: take.tracks, duration: Math.max(2, take.duration) });
     if (!take.tracks.some(track => track.channel === 'position') || !take.tracks.some(track => track.channel === 'rotation')) throw new Error('Camera takes need position and orientation tracks.');
+    if (take.playbackClip !== undefined) {
+      const clip = take.playbackClip;
+      if (!clip || clip.objectId !== CAMERA_ID || clip.start !== 0 || clip.duration !== take.duration || clip.cameraTakeId !== undefined) throw new Error('Invalid camera take playback.');
+      take.playbackClip = validateProject({ version: 2, id: projectId, rig: 'take-one-mannequin-v1', name: '', fps: 30,
+        objects: [], camera: take.startingTransform, tracks: [], clips: [clip], duration: Math.max(2, take.duration) }).clips![0];
+    }
     ids.add(take.id);
   }
   return takes;
@@ -90,8 +99,35 @@ export function createCameraTake(project: Project, asset: AnimationAsset, option
   return validateCameraTakes([take], project.id)[0];
 }
 
+/** Import one visible camera block without changing its trims, speed or source interpolation. */
+export function createCameraTakeFromClip(project: Project, clipId: string, options: Pick<CreateCameraTakeOptions, 'id' | 'name' | 'createdAt'> = {}): CameraTake {
+  const clip = project.clips?.find(value => value.id === clipId), camera = clip && getSceneCamera(project, clip.objectId);
+  if (!clip || !camera) throw new Error('Choose an available camera movement block.');
+  const isolated = { ...project, clips: [clip] }, frames = Math.round(clip.duration * 30);
+  const tracks: Track[] = (['position', 'rotation'] as const).map(channel => ({ objectId: CAMERA_ID, target: 'model', channel,
+    keys: Array.from({ length: frames + 1 }, (_, frame) => {
+      const time = frame === frames ? clip.duration : frame / 30;
+      return { id: uid(), time, value: sample(isolated, 'model', channel, clip.start + time, clip.objectId), ease: 'linear' };
+    }) }));
+  const original = project.cameraTakes?.find(take => take.id === clip.cameraTakeId), lens = clip.lens ?? camera.lens;
+  const take = createCameraTake(project, { id: clip.id, name: clip.name, kind: 'camera', source: clip.source, duration: clip.duration, tracks, lens }, {
+    ...options, cameraId: clip.objectId, originalClipId: clip.id, source: original?.recording.source ?? 'desktop',
+    movementScale: original?.movementScale, settings: original?.recording.settings, trackingQuality: original?.recording.trackingQuality,
+    startingTransform: { position: tracks[0].keys[0].value, rotation: tracks[1].keys[0].value, ...(lens ? { lens } : {}) },
+  });
+  const { cameraTakeId: _backlink, ...playback } = structuredClone(clip);
+  take.playbackClip = { ...playback, start: 0, objectId: CAMERA_ID,
+    tracks: playback.tracks.map(track => ({ ...track, objectId: CAMERA_ID })), ...(lens ? { lens: { ...lens } } : {}) };
+  return validateCameraTakes([take], project.id)[0];
+}
+
 export function sampleCameraTake(take: CameraTake, time: number): MotionSample {
   const samples = take.samples, at = Math.max(0, Math.min(take.duration, time));
+  if (take.playbackClip) {
+    const clip = take.playbackClip, sourceTime = clipSourceTime(clip, at);
+    return { time: at, position: sampleTrack(clip.tracks.find(track => track.channel === 'position'), sourceTime, take.startingTransform.position),
+      quaternion: toQuaternion(sampleTrack(clip.tracks.find(track => track.channel === 'rotation'), sourceTime, take.startingTransform.rotation)).toArray() };
+  }
   if (at <= samples[0].time) return { ...structuredClone(samples[0]), time: at };
   if (at >= samples.at(-1)!.time) return { ...structuredClone(samples.at(-1)!), time: at };
   let low = 1, high = samples.length - 1;
@@ -103,9 +139,9 @@ export function sampleCameraTake(take: CameraTake, time: number): MotionSample {
 export function previewCameraTake(project: Project, takeId: string): Project {
   const take = project.cameraTakes?.find(value => value.id === takeId);
   if (!take) throw new Error('Choose a saved camera take.');
-  const clip = { id: `preview_${take.id}`.slice(0, 80), objectId: CAMERA_ID, cameraTakeId: take.id, name: take.name, source: 'edited' as const,
-    start: 0, duration: take.duration, sourceDuration: take.duration, sourceStart: 0, sourceEnd: take.duration,
-    tracks: structuredClone(take.tracks), ...(take.lens ? { lens: { ...take.lens } } : {}) };
+  const playback = take.playbackClip ?? { source: 'edited' as const, start: 0, duration: take.duration, sourceDuration: take.duration, sourceStart: 0, sourceEnd: take.duration, tracks: take.tracks };
+  const clip = { ...structuredClone(playback), id: `preview_${take.id}`.slice(0, 80), objectId: CAMERA_ID, cameraTakeId: take.id, name: take.name,
+    ...(take.lens ? { lens: { ...take.lens } } : {}) };
   return validateProject({ ...project, duration: Math.max(project.duration, 2, take.duration), camera: { ...structuredClone(take.startingTransform), ...(take.lens ? { lens: { ...take.lens } } : {}) },
     tracks: project.tracks.filter(track => track.objectId !== CAMERA_ID),
     clips: [...project.clips?.filter(value => value.objectId !== CAMERA_ID) ?? [], clip],
