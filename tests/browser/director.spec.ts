@@ -1,5 +1,6 @@
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
 import type { Project } from '../../src/core/project';
+import type { DirectorSession } from '../../src/core/directorSession';
 test.use({ permissions: ['microphone'], launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] } });
 
 async function scene(page: Page) {
@@ -51,6 +52,43 @@ test('editing during planning does not require refreshing or approving the reque
   expect((await scene(page)).objects).toHaveLength(2);
   await expect(page.getByRole('log')).toContainText('Changes applied');
   await expect(page.getByRole('button', { name: 'Refresh & review' })).toHaveCount(0);
+});
+
+test('keeps a typed request alive while hidden and applies its result when the editor is visible again', async ({ page }) => {
+  let release!: () => void, started = false;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/director/turns', async route => {
+    const response = await route.fetch(); started = true; await gate; await route.fulfill({ response });
+  });
+  const director = () => page.evaluate<ReturnType<DirectorSession['get']>>(async () => {
+    const storePath = '/src/core/store.ts', sessionPath = '/src/core/directorSession.ts';
+    const { studio } = await import(storePath), { directorSession } = await import(sessionPath);
+    return directorSession(studio.get().project.id).get();
+  });
+  await openDirector(page);
+  const before = await scene(page);
+  try {
+    await ask(page, 'Frame the character with the camera');
+    await expect.poll(() => started).toBe(true);
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect((await director()).busy).toBe(true);
+    release();
+    await expect.poll(async () => (await director()).execution?.status).toBe('ready');
+    expect((await scene(page)).camera).toEqual(before.camera);
+    expect((await director()).messages.some(message => message.stage === 'Stopped')).toBe(false);
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await expect.poll(async () => (await scene(page)).camera?.position).toEqual([0, 2, 5]);
+    await expect(page.getByRole('log')).toContainText('Changes applied');
+  } finally {
+    release();
+    await page.evaluate(() => { Reflect.deleteProperty(document, 'hidden'); document.dispatchEvent(new Event('visibilitychange')); });
+  }
 });
 
 test('editing during preparation preserves the request and unrelated edits', async ({ page }) => {

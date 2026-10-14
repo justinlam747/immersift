@@ -21,7 +21,11 @@ export default function DirectorPanel({ open, active, onOpen, onClose }: { open:
   useEffect(() => setPromptCandidate((state.agentDetails?.refinedPrompt ?? '').slice(0, 3900)), [state.agentDetails?.refinedPrompt, editor.project.id]);
   const dragDepth = useRef(0);
   useEffect(() => {
-    const update = () => session.setActive(active && !document.hidden);
+    const update = () => {
+      // Hiding the window stops voice, not the typed request already in flight.
+      session.setActive(active);
+      if (document.hidden) session.stopVoice();
+    };
     update(); document.addEventListener('visibilitychange', update);
     return () => { session.setActive(false); document.removeEventListener('visibilitychange', update); };
   }, [session, active]);
