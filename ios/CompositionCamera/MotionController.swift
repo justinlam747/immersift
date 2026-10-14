@@ -96,9 +96,6 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
     @Published private(set) var previewFPS = 60
     @Published private(set) var trackedHand = "Left"
     @Published private(set) var handInput = "mediapipe"
-    @Published private(set) var handPreview: UIImage?
-    @Published private(set) var handPreviewLandmarks: [[[Double]]] = []
-    @Published var showHandOverlay = true
     @Published private(set) var locomotion = CameraLocomotionSettings()
     @Published private(set) var focalLength = 35.0
     @Published private(set) var aperture = 4.0
@@ -137,10 +134,6 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
     @Published private(set) var handTrackingStatus = "Hand tracking off"
     private let previewEncoder = CameraPreviewEncoder()
     private let handTracker = HandTracker()
-    private var handPreviewCaptureTime: TimeInterval = -.infinity
-    private var exactHandPreviewCaptureTime: TimeInterval = -.infinity
-    private var exactHandPreviewReceivedAt: TimeInterval = -.infinity
-    private var handPreviewResetAt: TimeInterval = -.infinity
     private var handSequence = 0
     private var handSending = false
     private var sensorSocket: URLSessionWebSocketTask?
@@ -398,25 +391,25 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
     private func applyState(_ event: [String: Any]) {
         povMode = event["mode"] as? String == "pov"
         if let value = event["handInput"] as? String, ["mediapipe", "fused"].contains(value), value != handInput {
-            handInput = value; handTracker.reset(); pendingSensor = nil; clearHandPreviewLandmarks()
+            handInput = value; handTracker.reset(); pendingSensor = nil
         }
         let enableHands = povMode && (pendingSettings["handTracking"] as? Bool ?? event["handTracking"] as? Bool ?? false)
         if handTrackingEnabled != enableHands {
-            handTrackingEnabled = enableHands; handTracker.reset(); pendingSensor = nil; clearHandPreviewLandmarks()
+            handTrackingEnabled = enableHands; handTracker.reset(); pendingSensor = nil
             handTrackingStatus = enableHands ? "Waiting for hand detection" : "Hand tracking off"
         }
         let wasAligned = aligned, wasPaused = paused
         aligned = event["aligned"] as? Bool ?? false
         recording = event["recording"] as? Bool ?? false
         paused = event["paused"] as? Bool ?? false
-        if aligned != wasAligned || paused != wasPaused { handTracker.reset(); pendingSensor = nil; clearHandPreviewLandmarks() }
+        if aligned != wasAligned || paused != wasPaused { handTracker.reset(); pendingSensor = nil }
         if let scale = event["translationScale"] as? Double, scale.isFinite,
            (0.5...10).contains(scale), settingsUpdate == nil { translationScale = scale }
         if settingsUpdate == nil {
             if let value = event["horizontalAssist"] as? Bool { horizontalAssist = value }
             if let value = event["trackedHand"] as? String, ["Both", "Left", "Right"].contains(value) {
                 let selected = handInput == "mediapipe" && value == "Both" ? "Left" : value
-                if trackedHand != selected { trackedHand = selected; handTracker.reset(); pendingSensor = nil; clearHandPreviewLandmarks() }
+                if trackedHand != selected { trackedHand = selected; handTracker.reset(); pendingSensor = nil }
             }
             if let settings = decode(CameraRecordingSettings.self, from: event["recordingOptions"]), settings.isValid {
                 recordingIntervalFrames = settings.intervalFrames; recordingEase = settings.ease
@@ -471,7 +464,6 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
 
     func control(_ action: String) {
         guard connectionReady, let task = socket else { return }
-        if ["align", "pause", "stop"].contains(action) { clearHandPreviewLandmarks() }
         flushSettings(through: task)
         send(["type": "control", "action": action], through: task)
     }
@@ -553,7 +545,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
 
     func setHandTrackingEnabled(_ value: Bool) {
         guard connectionReady, povMode, !recording else { return }
-        handTrackingEnabled = value; handTracker.reset(); pendingSensor = nil; clearHandPreviewLandmarks()
+        handTrackingEnabled = value; handTracker.reset(); pendingSensor = nil
         handTrackingStatus = value ? "Waiting for hand detection" : "Hand tracking off"
         updateSensorConnection()
         queueSettings(["handTracking": value])
@@ -561,7 +553,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
 
     func setTrackedHand(_ value: String) {
         guard connectionReady, povMode, !recording, ["Both", "Left", "Right"].contains(value), handInput != "mediapipe" || value != "Both" else { return }
-        trackedHand = value; handTracker.reset(); pendingSensor = nil; clearHandPreviewLandmarks(); queueSettings(["trackedHand": value])
+        trackedHand = value; handTracker.reset(); pendingSensor = nil; queueSettings(["trackedHand": value])
     }
 
     func setLocomotionValue(_ value: Double, at key: WritableKeyPath<CameraLocomotionSettings, Double>) {
@@ -639,18 +631,12 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
 
     func session(_ session: ARSession, didUpdate frame: ARFrame) {
         guard foreground, trackingSessionRunning, connectionReady else { return }
-        if sensorReady || povMode {
+        if sensorReady {
             let current = generation
             previewEncoder.submitVideo(frame) { [weak self] images in
-                guard let self, current == self.generation else { return }
-                if !self.handTrackingEnabled || !self.aligned || self.paused || !self.trackingReady
-                    || ProcessInfo.processInfo.systemUptime - self.exactHandPreviewReceivedAt > 0.18 {
-                    self.updateHandPreview(images, hands: [], captureTime: frame.timestamp, exact: false)
-                }
-                if self.sensorReady {
-                    self.pendingVideo = (images, frame.timestamp)
-                    self.flushSensor()
-                }
+                guard let self, current == self.generation, self.sensorReady else { return }
+                self.pendingVideo = (images, frame.timestamp)
+                self.flushSensor()
             }
         }
         let quality: String
@@ -671,9 +657,6 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
             quality = "unavailable"; label = "Tracking unavailable"
         }
         let ready = quality == "normal"
-        if (!ready && trackingReady) || (ProcessInfo.processInfo.systemUptime - exactHandPreviewReceivedAt > 0.18 && !handPreviewLandmarks.isEmpty) {
-            clearHandPreviewLandmarks()
-        }
         if trackingReady != ready { trackingReady = ready }
         if tracking != label { tracking = label }
         // Landmarks are continuous, independent of RGB encoding and the pose send slot.
@@ -683,7 +666,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
             let rawPose = frame.camera.viewMatrix(for: .landscapeRight).inverse
             let p = rawPose.columns.3, q = simd_normalize(simd_quatf(rawPose)).vector
             let intrinsics = frame.camera.intrinsics, size = frame.camera.imageResolution
-            handTracker.submit(frame, captureSensors: true, mediaPipeOnly: mediaPipeOnly) { [weak self, weak task] hands, error, images in
+            handTracker.submit(frame, captureSensors: sensorReady, mediaPipeOnly: mediaPipeOnly) { [weak self, weak task] hands, error, images in
                 guard let self, let task, current == self.generation, self.socket === task,
                       self.handTrackingEnabled, self.povMode, self.aligned, !self.paused, self.trackingReady, !self.handSending,
                       ProcessInfo.processInfo.systemUptime - frame.timestamp < 0.25 else { return }
@@ -699,11 +682,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
                                    Double(intrinsics.columns.2.x) / Double(size.width), Double(intrinsics.columns.2.y) / Double(size.height)]]
                 if let error { payload["message"] = error }
                 self.send(payload, through: task, hands: true)
-                if error != nil { self.clearHandPreviewLandmarks() }
-                if let images {
-                    self.updateHandPreview(images, hands: selectedHands, captureTime: frame.timestamp, exact: error == nil)
-                    if self.sensorReady { self.sendSensor(images, hands: payload) }
-                }
+                if let images, self.sensorReady { self.sendSensor(images, hands: payload) }
             }
         }
         // Observe ARKit independently of socket backpressure. A frozen outgoing
@@ -728,22 +707,6 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
         send(["type": "pose", "version": 1, "seq": sequence, "time": frame.timestamp,
               "tracking": quality, "position": [position.x, position.y, position.z],
               "quaternion": [q.x, q.y, q.z, q.w], "rawQuaternion": [rawQ.x, rawQ.y, rawQ.z, rawQ.w]], through: task, pose: true)
-    }
-
-    private func clearHandPreviewLandmarks() {
-        handPreviewLandmarks = []; exactHandPreviewReceivedAt = -.infinity
-        handPreviewResetAt = ProcessInfo.processInfo.systemUptime
-    }
-
-    /// Exact inference images always keep their own landmarks. Live RGB replaces a stale inference preview without borrowing its skeleton.
-    private func updateHandPreview(_ images: [String: Any], hands: [[String: Any]], captureTime: TimeInterval, exact: Bool) {
-        guard captureTime.isFinite,
-              (exact ? captureTime >= exactHandPreviewCaptureTime && captureTime >= handPreviewResetAt : captureTime >= handPreviewCaptureTime) else { return }
-        guard let rgb = images["rgb"] as? [String: Any], let jpeg = rgb["jpeg"] as? String,
-              let data = Data(base64Encoded: jpeg), let image = UIImage(data: data) else { return }
-        handPreview = image; handPreviewCaptureTime = captureTime
-        handPreviewLandmarks = exact ? hands.compactMap { $0["landmarks"] as? [[Double]] } : []
-        if exact { exactHandPreviewCaptureTime = captureTime; exactHandPreviewReceivedAt = ProcessInfo.processInfo.systemUptime }
     }
 
     /// Separate socket and receiver acknowledgements bound image transport without delaying camera/hand metadata.
@@ -923,7 +886,6 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
         let previous = socket; socket = nil
         previous?.cancel(with: .goingAway, reason: nil)
         trackingSessionRunning = false; session.pause()
-        handPreview = nil; clearHandPreviewLandmarks(); handPreviewCaptureTime = -.infinity; exactHandPreviewCaptureTime = -.infinity
         connectionReady = false; connecting = hasPairing; lensAvailable = false
         completedTake = nil
         reviewPlaying = false; reviewTime = 0; elapsed = 0; cameraName = "Camera A"

@@ -314,14 +314,6 @@ private struct CameraMonitor: View {
                 }.foregroundStyle(.white)
             } else {
                 if gridVisible { CompositionGrid().allowsHitTesting(false) }
-                if controller.povMode, let image = controller.handPreview {
-                    VStack { Spacer(); HStack {
-                        CameraHandFeed(image: image, hands: controller.showHandOverlay ? controller.handPreviewLandmarks : [])
-                            .frame(width: 220).clipShape(RoundedRectangle(cornerRadius: 8))
-                            .overlay(alignment: .topLeading) { Text("1× · hand landmarks").font(CameraFont.body(9)).padding(6).background(.black.opacity(0.6)) }
-                        Spacer()
-                    } }.padding(.leading, 16 + safeArea.leading).padding(.bottom, 40 + safeArea.bottom).allowsHitTesting(false)
-                }
                 VStack {
                     HStack(spacing: 12) {
                         Button { controller.disconnect() } label: {
@@ -373,30 +365,6 @@ private struct CameraMonitor: View {
     }
 }
 
-private struct CameraHandFeed: View {
-    let image: UIImage
-    let hands: [[[Double]]]
-    private let chains = [[0, 1, 2, 3, 4], [0, 5, 6, 7, 8], [5, 9, 10, 11, 12], [9, 13, 14, 15, 16], [13, 17, 18, 19, 20], [17, 0]]
-    var body: some View {
-        Image(uiImage: image).resizable().aspectRatio(contentMode: .fit)
-            .overlay { Canvas { context, size in
-                for hand in hands where hand.count == 21 {
-                    for chain in chains {
-                        var path = Path()
-                        for (index, landmark) in chain.enumerated() {
-                            let point = CGPoint(x: CGFloat(hand[landmark][0]) * size.width, y: CGFloat(hand[landmark][1]) * size.height)
-                            if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
-                        }
-                        context.stroke(path, with: .color(.green), lineWidth: 1.5)
-                    }
-                    for point in hand {
-                        context.fill(Path(ellipseIn: CGRect(x: CGFloat(point[0]) * size.width - 2, y: CGFloat(point[1]) * size.height - 2, width: 4, height: 4)), with: .color(.yellow))
-                    }
-                }
-            } }.accessibilityLabel("Phone RGB with MediaPipe hand landmarks")
-    }
-}
-
 private struct CameraSidebar: View {
     @ObservedObject var controller: MotionController
     @Binding var gridVisible: Bool
@@ -409,9 +377,6 @@ private struct CameraSidebar: View {
                         .disabled(!controller.connectionReady || controller.recording || controller.completedTake != nil)
                         .accessibilityLabel("Phone mode")
                         .accessibilityHint("Switch modes without pairing again, then set the starting pose.")
-                    if controller.povMode {
-                        Toggle("Hand landmarks on phone feed", isOn: $controller.showHandOverlay).font(CameraFont.body(10))
-                    }
                     VStack(alignment: .leading, spacing: 8) {
                         Button { controller.control("align") } label: { Label("Set starting pose", systemImage: "viewfinder") }
                             .buttonStyle(CameraButtonStyle(compact: true))
