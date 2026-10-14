@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react';
 import { X } from 'lucide-react';
+import { studio } from '../core/store';
+import { CAMERA_ID } from '../core/project';
 import type { ViewportFeedId } from './viewportFeeds';
 import { closeLayout, layoutGeometry, splitLayout, updateLayout, type ViewLayout, type LayoutDivider } from './viewportLayout';
 import './viewportLayout.css';
@@ -13,7 +15,11 @@ export default function ViewportFeeds({ layout, cameras, onLayout, disabled, onP
   const drag = useRef<{ key: string; x: number; y: number; kind: 'corner' | 'divider'; axis?: 'x' | 'y'; bounds: Bounds } | null>(null);
   const [preview, setPreview] = useState<(Bounds & { axis: 'x' | 'y'; ratio: number }) | null>(null);
   const { panes, dividers } = layoutGeometry(layout);
-  const choices = [{ id: 'editor', name: 'Editor' }, { id: 'pov', name: 'POV' }, ...cameras.map(camera => ({ id: `camera:${camera.id}`, name: camera.name }))];
+  const choices = [{ id: 'editor', name: 'Editor' }, { id: 'pov', name: 'POV' }, ...(cameras.length ? cameras.map(camera => ({ id: `camera:${camera.id}`, name: camera.name })) : [{ id: 'new-camera', name: 'Camera' }])];
+  function selectView(key: string, value: string) {
+    if (value === 'new-camera') { studio.addCamera(); value = `camera:${CAMERA_ID}`; }
+    onLayout(updateLayout(layout, key, node => node.kind === 'view' ? { ...node, view: value as ViewportFeedId } : node));
+  }
   function move(event: React.PointerEvent) {
     const start = drag.current, bounds = host.current?.getBoundingClientRect(); if (!start || !bounds) return;
     event.stopPropagation();
@@ -46,7 +52,7 @@ export default function ViewportFeeds({ layout, cameras, onLayout, disabled, onP
   return <div ref={host} className="composition-views" aria-label="Composition views">
     {panes.map((pane, index) => <div key={pane.key} className="composition-pane" data-view={pane.id} style={{ left: `${pane.x * 100}%`, top: `${pane.y * 100}%`, width: `${pane.width * 100}%`, height: `${pane.height * 100}%` }}>
       <div className={`composition-view-header${pane.y === 0 ? ' is-top-row' : ''}`}>
-        <select aria-label={`View ${index + 1} type`} value={choices.some(choice => choice.id === pane.id) ? pane.id : 'editor'} disabled={disabled} onChange={event => onLayout(updateLayout(layout, pane.key, node => node.kind === 'view' ? { ...node, view: event.target.value as ViewportFeedId } : node))}>
+        <select aria-label={`View ${index + 1} type`} value={choices.some(choice => choice.id === pane.id) ? pane.id : 'editor'} disabled={disabled} onChange={event => selectView(pane.key, event.target.value)}>
           {choices.map(choice => <option key={choice.id} value={choice.id} disabled={choice.id === 'pov' && !characters.length}>{choice.name}</option>)}
         </select>
         {pane.id === 'pov' && <select aria-label={`View ${index + 1} POV character`} value={targetId} disabled={disabled || povTargetLocked} onChange={event => onPovTarget(event.target.value)}>{characters.map(character => <option key={character.id} value={character.id}>{character.name}</option>)}</select>}

@@ -1,5 +1,17 @@
 import { expect, test } from '@playwright/test';
 
+test('Camera is available in the view selector before adding a scene camera', async ({ page }) => {
+  await page.goto('/#editor');
+  await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
+  const selector = page.getByRole('combobox', { name: 'View 1 type', exact: true });
+  await selector.selectOption({ label: 'Camera' });
+  await expect(selector).toHaveValue('camera:__shot_camera__');
+  await expect(page.locator('.composition-pane')).toHaveAttribute('data-view', 'camera:__shot_camera__');
+  await selector.selectOption('editor');
+  await selector.selectOption({ label: 'Camera' });
+  await expect(selector).toHaveValue('camera:__shot_camera__');
+});
+
 test('corner drags split composition into four selectable views and dividers resize them', async ({ page }, info) => {
   await page.goto('/#editor');
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false', { timeout: 20000 });
