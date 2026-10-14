@@ -9,6 +9,7 @@ import DropdownMenu from './DropdownMenu';
 import PhonePairingCard from './PhonePairingCard';
 import LocomotionControls from './LocomotionControls';
 import ReachCaptureControls from './ReachCaptureControls';
+import BodyCaptureControls from './BodyCaptureControls';
 
 const redundantStatusMessages = new Set([
   'Pair your phone, then align POV.', 'Opening phone connection…', 'Scan this code in immersift Camera.', 'Paused.',
@@ -54,7 +55,7 @@ function PhoneControls({ controller, enabled }: { controller: PhoneCameraControl
   const studio = useStudioFields('project', 'objectId', 'phoneControl', 'exporting', 'preview');
   const characters = studio.project.objects.filter(object => object.kind === 'humanoid' && !object.hidden);
   const cameras = sceneCameras(studio.project);
-  const pov = phone.mode === 'pov', modeLocked = phone.aligned || phone.recording || phone.locomotionTest.enabled;
+  const pov = phone.mode === 'pov', modeLocked = phone.aligned || phone.recording || phone.locomotionTest.enabled || phone.bodyTracking;
   const target = characters.find(object => object.id === phone.targetId);
   const cameraTargets = phone.mode === 'secondary' ? cameras.filter(camera => camera.id !== CAMERA_ID) : cameras;
   function setRole(mode: 'camera' | 'pov' | 'secondary') {
@@ -78,8 +79,9 @@ function PhoneControls({ controller, enabled }: { controller: PhoneCameraControl
       }}><Plus size={17} /></button>}
       {pov && !characters.length && <p className="inline-error">Add a character to use POV.</p>}
     </section>
-    {pov && <LocomotionControls controller={controller} phone={phone} />}
-    {pov && <ReachCaptureControls controller={controller} phone={phone} />}
+    {pov && !phone.bodyTracking && <LocomotionControls controller={controller} phone={phone} />}
+    {pov && !phone.bodyTracking && <ReachCaptureControls controller={controller} phone={phone} />}
+    <BodyCaptureControls controller={controller} phone={phone} />
     <section className="phone-recording-settings" aria-label="Phone look settings">
       <label className="field-label"><span>Horizontal assist</span><PhoneSelect aria-label="Horizontal assist" value={phone.horizontalAssist ? 'on' : 'off'} disabled={phone.recording} onChange={event => controller.setHorizontalAssist(event.target.value === 'on')}>
         <option value="on">On</option><option value="off">Off</option>

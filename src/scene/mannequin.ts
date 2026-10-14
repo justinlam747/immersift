@@ -10,6 +10,8 @@ import { FINGERS, FINGER_JOINTS, mapFingerBones } from '../core/fingerRig';
 import { createHandRetargeter } from './handRetarget';
 import { disposeModel, loadModel } from './modelAsset';
 import { createPovBodyVisibility } from './povBodyVisibility';
+import { createBodyRetargeter } from './bodyRetarget';
+import type { BodyPoseObservation } from '../core/bodyPose';
 
 let sourceAsset: Promise<THREE.Group> | undefined;
 async function loadSourceAsset() {
@@ -111,6 +113,7 @@ export function buildMannequin(asset: THREE.Group, custom?: { assetId: string; r
     const bone = bones.get(joint.id);
     if (bone) adapters.set(joint.id, createJointAdapter(bone, [0, 0, 0]));
   }
+  const bodyRetarget = createBodyRetargeter(root, bones);
   const hips = bones.get('hips')!, hipsRest = hips.position.clone();
   const hipsFrame = new THREE.Matrix4(), offset = new THREE.Vector3(), origin = new THREE.Vector3();
   const reverseBones = new Map(BONES.map(def => [bones.get(def.id)!, def.id]));
@@ -139,6 +142,10 @@ export function buildMannequin(asset: THREE.Group, custom?: { assetId: string; r
     root, bones, meshes, renderMeshes, markers, helper, assetId: custom?.assetId,
     povBody,
     handRetarget: createHandRetargeter(bones),
+    retargetBody(observation: BodyPoseObservation): Record<string, Vec3> | undefined {
+      const changed = bodyRetarget.apply(observation);
+      return changed ? Object.fromEntries(changed.map(id => [id, adapters.get(id)!.read()])) : undefined;
+    },
     appearance,
     highlightJoint: createSelectionHighlighter(meshes, majorJoint),
     getPartBounds(id: string, target = new THREE.Box3()) {

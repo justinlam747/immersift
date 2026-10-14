@@ -1,6 +1,6 @@
-# Phone tracking: camera and character POV
+# Phone tracking: camera, character POV, and body posing
 
-The iPhone companion uses ARKit world tracking to send phone position and orientation to the Mac or Windows editor. A connection can control the scene camera or a selected humanoid in Character POV mode. Camera mode remains the default. The editor returns either the 480×270 JPEG baseline (up to six frames per second) or an experimental 960×540 WebRTC view targeting 60/30 fps. Phone camera images are never transmitted. The shot monitor shows the virtual scene, not an AR overlay on the room. See the [latency experiment](phone-latency-experiment.md) for comparison steps and measurement limits.
+The iPhone companion uses ARKit world tracking to send phone position and orientation to the Mac or Windows editor. A connection can control the scene camera or a selected humanoid in Character POV mode. Camera mode remains the default. The editor returns either the 480×270 JPEG baseline (up to six frames per second) or an experimental 960×540 WebRTC view targeting 60/30 fps. The paired phone also sends camera images to the local editor for video monitoring and pose detection. The shot monitor shows the virtual scene, not an AR overlay on the room. See the [latency experiment](phone-latency-experiment.md) for comparison steps and measurement limits.
 
 ## Setup
 
@@ -89,6 +89,12 @@ Scanning avoids typing; it does not establish a USB network, join Wi-Fi, or bypa
 ## Transport
 
 `POST /api/phone/session` creates a session from the loopback application API. The native sender connects to `ws://<computer>:3003/phone?code=<code>`. The browser receives session events through same-origin SSE at `/api/phone/<id>/events`. Local preview and status endpoints relay JPEG bytes and alignment, recording, pause, and movement-sensitivity state back to the phone. `DELETE /api/phone/<id>` disconnects the session.
+
+Full-body posing uses the paired iPhone's RGB camera stream. Mount the phone in landscape on a tripod, face its rear camera toward the performer, and keep the entire body and both feet visible with room around the limbs. The phone can stay stationary; the RGB stream does not require POV mode, a starting-pose alignment, or healthy ARKit position tracking. Body detection runs in the desktop editor and uses the selected humanoid for retargeting. Camera-derived poses can be unreliable when limbs overlap, leave the frame, or face away; check the preview while posing.
+
+Open **Phone mapping → Full-body posing**, select the character, and choose **Start body capture**. **Save body pose** writes the visible joints at the playhead; **Record body take** records into an empty timeline gap, ending before the next character block. **Save body take** keeps the recording. Closing the panel or switching phones stops body capture and saves an in-progress usable take; the camera/POV panel persistence described above applies to those modes. A sustained body-tracking loss ends recording at its last valid pose, and a reset phone capture session discards the interrupted take. Scene placement stays anchored, and unseen joints and existing finger poses are preserved.
+
+Desktop state carries the optional `bodyTracking` boolean independently of `handTracking` and the phone role. Missing `bodyTracking` means Off for older clients. With body tracking enabled, the companion sends its existing `sensor-video` packets over the paired `/sensors` socket and skips native hand inference. Image delivery keeps one acknowledged packet in flight and only the latest pending RGB capture, so slow receivers do not accumulate old images. Body tracking turns off on transport shutdown and is restored only by a new desktop state message. Install the updated iPhone companion to receive this flag.
 
 ```json
 {"type":"pose","version":1,"seq":42,"time":12.4,"tracking":"normal","position":[0,1.2,2],"quaternion":[0,0,0,1]}

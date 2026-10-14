@@ -18,6 +18,7 @@ export const phoneTakeSchema = z.object({ id: takeId, duration: z.number().finit
 export const phoneStateSchema = z.object({ aligned: z.boolean(), recording: z.boolean(),
   mode: z.enum(['camera', 'pov', 'secondary']).optional(),
   handTracking: z.boolean().optional(),
+  bodyTracking: z.boolean().optional(),
   handInput: z.enum(handInputs).optional(),
   handFilter: z.enum(handFilterModes).optional(),
   handReachScale: handReachScaleSchema.optional(),
@@ -67,7 +68,7 @@ export const phoneDiagnosticsSchema = z.object({ type: z.literal('diagnostics'),
 export const phoneSettingsMessageSchema = z.object({
   type: z.literal('settings'), mode: z.enum(['camera', 'pov']).optional(), translationScale: translationScaleSchema.optional(), lens: cameraLensSchema.optional(),
   horizontalAssist: z.boolean().optional(), recordingOptions: cameraRecordingPatchSchema.optional(), preview: phonePreviewPatchSchema.optional(),
-  handTracking: z.boolean().optional(), handInput: z.enum(handInputs).optional(), handFilter: z.enum(handFilterModes).optional(), trackedHand: z.enum(trackedHands).optional(), locomotion: locomotionPatchSchema.optional(),
+  handTracking: z.boolean().optional(), bodyTracking: z.boolean().optional(), handInput: z.enum(handInputs).optional(), handFilter: z.enum(handFilterModes).optional(), trackedHand: z.enum(trackedHands).optional(), locomotion: locomotionPatchSchema.optional(),
   handReachScale: handReachScaleSchema.optional(),
   handMount: handMountSchema.optional(), handCameraOffset: handCameraOffsetSchema.optional(), handCameraYaw: handCameraYawSchema.optional(),
 }).strict().refine(value => Object.entries(value).some(([key, setting]) => key !== 'type' && setting !== undefined), 'Settings must include a value');

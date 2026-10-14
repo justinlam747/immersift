@@ -13,7 +13,6 @@ const grabMessages: Record<HandGrabDiagnostics['status'], string> = {
   'incomplete-grip': 'Show your index, middle and ring fingers clearly.',
   'no-palm': 'Waiting for the character’s palm to track your hand.',
   'open-hand': 'Open your hand before grabbing.',
-  'too-large': 'Object too large to grab. Keep every dimension within 60 cm.',
   'too-far': 'Move your palm nearer to the selected object.',
   ready: 'Close your grip to grab.',
   closing: 'Hold your grip briefly to grab.',

@@ -38,6 +38,8 @@ The **Timeline** starts collapsed at the bottom of the scene. Expand it to edit 
 
 Add a **Text to Motion** node and a **Character** node. Connect Motion → Character → Reference Render. Choose an existing idle/walk/jog/run clip, or enter a motion prompt for the existing Hunyuan adapter. Prepare motion and preview it on a humanoid. Completed canonical animations are cached in the workflow and included in reference rendering. Characters animate independently; no contact simulation or body capture is required.
 
+For captured body motion, open **Phone mapping → Full-body posing**, choose a character, and select **Start body capture**. Place the paired iPhone on a stand facing you, with your head and feet visible. Save the current pose at the playhead or record a body take onto the timeline. Body capture uses local MediaPipe inference, preserves unseen joints and fingers, and keeps the character in its scene position. Stop camera/POV control before starting. The native companion must include the body-capture settings support; rebuild it after updating this repository.
+
 ## Persistence and recovery
 
 Project v2 is extended with a take library and versioned workflow graph. Compatible legacy camera clips are promoted into deterministic take IDs on load. Canonical tracks, easing, rotation paths and velocity timing remain supported. Saved Gaussian and mesh environments retain their selected representation in the viewport, previews and reference renders.

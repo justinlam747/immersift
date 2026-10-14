@@ -16,7 +16,7 @@ export interface GrabObject { id: string; position: Vec3; quaternion: MotionSamp
 // A wrapping grip need not reach the anatomical limits of a tightly closed fist.
 export const GRAB_CLOSE_AMOUNT = .4;
 export interface HandGrabDiagnostics {
-  status: 'no-object' | 'tracking' | 'low-confidence' | 'incomplete-grip' | 'no-palm' | 'open-hand' | 'too-large' | 'too-far' | 'ready' | 'closing' | 'holding' | 'releasing';
+  status: 'no-object' | 'tracking' | 'low-confidence' | 'incomplete-grip' | 'no-palm' | 'open-hand' | 'too-far' | 'ready' | 'closing' | 'holding' | 'releasing';
   grip?: number;
   /** Distance from the solved palm to the selected object's bounds, in meters. */
   distance?: number;
@@ -68,8 +68,7 @@ export function createHandGrab() {
       diagnostics = { status: !object ? 'no-object' : !visible ? trackingStatus : amount === undefined ? 'incomplete-grip' : 'no-palm',
         ...(amount !== undefined ? { grip: amount } : {}), ...(distance !== undefined ? { distance } : {}) };
       if (amount === undefined || !frame || !object || !current || distance === undefined) { closingAt = openingAt = undefined; return; }
-      const tooLarge = Math.max(...object.dimensions.map((value, axis) => value * object.scale[axis])) > .6;
-      const contactStatus = tooLarge ? 'too-large' : distance > .09 ? 'too-far' : 'ready';
+      const contactStatus = distance > .09 ? 'too-far' : 'ready';
       diagnostics.status = held ? 'holding' : !armed && amount > .28 ? 'open-hand' : contactStatus;
       if (amount <= .28) {
         closingAt = undefined;
@@ -83,7 +82,7 @@ export function createHandGrab() {
         if (time - closingAt < .12) return;
         armed = false; closingAt = undefined;
         diagnostics.status = contactStatus;
-        if (tooLarge || distance > .09) return;
+        if (distance > .09) return;
         const rotation = new Quaternion(...frame.quaternion).invert();
         held = { id: object.id, side: hand!.side, position: new Vector3(...current.position).sub(new Vector3(...frame.position)).applyQuaternion(rotation),
           rotation: rotation.multiply(new Quaternion(...current.quaternion)) };

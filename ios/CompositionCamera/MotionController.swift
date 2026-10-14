@@ -132,6 +132,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
 
     @Published private(set) var handTrackingEnabled = false
     @Published private(set) var handTrackingStatus = "Hand tracking off"
+    @Published private(set) var bodyTrackingEnabled = false
     private let previewEncoder = CameraPreviewEncoder()
     private let handTracker = HandTracker()
     private var handSequence = 0
@@ -390,10 +391,16 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
 
     private func applyState(_ event: [String: Any]) {
         povMode = event["mode"] as? String == "pov"
+        // The desktop detects another person's body from the independent RGB stream.
+        // Older desktops omit the flag; body capture stays off for those connections.
+        let enableBody = event["bodyTracking"] as? Bool ?? false
+        if bodyTrackingEnabled != enableBody {
+            bodyTrackingEnabled = enableBody; handTracker.reset(); pendingSensor = nil
+        }
         if let value = event["handInput"] as? String, ["mediapipe", "fused"].contains(value), value != handInput {
             handInput = value; handTracker.reset(); pendingSensor = nil
         }
-        let enableHands = povMode && (pendingSettings["handTracking"] as? Bool ?? event["handTracking"] as? Bool ?? false)
+        let enableHands = !bodyTrackingEnabled && povMode && (pendingSettings["handTracking"] as? Bool ?? event["handTracking"] as? Bool ?? false)
         if handTrackingEnabled != enableHands {
             handTrackingEnabled = enableHands; handTracker.reset(); pendingSensor = nil
             handTrackingStatus = enableHands ? "Waiting for hand detection" : "Hand tracking off"
@@ -544,7 +551,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
     }
 
     func setHandTrackingEnabled(_ value: Bool) {
-        guard connectionReady, povMode, !recording else { return }
+        guard connectionReady, povMode, !bodyTrackingEnabled, !recording else { return }
         handTrackingEnabled = value; handTracker.reset(); pendingSensor = nil
         handTrackingStatus = value ? "Waiting for hand detection" : "Hand tracking off"
         updateSensorConnection()
@@ -631,6 +638,8 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
 
     func session(_ session: ARSession, didUpdate frame: ARFrame) {
         guard foreground, trackingSessionRunning, connectionReady else { return }
+        // Body capture and camera monitors need RGB before alignment, in any phone
+        // role, and even when ARKit cannot track the stationary camera's position.
         if sensorReady {
             let current = generation
             previewEncoder.submitVideo(frame) { [weak self] images in
@@ -661,14 +670,14 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
         if tracking != label { tracking = label }
         // Landmarks are continuous, independent of RGB encoding and the pose send slot.
         // Empty observations are sent too, so the desktop can lower a hand that leaves view.
-        if handTrackingEnabled && povMode && aligned && !paused && ready && !handSending, let task = socket {
+        if handTrackingEnabled && !bodyTrackingEnabled && povMode && aligned && !paused && ready && !handSending, let task = socket {
             let current = generation, selected = trackedHand, mediaPipeOnly = handInput == "mediapipe"
             let rawPose = frame.camera.viewMatrix(for: .landscapeRight).inverse
             let p = rawPose.columns.3, q = simd_normalize(simd_quatf(rawPose)).vector
             let intrinsics = frame.camera.intrinsics, size = frame.camera.imageResolution
             handTracker.submit(frame, captureSensors: sensorReady, mediaPipeOnly: mediaPipeOnly) { [weak self, weak task] hands, error, images in
                 guard let self, let task, current == self.generation, self.socket === task,
-                      self.handTrackingEnabled, self.povMode, self.aligned, !self.paused, self.trackingReady, !self.handSending,
+                      self.handTrackingEnabled, !self.bodyTrackingEnabled, self.povMode, self.aligned, !self.paused, self.trackingReady, !self.handSending,
                       ProcessInfo.processInfo.systemUptime - frame.timestamp < 0.25 else { return }
                 // Preserve the classifier's physical side; the other hand never drives the selected arm.
                 let selectedHands = hands.filter { selected == "Both" || $0["side"] as? String == selected }
@@ -890,6 +899,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
         completedTake = nil
         reviewPlaying = false; reviewTime = 0; elapsed = 0; cameraName = "Camera A"
         previewEncoder.reset(); handTracker.reset(); handSending = false; handSequence = 0; videoSequence = 0; handTrackingEnabled = false; handTrackingStatus = "Hand tracking off"
+        bodyTrackingEnabled = false
         active = false; aligned = false; recording = false; paused = false; trackingReady = false; sending = false
         sequence = 0; lastSent = -1
         positionReadoutAt = -1; outgoingPosition = nil; positionReadout = "Waiting for ARKit position…"

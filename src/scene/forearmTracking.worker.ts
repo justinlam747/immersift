@@ -1,6 +1,7 @@
 import { PoseLandmarker, type NormalizedLandmark } from '@mediapipe/tasks-vision';
 import wasmLoaderUrl from '@mediapipe/tasks-vision/vision_wasm_module_internal.js?url';
 import wasmBinaryUrl from '@mediapipe/tasks-vision/vision_wasm_module_internal.wasm?url';
+import { BODY_POSE_LANDMARK_COUNT } from '../core/bodyPose';
 import type { ForearmObservation } from './forearmOverlay';
 import type { ForearmWorkerReply, ForearmWorkerRequest } from './forearmTracker';
 
@@ -40,13 +41,22 @@ scope.onmessage = event => {
     if (!landmarker) throw new Error('Pose model is not ready');
     const started = performance.now(), result = landmarker.detectForVideo(frame.image, frame.timestamp);
     try {
-      const points = result.landmarks[0], arms: ForearmObservation['arms'] = [];
+      const points = result.landmarks[0], world = result.worldLandmarks[0], arms: ForearmObservation['arms'] = [];
       for (const [elbowIndex, wristIndex] of [[13, 15], [14, 16]]) {
         const elbow = points?.[elbowIndex], wrist = points?.[wristIndex];
         if (visible(elbow) && visible(wrist)) arms.push({ elbow: [elbow.x, elbow.y], wrist: [wrist.x, wrist.y], confidence: Math.min(elbow.visibility, wrist.visibility) });
       }
+      const inferenceMs = performance.now() - started;
+      // Retain every landmark index, including hidden limbs. Confidence gating
+      // belongs to the retargeter; removing points would change anatomical IDs.
+      const copy = (point: NormalizedLandmark) => ({ x: point.x, y: point.y, z: point.z,
+        visibility: Math.min(point.visibility, point.presence ?? 1) });
+      const body = points?.length === BODY_POSE_LANDMARK_COUNT && world?.length === BODY_POSE_LANDMARK_COUNT ? {
+        key: frame.key, time: frame.time, landmarks: points.map(copy),
+        worldLandmarks: world.map((point, index) => copy({ ...point, visibility: point.visibility ?? points[index].visibility })), inferenceMs,
+      } : undefined;
       scope.postMessage({ type: 'result', id: frame.id,
-        observation: { key: frame.key, time: frame.time, arms, inferenceMs: performance.now() - started } });
+        observation: { key: frame.key, time: frame.time, arms, inferenceMs, ...(body ? { body } : {}) } });
     } finally { result.close(); }
   } catch {
     landmarker?.close(); landmarker = undefined;

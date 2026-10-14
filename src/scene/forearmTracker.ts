@@ -7,7 +7,7 @@ export type ForearmWorkerReply = { type: 'ready'; delegate: 'GPU' | 'CPU' }
   | { type: 'error'; message: string };
 
 export interface ForearmTracker {
-  request(image: HTMLImageElement, source: { key: string; time: number }): void;
+  request(image: HTMLImageElement | HTMLVideoElement, source: { key: string; time: number }): void;
   current(): ForearmObservation | undefined;
   status(): string;
   dispose(): void;
@@ -41,16 +41,19 @@ export function createForearmTracker(): ForearmTracker {
   return {
     request(image, source) {
       const now = performance.now();
-      if (closed || !ready || busy || now - lastStarted < 100 || !image.complete || !image.naturalWidth || !image.naturalHeight
+      const video = 'videoWidth' in image;
+      const width = video ? image.videoWidth : image.naturalWidth, height = video ? image.videoHeight : image.naturalHeight;
+      const decoded = video ? image.readyState >= 2 : image.complete;
+      if (closed || !ready || busy || now - lastStarted < 100 || !decoded || !width || !height
         || !source.key || !Number.isFinite(source.time) || source.time <= lastSourceTime) return;
       busy = true; activeId = ++id; lastStarted = now; lastSourceTime = source.time;
       const requestId = activeId, frameSource = { key: source.key, time: source.time };
-      const scale = Math.min(1, 640 / Math.max(image.naturalWidth, image.naturalHeight));
+      const scale = Math.min(1, 640 / Math.max(width, height));
       timer = setTimeout(() => stop('Forearm overlay unavailable · inference timed out'), 15_000);
       // Snapshot pixels now; retaining a mutable <img> for later could pair them with the wrong timestamp.
       let snapshot: Promise<ImageBitmap>;
-      try { snapshot = createImageBitmap(image, { resizeWidth: Math.max(1, Math.round(image.naturalWidth * scale)),
-        resizeHeight: Math.max(1, Math.round(image.naturalHeight * scale)), resizeQuality: 'low' }); }
+      try { snapshot = createImageBitmap(image, { resizeWidth: Math.max(1, Math.round(width * scale)),
+        resizeHeight: Math.max(1, Math.round(height * scale)), resizeQuality: 'low' }); }
       catch { stop('Forearm overlay unavailable · RGB frame could not be processed'); return; }
       void snapshot.then(bitmap => {
         try {

@@ -28,6 +28,7 @@ import { createLiveHandObjects, createLivePovSmoothing, readPovHandFrame } from 
 import { createSceneSampler } from '../core/sceneSampler';
 import { createDesktopCameraDrafts } from './desktopCameraDrafts';
 import { applyHandIk } from './handIk';
+import { registerBodyPoseSolver } from './bodyCapture';
 import { cameraFrameInPane, splitViewPanes, visibleEditorSize } from './splitView';
 import { applyCameraLens, createCameraOpticsRenderer } from './cameraOptics';
 import { samplePhoneReviewCamera } from './phoneReviewCamera';
@@ -337,6 +338,21 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
     const unregisterHands = registerPhoneHandPose((objectId, pose, targets) => {
       const model = models.get(objectId);
       return model ? applyHandIk(model, pose, targets) : pose.joints ?? {};
+    });
+    const unregisterBody = registerBodyPoseSolver((objectId, observation, project, time) => {
+      const model = models.get(objectId);
+      if (!model) return undefined;
+      model.root.position.fromArray(sample(project, 'model', 'position', time, objectId));
+      model.root.quaternion.copy(toQuaternion(sample(project, 'model', 'rotation', time, objectId)));
+      model.root.scale.fromArray(sample(project, 'model', 'scale', time, objectId));
+      const object = project.objects.find(object => object.id === objectId)!;
+      model.root.scale.multiply(new THREE.Vector3(...object.dimensions.map((value, index) => value / HUMANOID_DIMENSIONS[index]) as Vec3));
+      for (const id of model.bones.keys()) model.setJointPose(id, sample(project, id, 'rotation', time, objectId));
+      model.setHipsOffset(sample(project, 'hips', 'position', time, objectId)); model.root.updateMatrixWorld(true);
+      const joints = model.retargetBody(observation);
+      // The solver only supplies rotations; the normal scene sampler owns rendering.
+      lastProject = null; invalidate();
+      return joints;
     });
     const unregisterHandFrame = registerPhoneHandFrame((objectId, side, time) => {
       const model = models.get(objectId);
@@ -1156,6 +1172,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
     return () => {
       // Save the phone take before applying any deferred desktop camera pose.
       phoneMappings.stopAll();
+      unregisterBody();
       blur(); flushCameraDrafts(); cameraDrafts.clear(); desktopCameraRef.current = null;
       disposed = true; scheduler?.dispose(); wakeViewport.current = () => {}; focusPovInput.current = () => {}; unsubscribeStudio(); unsubscribePhones(); void environment.dispose().then(() => { directorOptics?.dispose(); optics.dispose(); shading.dispose(); directorRenderer?.dispose(); renderer.dispose(); }); skybox.dispose(); unregisterNavigation(); unregisterPov(); unregisterHands(); unregisterHandFrame(); unregisterExport(); unregisterDirector(); unregisterSurfaceProbes(); placement.geometry.dispose(); placement.material.dispose(); resize.disconnect(); overlayResize.disconnect(); overlayChanges.disconnect(); shots.forEach(view => view.dispose()); povCameras.clear(); reviewCameras.clear();
       renderer.domElement.removeEventListener('pointerdown', pointerDown, true); renderer.domElement.removeEventListener('pointermove', pointerMove); renderer.domElement.removeEventListener('pointerup', pointerUp); renderer.domElement.removeEventListener('pointercancel', blur);

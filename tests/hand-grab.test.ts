@@ -93,7 +93,7 @@ describe('one-hand prop pickup', () => {
   it('reports contact blockers and the measured palm gap before the hand closes', () => {
     const grab = createHandGrab();
     grab.update(0, hand(0), frame(0), { ...cup, scale: [5, 5, 5] });
-    expect(grab.diagnostics()).toEqual({ status: 'too-large', grip: 0, distance: 0 });
+    expect(grab.diagnostics()).toEqual({ status: 'ready', grip: 0, distance: 0 });
     grab.update(.02, hand(0), frame(.02, [0, 1.05, -.2]), cup);
     expect(grab.diagnostics()).toMatchObject({ status: 'too-far', grip: 0 });
     expect(grab.diagnostics().distance).toBeCloseTo(.15);
@@ -225,10 +225,36 @@ describe('one-hand prop pickup', () => {
     }
   });
 
-  it('restricts grabbing to small objects and clears held state if its selected object disappears or changes', () => {
-    const grab = createHandGrab(); pickup(grab, { ...cup, scale: [5, 5, 5] });
+  it('grabs a giant cup at its scaled exterior, follows the palm, and releases at its final pose', () => {
+    const grab = createHandGrab(), giant: GrabObject = { ...cup, scale: [50, 50, 50] };
+    const contact: Vec3 = [giant.position[0] + giant.dimensions[0] * giant.scale[0] / 2 + .04, 4, 0];
+    pickup(grab, giant, contact);
+    expect(grab.held()).toBe(giant.id);
+    expectVector(grab.poses()[0].position, giant.position);
+    const moved: Vec3 = [contact[0] + .4, contact[1] + .3, -.2];
+    grab.update(.2, hand(1), frame(.2, moved), giant);
+    expectVector(grab.poses()[0].position, [.45, 1.3, -.2]);
+    grab.update(.3, hand(0), frame(.3, moved), giant);
+    grab.update(.41, hand(0), frame(.41, moved), giant);
     expect(grab.held()).toBeUndefined();
-    pickup(grab, cup, undefined, .3); expect(grab.held()).toBe(cup.id);
+    const released = grab.poses()[0];
+    grab.update(.5, hand(0), frame(.5, [0, 0, 0]), giant);
+    expect(grab.poses()[0]).toEqual(released);
+  });
+
+  it('still requires contact within nine centimeters of a giant cup scaled bounds', () => {
+    const grab = createHandGrab(), giant: GrabObject = { ...cup, scale: [50, 50, 50] };
+    const distant: Vec3 = [giant.position[0] + giant.dimensions[0] * giant.scale[0] / 2 + .1, 4, 0];
+    pickup(grab, giant, distant);
+    expect(grab.held()).toBeUndefined();
+    expect(grab.poses()).toEqual([]);
+    expect(grab.diagnostics().status).toBe('too-far');
+    expect(grab.diagnostics().distance).toBeCloseTo(.1);
+  });
+
+  it('clears held state if its selected object disappears or changes', () => {
+    const grab = createHandGrab(); pickup(grab);
+    expect(grab.held()).toBe(cup.id);
     grab.update(.6, hand(1), frame(.6), { ...cup, id: 'other' });
     expect(grab.held()).toBeUndefined();
     pickup(grab, cup, undefined, .7); expect(grab.held()).toBe(cup.id);

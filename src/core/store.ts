@@ -519,6 +519,16 @@ export const studio = {
       studio.selectClip(clip.id);
     }
   },
+  saveBodyPose: (objectId: string, joints: Record<string, Vec3>, expectedProject: Project) => {
+    if (state.project !== expectedProject || state.preview || state.exporting || state.phoneControl) throw new Error('Finish capture and keep the same scene before saving this pose.');
+    if (!state.project.objects.some(object => object.id === objectId && object.kind === 'humanoid' && !object.hidden)) throw new Error('The body capture character is no longer available.');
+    studio.selectObject(objectId);
+    if (!keyScope() && state.project.clips?.some(clip => clip.objectId === objectId)) throw new Error('Open an animation block at the playhead to save the body pose.');
+    editKeys((project, time) => {
+      for (const [target, value] of Object.entries(joints)) project = editTransformKey(project, { objectId, target, channel: 'rotation', time, value });
+      return validateProject(project);
+    }, 'Full-body pose saved at the playhead.');
+  },
   transformClip: (id: string, start: number, duration: number) => {
     const current = state.project.clips?.find(clip => clip.id === id);
     if (current && Math.abs(current.start - start) < 1 / 60 && Math.abs(current.duration - duration) < 1 / 60) return;

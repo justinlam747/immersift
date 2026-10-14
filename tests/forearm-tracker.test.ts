@@ -51,6 +51,37 @@ describe('desktop forearm inference lifecycle', () => {
     expect(worker.terminate).toHaveBeenCalledOnce(); expect(tracker.current()).toBeUndefined(); expect(tracker.status()).toBe('Forearm overlay off');
   });
 
+  it('delivers timestamped full-body landmarks and clears them when the next frame has no body', async () => {
+    const bitmap = { close: vi.fn() } as unknown as ImageBitmap;
+    vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue(bitmap));
+    const tracker = createForearmTracker(), worker = workers[0]; worker.reply({ type: 'ready', delegate: 'CPU' });
+    tracker.request(image, source(1)); await Promise.resolve();
+    const body = { ...source(1), inferenceMs: 12,
+      landmarks: Array.from({ length: 33 }, (_, index) => ({ x: index / 33, y: .5, z: 0, visibility: .9 })),
+      worldLandmarks: Array.from({ length: 33 }, (_, index) => ({ x: index / 33 - .5, y: 0, z: -.1, visibility: .9 })),
+    };
+    worker.reply({ type: 'result', id: 999, observation: { ...source(1), arms: [], body, inferenceMs: 12 } });
+    expect(tracker.current()).toBeUndefined();
+    worker.reply({ type: 'result', id: 1, observation: { ...source(1), arms: [], body, inferenceMs: 12 } });
+    expect(tracker.current()!.body).toEqual(body);
+    now = 110; tracker.request(image, source(2)); await Promise.resolve();
+    worker.reply({ type: 'result', id: 2, observation: { ...source(2), arms: [], inferenceMs: 10 } });
+    expect(tracker.current()!.time).toBe(2); expect(tracker.current()!.body).toBeUndefined();
+    tracker.dispose(); expect(tracker.current()).toBeUndefined();
+  });
+
+  it('accepts decoded video frames while retaining the same snapshot and inference bounds', async () => {
+    const bitmap = { close: vi.fn() } as unknown as ImageBitmap;
+    const capture = vi.fn().mockResolvedValue(bitmap); vi.stubGlobal('createImageBitmap', capture);
+    const tracker = createForearmTracker(), worker = workers[0]; worker.reply({ type: 'ready', delegate: 'GPU' });
+    const video = { readyState: 1, videoWidth: 1280, videoHeight: 720 } as HTMLVideoElement;
+    tracker.request(video, source(1)); expect(capture).not.toHaveBeenCalled();
+    Object.assign(video, { readyState: 2 }); tracker.request(video, source(1)); await Promise.resolve();
+    expect(capture).toHaveBeenCalledWith(video, { resizeWidth: 640, resizeHeight: 360, resizeQuality: 'low' });
+    expect(worker.postMessage.mock.calls[0][0]).toMatchObject({ key: 'frame:1', time: 1 });
+    tracker.dispose();
+  });
+
   it('clears stale output and terminates on a worker error or an inference timeout', async () => {
     vi.useFakeTimers(); const bitmap = { close: vi.fn() } as unknown as ImageBitmap;
     vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue(bitmap));

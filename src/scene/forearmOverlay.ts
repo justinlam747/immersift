@@ -1,10 +1,12 @@
 import type { HandSide, PhoneHands } from '../core/phoneHands';
+import type { BodyPoseObservation } from '../core/bodyPose';
 
 export interface ForearmObservation {
   key: string;
   time: number;
   arms: { wrist: [number, number]; elbow: [number, number]; confidence: number }[];
   inferenceMs: number;
+  body?: BodyPoseObservation;
 }
 export interface ForearmOverlayMatch {
   side: HandSide;

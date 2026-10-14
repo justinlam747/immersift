@@ -28,6 +28,7 @@ export interface PhoneCameraState {
   paused: boolean; translationScale: number; horizontalAssist: boolean;
   preview: PreviewState;
   handTracking: boolean; trackedHand: TrackedHand; handInput: HandInput; handFilter: HandFilterMode; handReachScale: number;
+  bodyTracking: boolean;
   grabTargetId: string | null; heldObjectId: string | null;
   handMount: HandMount; handCameraOffset: Vec3; handCameraYaw: number;
   handCalibration: HandCalibrationState;
@@ -53,6 +54,7 @@ export interface PhoneCameraController {
   testPose(deltaSeconds: number): { objectId: string; joints: Record<string, Vec3>; hipsOffset: Vec3 } | undefined;
   locomotionStatus(): { mode: LocomotionMode; speed: number } | undefined;
   setHandTracking(enabled: boolean): void;
+  setBodyTracking(enabled: boolean): boolean;
   setGrabTarget(objectId: string | null): boolean;
   objectPoses(): HandObjectPose[];
   grabDiagnostics(): HandGrabDiagnostics;
@@ -109,7 +111,7 @@ export function readPhoneHandFrame(objectId: string, side: HandSide, time: numbe
 export function createPhoneCamera(id: string = uid(), initialHandInput: HandInput = 'mediapipe', compatibility: { legacyHands?: boolean } = {}): PhoneCameraController {
   const calibration = createHandCalibration();
   let state: PhoneCameraState = { mode: 'camera', targetId: CAMERA_ID, pairing: null, connected: false, tracking: 'waiting', aligned: false, recording: false, paused: false, translationScale: 5, horizontalAssist: true, elapsed: 0, message: '', preview: initialPreviewState, recordingOptions: defaultCameraRecording,
-    lens: { ...defaultCameraLens }, lensAvailable: false, cameraName: 'Camera', lastTake: null, reviewPlaying: false, reviewTime: 0,
+    lens: { ...defaultCameraLens }, lensAvailable: false, cameraName: 'Camera', lastTake: null, reviewPlaying: false, reviewTime: 0, bodyTracking: false,
     handTracking: false, handInput: initialHandInput, handFilter: 'kalman', handReachScale: 1, trackedHand: initialHandInput === 'mediapipe' ? 'Left' : 'Both', grabTargetId: null, heldObjectId: null, handMount: 'head', handCameraOffset: [0, 0, 0], handCameraYaw: 0, handCalibration: calibration.get(), locomotion: structuredClone(defaultLocomotionSettings), locomotionTest: { enabled: false, speed: 1.1, direction: 1, mode: 'auto' } };
   const defaults = structuredClone(state);
   const listeners = new Set<() => void>();
@@ -167,7 +169,7 @@ export function createPhoneCamera(id: string = uid(), initialHandInput: HandInpu
     const request = new AbortController(); stateRequest = request;
     const body = JSON.stringify({ aligned: state.aligned, recording: state.recording, paused: state.paused, translationScale: state.translationScale, mode: state.mode,
       handTracking: state.handTracking, handInput: state.handInput, handFilter: state.handFilter, handReachScale: state.handReachScale, trackedHand: state.trackedHand, horizontalAssist: state.horizontalAssist, recordingOptions: state.recordingOptions,
-      handMount: state.handMount, handCameraOffset: state.handCameraOffset, handCameraYaw: state.handCameraYaw,
+      handMount: state.handMount, handCameraOffset: state.handCameraOffset, handCameraYaw: state.handCameraYaw, bodyTracking: state.bodyTracking,
       preview: { mode: state.preview.mode, quality: state.preview.quality, fps: state.preview.fps }, locomotion: state.locomotion,
       lens: state.lens, lensAvailable: state.lensAvailable, elapsed: state.elapsed, cameraName: state.cameraName,
       lastTake: state.lastTake, reviewPlaying: state.reviewPlaying, reviewTime: state.reviewTime, message: state.message.slice(0, 500) });
@@ -397,6 +399,7 @@ export function createPhoneCamera(id: string = uid(), initialHandInput: HandInpu
           void controller.configurePreview(value.mode, value.fps, value.quality);
         }
         if (settings.handTracking !== undefined) controller.setHandTracking(settings.handTracking);
+        if (settings.bodyTracking !== undefined) controller.setBodyTracking(settings.bodyTracking);
         if (settings.handInput !== undefined) controller.setHandInput(settings.handInput);
         if (settings.handFilter !== undefined) controller.setHandFilter(settings.handFilter);
         if (settings.handReachScale !== undefined) controller.setHandReachScale(settings.handReachScale);
@@ -498,6 +501,10 @@ export function createPhoneCamera(id: string = uid(), initialHandInput: HandInpu
     setHandTracking(enabled) {
       if (take || typeof enabled !== 'boolean') { sendState(); return; }
       clearHands(); update({ handTracking: enabled && compatibility.legacyHands !== false }); sendState();
+    },
+    setBodyTracking(enabled) {
+      if (typeof enabled !== 'boolean' || enabled && (take || state.aligned || state.locomotionTest.enabled || [...controllers].some(phone => phone !== controller && phone.get().bodyTracking))) { sendState(); return false; }
+      update({ bodyTracking: enabled }); sendState(); return true;
     },
     setTrackedHand(side) {
       if (compatibility.legacyHands === false) { sendState(); return false; }
@@ -710,6 +717,7 @@ export function createPhoneCamera(id: string = uid(), initialHandInput: HandInpu
       } catch (error) { if (current === revision) update({ message: (error as Error).message }); }
     },
     async align() {
+      if ([...controllers].some(phone => phone.get().bodyTracking)) { update({ message: 'Stop body capture before aligning camera or POV control.' }); sendState(); return; }
       controller.setLocomotionTest({ enabled: false });
       if (editorHidden() || studio.get().exporting || studio.get().preview || take || !latest || latest.tracking !== 'normal' || performance.now() - receivedAt > 500) return;
       const current = revision, alignment = ++alignmentRevision, projectId = studio.get().project.id;
@@ -800,7 +808,7 @@ export function createPhoneCamera(id: string = uid(), initialHandInput: HandInpu
       clearTimeout(recoveryTimer); recoveryTimer = undefined;
       stateRequest?.abort(); stateRequest = undefined; stateSending = false; stateDirty = false; lastProgressSent = 0;
       const id = state.pairing?.id;
-      update({ pairing: null, connected: false });
+      update({ pairing: null, connected: false, bodyTracking: false });
       stopTake(take ? undefined : 'Phone disconnected.'); latest = undefined;
       closeReview();
       receivedAt = 0; povJoints = {}; povScale = [1, 1, 1]; povModelScale = [1, 1, 1]; povHipsOffset = [0, 0, 0]; testHipsOffset = [0, 0, 0];
