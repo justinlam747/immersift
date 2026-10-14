@@ -713,3 +713,10 @@ summary { font-size: 11px; color: var(--muted); cursor: pointer; padding: 6px 0;
 }
 
 .blender-shading-icon { width: 18px; height: 18px; background: currentColor; mask-size: contain; mask-position: center; mask-repeat: no-repeat; }
+
+.dismissible-notice { display: flex; align-items: center; gap: 10px; pointer-events: auto; }
+.dismissible-notice > span { min-width: 0; }
+.dismissible-notice > .icon-button { flex: 0 0 auto; width: 26px; height: 26px; padding: 4px; }
+.preview-banner { display: flex; align-items: center; gap: 8px; pointer-events: auto; }
+@media (min-width: 701px) { .workspace.with-panel .timeline-panel { right: calc(var(--sidebar-width) + 12px); } }
+.skybox-status.dismissible-notice { bottom: calc(var(--timeline-overlay-height, 0px) + 16px); }

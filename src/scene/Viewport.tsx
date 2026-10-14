@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import DismissibleNotice from '../components/DismissibleNotice';
 import { createPortal } from 'react-dom';
 import { createProp, propSignature } from './prop';
 import { registerDirectorCapture, registerDirectorSurfaceProbes } from './directorCapture';
@@ -1128,11 +1129,11 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
     {!feedIds && monitors.map((monitor, index) => <div key={monitor.id} className="pov-film-label" style={{ right: `calc(16px + ${index} * (min(25%, 220px) + 8px))` }}>{monitor.id === CAMERA_ID ? 'Film camera' : monitor.name} · 16:9</div>)}
     {!feedIds && (desktopCamera || state.camera === 'shot') && !showingPov && (!state.phoneControl || desktopCamera) && <button className="camera-frame-toggle icon-button" title={frameScale < 1 ? 'Reset camera preview' : 'Shrink camera preview'} aria-label={frameScale < 1 ? 'Reset camera preview' : 'Shrink camera preview'} aria-pressed={frameScale < 1} onClick={() => resizeCameraPreview.current(frameScale < 1 ? 1 : .72, frameScale < 1)}>{frameScale < 1 ? <Maximize2 size={18} /> : <Minimize2 size={18} />}</button>}
     {loading && !error && <div className="editor-loading" role="status">Loading editor…</div>}
-    {error && <div className="viewport-error" role="alert">{error}</div>}
-    {appearanceStatus && <div role="status" className="skybox-status humanoid-status">{appearanceStatus}</div>}
-    {environmentStatus && <div className="skybox-status" role="status">{environmentStatus}</div>}
-    {skyboxStatus && <div className="skybox-status" role="status">{skyboxStatus}</div>}
-    {propStatus && <div className="viewport-notice" role="status">{propStatus}</div>}
+    {error && <DismissibleNotice className="viewport-error" role="alert" message={error} />}
+    {appearanceStatus && <DismissibleNotice className="skybox-status humanoid-status" message={appearanceStatus} />}
+    {environmentStatus && <DismissibleNotice className="skybox-status" message={environmentStatus} />}
+    {skyboxStatus && <DismissibleNotice className="skybox-status" message={skyboxStatus} />}
+    {propStatus && <DismissibleNotice className="viewport-notice" message={propStatus} />}
     {state.directorPicking && <div className="director-placement-hint" role="status">Click the floor to place your marker <button onClick={() => studio.patch({ directorPicking: false })}>Cancel</button></div>}
     {toolsHost && !state.preview && !state.exporting && !error && createPortal(<div className="viewport-tools">
       <button title="Move model (G)" aria-label="Move model" disabled={state.phoneControl} className={state.mode === 'translate' ? 'active' : ''} onClick={() => studio.setMode('translate')}><Move size={18} /></button>

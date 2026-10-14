@@ -93,7 +93,7 @@ export default function SceneGenerationProgress({ job, floating = false, onOpen 
       <strong role="status">{observed.status === 'failed' ? 'Scene generation needs attention' : stages[stage]}</strong>
       <span className="output-monitor-total">{Number.isFinite(elapsed) ? `${formatDuration(elapsed)} elapsed` : 'Time not recorded'}</span>
       {floating && <button className="output-monitor-icon" aria-label="Minimize scene progress" title="Collapse to scene edge" onClick={collapse}>{dock.edge === 'left' ? <PanelLeftClose size={15} /> : <PanelRightClose size={15} />}</button>}
-      {floating && !pending && <button className="output-monitor-icon" aria-label="Dismiss scene progress" onClick={() => setDismissed(true)}><X size={15} /></button>}
+      {floating && <button className="output-monitor-icon" aria-label="Dismiss scene progress" onClick={() => setDismissed(true)}><X size={15} /></button>}
     </div>
       <p className="output-monitor-project">{observed.name} · World Labs</p>
       {pending && <div className="output-monitor-detail"><span>{estimate}</span>{stageStart && Number.isFinite(Date.parse(stageStart)) && <span className="output-stage-time">{formatDuration(now - Date.parse(stageStart))} in this stage</span>}</div>}

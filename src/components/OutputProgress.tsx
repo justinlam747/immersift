@@ -45,7 +45,7 @@ export default function OutputProgress({ session, floating = false, onOpen }: { 
       {icon}<strong role="status">{outputStageLabel(session)}</strong>
       <span className="output-monitor-total" aria-label="Total elapsed time">{total ? `${total} elapsed` : 'Time not recorded'}</span>
       {floating && <button className="output-monitor-icon" aria-label={minimized ? 'Expand generation progress' : 'Minimize generation progress'} title={minimized ? 'Expand progress' : 'Minimize progress'} onClick={() => setOutputMonitorPreferences({ minimized: !minimized })}>{minimized ? <ChevronUp size={15} /> : <ChevronDown size={15} />}</button>}
-      {floating && !pending && !minimized && <button className="output-monitor-icon" aria-label="Dismiss generation progress" onClick={() => setOutputMonitorPreferences({ dismissed: true })}><X size={15} /></button>}
+      {floating && <button className="output-monitor-icon" aria-label="Dismiss generation progress" onClick={() => setOutputMonitorPreferences({ dismissed: true })}><X size={15} /></button>}
     </div>
     {!minimized && <>
       {floating && <p className="output-monitor-project">{session.project.name}</p>}
