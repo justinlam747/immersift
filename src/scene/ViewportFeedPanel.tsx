@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { studio } from '../core/store';
 import { CAMERA_ID } from '../core/project';
@@ -6,11 +6,24 @@ import type { ViewportFeedId } from './viewportFeeds';
 import { closeLayout, layoutGeometry, splitLayout, updateLayout, type ViewLayout, type LayoutDivider } from './viewportLayout';
 import './viewportLayout.css';
 
-export default function ViewportFeeds({ layout, cameras, onLayout, disabled, onPovTarget, characters, targetId, povTargetLocked = false }: {
+export default function ViewportFeeds({ layout, cameras, onLayout, disabled, onPovTarget, characters, targetId, povTargetLocked = false, toolsHost }: {
+  toolsHost: HTMLDivElement | null;
   layout: ViewLayout; cameras: { id: string; name: string }[]; onLayout: (layout: ViewLayout) => void;
   disabled: boolean; onPovTarget: (id: string) => void; characters: { id: string; name: string }[]; targetId: string; povTargetLocked?: boolean;
 }) {
   const host = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const surface = host.current;
+    if (!surface || !toolsHost) return;
+    const align = () => {
+      const bounds = surface.getBoundingClientRect(), toolbar = toolsHost.getBoundingClientRect();
+      surface.style.setProperty('--view-toolbar-top', `${toolbar.top - bounds.top}px`);
+      surface.style.setProperty('--view-toolbar-end', `${toolbar.right - bounds.left + 8}px`);
+    };
+    const observer = new ResizeObserver(align);
+    observer.observe(toolsHost); observer.observe(surface); align();
+    return () => observer.disconnect();
+  }, [toolsHost]);
   type Bounds = { x: number; y: number; width: number; height: number };
   const drag = useRef<{ key: string; x: number; y: number; kind: 'corner' | 'divider'; axis?: 'x' | 'y'; bounds: Bounds } | null>(null);
   const [preview, setPreview] = useState<(Bounds & { axis: 'x' | 'y'; ratio: number }) | null>(null);
@@ -51,7 +64,7 @@ export default function ViewportFeeds({ layout, cameras, onLayout, disabled, onP
   const cancel = () => { drag.current = null; setPreview(null); };
   return <div ref={host} className="composition-views" aria-label="Composition views">
     {panes.map((pane, index) => <div key={pane.key} className="composition-pane" data-view={pane.id} style={{ left: `${pane.x * 100}%`, top: `${pane.y * 100}%`, width: `${pane.width * 100}%`, height: `${pane.height * 100}%` }}>
-      <div className={`composition-view-header${pane.y === 0 ? ' is-top-row' : ''}`}>
+      <div className={`composition-view-header${pane.y === 0 ? ' is-top-row' : ''}${pane.y === 0 && pane.x === 0 ? ' is-toolbar-adjacent' : ''}`}>
         <select aria-label={`View ${index + 1} type`} value={choices.some(choice => choice.id === pane.id) ? pane.id : 'editor'} disabled={disabled} onChange={event => selectView(pane.key, event.target.value)}>
           {choices.map(choice => <option key={choice.id} value={choice.id} disabled={choice.id === 'pov' && !characters.length}>{choice.name}</option>)}
         </select>
