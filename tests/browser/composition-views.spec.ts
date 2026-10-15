@@ -1,5 +1,26 @@
 import { expect, test } from '@playwright/test';
 
+test('Video is a blank background view that can split and switch back to Editor', async ({ page }) => {
+  await page.goto('/#editor');
+  await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
+  const selector = page.getByRole('combobox', { name: 'View 1 type', exact: true });
+  await expect(selector.locator('option').last()).toHaveText('Video');
+  await selector.selectOption('video');
+  const background = page.getByRole('img', { name: 'Blank video view', exact: true });
+  await expect(background).toBeVisible();
+  await expect(background).toHaveCSS('background-color', 'oklch(1 0 0)');
+  await expect(background).toBeEmpty();
+  const pane = page.locator('.composition-pane[data-view="video"]');
+  expect(await background.boundingBox()).toEqual(await pane.boundingBox());
+  await page.getByRole('button', { name: 'Split view 1', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await expect(background).toHaveCount(2);
+  await page.getByRole('combobox', { name: 'View 2 type', exact: true }).selectOption('editor');
+  await expect(background).toHaveCount(1);
+  await selector.selectOption('editor');
+  await expect(background).toHaveCount(0);
+});
+
 test('Camera is available in the view selector before adding a scene camera', async ({ page }) => {
   await page.goto('/#editor');
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');

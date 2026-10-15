@@ -1086,7 +1086,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
         }
         renderer.setViewport(0, 0, width, height); renderer.setScissorTest(false); renderer.clear();
         for (const pane of feedPanes) {
-          if (pane.width < 1 || pane.id === 'mapping' || pane.id === 'phone') continue;
+          if (pane.width < 1 || pane.id === 'mapping' || pane.id === 'phone' || pane.id === 'video') continue;
           const view = pane.id === 'pov' ? pov && primary ? povCameras.get(primary.id) : desktopPov.pose() || passivePovModel ? desktopPovCamera : undefined
             : pane.id === 'editor' ? pane.key && pane.key !== activeEditorKey ? editorViews.get(pane.key)?.camera ?? camera : camera : shots.get(pane.id.slice(7))?.camera;
           if (!view) continue;

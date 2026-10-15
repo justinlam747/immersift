@@ -1,5 +1,6 @@
 .composition-views { position: absolute; top: 0; left: 0; width: var(--editor-width, 100%); height: var(--editor-height, 100%); pointer-events: none; z-index: 4; }
 .composition-pane { position: absolute; container-type: inline-size; }
+.viewport-video-background { position: absolute; inset: 0; background: var(--bg); pointer-events: auto; }
 .viewport-phone-feed { position: absolute; inset: 0; overflow: hidden; background: var(--bg); pointer-events: auto; }
 .viewport-phone-feed canvas { display: block; width: 100%; height: 100%; object-fit: cover; }
 .viewport-phone-feed p { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); margin: 0; padding: 8px 12px; max-width: calc(100% - 32px); border-radius: 10px; background: var(--panel); color: var(--muted); font-size: 12px; text-align: center; }

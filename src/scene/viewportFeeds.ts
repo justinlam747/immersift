@@ -1,6 +1,6 @@
 import type { ViewPane } from './splitView';
 
-export type ViewportFeedId = 'pov' | 'editor' | 'mapping' | 'phone' | `camera:${string}`;
+export type ViewportFeedId = 'pov' | 'editor' | 'mapping' | 'phone' | 'video' | `camera:${string}`;
 export interface ViewportFeedPane extends ViewPane { id: ViewportFeedId; key?: string }
 
 /** A mapping feed gets its own screen; the POV divider shares the remaining render area. */

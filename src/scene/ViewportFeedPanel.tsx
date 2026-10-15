@@ -31,7 +31,7 @@ export default function ViewportFeeds({ layout, cameras, onLayout, disabled, onP
   const drag = useRef<{ key: string; x: number; y: number; kind: 'corner' | 'divider'; axis?: 'x' | 'y'; bounds: Bounds } | null>(null);
   const [preview, setPreview] = useState<(Bounds & { axis: 'x' | 'y'; ratio: number }) | null>(null);
   const { panes, dividers } = layoutGeometry(layout);
-  const choices = [{ id: 'editor', name: 'Editor' }, { id: 'pov', name: 'POV' }, ...(cameras.length ? cameras.map(camera => ({ id: `camera:${camera.id}`, name: camera.name })) : [{ id: 'new-camera', name: 'Camera' }]), { id: 'phone', name: 'Phone feed' }];
+  const choices = [{ id: 'editor', name: 'Editor' }, { id: 'pov', name: 'POV' }, ...(cameras.length ? cameras.map(camera => ({ id: `camera:${camera.id}`, name: camera.name })) : [{ id: 'new-camera', name: 'Camera' }]), { id: 'phone', name: 'Phone feed' }, { id: 'video', name: 'Video' }];
   function selectView(key: string, value: string) {
     if (value === 'new-camera') { studio.addCamera(); value = `camera:${CAMERA_ID}`; }
     onLayout(updateLayout(layout, key, node => node.kind === 'view' ? { ...node, view: value as ViewportFeedId } : node));
@@ -68,6 +68,7 @@ export default function ViewportFeeds({ layout, cameras, onLayout, disabled, onP
   return <div ref={host} className="composition-views" aria-label="Composition views">
     {panes.map((pane, index) => <div key={pane.key} className="composition-pane" data-view={pane.id} style={{ left: `${pane.x * 100}%`, top: `${pane.y * 100}%`, width: `${pane.width * 100}%`, height: `${pane.height * 100}%` }}>
       {pane.id === 'phone' && <PhoneFeed controller={phoneController} />}
+      {pane.id === 'video' && <div className="viewport-video-background" role="img" aria-label="Blank video view" />}
       <div className={`composition-view-header${pane.y === 0 ? ' is-top-row' : ''}${pane.y === 0 && pane.x === 0 ? ' is-toolbar-adjacent' : ''}`}>
         <select aria-label={`View ${index + 1} type`} value={choices.some(choice => choice.id === pane.id) ? pane.id : 'editor'} disabled={disabled} onChange={event => selectView(pane.key, event.target.value)}>
           {choices.map(choice => <option key={choice.id} value={choice.id} disabled={choice.id === 'pov' && !characters.length}>{choice.name}</option>)}
