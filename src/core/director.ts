@@ -3,7 +3,8 @@ import { MAX_COMPOSITION_DURATION } from './composition';
 import { directorAgentSettingsSchema, directorViewSchema, type DirectorAssessment, type DirectorToolTrace } from './directorAgent';
 import { MAX_ENVIRONMENT_REFERENCES, environmentRequestSchema, environmentSchema, type Environment } from './environment';
 import { Vector3 } from 'three';
-import { BONES, CAMERA_ID, HUMANOID_ID, HUMANOID_DIMENSIONS, clipAt, clipSourceTime, getSceneCamera, isSceneCamera, sceneCameras, motionTime, fromQuaternion, toQuaternion, unwrapRotation, makeCamera, relativePosition, sample, uid, validateProject, type AnimationAsset, type Project, type Vec3 } from './project';
+import { cameraPoseAt } from './cameraPose';
+import { BONES, CAMERA_ID, HUMANOID_ID, HUMANOID_DIMENSIONS, clipAt, clipSourceTime, getSceneCamera, isSceneCamera, sceneCameras, motionTime, fromQuaternion, toQuaternion, unwrapRotation, makeCamera, relativePosition, sample, snapTime, uid, validateProject, type AnimationAsset, type Project, type Vec3 } from './project';
 import { applyProposal, objectFromSpec, objectSpecSchema, sceneSignature } from './proposals';
 import { clipProject, insertClip, replaceClipTracks, saveUnblockedKeyframes, transformClip, validateAnimation } from './clips';
 import { propGeometrySchema } from './propGeometry';
@@ -104,19 +105,19 @@ export function directorSceneContext(project: Project, context: DirectorContext)
     humanoidControls: BONES.map(({ id, name, rest }) => ({ id, name, rest })),
     objects: project.objects.filter(o => !o.hidden).map(o => ({ ...o, position: sample(project, 'model', 'position', context.time, o.id), rotation: sample(project, 'model', 'rotation', context.time, o.id), scale: sample(project, 'model', 'scale', context.time, o.id),
       ...(o.kind === 'humanoid' ? { jointPose: Object.fromEntries(BONES.map(bone => [bone.id, sample(project, bone.id, 'rotation', context.time, o.id)])) } : {}) })),
-    camera: project.camera ? { position: sample(project, 'model', 'position', context.time, CAMERA_ID), rotation: sample(project, 'model', 'rotation', context.time, CAMERA_ID) } : null,
-    cameras: sceneCameras(project).map(camera => ({ ...camera, position: sample(project, 'model', 'position', context.time, camera.id), rotation: sample(project, 'model', 'rotation', context.time, camera.id) })),
+    camera: project.camera ? cameraPoseAt(project, context.time) : null,
+    cameras: sceneCameras(project).map(camera => ({ ...camera, ...cameraPoseAt(project, context.time, camera.id)! })),
     clips: project.clips?.map(({ id, name, objectId, start, duration }) => ({ id, name, objectId, start, duration })) ?? [],
     tracks: project.tracks.map(t => ({ objectId: t.objectId, target: t.target, channel: t.channel, keys: t.keys.filter((_, i) => i === 0 || i === t.keys.length - 1) })),
   };
 }
 
 /** One pure, atomic command path used for validation, previews and acceptance. */
-export function applyDirectorActions(project: Project, actions: DirectorAction[], animations: Record<string, AnimationAsset> = {}, allowPending = false, generatedObjects: Record<string, DirectorGeneratedObject> = {}): Project {
-  return prepareDirectorActions(project, actions, animations, allowPending, generatedObjects).project;
+export function applyDirectorActions(project: Project, actions: DirectorAction[], animations: Record<string, AnimationAsset> = {}, allowPending = false, generatedObjects: Record<string, DirectorGeneratedObject> = {}, sceneTime = 0): Project {
+  return prepareDirectorActions(project, actions, animations, allowPending, generatedObjects, undefined, sceneTime).project;
 }
 
-export function prepareDirectorActions(project: Project, actions: DirectorAction[], animations: Record<string, AnimationAsset> = {}, allowPending = false, generatedObjects: Record<string, DirectorGeneratedObject> = {}, snapshot?: DirectorSnapshotBindings): { project: Project; placement?: Vec3 } {
+export function prepareDirectorActions(project: Project, actions: DirectorAction[], animations: Record<string, AnimationAsset> = {}, allowPending = false, generatedObjects: Record<string, DirectorGeneratedObject> = {}, snapshot?: DirectorSnapshotBindings, sceneTime = 0): { project: Project; placement?: Vec3 } {
   if (actions.filter(action => action.kind === 'generate_environment').length > 1) throw new Error('Generate one environment per filming set.');
   let next = validateProject(project);
   let placement: Vec3 | undefined;
@@ -179,15 +180,31 @@ export function prepareDirectorActions(project: Project, actions: DirectorAction
       next.objects = next.objects.map(o => o.id === object.id ? { ...o, ...patch } : o);
     } else if (action.kind === 'delete_object') {
       if (!next.objects.some(o => o.id === action.objectId) && !isSceneCamera(next, action.objectId)) throw new Error('The target no longer exists.');
+      const at = snapTime(sceneTime, next.duration);
+      for (const camera of sceneCameras(next)) if (camera.cameraLock?.targetId === action.objectId) {
+        const effective = cameraPoseAt(next, at, camera.id)!;
+        const clip = clipAt(next, at, camera.id);
+        const posed = editTransformKey(clip ? clipProject(next, clip) : { ...next, velocities: undefined }, {
+          objectId: camera.id, target: 'model', channel: 'rotation', value: effective.rotation,
+          time: clip ? clipSourceTime(clip, at) : motionTime(next, at, camera.id),
+        });
+        next = clip ? replaceClipTracks(next, clip.id, posed.tracks) : { ...posed, velocities: next.velocities };
+      }
       next.objects = next.objects.filter(o => o.id !== action.objectId);
       next.cameras = next.cameras?.filter(camera => camera.id !== action.objectId);
       next.tracks = next.tracks.filter(t => t.objectId !== action.objectId);
       next.clips = next.clips?.filter(c => c.objectId !== action.objectId);
       next.velocities = next.velocities?.filter(v => v.objectId !== action.objectId);
       if (action.objectId === CAMERA_ID) delete next.camera;
+      if (next.camera?.cameraLock?.targetId === action.objectId) delete next.camera.cameraLock;
+      next.cameras = next.cameras?.map(camera => {
+        if (camera.cameraLock?.targetId !== action.objectId) return camera;
+        const { cameraLock: _lock, ...retained } = camera;
+        return retained;
+      });
     } else if (action.kind === 'camera_pose') {
       if (next.tracks.some(t => t.objectId === CAMERA_ID) || next.clips?.some(c => c.objectId === CAMERA_ID)) throw new Error('The camera is animated. Propose a camera animation replacement to change its shot.');
-      next.camera = { position: action.position, rotation: action.rotation };
+      next.camera = { ...next.camera, position: action.position, rotation: action.rotation };
     } else if (action.kind === 'retime_clip') {
       if (!next.clips?.some(c => c.id === action.clipId)) throw new Error('The animation block no longer exists.');
       next = transformClip(next, action.clipId, action.start, action.duration);

@@ -1,6 +1,9 @@
 import * as THREE from 'three';
-import { CAMERA_ID, cameraLensAt, isSceneCamera, sample, toQuaternion, type Project } from '../core/project';
+import { CAMERA_ID, fromQuaternion, getSceneCamera, toQuaternion, type Project, type Vec3 } from '../core/project';
+import { cameraLockTarget, cameraPoseAt } from '../core/cameraPose';
+import { resolveCameraLock } from '../core/cameraLock';
 import { applyCameraLens } from './cameraOptics';
+import { createCameraLockGuide } from './cameraLockGuide';
 
 export const SHOT_ASPECT = 16 / 9;
 export const SHOT_FOV = 38;
@@ -36,20 +39,33 @@ export function createShotCamera(scene: THREE.Scene, objectId = CAMERA_ID) {
   const color = new THREE.Color('#b66b40');
   helper.setColors(color, color, color, color, color);
   scene.add(camera, body, helper);
+  const lockGuide = createCameraLockGuide(scene, objectId);
   function sync(project: Project, time: number) {
-    if (!isSceneCamera(project, objectId)) return;
-    applyCameraLens(camera, cameraLensAt(project, time, objectId));
-    camera.position.fromArray(sample(project, 'model', 'position', time, objectId));
-    camera.quaternion.copy(toQuaternion(sample(project, 'model', 'rotation', time, objectId)));
+    const pose = cameraPoseAt(project, time, objectId);
+    if (!pose) { lockGuide.sync(project, time, camera); return; }
+    applyCameraLens(camera, pose.lens);
+    camera.position.fromArray(pose.position);
+    camera.quaternion.copy(toQuaternion(pose.rotation));
     camera.updateMatrixWorld(true);
+    lockGuide.sync(project, time, camera);
   }
-  function show(visible: boolean) {
+  function applyLock(project: Project, time: number, targetOverride?: Vec3) {
+    const lock = getSceneCamera(project, objectId)?.cameraLock;
+    const target = lock && cameraLockTarget(project, time, lock);
+    if (lock && target) {
+      const pose = resolveCameraLock({ position: camera.position.toArray(), rotation: fromQuaternion(camera.quaternion) }, targetOverride ?? target, lock);
+      camera.quaternion.copy(toQuaternion(pose.rotation)); camera.updateMatrixWorld(true);
+    }
+    lockGuide.sync(project, time, camera, targetOverride);
+  }
+  function show(visible: boolean, guideVisible = visible) {
     body.visible = helper.visible = visible;
+    lockGuide.show(guideVisible);
     if (!visible) return;
     body.position.copy(camera.position); body.quaternion.copy(camera.quaternion);
     guide.position.copy(camera.position); guide.quaternion.copy(camera.quaternion); guide.updateMatrixWorld(true);
     guide.fov = camera.fov; guide.updateProjectionMatrix(); helper.update();
   }
   show(false);
-  return { camera, body, helper, sync, show, dispose() { scene.remove(camera, body, helper); body.geometry.dispose(); body.material.dispose(); helper.dispose(); } };
+  return { camera, body, helper, lockGuide, sync, applyLock, show, dispose() { scene.remove(camera, body, helper); body.geometry.dispose(); body.material.dispose(); helper.dispose(); lockGuide.dispose(); } };
 }

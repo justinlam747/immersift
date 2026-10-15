@@ -3,6 +3,8 @@ import { clipPreview } from '../core/clips';
 import { HUMANOID_DIMENSIONS, sample, toQuaternion, type Project, type Vec3 } from '../core/project';
 import type { PhoneTake } from '../core/phoneProtocol';
 import { applyCameraLens } from './cameraOptics';
+import { cameraPoseAt } from '../core/cameraPose';
+import { sampleCameraTake } from '../core/cameraTakes';
 
 const cameraBasis = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI);
 
@@ -13,8 +15,12 @@ export function samplePhoneReviewCamera(camera: PerspectiveCamera, project: Proj
   const clip = project.clips?.find(clip => clip.id === take.id && clip.objectId === review.targetId);
   if (!clip) return false;
   const source = clipPreview(project, take.id), time = clip.start + Math.max(0, Math.min(clip.duration, seek));
-  camera.position.fromArray(sample(source, 'model', 'position', time, review.targetId));
-  camera.quaternion.copy(toQuaternion(sample(source, 'model', 'rotation', time, review.targetId)));
+  const savedTake = review.mode === 'camera' ? project.cameraTakes?.find(value => value.id === clip.cameraTakeId) : undefined;
+  const frozen = savedTake && sampleCameraTake(savedTake, seek);
+  const pose = !frozen && review.mode === 'camera' ? cameraPoseAt(source, time, review.targetId) : undefined;
+  camera.position.fromArray(frozen?.position ?? pose?.position ?? sample(source, 'model', 'position', time, review.targetId));
+  if (frozen) camera.quaternion.fromArray(frozen.quaternion);
+  else camera.quaternion.copy(toQuaternion(pose?.rotation ?? sample(source, 'model', 'rotation', time, review.targetId)));
   if (review.mode === 'pov') {
     const object = source.objects.find(object => object.id === review.targetId);
     if (!object || object.kind !== 'humanoid') return false;

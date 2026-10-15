@@ -13,6 +13,7 @@ import { sceneKnowledgeSchema, type SceneKnowledge } from './sceneKnowledge';
 import { sceneThemeSchema, characterLightingSchema, type SceneTheme, type CharacterLighting } from './sceneTheme';
 import { migrateLegacyCameraTakes, validateCameraTakes, type CameraTake } from './cameraTakes';
 import { validateWorkflow, type WorkflowGraph } from './workflow';
+import { cameraLockSchema, type CameraLock } from './cameraLock';
 
 export type Vec3 = [number, number, number];
 export type Channel = 'position' | 'rotation' | 'scale';
@@ -63,7 +64,7 @@ export interface Generation {
   imagePairs?: Record<string, string>; imagePrompt?: string; dismissedImageAssetIds?: string[]; excludedReferenceAssetIds?: string[];
   uploadedImageAssetIds?: string[];
 }
-export interface ShotCamera { position: Vec3; rotation: Vec3; lens?: CameraLens }
+export interface ShotCamera { position: Vec3; rotation: Vec3; lens?: CameraLens; cameraLock?: CameraLock }
 export interface SceneCamera extends ShotCamera { id: string; name: string }
 export interface Project {
   sceneTheme?: SceneTheme;
@@ -373,6 +374,12 @@ export function validateProject(input: unknown): Project {
       cameraIds.add(camera.id);
       if (camera.lens !== undefined) camera.lens = cameraLensSchema.parse(camera.lens);
     }
+  }
+  for (const camera of sceneCameras(p)) if (camera.cameraLock !== undefined) {
+    const lock = cameraLockSchema.parse(camera.cameraLock);
+    if (objects.get(lock.targetId)?.kind !== 'humanoid') throw new Error('Camera locks need an available humanoid.');
+    if (camera.id === CAMERA_ID) p.camera!.cameraLock = lock;
+    else p.cameras!.find(value => value.id === camera.id)!.cameraLock = lock;
   }
   // Retain saved assets and job IDs from retired-provider projects. New requests use Seedance.
   if (p.generation && ['veo', 'ltx-draft'].includes(p.generation.videoModel as string)) p.generation.videoModel = DEFAULT_VIDEO_MODEL;

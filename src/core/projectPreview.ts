@@ -1,5 +1,6 @@
 import { skinSettings } from './humanoidAppearance';
-import { sampleHumanoidPose, CAMERA_ID, cameraLensAt, sample, type Project, type SceneObject, type SceneCamera, type ShotCamera, type Vec3 } from './project';
+import { sampleHumanoidPose, CAMERA_ID, sample, type Project, type SceneObject, type SceneCamera, type ShotCamera, type Vec3 } from './project';
+import { cameraPoseAt } from './cameraPose';
 
 export interface ProjectPreview {
   sceneTheme?: Project['sceneTheme'];
@@ -28,15 +29,9 @@ export function projectPreview(project: Project, time = 0): ProjectPreview {
     })),
     poses: Object.fromEntries(project.objects.filter(object => object.kind === 'humanoid' && !object.hidden)
       .map(object => [object.id, sampleHumanoidPose(project, time, object.id)])),
-    ...(project.camera ? { camera: {
-      position: sample(project, 'model', 'position', time, CAMERA_ID),
-      rotation: sample(project, 'model', 'rotation', time, CAMERA_ID),
-      ...(cameraLensAt(project, time, CAMERA_ID) ? { lens: cameraLensAt(project, time, CAMERA_ID) } : {}),
-    } } : {}),
-    ...(project.cameras?.length ? { cameras: project.cameras.map(camera => ({ ...camera,
-      position: sample(project, 'model', 'position', time, camera.id),
-      rotation: sample(project, 'model', 'rotation', time, camera.id),
-      ...(cameraLensAt(project, time, camera.id) ? { lens: cameraLensAt(project, time, camera.id) } : {}),
+    ...(project.camera ? { camera: cameraPoseAt(project, time, CAMERA_ID) } : {}),
+    ...(project.cameras?.length ? { cameras: project.cameras.map(camera => ({ id: camera.id, name: camera.name,
+      ...cameraPoseAt(project, time, camera.id)!,
     })) } : {}),
   };
 }

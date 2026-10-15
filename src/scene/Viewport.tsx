@@ -8,7 +8,7 @@ import { sceneSignature } from '../core/proposals';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
-import { MousePointer2, Move, Rotate3D, Maximize, Camera, Box, Minimize2, Maximize2 } from 'lucide-react';
+import { MousePointer2, Move, Rotate3D, Maximize, Camera, Box, Minimize2, Maximize2, Focus } from 'lucide-react';
 import { BONES, CAMERA_ID, MAX_SCENE_CAMERAS, HUMANOID_DIMENSIONS, HUMANOID_ID, cameraLensAt, clipAt, clipSourceTime, getSceneCamera, isSceneCamera, sceneCameras, hasCharacter, hasTarget, type Project, MAX_ROTATION_PATH_POINTS, fromQuaternion, rotationPathTo, sample, toQuaternion, unwrapRotation, type Vec3 } from '../core/project';
 import { clipPreview } from '../core/clips';
 import { studio, useStudioFields } from '../core/store';
@@ -29,6 +29,8 @@ import { createSceneSampler } from '../core/sceneSampler';
 import { createDesktopCameraDrafts } from './desktopCameraDrafts';
 import { applyHandIk } from './handIk';
 import { registerBodyPoseSolver } from './bodyCapture';
+import { orbitCameraPosition } from '../core/cameraLock';
+import { CAMERA_LOCK_GUIDE_LAYER } from './cameraLockGuide';
 import { cameraFrameInPane, splitViewPanes, visibleEditorSize } from './splitView';
 import { applyCameraLens, createCameraOpticsRenderer } from './cameraOptics';
 import { samplePhoneReviewCamera } from './phoneReviewCamera';
@@ -79,7 +81,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
   const [povTargetId, setPovTargetId] = useState('');
   const povTargetRef = useRef('');
   const focusPovInput = useRef<() => void>(() => {});
-  const state = useStudioFields('project', 'camera', 'phoneControl', 'selectionActive', 'objectId', 'preview', 'exporting', 'directorPicking', 'mode');
+  const state = useStudioFields('project', 'camera', 'phoneControl', 'selectionActive', 'objectId', 'preview', 'exporting', 'directorPicking', 'mode', 'cameraTargetEditing');
   const mappings = usePhoneMappings();
   const liveMappings = mappings.filter(mapping => mapping.controller.get().aligned);
   const primaryMapping = primaryPhoneMapping(liveMappings);
@@ -135,7 +137,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
     renderer.domElement.tabIndex = 0; container.appendChild(renderer.domElement);
     const scene = new THREE.Scene(); scene.background = new THREE.Color('#ffffff'); scene.fog = new THREE.Fog('#ffffff', 6, 18);
     const content = new THREE.Group(); scene.add(content);
-    const camera = new THREE.PerspectiveCamera(38, 1, .05, 60); camera.position.set(3.1, 2.1, 5.2);
+    const camera = new THREE.PerspectiveCamera(38, 1, .05, 60); camera.position.set(3.1, 2.1, 5.2); camera.layers.enable(CAMERA_LOCK_GUIDE_LAYER);
     const orbit = new OrbitControls(camera, renderer.domElement); orbit.target.set(0, .95, 0); orbit.enableDamping = true; orbit.minDistance = .5; orbit.maxDistance = 16; orbit.maxPolarAngle = Math.PI * .49;
     orbit.update();
     const shot = createShotCamera(scene);
@@ -182,7 +184,13 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
     }
     function selectedCameraId() { return desktopCameraRef.current ?? studio.get().objectId; }
     function selectedCamera() { return shots.get(selectedCameraId()) ?? shot; }
-    function hideCameras() { shots.forEach(view => view.show(false)); }
+    function liveLockTarget(id: string, project: Project) {
+      const lock = getSceneCamera(project, id)?.cameraLock, model = lock && models.get(lock.targetId);
+      if (!lock || !model?.root.visible) return undefined;
+      model.root.updateWorldMatrix(true, false);
+      return model.root.localToWorld(new THREE.Vector3(...lock.offset)).toArray() as Vec3;
+    }
+    function hideCameras() { shots.forEach(view => view.show(false, view.lockGuide.group.visible)); }
     function editorPose() { return { position: camera.position.toArray() as Vec3, rotation: fromQuaternion(camera.quaternion) }; }
     function enterCamera(preferredId = studio.get().objectId) {
       blur();
@@ -398,6 +406,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
     transform.addEventListener('mouseDown', () => {
       dragging = true; studio.patch({ playing: false }); studio.begin();
       const s = studio.get();
+      if (s.cameraTargetEditing) { rotationPath = null; refinementBase = null; return; }
       const view = clipPreview(s.project, s.editingClip), clip = clipAt(view, s.time, s.objectId);
       rotationPath = s.channel === 'rotation' ? rotationPathTo(view, s.selected, s.time, s.objectId) : null;
       const existing = (clip?.tracks ?? view.tracks).find(t => t.objectId === s.objectId && t.target === s.selected && t.channel === 'rotation')?.keys
@@ -413,6 +422,14 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
     transform.addEventListener('objectChange', () => {
       if (!dragging || !transform.object) return;
       const s = studio.get(), object = transform.object, model = selectedModel();
+      if (s.cameraTargetEditing) {
+        const lock = getSceneCamera(s.project, s.objectId)?.cameraLock, target = lock && models.get(lock.targetId);
+        if (target) {
+          target.root.updateWorldMatrix(true, false);
+          studio.moveCameraLockPoint(s.objectId, target.root.worldToLocal(object.getWorldPosition(new THREE.Vector3())).toArray() as Vec3);
+        }
+        return;
+      }
       let value = s.channel === 'rotation' ? (s.selected === 'model' ? fromQuaternion(object.quaternion) : model!.readJointPose(s.selected)) : (s.channel === 'position' ? object.position.toArray() : object.scale.toArray()) as Vec3;
       if (s.channel === 'rotation' && rotationPath) {
         const previous = rotationPath[rotationPath.length - 1];
@@ -483,10 +500,18 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
     }
     function savePilot() {
       const target = selectedCamera().camera, id = selectedCameraId(), s = studio.get();
+      const lock = getSceneCamera(s.project, id)?.cameraLock;
+      const rotation = new THREE.Euler().setFromQuaternion(target.quaternion, 'YXZ');
+      if (lock) {
+        const authored = new THREE.Euler().setFromQuaternion(toQuaternion(sample(s.project, 'model', 'rotation', s.time, id)), 'YXZ');
+        if (lock.yaw) rotation.y = authored.y;
+        if (lock.pitch) rotation.x = authored.x;
+      }
       const pose = { position: target.position.toArray() as Vec3,
-        rotation: unwrapRotation(fromQuaternion(target.quaternion), sample(s.project, 'model', 'rotation', s.time, id)) };
+        rotation: unwrapRotation(fromQuaternion(new THREE.Quaternion().setFromEuler(rotation)), sample(s.project, 'model', 'rotation', s.time, id)) };
       if (pilotIsLive) cameraDrafts.stage(s.project.id, id, pose, s.time);
       else studio.cameraPose(pose, id);
+      selectedCamera().applyLock(s.project, s.time, liveLockTarget(id, s.project));
     }
     function pointerDown(event: PointerEvent) {
       start.set(event.clientX, event.clientY);
@@ -537,8 +562,15 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       } else if (!dragging) transform.axis = null;
       if (!canPilot() || !holding || dragging) return;
       const activeCamera = selectedCamera().camera;
+      const lock = getSceneCamera(studio.get().project, selectedCameraId())?.cameraLock;
+      if (lock?.mode === 'orbit') {
+        const target = liveLockTarget(selectedCameraId(), studio.get().project);
+        if (target) activeCamera.position.fromArray(orbitCameraPosition(activeCamera.position.toArray(), target, lock.orbitAxis, -event.movementX * .004));
+      }
       const look = new THREE.Euler().setFromQuaternion(activeCamera.quaternion, 'YXZ');
-      look.y -= event.movementX * .004; look.x = THREE.MathUtils.clamp(look.x - event.movementY * .004, -1.5, 1.5); activeCamera.quaternion.setFromEuler(look);
+      if (!lock?.yaw && lock?.mode !== 'orbit') look.y -= event.movementX * .004;
+      if (!lock?.pitch) look.x = THREE.MathUtils.clamp(look.x - event.movementY * .004, -1.5, 1.5);
+      activeCamera.quaternion.setFromEuler(look);
       savePilot();
     }
     function pointerUp(event: PointerEvent) {
@@ -556,6 +588,14 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       if (studio.get().directorPicking) {
         const point = environment.placement(ray);
         if (point && Math.abs(point.x) <= 20 && Math.abs(point.z) <= 20) studio.patch({ directorPlacement: [point.x, point.y, point.z], directorPicking: false, status: 'Placement point set. Tell the director what belongs here.' });
+        return;
+      }
+      ray.layers.set(CAMERA_LOCK_GUIDE_LAYER);
+      const targetHit = ray.intersectObjects([...shots.values()].filter(view => view.lockGuide.target.visible && view.lockGuide.group.visible).map(view => view.lockGuide.target), false)[0];
+      ray.layers.set(0);
+      if (targetHit) {
+        studio.selectObject(targetHit.object.userData.cameraLockTargetId);
+        studio.patch({ cameraTargetEditing: true, mode: 'translate', channel: 'position', selectionActive: true });
         return;
       }
       const humanoidMeshes = [...models.values()].filter(model => model.root.visible).flatMap(model => studio.get().showRig && studio.get().selectionActive ? [...model.markers.values(), ...model.meshes] : model.meshes);
@@ -831,7 +871,12 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       for (const [id, view] of reviewCameras) if (!phoneMappings.get().some(mapping => mapping.id === id && mapping.controller.reviewing()?.mode === 'camera')) {
         void environment.releaseView(renderer, view); optics.release(view); reviewCameras.delete(id);
       }
-      shots.forEach((view, id) => view.show(isSceneCamera(project, id) && !inShot && !controls.length));
+      shots.forEach((view, id) => {
+        view.applyLock(project, s.time, liveLockTarget(id, project));
+        const editorView = feedIdsRef.current ? feedIdsRef.current.includes('editor') : !s.phoneControl && s.camera === 'orbit';
+        view.show(isSceneCamera(project, id) && (!inShot || !!feedIdsRef.current?.includes('editor')) && !controls.length,
+          isSceneCamera(project, id) && editorView && !s.exporting);
+      });
       models.forEach((model, id) => {
         const selected = s.selectionActive && s.objectId === id;
         model.highlightJoint(!s.preview && selected && !s.playing && s.selected !== 'model' ? s.selected : null);
@@ -839,14 +884,15 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
         model.markers.forEach((marker, joint) => { marker.visible = model.root.visible && !s.preview && selected && s.showRig; marker.scale.setScalar(joint === s.selected ? 1.8 : 1); });
       });
       props.forEach((prop, id) => prop.highlight(!s.preview && s.selectionActive && s.objectId === id && !s.playing));
-      const selection = !s.phoneControl && !inShot && !s.preview && s.selectionActive && hasTarget(project, s.objectId) && !s.playing ? `${s.objectId}:${s.selected}` : '';
+      const selection = !s.phoneControl && (!inShot || !!feedIdsRef.current?.includes('editor')) && !s.preview && s.selectionActive && hasTarget(project, s.objectId) && !s.playing ? `${s.objectId}:${s.selected}:${s.cameraTargetEditing ? 'target' : 'object'}` : '';
       if (selection !== lastSelection) {
-        const object = s.selected === 'model' ? selectedRoot() : selectedModel()?.bones.get(s.selected);
+        const object = s.cameraTargetEditing ? shots.get(s.objectId)?.lockGuide.target : s.selected === 'model' ? selectedRoot() : selectedModel()?.bones.get(s.selected);
         if (selection && object) transform.attach(object); else transform.detach(); lastSelection = selection;
       }
       if (selection && transform.object) {
         if (selection !== sizedSelection || poseChanged || dragging) {
-          if (selectedModel()) selectedModel()!.getPartBounds(s.selected, partBounds).getSize(partSize);
+          if (s.cameraTargetEditing) partSize.set(.3, .3, .3);
+          else if (selectedModel()) selectedModel()!.getPartBounds(s.selected, partBounds).getSize(partSize);
           else if (isSceneCamera(project, s.objectId)) partSize.set(.5, .5, .5);
           else partBounds.setFromObject(selectedRoot()!).getSize(partSize);
           partDiameter = Math.max(partSize.x, partSize.y, partSize.z, .05);
@@ -856,8 +902,9 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
         transform.object.getWorldPosition(pivotPosition);
         transform.setSize(gizmoSizeForPart(partDiameter, camera.position.distanceTo(pivotPosition), camera.fov, camera.zoom, container.clientHeight, coarsePointer));
       }
-      if (s.mode !== lastMode) { transform.setMode(s.mode); lastMode = s.mode; }
-      const space = s.selected === 'model' ? s.space : 'local';
+      const transformMode = s.cameraTargetEditing ? 'translate' : s.mode;
+      if (transformMode !== lastMode) { transform.setMode(transformMode); lastMode = transformMode; }
+      const space = s.cameraTargetEditing ? 'world' : s.selected === 'model' ? s.space : 'local';
       if (space !== lastSpace) { transform.setSpace(space); lastSpace = space; }
       if (!inShot && frameRequest !== s.frameRequest) {
         const center = (selectedRoot()?.position.clone() ?? new THREE.Vector3()).add(new THREE.Vector3(0, 1, 0));
@@ -900,13 +947,13 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
         renderer.setScissor(frame.x, height - frame.y - frame.height, frame.width, frame.height); renderer.setScissorTest(true);
         const model = hiddenCharacter ? models.get(hiddenCharacter) : undefined;
         const gizmo = transform.getHelper(), gizmoVisible = gizmo.visible;
-        const cameraVisibility = view !== camera && !editorView ? [...shots.values()].map(shot => ({ shot, visible: shot.body.visible })) : [];
+        const cameraVisibility = view !== camera && !editorView ? [...shots.values()].map(shot => ({ shot, visible: shot.body.visible, guideVisible: shot.lockGuide.group.visible })) : [];
         if (view !== camera) gizmo.visible = false;
         if (view !== camera && !editorView) hideCameras();
         const lens = lensForView(view);
         const render = () => optics.render(view, mode === 'rendered' ? lens : undefined, () => drawView(view, lens), theme, forceComposite);
         try { if (model) model.povBody.render(render); else render(); }
-        finally { cameraVisibility.forEach(({ shot, visible }) => shot.show(visible)); gizmo.visible = gizmoVisible; renderer.setScissorTest(false); renderer.setViewport(0, 0, width, height); }
+        finally { cameraVisibility.forEach(({ shot, visible, guideVisible }) => shot.show(visible, guideVisible)); gizmo.visible = gizmoVisible; renderer.setScissorTest(false); renderer.setViewport(0, 0, width, height); }
       }
       function lensForView(view: THREE.PerspectiveCamera) {
         applyRenderDistance(view, s.renderDistance);
@@ -938,7 +985,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       // changes. Render that saved target for its phone before the main view.
       const reviewingMappings = phoneMappings.get().filter(mapping => mapping.controller.reviewing() && mapping.controller.previewDue());
       if (reviewingMappings.length) {
-        const cameraVisibility = [...shots.values()].map(view => ({ view, visible: view.body.visible }));
+        const cameraVisibility = [...shots.values()].map(view => ({ view, visible: view.body.visible, guideVisible: view.lockGuide.group.visible }));
         const frame = cameraFrame(width, height);
         hideCameras();
         try {
@@ -961,7 +1008,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
             renderFrame(view, frame, review.mode === 'pov' ? review.targetId : undefined);
             if (skybox.isReady() && environment.isReady()) mapping.controller.preview(renderer.domElement, frame, width);
           }
-        } finally { cameraVisibility.forEach(({ view, visible }) => view.show(visible)); }
+        } finally { cameraVisibility.forEach(({ view, visible, guideVisible }) => view.show(visible, guideVisible)); }
       }
       let feedDestinations: ViewportFeedPane[] = [];
       const passivePovTarget = !pov && feedIdsRef.current?.includes('pov') ? povTargetRef.current : '';
@@ -1111,6 +1158,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       environment.assertPrepared(directorRenderer);
       directorRenderer.setPixelRatio(1); directorRenderer.setSize(768, 432); directorRenderer.toneMapping = renderer.toneMapping; directorRenderer.toneMappingExposure = renderer.toneMappingExposure;
       const view = directorView.copy(current.camera === 'shot' ? selectedCamera().camera : camera); view.aspect = 16 / 9; view.updateProjectionMatrix();
+      view.layers.disable(CAMERA_LOCK_GUIDE_LAYER);
       applyRenderDistance(view, current.renderDistance);
       const lens = current.camera === 'shot' ? cameraLensAt(current.project, current.time, selectedCameraId()) : undefined;
       const hidden = [grid, placement, transform.getHelper(), ...[...shots.values()].flatMap(view => [view.body, view.helper]), ...[...models.values()].flatMap(model => [model.helper, ...model.markers.values()])];
@@ -1134,6 +1182,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       directorRenderer ??= new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
       directorRenderer.setPixelRatio(1); directorRenderer.setSize(768, 432);
       const view = directorView.copy(studio.get().camera === 'shot' ? selectedCamera().camera : camera); view.aspect = 16 / 9; view.updateProjectionMatrix();
+      view.layers.disable(CAMERA_LOCK_GUIDE_LAYER);
       const current = studio.get();
       const lens = current.camera === 'shot' ? cameraLensAt(current.project, current.time, selectedCameraId()) : undefined;
       applyRenderDistance(view, current.renderDistance);
@@ -1150,6 +1199,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       environment.update(current.project.environment);
       if (!environment.isReady()) return undefined;
       const view = directorView.copy(current.camera === 'shot' ? selectedCamera().camera : camera);
+      view.layers.disable(CAMERA_LOCK_GUIDE_LAYER);
       if (capturedView) {
         view.position.fromArray(capturedView.view.position); view.quaternion.copy(toQuaternion(capturedView.view.rotation)); view.fov = capturedView.view.fov;
       }
@@ -1203,6 +1253,10 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       <button title="Move model (G)" aria-label="Move model" disabled={state.phoneControl} className={state.mode === 'translate' ? 'active' : ''} onClick={() => studio.setMode('translate')}><Move size={18} /></button>
       <button title="Rotate selected joint or model (R)" aria-label="Rotate selection" disabled={state.phoneControl} className={state.mode === 'rotate' ? 'active' : ''} onClick={() => studio.setMode('rotate')}><Rotate3D size={19} /></button>
       {!isSceneCamera(state.project, state.objectId) && <button title="Scale model (S)" aria-label="Scale model" disabled={state.phoneControl} className={state.mode === 'scale' ? 'active' : ''} onClick={() => studio.setMode('scale')}><Maximize size={17} /></button>}
+      {!!sceneCameras(state.project).length && <button title="Character lock and orbit settings" aria-label="Camera lock settings" disabled={state.phoneControl} onClick={() => {
+        const id = desktopCamera?.id ?? (isSceneCamera(state.project, state.objectId) ? state.objectId : sceneCameras(state.project)[0].id);
+        studio.selectObject(id); studio.patch({ selectionActive: true });
+      }}><Focus size={18} /></button>}
       <span className="viewport-tools-divider" aria-hidden="true" />
     <div className="viewport-shading" role="group" aria-label="Rendering mode">
       {RENDER_MODES.map(option => <button key={option.mode} aria-label={option.label} aria-pressed={renderMode === option.mode} title={option.description} disabled={loading || !!error || state.exporting} onClick={() => {

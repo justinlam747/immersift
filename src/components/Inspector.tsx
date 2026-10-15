@@ -6,6 +6,7 @@ import { clipPreview } from '../core/clips';
 import { studio, useStudioFields } from '../core/store';
 import { changeCameraView } from '../scene/cameraNavigation';
 import ObjectFields from './ObjectFields';
+import CameraRelativeControls from './CameraRelativeControls';
 
 function AxisInput({ axis, value, channel, onCommit }: { axis: number; value: number; channel: Channel; onCommit: (value: number) => void }) {
   const [draft, setDraft] = useState(value.toFixed(2));
@@ -50,7 +51,8 @@ export default function Inspector({ onClose }: { onClose: () => void }) {
     {object?.kind === 'humanoid' && <label className="joint-select-label"><span className="sr-only">Selected joint</span><select aria-label="Selected joint" value={s.selected} onChange={e => studio.select(e.target.value, e.target.value === 'model' ? 'position' : 'rotation')}><option value="model">World</option>{BONES.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}
     {objectPositionEdit && <div className="transform-row">{globalMove ? 'Global position' : 'Animation position'}</div>}
     <div className="axis-fields">{value.map((v, i) => <AxisInput key={`${s.selected}:${s.channel}:${s.positionMode}:${i}`} axis={i} value={v} channel={s.channel} onCommit={n => { const updated = [...transformValue()] as Vec3; updated[i] = n; studio.setTransformValue(updated); }} />)}</div>
-    {isCamera && <div className="panel-actions"><button className="button secondary" onClick={() => changeCameraView(s.camera === 'shot' ? 'orbit' : 'shot')}>{s.camera === 'shot' ? 'Scene view' : 'Camera view'}</button><button className="button danger-text" onClick={() => studio.removeObject(s.objectId)}>Delete camera</button></div>}
+    {isCamera && <div className="panel-actions"><button className="button secondary" onClick={() => changeCameraView(s.camera === 'shot' ? 'orbit' : 'shot')}>{s.camera === 'shot' ? 'Open scene view' : 'Open camera view'}</button><button className="button danger-text" onClick={() => studio.removeObject(s.objectId)}>Delete camera</button></div>}
+    {isCamera && <CameraRelativeControls key={s.objectId} cameraId={s.objectId} />}
     {s.selected === 'model' && object && <section className="object-details" key={object.id} aria-label="Object details"><h3>Object details</h3>
       <ObjectFields object={object} onChange={studio.object} />
       <div className="panel-actions"><button className="button secondary" aria-label="Save object" disabled={busy} onClick={saveObject}>Save</button><button className="button danger-text" aria-label="Delete object" onClick={() => studio.removeObject()}>Delete</button></div>

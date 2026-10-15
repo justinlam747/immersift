@@ -61,7 +61,7 @@ export class Director {
       if (result.kind === 'message') return finish({ message: result.message, source });
       if (settings.mode === 'explore' && input.agent) return finish({ message: `${result.message} Explore mode keeps this as a suggestion; no scene changes were started.`, source });
       if (active?.status === 'running') return { message: 'I am still preparing your approved request. You can keep editing and talking with me. Cancel that request before starting another scene change.' };
-      try { result.actions = tools.actions.length ? resolveDirectorMotionTargets(input, result.actions) : routeDirectorReferences(input, resolveDirectorMotionTargets(input, result.actions)); applyDirectorActions(input.project, result.actions, {}, true); }
+      try { result.actions = tools.actions.length ? resolveDirectorMotionTargets(input, result.actions) : routeDirectorReferences(input, resolveDirectorMotionTargets(input, result.actions)); applyDirectorActions(input.project, result.actions, {}, true, {}, input.context.time); }
       catch (error) { return finish({ message: `I need to adjust that plan before applying it. ${(error as Error).message}` }); }
       if (input.agent && this.providers.directorAgent && result.actions.some(action => action.kind === 'generate_environment')) assertWorldGenerationIntent(input.text);
       // These are server asset IDs, not model-provided URLs or arbitrary files.

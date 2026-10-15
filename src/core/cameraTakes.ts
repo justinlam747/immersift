@@ -4,7 +4,8 @@ import { z } from 'zod';
 import { cameraLensSchema, type CameraLens } from './cameraOptics';
 import { cameraRecordingSchema, type CameraRecording } from './phoneSettings';
 import { interpolateMotionSample, type MotionSample } from './phoneMotion';
-import { CAMERA_ID, cameraLensAt, clipSourceTime, fromQuaternion, getSceneCamera, makeCamera, sample, sampleTrack, toQuaternion, uid, validId, validateProject, type AnimationAsset, type AnimationClip, type Project, type ShotCamera, type Track, type Vec3 } from './project';
+import { CAMERA_ID, cameraLensAt, clipSourceTime, fromQuaternion, getSceneCamera, makeCamera, sampleTrack, toQuaternion, uid, unwrapRotation, validId, validateProject, type AnimationAsset, type AnimationClip, type Project, type ShotCamera, type Track, type Vec3 } from './project';
+import { cameraPoseAt } from './cameraPose';
 
 /** A saved world-space trajectory, independent of the editable scene timeline. */
 export interface CameraTake {
@@ -40,6 +41,16 @@ const takeSchema = z.object({
   recording: z.object({ source: z.enum(['phone', 'desktop', 'legacy']), fps: z.literal(30), sampleCount: z.number().int().min(2).max(4000),
     originalClipId: idSchema.optional(), settings: cameraRecordingSchema.optional(), trackingQuality: z.enum(['normal', 'limited', 'unknown']).optional() }).strict(),
 }).strict();
+
+export function retainBakedRotationArcs(track: Track) {
+  for (let frame = 1; frame < track.keys.length; frame++) {
+    const previous = track.keys[frame - 1].value, key = track.keys[frame];
+    key.value = unwrapRotation(key.value, previous);
+    // Effective look-at rotations may cross Euler singularities between frames.
+    // Retain the short quaternion arc instead of interpolating the numeric axes.
+    key.rotationPath = [[...previous], [...key.value]];
+  }
+}
 
 export function validateCameraTakes(input: unknown, projectId: string): CameraTake[] {
   const takes = z.array(takeSchema).max(128).parse(input) as CameraTake[];
@@ -84,7 +95,8 @@ export function createCameraTake(project: Project, asset: AnimationAsset, option
     samples.push({ ...interpolateMotionSample(options.samples[index - 1], options.samples[index], end), time: asset.duration });
   }
   const start = samples[0];
-  const startingTransform = options.startingTransform ?? { position: start?.position ?? camera.position, rotation: start ? fromQuaternion(new Quaternion(...start.quaternion)) : camera.rotation };
+  const startingPose = options.startingTransform ?? { position: start?.position ?? camera.position, rotation: start ? fromQuaternion(new Quaternion(...start.quaternion)) : camera.rotation };
+  const startingTransform: ShotCamera = { position: startingPose.position, rotation: startingPose.rotation, ...(startingPose.lens ? { lens: startingPose.lens } : {}) };
   const take: CameraTake = { version: 1, id: options.id ?? uid(), projectId: project.id,
     name: options.name?.trim().slice(0, 120) || asset.name, createdAt: options.createdAt ?? new Date().toISOString(),
     cameraId, duration: asset.duration, samples, tracks,
@@ -103,21 +115,25 @@ export function createCameraTake(project: Project, asset: AnimationAsset, option
 export function createCameraTakeFromClip(project: Project, clipId: string, options: Pick<CreateCameraTakeOptions, 'id' | 'name' | 'createdAt'> = {}): CameraTake {
   const clip = project.clips?.find(value => value.id === clipId), camera = clip && getSceneCamera(project, clip.objectId);
   if (!clip || !camera) throw new Error('Choose an available camera movement block.');
-  const isolated = { ...project, clips: [clip] }, frames = Math.round(clip.duration * 30);
+  const isolated = { ...project, clips: [...project.clips?.filter(value => value.objectId !== clip.objectId) ?? [], clip] }, frames = Math.round(clip.duration * 30);
+  const poses = Array.from({ length: frames + 1 }, (_, frame) => {
+    const time = frame === frames ? clip.duration : frame / 30;
+    return { time, pose: cameraPoseAt(isolated, clip.start + time, clip.objectId)! };
+  });
   const tracks: Track[] = (['position', 'rotation'] as const).map(channel => ({ objectId: CAMERA_ID, target: 'model', channel,
-    keys: Array.from({ length: frames + 1 }, (_, frame) => {
-      const time = frame === frames ? clip.duration : frame / 30;
-      return { id: uid(), time, value: sample(isolated, 'model', channel, clip.start + time, clip.objectId), ease: 'linear' };
-    }) }));
+    keys: poses.map(({ time, pose }) => ({ id: uid(), time, value: pose[channel], ease: 'linear' })) }));
+  if (camera.cameraLock) retainBakedRotationArcs(tracks[1]);
   const original = project.cameraTakes?.find(take => take.id === clip.cameraTakeId), lens = clip.lens ?? camera.lens;
   const take = createCameraTake(project, { id: clip.id, name: clip.name, kind: 'camera', source: clip.source, duration: clip.duration, tracks, lens }, {
     ...options, cameraId: clip.objectId, originalClipId: clip.id, source: original?.recording.source ?? 'desktop',
     movementScale: original?.movementScale, settings: original?.recording.settings, trackingQuality: original?.recording.trackingQuality,
     startingTransform: { position: tracks[0].keys[0].value, rotation: tracks[1].keys[0].value, ...(lens ? { lens } : {}) },
   });
-  const { cameraTakeId: _backlink, ...playback } = structuredClone(clip);
-  take.playbackClip = { ...playback, start: 0, objectId: CAMERA_ID,
-    tracks: playback.tracks.map(track => ({ ...track, objectId: CAMERA_ID })), ...(lens ? { lens: { ...lens } } : {}) };
+  if (!camera.cameraLock) {
+    const { cameraTakeId: _backlink, ...playback } = structuredClone(clip);
+    take.playbackClip = { ...playback, start: 0, objectId: CAMERA_ID,
+      tracks: playback.tracks.map(track => ({ ...track, objectId: CAMERA_ID })), ...(lens ? { lens: { ...lens } } : {}) };
+  }
   return validateCameraTakes([take], project.id)[0];
 }
 
@@ -155,9 +171,11 @@ export function migrateLegacyCameraTakes(project: Project): Project {
   if (!clips?.length) return project;
   const takes = clips.map(clip => {
     const frames = Math.round(clip.duration * 30);
+    const poses = Array.from({ length: frames + 1 }, (_, frame) => cameraPoseAt(project, clip.start + frame / 30, clip.objectId)!);
     const tracks: Track[] = (['position', 'rotation'] as const).map(channel => ({ objectId: CAMERA_ID, target: 'model', channel,
-      keys: Array.from({ length: frames + 1 }, (_, frame) => ({ id: `legacy_${clip.id.slice(0, 55)}_${channel}_${frame}`, time: frame / 30,
-        value: sample(project, 'model', channel, clip.start + frame / 30, clip.objectId), ease: 'linear' })) }));
+      keys: poses.map((pose, frame) => ({ id: `legacy_${clip.id.slice(0, 55)}_${channel}_${frame}`, time: frame / 30,
+        value: pose[channel], ease: 'linear' })) }));
+    if (getSceneCamera(project, clip.objectId)?.cameraLock) retainBakedRotationArcs(tracks[1]);
     return createCameraTake(project, { id: clip.id, name: clip.name, kind: 'camera', source: 'edited', duration: clip.duration, tracks,
       lens: cameraLensAt(project, clip.start, clip.objectId) }, { id: `legacy_${clip.id}`.slice(0, 80), cameraId: clip.objectId, source: 'legacy',
         originalClipId: clip.id, createdAt: '1970-01-01T00:00:00.000Z', trackingQuality: 'unknown' });

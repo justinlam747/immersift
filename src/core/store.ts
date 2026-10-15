@@ -15,9 +15,11 @@ import { cameraLensSchema, type CameraLens } from './cameraOptics';
 import type { AnimationClip } from './project';
 import { restoreRenderDistance, validRenderDistance, RENDER_DISTANCE_STORAGE } from './renderDistance';
 import { MAX_COMPOSITION_DURATION } from './composition';
-import { createCameraTake, previewCameraTake, type CreateCameraTakeOptions } from './cameraTakes';
+import { createCameraTake, previewCameraTake, retainBakedRotationArcs, type CreateCameraTakeOptions } from './cameraTakes';
 import { cameraTake } from './phoneMotion';
 import { deleteWorkflowNode, workflowDownstream, workflowExecutionOrder, type WorkflowGraph } from './workflow';
+import { cameraLockSchema, orbitCameraPosition, resolveCameraLock, type CameraLock } from './cameraLock';
+import { cameraLockTarget, cameraPoseAt } from './cameraPose';
 
 const STORAGE = 'take-one-scene-v1';
 function restore(): Project | undefined { try { const raw = localStorage.getItem(STORAGE); return raw ? parseProject(raw) : undefined; } catch { return undefined; } }
@@ -31,6 +33,7 @@ export interface EditorState {
   directorPlacement: Vec3 | null; directorPreviewPlacement: Vec3 | null; directorPicking: boolean;
   timelineMode: 'keys' | 'velocity' | 'value'; selectedVelocityKey: string | null;
   positionMode: 'global' | 'keyframe';
+  cameraTargetEditing: boolean;
 }
 const draft = restore();
 let hasDraft = !!draft;
@@ -42,7 +45,7 @@ let state: EditorState = {
   selectedClip: null, editingClip: null, phoneControl: false,
   directorPlacement: null, directorPreviewPlacement: null, directorPicking: false,
   timelineMode: 'keys', selectedVelocityKey: null,
-  positionMode: 'global',
+  positionMode: 'global', cameraTargetEditing: false,
 };
 const listeners = new Set<() => void>();
 const past: Project[] = [], future: Project[] = [];
@@ -50,6 +53,7 @@ let directorStage: { id: string; signature: string; project: Project } | undefin
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 let transaction: Project | null = null;
 function emit(patch: Partial<EditorState>) {
+  const previousObjectId = state.objectId;
   state = { ...state, ...patch };
   if (!state.preview) state.directorPreviewPlacement = null;
   const visibleProject = state.preview ?? state.project;
@@ -57,6 +61,8 @@ function emit(patch: Partial<EditorState>) {
     state = { ...state, objectId: primaryTarget(state.project), selected: 'model', channel: 'position', mode: 'translate', selectionActive: false };
   }
   if (state.camera === 'shot' && !isSceneCamera(visibleProject, state.objectId) && !visibleProject.camera) state = { ...state, camera: 'orbit' };
+  if (state.cameraTargetEditing && (previousObjectId !== state.objectId || !state.selectionActive || !getSceneCamera(visibleProject, state.objectId)?.cameraLock
+    || state.playing || state.preview || state.exporting || state.phoneControl || state.mode !== 'translate')) state = { ...state, cameraTargetEditing: false };
   for (const key of ['selectedClip', 'editingClip'] as const) if (state[key] && !state.project.clips?.some(clip => clip.id === state[key] && clip.objectId === state.objectId)) state = { ...state, [key]: null };
   listeners.forEach(fn => fn());
 }
@@ -176,6 +182,26 @@ function tryClipEdit(operation: () => Project, message: string) {
   try { commit(operation(), message); return true; }
   catch (error) { emit({ status: (error as Error).message }); return false; }
 }
+function requireCameraLockEdit(cameraId: string, allowTransaction = false) {
+  if (state.exporting || state.preview || state.phoneControl || state.playing || transaction && !allowTransaction) throw new Error('Finish capture, playback or the current edit before changing the relative camera.');
+  const camera = getSceneCamera(state.project, cameraId);
+  if (!camera) throw new Error('Choose an available camera.');
+  return camera;
+}
+function withCameraLock(project: Project, cameraId: string, cameraLock: CameraLock | undefined): Project {
+  const update = <T extends ShotCamera>(camera: T): T => {
+    const { cameraLock: _old, ...rest } = camera;
+    return { ...rest, ...(cameraLock ? { cameraLock } : {}) } as T;
+  };
+  return cameraId === CAMERA_ID ? { ...project, camera: update(project.camera!) }
+    : { ...project, cameras: project.cameras?.map(camera => camera.id === cameraId ? update(camera) : camera) };
+}
+function withCameraRotation(project: Project, cameraId: string, rotation: Vec3): Project {
+  const clip = clipAt(project, state.time, cameraId);
+  const edited = editTransformKey(clip ? clipProject(project, clip) : { ...project, velocities: undefined }, { objectId: cameraId, target: 'model', channel: 'rotation',
+    time: clip ? clipSourceTime(clip, state.time) : motionTime(project, state.time, cameraId), value: rotation });
+  return clip ? replaceClipTracks(project, clip.id, edited.tracks) : { ...edited, velocities: project.velocities };
+}
 export const studio = {
   editWorkflowProject: (operation: (latest: Project) => Project, options: { history?: boolean } = {}) => {
     if (transaction) throw new Error('Finish the current edit before changing the workflow.');
@@ -189,9 +215,11 @@ export const studio = {
     if (state.exporting || state.phoneControl || transaction) throw new Error('Finish recording or rendering before saving a take.');
     const project = state.project.camera || cameraId !== CAMERA_ID ? state.project : { ...state.project, camera: makeCamera() };
     if (!isSceneCamera(project, cameraId)) throw new Error('Choose an available camera.');
+    const constrained = !!getSceneCamera(project, cameraId)?.cameraLock;
+    const poses = Array.from({ length: Math.round(project.duration * 30) + 1 }, (_, frame) => cameraPoseAt(project, frame / 30, cameraId)!);
     const tracks = (['position', 'rotation'] as const).map(channel => ({ objectId: CAMERA_ID, target: 'model', channel,
-      keys: Array.from({ length: Math.round(project.duration * 30) + 1 }, (_, frame) => ({ id: uid(), time: frame / 30,
-        value: sample(project, 'model', channel, frame / 30, cameraId), ease: 'linear' as const })) }));
+      keys: poses.map((pose, frame) => ({ id: uid(), time: frame / 30, value: pose[channel], ease: 'linear' as const })) }));
+    if (constrained) retainBakedRotationArcs(tracks[1]);
     const take = createCameraTake(project, { id: uid(), name: name?.trim() || `Camera take ${(project.cameraTakes?.length ?? 0) + 1}`, kind: 'camera', source: 'edited', duration: project.duration, tracks,
       lens: getSceneCamera(project, cameraId)?.lens }, { cameraId, source: 'desktop' });
     commit(validateProject({ ...project, cameraTakes: [...project.cameraTakes ?? [], take], selectedCameraTakeId: take.id }), 'Camera take saved.');
@@ -292,7 +320,7 @@ export const studio = {
     if (execution.proposal.projectId !== state.project.id) throw new Error('Return to the project that requested these changes.');
     if (execution.status !== 'ready' || execution.proposal.status !== 'approved') throw new Error('Approve the current proposal before applying it.');
     if (studio.directorBusy()) throw new Error('Finish the current drag, capture or phone control before applying.');
-    const prepared = prepareDirectorActions(state.project, execution.proposal.actions, execution.animations, false, execution.generatedObjects, execution.snapshot);
+    const prepared = prepareDirectorActions(state.project, execution.proposal.actions, execution.animations, false, execution.generatedObjects, execution.snapshot, state.time);
     const placement = prepared.placement;
     let project = execution.proposal.actions.some(action => action.kind === 'generate_environment') && directorStage?.id === execution.id && directorStage.signature === sceneSignature(state.project) ? directorStage.project : prepared.project;
     const environmentAction = execution.proposal.actions.find(action => action.kind === 'generate_environment');
@@ -330,7 +358,7 @@ export const studio = {
     directorStage = undefined; past.length = 0; future.length = 0; transaction = null; hasDraft = true;
     emit({ project, preview: null, playing: false, time: 0, objectId: primaryTarget(project), selected: 'model',
       channel: 'position', mode: 'translate', space: 'world', selectedKey: null, selectedClip: null, editingClip: null, positionMode: 'global',
-      selectionActive: false, camera: 'orbit', undoCount: 0, redoCount: 0, directorPlacement: null, directorPicking: false, status: 'Project opened.' });
+      selectionActive: false, cameraTargetEditing: false, camera: 'orbit', undoCount: 0, redoCount: 0, directorPlacement: null, directorPicking: false, status: 'Project opened.' });
     emit({ timelineMode: 'keys', selectedVelocityKey: null });
     flushPersistence();
   },
@@ -372,7 +400,7 @@ export const studio = {
     const t = state.time + Math.min(delta, .1), end = start + duration;
     emit({ time: t >= end ? (state.loop ? start + (t - start) % duration : end) : t, playing: t >= end ? state.loop : true });
   },
-  select: (selected: string, channel?: Channel, positionMode: EditorState['positionMode'] = 'global') => emit({ selected, positionMode, selectionActive: true, channel: channel ?? (selected === 'model' ? state.channel : 'rotation'),
+  select: (selected: string, channel?: Channel, positionMode: EditorState['positionMode'] = 'global') => emit({ selected, positionMode, selectionActive: true, cameraTargetEditing: false, channel: channel ?? (selected === 'model' ? state.channel : 'rotation'),
     mode: selected === 'model' ? (channel === 'rotation' ? 'rotate' : channel === 'scale' ? 'scale' : 'translate') : 'rotate', selectedKey: null, playing: false }),
   setMode: (mode: EditorState['mode']) => {
     if (isSceneCamera(state.project, state.objectId) && mode === 'scale') return;
@@ -546,7 +574,7 @@ export const studio = {
     const cameras = sceneCameras(state.project);
     if (cameras.length >= MAX_SCENE_CAMERAS) throw new Error(`A scene supports up to ${MAX_SCENE_CAMERAS} cameras.`);
     const id = uid(), source = getSceneCamera(state.project, CAMERA_ID);
-    const pose = source ? { position: sample(state.project, 'model', 'position', state.time, source.id), rotation: sample(state.project, 'model', 'rotation', state.time, source.id), ...(source.lens ? { lens: { ...source.lens } } : {}) } : makeCamera();
+    const pose = source ? cameraPoseAt(state.project, state.time, source.id)! : makeCamera();
     const names = new Set(cameras.map(camera => camera.name));
     let number = state.project.camera ? 2 : 1;
     while (names.has(`Camera ${number}`)) number++;
@@ -582,6 +610,58 @@ export const studio = {
     const project = objectId === CAMERA_ID ? { ...state.project, camera: { ...state.project.camera!, lens: value } }
       : { ...state.project, cameras: state.project.cameras?.map(camera => camera.id === objectId ? { ...camera, lens: value } : camera) };
     commit(validateProject(project), 'Camera lens updated.');
+  },
+  setCameraLock: (cameraId: string, lock: CameraLock | undefined) => {
+    const camera = requireCameraLockEdit(cameraId);
+    const cameraLock = lock ? cameraLockSchema.parse(lock) : undefined;
+    if (cameraLock && !state.project.objects.some(object => object.id === cameraLock.targetId && object.kind === 'humanoid' && !object.hidden)) throw new Error('Choose a visible character to lock onto.');
+    if (JSON.stringify(camera.cameraLock) === JSON.stringify(cameraLock)) return;
+    let project = withCameraLock(state.project, cameraId, cameraLock);
+    // A released aim axis keeps the direction visible at the current playhead.
+    if (camera.cameraLock && (!cameraLock || camera.cameraLock.yaw && !cameraLock.yaw || camera.cameraLock.pitch && !cameraLock.pitch)) {
+      project = withCameraRotation(project, cameraId, cameraPoseAt(state.project, state.time, cameraId)!.rotation);
+    }
+    commit(validateProject(project), cameraLock ? 'Relative camera updated.' : 'Camera aim released.');
+  },
+  moveCameraLockPoint: (cameraId: string, offset: Vec3) => {
+    const camera = requireCameraLockEdit(cameraId, true);
+    if (!camera.cameraLock) throw new Error('Lock the camera onto a character first.');
+    const lock = cameraLockSchema.parse({ ...camera.cameraLock, offset });
+    if (lock.offset.every((value, index) => value === camera.cameraLock!.offset[index])) return;
+    commit(validateProject(withCameraLock(state.project, cameraId, lock)), 'Camera lock point moved.');
+  },
+  orbitSceneCamera: (cameraId: string, angleDegrees: number) => {
+    const camera = requireCameraLockEdit(cameraId);
+    const clip = clipAt(state.project, state.time, cameraId);
+    if (clip && state.time > clip.start + clip.duration) throw new Error('Open the camera block to edit its motion.');
+    if (!camera.cameraLock || camera.cameraLock.mode !== 'orbit') throw new Error('Choose Orbit character mode first.');
+    if (!Number.isFinite(angleDegrees) || Math.abs(angleDegrees) > 3600) throw new Error('Choose a finite orbit angle.');
+    if (!angleDegrees) return;
+    const target = cameraLockTarget(state.project, state.time, camera.cameraLock);
+    if (!target) throw new Error('Choose a visible character to orbit.');
+    const pose = cameraPoseAt(state.project, state.time, cameraId)!;
+    const position = orbitCameraPosition(pose.position, target, camera.cameraLock.orbitAxis, angleDegrees * Math.PI / 180);
+    const moved = resolveCameraLock({ ...pose, position }, target, camera.cameraLock);
+    studio.begin();
+    try { studio.cameraPose(moved, cameraId); }
+    finally { studio.end(); }
+  },
+  setCameraOrbitRadius: (cameraId: string, radius: number) => {
+    const camera = requireCameraLockEdit(cameraId);
+    const clip = clipAt(state.project, state.time, cameraId);
+    if (clip && state.time > clip.start + clip.duration) throw new Error('Open the camera block to edit its motion.');
+    if (!camera.cameraLock || camera.cameraLock.mode !== 'orbit') throw new Error('Choose Orbit character mode first.');
+    if (!Number.isFinite(radius) || radius < .05 || radius > 10000) throw new Error('Choose an orbit radius between 0.05 and 10000 meters.');
+    const target = cameraLockTarget(state.project, state.time, camera.cameraLock);
+    if (!target) throw new Error('Choose a visible character to orbit.');
+    const pose = cameraPoseAt(state.project, state.time, cameraId)!;
+    const delta = pose.position.map((value, axis) => value - target[axis]) as Vec3, distance = Math.hypot(...delta);
+    if (Math.abs(distance - radius) < 1e-8) return;
+    const direction: Vec3 = distance > 1e-8 ? delta.map(value => value / distance) as Vec3 : [0, 0, 1];
+    const position = target.map((value, axis) => value + direction[axis] * radius) as Vec3;
+    studio.begin();
+    try { studio.cameraPose(resolveCameraLock({ ...pose, position }, target, camera.cameraLock), cameraId); }
+    finally { studio.end(); }
   },
   recordCameraTake: (asset: AnimationAsset, start: number, expectedProject: Project) => {
     studio.recordPhoneTake(asset, start, expectedProject, CAMERA_ID);
@@ -631,7 +711,12 @@ export const studio = {
     emit({ objectId: expectedClip.objectId, time: expectedClip.start, selectedClip: null, editingClip: null });
   },
   removeObject: (objectId = state.objectId) => {
-    const project = { ...state.project, objects: state.project.objects.filter(o => o.id !== objectId), cameras: state.project.cameras?.filter(camera => camera.id !== objectId), tracks: state.project.tracks.filter(t => t.objectId !== objectId), clips: state.project.clips?.filter(clip => clip.objectId !== objectId), velocities: state.project.velocities?.filter(track => track.objectId !== objectId) };
+    let project = state.project;
+    for (const camera of sceneCameras(project)) if (camera.cameraLock?.targetId === objectId) {
+      const effective = cameraPoseAt(project, state.time, camera.id)!;
+      project = withCameraRotation(withCameraLock(project, camera.id, undefined), camera.id, effective.rotation);
+    }
+    project = { ...project, objects: project.objects.filter(o => o.id !== objectId), cameras: project.cameras?.filter(camera => camera.id !== objectId), tracks: project.tracks.filter(t => t.objectId !== objectId), clips: project.clips?.filter(clip => clip.objectId !== objectId), velocities: project.velocities?.filter(track => track.objectId !== objectId) };
     if (objectId === CAMERA_ID) delete project.camera;
     commit(project, 'Object deleted. Undo is available.');
     emit({ objectId: primaryTarget(state.project), selected: 'model', selectionActive: false });

@@ -3,7 +3,7 @@ import { Bone, Check, Diamond, Download, Eye, Film, FolderOpen, HelpCircle, Mic,
 import { openSceneFile, saveSceneFile, openSavedProject, saveCurrentProject } from './core/projectSession';
 import { SCENE_FILE_ACCEPT } from './core/sceneFile';
 import ProjectNameDialog from './components/ProjectNameDialog';
-import { CAMERA_ID, hasTarget, sceneCameras } from './core/project';
+import { hasTarget, sceneCameras } from './core/project';
 import ObjectsPanel from './components/ObjectsPanel';
 import ProjectsPanel from './components/ProjectsPanel';
 import { studio, useStudioFields } from './core/store';
@@ -189,7 +189,7 @@ export default function Editor({ onHome, onOutput, onOutputClose, outputOpen = f
     <main className={`editor-main panel-${s.preview ? 'scene' : panel}${s.selectionActive && selectedObject && !s.playing && !s.preview ? ' has-selection' : ''}`}>
       <div className="stage-area" ref={setFloatingHost}><Viewport active={active} toolsHost={toolsHost} />
         {s.preview && dismissedPreview !== s.preview && <div className="preview-banner">Preview · source project preserved <button className="text-link" onClick={() => studio.patch({ preview: null, playing: false })}>End preview</button><button className="icon-button" aria-label="Dismiss preview notice" onClick={() => setDismissedPreview(s.preview)}><X size={14} /></button></div>}
-        {!s.phoneControl && s.selectionActive && selectedObject && s.objectId !== CAMERA_ID && !s.playing && !s.preview && <Inspector onClose={() => studio.patch({ selectionActive: false })} />}
+        {!s.phoneControl && s.selectionActive && selectedObject && !s.playing && !s.preview && <Inspector onClose={() => studio.patch({ selectionActive: false })} />}
         {notice && <div className="notice"><Check size={15} /><span>{notice}</span><button aria-label="Dismiss notification" onClick={() => setNotice('')}><X size={14} /></button></div>}
       </div>
       <div inert={s.phoneControl || s.exporting} className={panel === 'animate' && !s.preview ? 'phone-timeline-lock' : undefined}>{panel === 'animate' && !s.preview ? <TimelinePanel /> : <ScenePlaybackControls />}</div>

@@ -11,6 +11,7 @@ import { createGuideEncoder } from './guideEncoder';
 import { renderGuideFrames } from './guideFrames';
 import { recordCanvas, type GuideExportOptions } from './guideExport';
 import { applyCharacterLighting } from './sceneTheme';
+import { cameraPoseAt } from '../core/cameraPose';
 
 export type GuideSceneObjects = { models: Map<string, Mannequin>; props: Map<string, ReturnType<typeof createProp>> };
 
@@ -31,9 +32,10 @@ export function sampleGuideScene(project: Project, time: number, { models, props
     }
   }
   if (project.camera) {
-    applyCameraLens(camera, cameraLensAt(project, time, CAMERA_ID));
-    camera.position.fromArray(sample(project, 'model', 'position', time, CAMERA_ID));
-    camera.quaternion.copy(toQuaternion(sample(project, 'model', 'rotation', time, CAMERA_ID)));
+    const pose = cameraPoseAt(project, time)!;
+    applyCameraLens(camera, pose.lens);
+    camera.position.fromArray(pose.position);
+    camera.quaternion.copy(toQuaternion(pose.rotation));
   }
   camera.updateMatrixWorld(true);
 }

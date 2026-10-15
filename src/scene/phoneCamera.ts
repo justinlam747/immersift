@@ -20,6 +20,7 @@ import { PhonePreview, initialPreviewState, type PreviewState } from './phonePre
 import { PhoneSensors } from './phoneSensors';
 import type { PhoneSensorSnapshot } from '../core/phoneSensors';
 import { phonePovOptics, type PhonePovOptics } from './phonePovProjection';
+import { cameraPoseAt } from '../core/cameraPose';
 
 export interface PhoneCameraState {
   mode: 'camera' | 'pov' | 'secondary'; targetId: string | null;
@@ -354,6 +355,22 @@ export function createPhoneCamera(id: string = uid(), initialHandInput: HandInpu
     }
     live = livePov?.view;
   }
+  function lockCameraSample(pose: MotionSample): MotionSample {
+    if (state.mode === 'pov' || !state.targetId) return pose;
+    const s = studio.get();
+    const project = take?.project ?? s.project, lock = getSceneCamera(project, state.targetId)?.cameraLock;
+    if (!lock) return pose;
+    const time = take ? take.start + Math.max(0, Math.min(take.limit, pose.time - take.pausedSeconds - take.samples[0].time)) : s.time;
+    const target = [...controllers].find(phone => phone.get().aligned && phone.get().targetId === lock.targetId && phone.get().mode === 'pov')?.pov();
+    const object = target && project.objects.find(object => object.id === target.objectId);
+    const resolved = cameraPoseAt(project, time, state.targetId,
+      { position: pose.position, rotation: fromQuaternion(new Quaternion(...pose.quaternion)) },
+      target && object ? (joint, channel, id) => id === target.objectId && joint === 'model'
+        ? channel === 'position' ? target.position : channel === 'rotation' ? fromQuaternion(new Quaternion(...target.quaternion))
+          : target.scale.map((value, axis) => value * HUMANOID_DIMENSIONS[axis] / object.dimensions[axis]) as Vec3
+        : sample(project, joint, channel, time, id) : undefined);
+    return resolved ? { ...pose, position: resolved.position, quaternion: toQuaternion(resolved.rotation).toArray() } : pose;
+  }
   function receive(event: PhoneEvent) {
     if (event.type === 'ended') { controller.disconnect(); return; }
     if (event.type === 'connection' || event.type === 'pairing') {
@@ -437,7 +454,7 @@ export function createPhoneCamera(id: string = uid(), initialHandInput: HandInpu
     }
     if ((!mapPose && !mapPov) || state.paused) return;
     if (mapPov) applyPovPose(pose);
-    else live = mapPose!(pose);
+    else live = lockCameraSample(mapPose!(pose));
     if (!live) return;
     if (!take) return;
     const recorded = { ...live, time: live.time - take.pausedSeconds };
@@ -767,8 +784,8 @@ export function createPhoneCamera(id: string = uid(), initialHandInput: HandInpu
           catch (error) { update({ message: (error as Error).message }); sendState(); return; }
         }
         mapPov = undefined; livePov = undefined; walk = undefined;
-        mapPose = alignPhone(latest, { position: sample(s.project, 'model', 'position', s.time, targetId), rotation: sample(s.project, 'model', 'rotation', s.time, targetId) }, state.translationScale, state.horizontalAssist);
-        live = mapPose(latest);
+        mapPose = alignPhone(latest, cameraPoseAt(s.project, s.time, targetId)!, state.translationScale, state.horizontalAssist);
+        live = lockCameraSample(mapPose(latest));
       }
       update({ aligned: true, paused: false, elapsed: 0, message: mode === 'pov' ? 'Character POV is live.' : 'Camera is live.' });
       studio.patch({ phoneControl: true, editingClip: null, playing: false, selectionActive: false, objectId: targetId! }); sendState();

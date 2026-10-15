@@ -9,6 +9,7 @@ import ObjectModelPreview from './ObjectModelPreview';
 import ObjectFields from './ObjectFields';
 import { skinColors, skinSettings } from '../core/humanoidAppearance';
 import './objects.css';
+import CameraRelativeControls from './CameraRelativeControls';
 
 const sections = { scene: 'Scene objects', library: 'Saved objects', environment: 'Environment' };
 type Section = keyof typeof sections;
@@ -68,6 +69,7 @@ export default function ObjectsPanel({ onClose }: { onClose: () => void }) {
         {(object || camera) && <fieldset className="objects-edit" disabled={blocked}>
           <div className="objects-selection-meta"><span>{camera ? 'Camera' : object?.kind === 'humanoid' ? 'Character' : 'Object'}</span><span>{animated ? 'Animated' : 'Static'}</span></div>
           {object && <ObjectFields object={object} onChange={studio.object} />}
+          {camera && <CameraRelativeControls key={camera.id} cameraId={camera.id} />}
           {skin && colors && <div className="humanoid-color-fields">
             <label className="field-label">Body color<input type="color" aria-label="Humanoid body color" value={colors.body} onChange={event => studio.object({ appearance: { ...skin, bodyColor: event.target.value } })} /></label>
             <label className="field-label">Accent color<input type="color" aria-label="Humanoid accent color" value={colors.accent} onChange={event => studio.object({ appearance: { ...skin, accentColor: event.target.value } })} /></label>
