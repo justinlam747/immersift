@@ -4,7 +4,6 @@ import { GRAB_CLOSE_AMOUNT, makeReachCup, type HandGrabDiagnostics } from '../co
 import { sample, toQuaternion } from '../core/project';
 import { studio, useStudioFields } from '../core/store';
 import type { PhoneCameraController, PhoneCameraState } from '../scene/phoneCamera';
-import ReachCameraFeed from './ReachCameraFeed';
 
 const grabMessages: Record<HandGrabDiagnostics['status'], string> = {
   'no-object': 'Select a cup to test grabbing.',
@@ -85,15 +84,11 @@ export default function ReachCaptureControls({ controller, phone }: { controller
     </label>
     <p className="small-copy">Try 1.3–1.5× to reach the cup with less physical extension. The character's arm length still limits its reach.</p>
     <p className="small-copy">{phone.handInput === 'mediapipe' ? `MediaPipe + ${phone.handFilter === 'one-euro' ? 'One Euro' : 'Kalman'} · one arm. SLAM anchors the hand in 3D from Set starting pose; depth estimates reach. Gradual rest when hidden, smooth return when visible.` : 'Fused hand tracking uses its own motion filter.'}</p>
-    {phone.handTracking && phone.connected && <ReachCameraFeed controller={controller} />}
     <label className="field-label"><span>Arm</span><select aria-label="Tracked arm" value={phone.trackedHand === 'Right' ? 'Right' : 'Left'} disabled={locked} onChange={event => controller.setTrackedHand(event.target.value as 'Left' | 'Right')}><option value="Left">Left</option><option value="Right">Right</option></select></label>
     <label className="field-label"><span>Grab object</span><select aria-label="Grab object" value={objects.some(object => object.id === phone.grabTargetId) ? phone.grabTargetId! : ''} disabled={locked} onChange={event => controller.setGrabTarget(event.target.value || null)}><option value="">Choose an object</option>{objects.map(object => <option key={object.id} value={object.id}>{object.name}</option>)}</select></label>
     <button className="button secondary" disabled={locked || phone.aligned || !phone.targetId} onClick={addCup}>Add test cup</button>
     <p className="small-copy">Show only your selected hand. Open it, reach the cup, then close your grip near it. Open to release. Reach uses reliable camera depth when available, with palm size as a fallback.</p>
     {phone.handTracking && <GrabFeedback controller={controller} phone={phone} objectName={objects.find(object => object.id === phone.heldObjectId)?.name} />}
-    <button className="button secondary" disabled={locked || !phone.connected || phone.tracking !== 'normal'} onClick={() => void controller.align()}>Set starting pose</button>
-    {phone.aligned && !phone.recording && <button className="button primary" onClick={() => controller.record()}>Record reach</button>}
-    {phone.recording && <button className="button primary" onClick={() => controller.stop()}>Stop &amp; save reach</button>}
     {error && <p className="inline-error" role="alert">{error}</p>}
   </section>;
 }

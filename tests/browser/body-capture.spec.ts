@@ -50,6 +50,7 @@ async function openBodyCapture(page: Page, playhead = 1) {
     studio.patch({ time: playhead });
   }, { playhead, targetId });
   await page.getByRole('button', { name: 'Phone mapping', exact: true }).click();
+  await page.getByRole('button', { name: 'Motion capture', exact: true }).click();
   const controls = page.getByRole('region', { name: 'Full-body posing', exact: true });
   await controls.getByRole('combobox', { name: 'Body capture character', exact: true }).selectOption(targetId);
   await expect.poll(async () => !!(await snapshot(page)).phone.pairing).toBe(true);
@@ -91,9 +92,9 @@ test('full-body phone preview isolates the selected character, expires stale RGB
     expect(target.position).toEqual([2, 0, 0]); expect(target.rotation).toEqual([0, 0, 0]);
     expect(distance(target.pose!['arm.L'], [0, 0, 12])).toBeGreaterThan(40);
     expect(distance(target.pose!['shin.L'], [0, 0, 0])).toBeGreaterThan(20);
-    await expect(page.getByRole('combobox', { name: 'Phone role', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Phone movement', exact: true })).toBeDisabled();
     await expect(sender.controls.getByRole('combobox', { name: 'Body capture character', exact: true })).toBeDisabled();
-    await expect(sender.controls.getByLabel('Live full-body camera feed', { exact: true })).toBeVisible();
+    await expect(page.getByLabel('Live phone camera feed', { exact: true })).toBeVisible();
 
     sender.setVideo(false);
     await expect.poll(async () => (await snapshot(page)).capture.tracking).toBe(false);
@@ -107,7 +108,7 @@ test('full-body phone preview isolates the selected character, expires stale RGB
     const stopped = await snapshot(page);
     expect(stopped.capture.active).toBe(false); expect(stopped.preview).toBeNull();
     expect(stopped.project).toEqual(original.project); expect(stopped.undoCount).toBe(original.undoCount);
-    await expect(sender.controls.getByLabel('Live full-body camera feed', { exact: true })).toHaveCount(0);
+    await expect(page.getByLabel('Live phone camera feed', { exact: true })).toBeVisible();
     await sender.controls.getByRole('button', { name: 'Start body capture', exact: true }).click();
     await expect.poll(async () => (await snapshot(page)).capture.tracking).toBe(true);
     await sender.controls.getByRole('button', { name: 'Save body pose', exact: true }).click();
@@ -138,7 +139,7 @@ test('full-body tracking keeps solving and reacquiring in the editor while Phone
     await sender.controls.getByRole('button', { name: 'Start body capture', exact: true }).click();
     await expect.poll(async () => (await snapshot(page)).capture.tracking).toBe(true);
     const raised = (await snapshot(page)).preview!.objects.find(object => object.id === targetId)!.pose!['arm.L'];
-    await expect(page.getByRole('region', { name: 'Phone feed', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Scene editor', exact: true }).getByRole('region', { name: 'Phone feed', exact: true })).toHaveCount(0);
     expect(sender.workerLoads()).toBe(1);
     await page.getByRole('button', { name: 'Close phone mapping', exact: true }).click();
     await expect(sender.controls).toHaveCount(0);
@@ -160,7 +161,7 @@ test('full-body tracking keeps solving and reacquiring in the editor while Phone
     await page.getByRole('button', { name: 'Phone mapping', exact: true }).click();
     await expect(sender.controls.getByRole('combobox', { name: 'Body capture character', exact: true })).toHaveValue(targetId);
     await expect(sender.controls.getByRole('combobox', { name: 'Body capture character', exact: true })).toBeDisabled();
-    await expect(sender.controls.getByLabel('Live full-body camera feed', { exact: true })).toBeVisible();
+    await expect(page.getByLabel('Live phone camera feed', { exact: true })).toBeVisible();
     expect(sender.workerLoads()).toBe(1);
     await sender.controls.getByRole('button', { name: 'Stop body capture', exact: true }).click();
     await expect.poll(() => sender.remoteState().bodyTracking).toBe(false);

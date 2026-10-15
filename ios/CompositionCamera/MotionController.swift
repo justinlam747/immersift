@@ -92,7 +92,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
     @Published private(set) var recordingIntervalFrames = 1
     @Published private(set) var recordingEase = "linear"
     @Published private(set) var previewMode = "webrtc"
-    @Published private(set) var previewQuality = "standard"
+    @Published private(set) var previewQuality = "high"
     @Published private(set) var previewFPS = 60
     @Published private(set) var trackedHand = "Left"
     @Published private(set) var handInput = "mediapipe"
@@ -869,7 +869,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
         stopTransport(message: message)
         povMode = false; translationScale = 5; horizontalAssist = true
         recordingIntervalFrames = 1; recordingEase = "linear"
-        previewMode = "webrtc"; previewQuality = "standard"; previewFPS = 60
+        previewMode = "webrtc"; previewQuality = "high"; previewFPS = 60
         trackedHand = "Left"; handInput = "mediapipe"; locomotion = CameraLocomotionSettings()
         focalLength = 35; aperture = 4; exposure = 0; focusDistance = 3
         debugEnabled = false

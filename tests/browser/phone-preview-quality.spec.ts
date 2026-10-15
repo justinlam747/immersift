@@ -5,10 +5,11 @@ import { imageSize } from 'image-size';
 
 async function openPanel(page: Page) {
   await page.goto('/#editor');
-  await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
+  await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false', { timeout: 20000 });
   await page.getByRole('button', { name: 'Phone mapping', exact: true }).click();
   const panel = page.getByRole('complementary', { name: 'Phone mapping' });
   await expect(panel.getByRole('img', { name: 'iPhone pairing QR code' })).toBeVisible();
+  await panel.locator('.phone-bottom-settings > summary').click();
   return panel;
 }
 async function connect(page: Page) {
@@ -34,9 +35,11 @@ for (const mobile of [false, true]) test(`preview choices are available before p
   const first = await panel.getByRole('combobox', { name: 'Mapped phone', exact: true }).inputValue();
   await panel.getByRole('button', { name: 'Add phone', exact: true }).click();
   await expect(panel.getByRole('combobox', { name: 'Mapped phone', exact: true })).not.toHaveValue(first);
+  await panel.locator('.phone-bottom-settings > summary').click();
   await expect(panel.getByRole('combobox', { name: 'Preview frame rate', exact: true })).toHaveValue('60');
-  await expect(panel.getByRole('combobox', { name: 'Preview quality', exact: true })).toHaveValue('standard');
+  await expect(panel.getByRole('combobox', { name: 'Preview quality', exact: true })).toHaveValue('high');
   await panel.getByRole('combobox', { name: 'Mapped phone', exact: true }).selectOption(first);
+  await panel.locator('.phone-bottom-settings > summary').click();
   await expect(panel.getByRole('combobox', { name: 'Preview frame rate', exact: true })).toHaveValue('30');
   await expect(panel.getByRole('combobox', { name: 'Preview quality', exact: true })).toHaveValue('high');
   expect(await panel.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);

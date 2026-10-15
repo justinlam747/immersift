@@ -15,7 +15,7 @@ export interface PreviewState {
   mode: PreviewConfig['mode']; quality: PreviewQuality; fps: 30 | 60; status: string; diagnostics: PhoneDiagnostics | null;
   poseHz: number; receiveToRenderMs: number | null; copyMs: number; captureFps: number;
 }
-export const initialPreviewState: PreviewState = { mode: 'webrtc', quality: 'standard', fps: 60, status: idleStatus('webrtc', 'standard', 60), diagnostics: null,
+export const initialPreviewState: PreviewState = { mode: 'webrtc', quality: 'high', fps: 60, status: idleStatus('webrtc', 'high', 60), diagnostics: null,
   poseHz: 0, receiveToRenderMs: null, copyMs: 0, captureFps: 0 };
 
 // One renderer supplies pixels to this controller. WebRTC owns encoder/network queues;
@@ -46,7 +46,7 @@ export class PhonePreview {
   private slowWindows = 0;
   private statsSending = false;
   state = { ...initialPreviewState };
-  constructor(private changed: (value: PreviewState) => void) { this.canvas.width = 480; this.canvas.height = 270; }
+  constructor(private changed: (value: PreviewState) => void) { this.canvas.width = qualitySettings[this.state.quality].rtcWidth; this.canvas.height = this.canvas.width * 9 / 16; }
   private update(value: Partial<PreviewState>) { this.state = { ...this.state, ...value }; this.changed(this.state); }
   connect(session: string) { clearInterval(this.statsTimer); this.session = session; this.statsAt = performance.now(); this.statsTimer = setInterval(() => this.stats(), 1000); }
   receiverReady() { this.ready = true; void this.configure(this.state.mode, this.state.fps); }

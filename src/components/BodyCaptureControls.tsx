@@ -1,50 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { useStudioFields } from '../core/store';
 import { bodyCapture, useBodyCapture } from '../scene/bodyCapture';
-import { acquireForearmTracker } from '../scene/sharedForearmTracker';
-import { drawBodyLandmarks } from '../scene/bodyLandmarks';
-import { createHandImageStream } from '../scene/handImageStream';
 import type { PhoneCameraController, PhoneCameraState } from '../scene/phoneCamera';
-import './reach-capture.css';
-
-function BodyCameraFeed({ controller }: { controller: PhoneCameraController }) {
-  const canvas = useRef<HTMLCanvasElement>(null), status = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    const stream = createHandImageStream(), shared = acquireForearmTracker(controller);
-    let frame = 0, epoch = -1, drawnKey = '', displayedStatus = '';
-    function draw() {
-      const debug = controller.handDebug(), sensor = debug.sensors.video ?? debug.sensors.frame;
-      if (epoch !== debug.sensorEpoch) {
-        epoch = debug.sensorEpoch; stream.reset(); drawnKey = '';
-      }
-      if (sensor) stream.request({ key: `${epoch}:${sensor.seq}:${sensor.time}`, seq: sensor.seq, time: sensor.time, rgb: sensor.rgb });
-      const image = stream.current();
-      const tracker = shared.forEpoch(debug.sensorEpoch);
-      const age = debug.sensors.videoAgeMs ?? debug.sensors.frameAgeMs ?? Infinity;
-      const observation = tracker.current()?.body;
-      const context = canvas.current?.getContext('2d');
-      const key = image ? `${image.source.key}:${observation?.key}:${age < 750}` : '';
-      if (image && context && canvas.current && key !== drawnKey) {
-        const { width, height } = image.source.rgb;
-        if (canvas.current.width !== width) canvas.current.width = width;
-        if (canvas.current.height !== height) canvas.current.height = height;
-        context.drawImage(image.image, 0, 0, width, height);
-        if (observation && age < 750 && Math.abs(image.source.time - observation.time) <= .15) {
-          drawBodyLandmarks(context, observation, width, height);
-        }
-        drawnKey = key;
-      }
-      const nextStatus = tracker.status().includes('unavailable') ? tracker.status()
-        : !image ? 'Waiting for phone camera frames' : age >= 750 ? 'Phone camera feed paused' : 'Live body camera · MediaPipe Pose';
-      if (status.current && nextStatus !== displayedStatus) { status.current.textContent = nextStatus; displayedStatus = nextStatus; }
-      frame = requestAnimationFrame(draw);
-    }
-    draw();
-    return () => { cancelAnimationFrame(frame); shared.dispose(); stream.reset(); };
-  }, [controller]);
-  return <figure className="reach-camera-feed"><canvas ref={canvas} width={640} height={360} aria-label="Live full-body camera feed" />
-    <figcaption><span ref={status} role="status">Loading body tracking…</span></figcaption></figure>;
-}
 
 export default function BodyCaptureControls({ controller, phone }: { controller: PhoneCameraController; phone: PhoneCameraState }) {
   const editor = useStudioFields('project', 'objectId', 'exporting', 'preview', 'phoneControl');
@@ -65,7 +22,6 @@ export default function BodyCaptureControls({ controller, phone }: { controller:
       {active && <><button className="button secondary" disabled={!capture.tracking || capture.recording} onClick={() => action(bodyCapture.savePose)}>Save body pose</button>
         <button className="button secondary" disabled={!capture.tracking && !capture.recording} onClick={() => action(capture.recording ? bodyCapture.finishRecording : bodyCapture.record)}>{capture.recording ? 'Save body take' : 'Record body take'}</button></>}
     </div>
-    {active && <BodyCameraFeed controller={controller} />}
     <p role="status" aria-label="Body capture status">{capture.phoneId === controller.id || !capture.active ? capture.message : 'Another phone is capturing the body.'}{active && capture.recording ? ` · ${capture.elapsed.toFixed(1)} s` : ''}</p>
     {!phone.connected && <p className="small-copy">Pair your iPhone to start full-body posing.</p>}
     {error && <p role="alert" className="inline-error">{error}</p>}

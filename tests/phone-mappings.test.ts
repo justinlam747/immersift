@@ -75,6 +75,18 @@ afterEach(() => {
 });
 
 describe('phone mappings', () => {
+  it('keeps body capture and hand tracking mutually exclusive', () => {
+    const phone = controller();
+    phone.setHandTracking(true);
+    expect(phone.get().handTracking).toBe(true);
+    expect(phone.setBodyTracking(true)).toBe(true);
+    expect(phone.get()).toMatchObject({ bodyTracking: true, handTracking: false });
+    phone.setHandTracking(true);
+    expect(phone.get().handTracking).toBe(false);
+    phone.setBodyTracking(false);
+    phone.setHandTracking(true);
+    expect(phone.get()).toMatchObject({ bodyTracking: false, handTracking: true });
+  });
   it('records the character-locked camera orientation at the captured timeline time', async () => {
     const source = studio.get().project;
     source.camera!.cameraLock = makeCameraLock(HUMANOID_ID);

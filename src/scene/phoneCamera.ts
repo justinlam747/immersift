@@ -516,12 +516,13 @@ export function createPhoneCamera(id: string = uid(), initialHandInput: HandInpu
       return true;
     },
     setHandTracking(enabled) {
-      if (take || typeof enabled !== 'boolean') { sendState(); return; }
+      if (take || enabled && state.bodyTracking || typeof enabled !== 'boolean') { sendState(); return; }
       clearHands(); update({ handTracking: enabled && compatibility.legacyHands !== false }); sendState();
     },
     setBodyTracking(enabled) {
       if (typeof enabled !== 'boolean' || enabled && (take || state.aligned || state.locomotionTest.enabled || [...controllers].some(phone => phone !== controller && phone.get().bodyTracking))) { sendState(); return false; }
-      update({ bodyTracking: enabled }); sendState(); return true;
+      if (enabled) clearHands();
+      update({ bodyTracking: enabled, ...(enabled ? { handTracking: false } : {}) }); sendState(); return true;
     },
     setTrackedHand(side) {
       if (compatibility.legacyHands === false) { sendState(); return false; }

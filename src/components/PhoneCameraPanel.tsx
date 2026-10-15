@@ -10,12 +10,15 @@ import PhonePairingCard from './PhonePairingCard';
 import LocomotionControls from './LocomotionControls';
 import ReachCaptureControls from './ReachCaptureControls';
 import BodyCaptureControls from './BodyCaptureControls';
+import PhoneFeed from '../scene/PhoneFeed';
+import './phone-mapping.css';
 
 const redundantStatusMessages = new Set([
   'Pair your phone, then align POV.', 'Opening phone connection…', 'Scan this code in immersift Camera.', 'Paused.',
   'Move and look through the character’s eyes.', 'Recording your camera movement…', 'Recording your character performance…',
   'Move the phone to frame your shot.', 'Character POV is live.', 'Camera is live.',
   'Phone control released. Saved motion is unchanged.',
+  'Phone disconnected.', 'Phone disconnected. Any captured motion was saved; reconnect and set the starting pose again.',
 ]);
 
 function PhoneSelect({ children, ...props }: ComponentProps<'select'>) {
@@ -35,19 +38,22 @@ export default function PhoneCameraPanel({ onClose }: { onClose: () => void }) {
     <div className="panel-heading"><h2><Smartphone size={19} />Phone mapping</h2><div className="phone-panel-actions">
       <DropdownMenu label="Phone camera options" className="phone-options" items={mappings.length > 1 && mapping ? [{ label: 'Remove phone', onSelect: () => phoneMappings.remove(mapping.id) }] : []}><MoreHorizontal size={19} /></DropdownMenu>
       <button className="icon-button" aria-label="Close phone mapping" onClick={onClose}><X size={19} /></button></div></div>
-    <div className="phone-mapping-picker">
+    <div className="phone-mapping-scroll">
+    {mapping && <PhoneControls key={mapping.id} controller={mapping.controller} enabled={!!enabled} picker={<div className="phone-mapping-picker">
       <label className="field-label"><span>Phone</span><PhoneSelect aria-label="Mapped phone" title={mapping?.name} value={mapping?.id ?? ''} onChange={event => setSelected(event.target.value)}>
         {mappings.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
       </PhoneSelect></label>
       <button className="button secondary" aria-label="Add phone" title="Add phone" disabled={!enabled || mappings.length >= MAX_PAIRED_PHONES} onClick={() => { const added = phoneMappings.add(); if (added) { setSelected(added.id); void added.controller.pair(); } }}><Plus size={17} /></button>
-    </div>
+    </div>} />}
     {enabled === false && <p className="inline-error">Phone bridge offline. Open the <a href="/phone-setup.html" target="_blank" rel="noreferrer">setup guide</a>.</p>}
-    {mapping && <PhoneControls key={mapping.id} controller={mapping.controller} enabled={!!enabled} />}
+    </div>
   </aside>;
 }
 
-function PhoneControls({ controller, enabled }: { controller: PhoneCameraController; enabled: boolean }) {
+function PhoneControls({ controller, enabled, picker }: { controller: PhoneCameraController; enabled: boolean; picker: React.ReactNode }) {
   const phone = usePhoneCamera(controller);
+  const [captureMode, setCaptureMode] = useState<'phone' | 'body'>(phone.bodyTracking ? 'body' : 'phone');
+  const motionCapture = phone.bodyTracking || captureMode === 'body';
   useEffect(() => {
     const current = controller.get();
     if (enabled && !current.pairing && !current.message.startsWith('Opening phone connection')) void controller.pair();
@@ -63,6 +69,19 @@ function PhoneControls({ controller, enabled }: { controller: PhoneCameraControl
     controller.setMode(mode, mode === 'pov' ? character?.id ?? null : mode === 'secondary' ? cameras.find(camera => camera.id !== CAMERA_ID)?.id ?? null : CAMERA_ID);
   }
   return <>
+    <section className="phone-preview-slot" aria-label="Phone preview and pairing">
+      {phone.connected ? <>
+        <div className="phone-live-preview"><PhoneFeed controller={controller} /></div>
+        <div className="phone-preview-caption"><span role="status"><span>iPhone paired.</span>{!motionCapture && phone.tracking !== 'waiting' && <span> · {phone.tracking === 'normal' ? 'Ready' : phone.tracking === 'limited' ? 'Limited' : 'Unavailable'}</span>}</span><button className="text-link" aria-label="Disconnect phone" onClick={controller.disconnect}>Disconnect</button></div>
+      </> : phone.pairing ? <PhonePairingCard pairing={phone.pairing} onRenew={() => void controller.pair()} />
+        : <div className="phone-pairing-placeholder"><Smartphone size={28} /><p>Pair your phone</p><button className="button secondary" disabled={!enabled || phone.message.startsWith('Opening phone connection')} onClick={() => void controller.pair()}>{phone.message.startsWith('Opening phone connection') ? 'Loading pairing code…' : 'Get pairing code'}</button></div>}
+    </section>
+    {picker}
+    <div className="phone-capture-mode" role="group" aria-label="Capture mode">
+      <button className="button secondary" aria-pressed={!motionCapture} disabled={modeLocked} onClick={() => setCaptureMode('phone')}>Phone movement</button>
+      <button className="button secondary" aria-pressed={motionCapture} disabled={modeLocked} onClick={() => { controller.setLocomotionTest({ enabled: false }); controller.setHandTracking(false); setCaptureMode('body'); }}>Motion capture</button>
+    </div>
+    {motionCapture ? <BodyCaptureControls controller={controller} phone={phone} /> : <>
     <section className="phone-recording-settings phone-mapping-role" aria-label="Connection settings">
       <label className="field-label"><span>Role</span><PhoneSelect aria-label="Phone role" value={phone.mode} disabled={modeLocked} onChange={event => setRole(event.target.value as 'camera' | 'pov' | 'secondary')}>
         <option value="pov">POV</option><option value="camera">Camera</option><option value="secondary">Secondary camera</option>
@@ -79,15 +98,35 @@ function PhoneControls({ controller, enabled }: { controller: PhoneCameraControl
       }}><Plus size={17} /></button>}
       {pov && !characters.length && <p className="inline-error">Add a character to use POV.</p>}
     </section>
-    {pov && !phone.bodyTracking && <LocomotionControls controller={controller} phone={phone} />}
-    {pov && !phone.bodyTracking && <ReachCaptureControls controller={controller} phone={phone} />}
-    <BodyCaptureControls controller={controller} phone={phone} />
+    <section className="phone-recording-settings phone-capture-actions" aria-label="Phone movement controls">
+      <div className="phone-control-row">
+        <button className="button secondary" disabled={!phone.connected || phone.recording || phone.tracking !== 'normal' || studio.exporting || !!studio.preview} onClick={() => void controller.align()}>Set starting pose</button>
+        <button className="button secondary" disabled={!phone.aligned} onClick={() => phone.paused ? controller.resume() : controller.pause()}>{phone.paused ? 'Resume' : 'Pause'}</button>
+      </div>
+      <button className="button primary" disabled={!phone.recording && (!phone.aligned || phone.paused || studio.exporting || !!studio.preview)} onClick={() => phone.recording ? controller.stop() : controller.record()}>{phone.recording ? `Stop & save · ${phone.elapsed.toFixed(1)} s` : 'Record movement'}</button>
+      {phone.aligned && !phone.recording && <button className="button secondary" onClick={controller.stop}>Release phone control</button>}
+    </section>
+    {pov && <><LocomotionControls controller={controller} phone={phone} />
+      <details className="phone-details phone-reach-details"><summary>Hand tracking &amp; reach</summary><ReachCaptureControls controller={controller} phone={phone} /></details></>}
+    </>}
+    {phone.message && !redundantStatusMessages.has(phone.message) && <p className="panel-copy" role="status">{phone.message}</p>}
+    <details className="phone-details phone-bottom-settings"><summary>Settings</summary>
+    {!motionCapture && <>
     <section className="phone-recording-settings" aria-label="Phone look settings">
       <label className="field-label"><span>Horizontal assist</span><PhoneSelect aria-label="Horizontal assist" value={phone.horizontalAssist ? 'on' : 'off'} disabled={phone.recording} onChange={event => controller.setHorizontalAssist(event.target.value === 'on')}>
         <option value="on">On</option><option value="off">Off</option>
       </PhoneSelect></label>
       <p className="small-copy">Keep left/right pans level. Tilt farther for diagonal looks.</p>
     </section>
+    <section className="phone-recording-settings" aria-label="Recording settings">
+      <label className="field-label"><span>Save key every</span><PhoneSelect aria-label="Save key every" value={phone.recordingOptions.intervalFrames} disabled={phone.recording} onChange={event => controller.configureRecording({ ...phone.recordingOptions, intervalFrames: Number(event.target.value) })}>
+        {[1, 2, 3, 6, 15, 30].map(interval => <option key={interval} value={interval}>{interval} {interval === 1 ? 'frame' : 'frames'}</option>)}
+      </PhoneSelect></label>
+      <label className="field-label"><span>Interpolation</span><PhoneSelect aria-label="Recording interpolation" value={phone.recordingOptions.ease} disabled={phone.recording} onChange={event => controller.configureRecording({ ...phone.recordingOptions, ease: event.target.value as typeof phone.recordingOptions.ease })}>
+        <option value="linear">Linear</option><option value="smooth">Smooth</option><option value="ease-in">Ease in</option><option value="ease-out">Ease out</option>
+      </PhoneSelect></label>
+    </section>
+    </>}
     <section className="phone-recording-settings phone-preview-settings" aria-label="Phone preview settings">
       <label className="field-label"><span>Quality</span><PhoneSelect aria-label="Preview quality" value={phone.preview.quality} onChange={event => void controller.configurePreview(phone.preview.mode, phone.preview.fps, event.target.value as typeof phone.preview.quality)}>
         <option value="low">Low · 360p</option>
@@ -99,9 +138,6 @@ function PhoneControls({ controller, enabled }: { controller: PhoneCameraControl
       </PhoneSelect></label>}
       {phone.connected && <><p className="small-copy" role="status">{phone.preview.status}</p><button className="button secondary" onClick={() => void controller.configurePreview(phone.preview.mode)}>Retry preview</button></>}
     </section>
-    {!phone.pairing ? <button className="button secondary" disabled={!enabled || phone.message.startsWith('Opening phone connection')} onClick={() => void controller.pair()}>{phone.message.startsWith('Opening phone connection') ? 'Loading pairing code...' : 'Retry pairing'}</button> : <>
-      <PhonePairingCard pairing={phone.pairing} connected={phone.connected} onRenew={() => void controller.pair()} onDisconnect={controller.disconnect} />
-    </>}
-    {phone.message && !redundantStatusMessages.has(phone.message) && <p className="panel-copy" role="status">{phone.message}</p>}
+    </details>
   </>;
 }
