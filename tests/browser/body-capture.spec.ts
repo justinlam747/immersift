@@ -78,6 +78,25 @@ async function openBodyCapture(page: Page, playhead = 1) {
     lowerArm: () => { offset = 100; }, close: () => { clearInterval(timer); sensors.close(); phone.close(); } };
 }
 
+test('the main scene phone feed stays visible while full-body movement updates its preview', async ({ page }) => {
+  const sender = await openBodyCapture(page);
+  const viewport = page.getByRole('region', { name: 'Scene editor', exact: true });
+  const feed = viewport.getByRole('region', { name: 'Phone feed', exact: true });
+  try {
+    await page.getByRole('combobox', { name: 'View 1 type', exact: true }).selectOption('phone');
+    await expect(feed).toBeVisible();
+    await sender.controls.getByRole('button', { name: 'Start body capture', exact: true }).click();
+    await expect.poll(async () => (await snapshot(page)).capture.tracking).toBe(true);
+    await expect(feed).toBeVisible();
+    const raised = (await snapshot(page)).preview!.objects.find(object => object.id === targetId)!.pose!['arm.L'];
+    sender.lowerArm();
+    await expect.poll(async () => distance((await snapshot(page)).preview!.objects.find(object => object.id === targetId)!.pose!['arm.L'], raised)).toBeGreaterThan(40);
+    await expect(feed).toBeVisible();
+    await expect(feed.locator('canvas')).toHaveAttribute('width', '160');
+    await expect(page.locator('.preview-banner')).toHaveCount(0);
+  } finally { sender.close(); }
+});
+
 test('full-body phone preview isolates the selected character, expires stale RGB and saves an undoable pose', async ({ page }) => {
   const sender = await openBodyCapture(page);
   try {

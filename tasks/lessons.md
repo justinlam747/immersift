@@ -520,3 +520,7 @@ The one-hand capture path now uses ARKit camera pose for world placement; the ea
 ## Exclusive phone capture modes - 2026-10-15
 
 - Enforce body-versus-hand tracking exclusivity in the phone controller as well as the sidebar. Starting body tracking must clear hand observations and disable hand tracking; attempts to enable hands must remain rejected until body tracking stops. Hiding the hand controls alone leaves other callers able to activate conflicting capture paths. Verify the transition and rejected reactivation through direct controller calls, alongside switching the visible capture controls. See [phone capture guards](../src/scene/phoneCamera.ts), [controller checks](../tests/phone-mappings.test.ts) and [sidebar checks](../tests/browser/phone-panel-layout.spec.ts).
+
+## Live body previews and scene phone feeds - 2026-10-15
+
+- A shared preview scene can represent both derived playback and live body tracking. Gate feed visibility by capture ownership as well as preview presence; the first tracked pose must not unmount the phone feed that supports the capture session. Subscribe to the capture's active boolean independently of pose updates, and verify the main scene feed stays visible through changing body poses. See [viewport feed visibility](../src/scene/Viewport.tsx) and [body capture browser checks](../tests/browser/body-capture.spec.ts).

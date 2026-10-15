@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import DismissibleNotice from '../components/DismissibleNotice';
 import { createPortal } from 'react-dom';
 import { createProp, propSignature } from './prop';
@@ -28,7 +28,7 @@ import { createLiveHandObjects, createLivePovSmoothing, readPovHandFrame } from 
 import { createSceneSampler } from '../core/sceneSampler';
 import { createDesktopCameraDrafts } from './desktopCameraDrafts';
 import { applyHandIk } from './handIk';
-import { registerBodyPoseSolver } from './bodyCapture';
+import { bodyCapture, registerBodyPoseSolver } from './bodyCapture';
 import { orbitCameraPosition } from '../core/cameraLock';
 import { CAMERA_LOCK_GUIDE_LAYER } from './cameraLockGuide';
 import { cameraFrameInPane, splitViewPanes, visibleEditorSize } from './splitView';
@@ -82,6 +82,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
   const povTargetRef = useRef('');
   const focusPovInput = useRef<() => void>(() => {});
   const state = useStudioFields('project', 'camera', 'phoneControl', 'selectionActive', 'objectId', 'preview', 'exporting', 'directorPicking', 'mode', 'cameraTargetEditing');
+  const bodyCaptureActive = useSyncExternalStore(bodyCapture.subscribe, () => bodyCapture.get().active);
   const mappings = usePhoneMappings();
   const liveMappings = mappings.filter(mapping => mapping.controller.get().aligned);
   const primaryMapping = primaryPhoneMapping(liveMappings);
@@ -1260,7 +1261,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
   return <section className={`viewport${(desktopCamera || state.camera === 'shot') && !showingPov ? ' shot-active' : ''}${inPov ? ' pov-active' : ''}${desktopCamera ? ' split-active' : ''}`} style={{ '--pov-width': `${splitRatio * 100}%` } as CSSProperties} aria-label="Scene editor" aria-busy={loading && !error} data-render-mode={renderMode}>
     {renderMode !== 'rendered' && state.project.environment && !state.project.environment.colliderAssetId && state.project.environment.renderMode !== 'mesh' && <p className="viewport-shading-note">Environment has no mesh; its background stays rendered.</p>}
     <div ref={host} className="canvas-host"><div className="shot-frame" hidden={!!feedIds || (!desktopCamera && state.camera !== 'shot') || showingPov} aria-label="Camera frame"><span>{desktopCamera?.name ?? getSceneCamera(state.project, state.objectId)?.name ?? 'Camera'} · 16:9 · {Math.round(frameScale * 100)}%</span></div></div>
-    {!state.preview && !state.exporting && <ViewportFeedPanel toolsHost={toolsHost} phoneController={sensorMapping?.controller} layout={viewLayout ?? layoutFromFeeds(visibleFeeds)} onLayout={changeLayout} cameras={desktopCameras} characters={characters} targetId={(phonePov ? phone?.targetId : povTarget?.id) ?? ''} povTargetLocked={!!phonePov} disabled={loading || !!error}
+    {(!state.preview || bodyCaptureActive) && !state.exporting && <ViewportFeedPanel toolsHost={toolsHost} phoneController={sensorMapping?.controller} layout={viewLayout ?? layoutFromFeeds(visibleFeeds)} onLayout={changeLayout} cameras={desktopCameras} characters={characters} targetId={(phonePov ? phone?.targetId : povTarget?.id) ?? ''} povTargetLocked={!!phonePov} disabled={loading || !!error}
       onPovTarget={id => { setPovTargetId(id); requestAnimationFrame(() => focusPovInput.current()); }} />}
     {!!feedIds?.includes('pov') && !phonePov && <p className="desktop-pov-hint">Click POV · WASD walk · drag or arrows to look · Shift run</p>}
     {!feedIds && monitors.map((monitor, index) => <div key={monitor.id} className="pov-film-label" style={{ right: `calc(16px + ${index} * (min(25%, 220px) + 8px))` }}>{monitor.id === CAMERA_ID ? 'Film camera' : monitor.name} · 16:9</div>)}
