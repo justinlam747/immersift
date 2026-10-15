@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Bone, Check, Diamond, Download, Eye, Film, FolderOpen, HelpCircle, Mic, MoreHorizontal, Pencil, Redo2, Save, Shapes, Smartphone, Undo2, Workflow, X } from 'lucide-react';
 import { openSceneFile, saveSceneFile, openSavedProject, saveCurrentProject } from './core/projectSession';
 import { SCENE_FILE_ACCEPT } from './core/sceneFile';
@@ -9,6 +9,7 @@ import ProjectsPanel from './components/ProjectsPanel';
 import { studio, useStudioFields } from './core/store';
 import Viewport from './scene/Viewport';
 import { phoneMappings } from './scene/phoneCamera';
+import { bodyCapture } from './scene/bodyCapture';
 import TimelinePanel from './components/TimelinePanel';
 import Inspector from './components/Inspector';
 import DirectorPanel from './components/DirectorPanel';
@@ -25,6 +26,7 @@ export default function Editor({ onHome, onOutput, onOutputClose, outputOpen = f
   useEffect(() => { if (!active) phoneMappings.disconnectAll(); }, [active]);
   useEffect(() => phoneMappings.disconnectAll, []);
   const s = useStudioFields('preview', 'project', 'objectId', 'status', 'phoneControl', 'exporting', 'undoCount', 'redoCount', 'showRig', 'showGrid', 'renderDistance', 'selectionActive', 'playing');
+  const bodyCaptureActive = useSyncExternalStore(bodyCapture.subscribe, () => bodyCapture.get().active);
   const [toolsHost, setToolsHost] = useState<HTMLDivElement | null>(null);
   const [floatingHost, setFloatingHost] = useState<HTMLDivElement | null>(null);
   const [panel, setPanel] = useState<'scene' | 'animate'>(() => {
@@ -187,7 +189,7 @@ export default function Editor({ onHome, onOutput, onOutputClose, outputOpen = f
     <div className={`workspace ${sidePanel || outputOpen ? 'with-panel' : ''}`} inert={saving}>
     <main className={`editor-main panel-${s.preview ? 'scene' : panel}${s.selectionActive && selectedObject && !s.playing && !s.preview ? ' has-selection' : ''}`}>
       <div className="stage-area" ref={setFloatingHost}><Viewport active={active} toolsHost={toolsHost} />
-        {s.preview && dismissedPreview !== s.preview && <div className="preview-banner">Preview · source project preserved <button className="text-link" onClick={() => studio.patch({ preview: null, playing: false })}>End preview</button><button className="icon-button" aria-label="Dismiss preview notice" onClick={() => setDismissedPreview(s.preview)}><X size={14} /></button></div>}
+        {s.preview && !bodyCaptureActive && dismissedPreview !== s.preview && <div className="preview-banner">Preview · source project preserved <button className="text-link" onClick={() => studio.patch({ preview: null, playing: false })}>End preview</button><button className="icon-button" aria-label="Dismiss preview notice" onClick={() => setDismissedPreview(s.preview)}><X size={14} /></button></div>}
         {!s.phoneControl && s.selectionActive && selectedObject && !s.playing && !s.preview && <Inspector onClose={() => studio.patch({ selectionActive: false })} />}
         {notice && <div className="notice"><Check size={15} /><span>{notice}</span><button aria-label="Dismiss notification" onClick={() => setNotice('')}><X size={14} /></button></div>}
       </div>
