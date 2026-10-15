@@ -13,6 +13,13 @@ export function cameraLockTarget(project: Project, time: number, lock: CameraLoc
   return offset.applyQuaternion(toQuaternion(at('model', 'rotation', object.id))).add(new Vector3(...at('model', 'position', object.id))).toArray();
 }
 
+/** Older locks retain their initial camera-to-character offset. */
+export function cameraFollowOffset(project: Project, id: string, lock: CameraLock): Vec3 {
+  if (lock.positionOffset) return lock.positionOffset;
+  const position = sample(project, 'model', 'position', 0, id), target = cameraLockTarget(project, 0, lock);
+  return position.map((value, axis) => value - (target?.[axis] ?? 0)) as Vec3;
+}
+
 /** The effective camera pose for preview, capture and export; authored tracks stay raw. */
 export function cameraPoseAt(project: Project, time: number, id = CAMERA_ID, override?: ShotCamera, sampler?: FrameSampler): ShotCamera | undefined {
   const camera = getSceneCamera(project, id);
@@ -22,5 +29,6 @@ export function cameraPoseAt(project: Project, time: number, id = CAMERA_ID, ove
   const pose: ShotCamera = { position: override?.position ?? at('model', 'position', id), rotation: override?.rotation ?? at('model', 'rotation', id),
     ...(lens ? { lens } : {}) };
   const target = camera.cameraLock && cameraLockTarget(project, time, camera.cameraLock, at);
-  return target && camera.cameraLock ? resolveCameraLock(pose, target, camera.cameraLock) : pose;
+  const lock = camera.cameraLock;
+  return target && lock ? resolveCameraLock(pose, target, lock.mode === 'target' ? { ...lock, positionOffset: cameraFollowOffset(project, id, lock) } : lock) : pose;
 }

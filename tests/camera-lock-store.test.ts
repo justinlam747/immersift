@@ -18,7 +18,7 @@ describe('relative camera commands', () => {
     const initial = studio.get().project;
     studio.setCameraLock(CAMERA_ID, lock());
     const main = studio.get().project;
-    expect(main.camera?.cameraLock).toEqual(lock());
+    expect(main.camera?.cameraLock).toMatchObject(lock());
     expect(main.cameras).toEqual(initial.cameras);
     studio.setCameraLock(CAMERA_ID, lock()); expect(studio.get().undoCount).toBe(1);
     studio.setCameraLock('side-camera', { ...lock(), pitch: false, offset: [0, 1.6, .3] });

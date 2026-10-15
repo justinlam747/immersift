@@ -3,7 +3,7 @@ import { Crosshair, RotateCcw, RotateCw } from 'lucide-react';
 import { ZodError } from 'zod';
 import { getSceneCamera, type Vec3 } from '../core/project';
 import { makeCameraLock, type CameraLock } from '../core/cameraLock';
-import { cameraLockTarget, cameraPoseAt } from '../core/cameraPose';
+import { cameraFollowOffset, cameraLockTarget, cameraPoseAt } from '../core/cameraPose';
 import { studio, useStudioFields } from '../core/store';
 import { changeCameraView } from '../scene/cameraNavigation';
 import './cameraRelative.css';
@@ -72,10 +72,16 @@ export default function CameraRelativeControls({ cameraId }: { cameraId: string 
         <label className="field-label">Character<select aria-label="Camera lock character" value={characters.some(object => object.id === lock.targetId) ? lock.targetId : ''} onChange={event => update({ targetId: event.target.value })}>
           {!characters.some(object => object.id === lock.targetId) && <option value="" disabled>Choose a visible character</option>}{characters.map(object => <option key={object.id} value={object.id}>{object.name}</option>)}
         </select></label>
-        <div className="camera-relative-checks">
+        {lock.mode === 'orbit' && <div className="camera-relative-checks">
           <label><input type="checkbox" aria-label="Lock horizontal aim" checked={lock.yaw} onChange={event => update({ yaw: event.target.checked })} />Lock horizontal aim <small>XZ</small></label>
           <label><input type="checkbox" aria-label="Lock vertical aim" checked={lock.pitch} onChange={event => update({ pitch: event.target.checked })} />Lock vertical aim <small>Y</small></label>
-        </div>
+        </div>}
+        {lock.mode === 'target' && <div className="camera-relative-point"><span>Camera offset · meters</span><div className="camera-relative-vectors">
+          {cameraFollowOffset(state.project, cameraId, lock).map((value, index) => <NumberField key={index} label={`Camera offset ${['X', 'Y', 'Z'][index]}`} value={value} onCommit={next => {
+            const positionOffset = [...cameraFollowOffset(studio.get().project, cameraId, lock)] as Vec3;
+            positionOffset[index] = next; update({ positionOffset });
+          }} />)}
+        </div></div>}
         <div className="camera-relative-point"><span>Lock point · character local, meters</span><div className="camera-relative-vectors">
           {lock.offset.map((value, index) => <NumberField key={index} label={`Lock point ${['X', 'Y height', 'Z'][index]}`} value={value} onCommit={next => { const offset = [...lock.offset] as Vec3; offset[index] = next; update({ offset }); }} />)}
         </div></div>
@@ -89,7 +95,7 @@ export default function CameraRelativeControls({ cameraId }: { cameraId: string 
           <div className="camera-relative-orbit"><button type="button" className="button secondary" aria-label="Rotate camera left 15 degrees" onClick={() => act(() => studio.orbitSceneCamera(cameraId, -15))}><RotateCcw size={14} />−15°</button><button type="button" className="button secondary" aria-label="Rotate camera right 15 degrees" onClick={() => act(() => studio.orbitSceneCamera(cameraId, 15))}><RotateCw size={14} />+15°</button></div>
         </>}
         <label className="camera-relative-guide"><input type="checkbox" checked={lock.showGuide} onChange={event => update({ showGuide: event.target.checked })} />Show camera link{lock.mode === 'orbit' ? ' and orbit sphere' : ''}</label>
-        <p className="small-copy">{lock.mode === 'orbit' ? 'Drag in Camera view to orbit. WASD moves; Q/E changes height.' : 'Move the camera while it aims at this point. Unlock vertical aim to look up or down freely.'} Guides appear in Editor views.</p>
+        <p className="small-copy">{lock.mode === 'orbit' ? 'Drag in Camera view to orbit. WASD moves; Q/E changes height.' : 'Follows the character at a fixed offset and distance. Drag in Camera view or turn your phone to aim freely. Position stays locked; adjust Camera offset to reframe.'} Guides appear in Editor views.</p>
       </>}
       {!characters.length && <p className="small-copy">Add a character to use relative framing.</p>}
     </fieldset>

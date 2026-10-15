@@ -9,7 +9,7 @@ import { Euler, Quaternion, Vector3 } from 'three';
 import { gazeAngles } from '../src/core/phoneLook';
 import { phoneStateSchema } from '../src/core/phoneProtocol';
 import { makeCameraLock } from '../src/core/cameraLock';
-import { cameraPoseAt } from '../src/core/cameraPose';
+import { cameraFollowOffset, cameraPoseAt } from '../src/core/cameraPose';
 import { sampleCameraTake } from '../src/core/cameraTakes';
 
 class FakeEvents {
@@ -85,6 +85,7 @@ describe('phone mappings', () => {
     expect(new Quaternion(...phone.pose()!.quaternion).angleTo(toQuaternion(first.rotation))).toBeCloseTo(0, 7);
     phone.record(); pose(phone, 2, [.1, 0, -.1]); pose(phone, 3, [.2, 0, -.2]);
     const live = phone.pose()!, expected = cameraPoseAt(studio.get().project, .2, CAMERA_ID, { position: live.position, rotation: [0, 0, 0] })!;
+    expect(new Vector3(...live.position).distanceTo(new Vector3(...expected.position))).toBeLessThan(1e-7);
     expect(new Quaternion(...live.quaternion).angleTo(toQuaternion(expected.rotation))).toBeCloseTo(0, 7);
     phone.stop();
     const saved = studio.get().project.cameraTakes![0], final = sampleCameraTake(saved, saved.duration);
@@ -92,7 +93,7 @@ describe('phone mappings', () => {
     expect(saved.startingTransform.cameraLock).toBeUndefined();
   });
   it('aims a camera phone at another phone’s live character root including its actual model scale', async () => {
-    const source = studio.get().project; source.camera!.cameraLock = makeCameraLock(HUMANOID_ID); studio.openProject(source);
+    const source = studio.get().project; source.camera!.cameraLock = { ...makeCameraLock(HUMANOID_ID), mode: 'orbit' }; studio.openProject(source);
     const body = controller(); body.setMode('pov', HUMANOID_ID);
     unregisterAnchor = registerPhonePovAnchor(async () => ({ ...anchor, scale: [2, 2, 2] }));
     await pair(body); await body.align();
@@ -102,6 +103,24 @@ describe('phone mappings', () => {
     const target = new Vector3(0, 1.25, 0).multiply(new Vector3(...liveBody.scale)).applyQuaternion(new Quaternion(...liveBody.quaternion)).add(new Vector3(...liveBody.position));
     const forward = new Vector3(0, 0, -1).applyQuaternion(new Quaternion(...live.quaternion));
     expect(forward.distanceTo(target.sub(new Vector3(...live.position)).normalize())).toBeLessThan(1e-7);
+  });
+  it('keeps a camera phone at its fixed offset from another phone’s live character while allowing turns', async () => {
+    const source = studio.get().project; source.camera!.cameraLock = makeCameraLock(HUMANOID_ID); studio.openProject(source);
+    const body = controller(); body.setMode('pov', HUMANOID_ID);
+    unregisterAnchor = registerPhonePovAnchor(async () => anchor);
+    await pair(body); await body.align();
+    const camera = controller(); await pair(camera); await camera.align();
+    const start = camera.pose()!;
+    pose(camera, 2, [10, 5, 3]);
+    expect(camera.pose()!.position).toEqual(start.position);
+    pose(body, 2, [1, 0, 0]);
+    const turn = [0, Math.sin(.4), 0, Math.cos(.4)];
+    events(camera).send({ type: 'pose', version: 1, seq: 3, time: .3, tracking: 'normal', position: [20, 10, 6], quaternion: turn });
+    const liveBody = body.pov()!, live = camera.pose()!;
+    const target = new Vector3(0, 1.25, 0).multiply(new Vector3(...liveBody.scale)).applyQuaternion(new Quaternion(...liveBody.quaternion)).add(new Vector3(...liveBody.position));
+    const offset = cameraFollowOffset(studio.get().project, CAMERA_ID, source.camera!.cameraLock!);
+    expect(new Vector3(...live.position).sub(target).distanceTo(new Vector3(...offset))).toBeLessThan(1e-7);
+    expect(new Quaternion(...live.quaternion).angleTo(new Quaternion(...start.quaternion))).toBeGreaterThan(.3);
   });
   it('switches to a direct left-hand baseline, ignores extra evidence, and restores fusion explicitly', async () => {
     const phone = controller(); phone.setMode('pov', HUMANOID_ID); await pair(phone);

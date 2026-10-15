@@ -183,12 +183,14 @@ export function prepareDirectorActions(project: Project, actions: DirectorAction
       const at = snapTime(sceneTime, next.duration);
       for (const camera of sceneCameras(next)) if (camera.cameraLock?.targetId === action.objectId) {
         const effective = cameraPoseAt(next, at, camera.id)!;
-        const clip = clipAt(next, at, camera.id);
-        const posed = editTransformKey(clip ? clipProject(next, clip) : { ...next, velocities: undefined }, {
-          objectId: camera.id, target: 'model', channel: 'rotation', value: effective.rotation,
-          time: clip ? clipSourceTime(clip, at) : motionTime(next, at, camera.id),
-        });
-        next = clip ? replaceClipTracks(next, clip.id, posed.tracks) : { ...posed, velocities: next.velocities };
+        for (const channel of ['position', 'rotation'] as const) {
+          const clip = clipAt(next, at, camera.id);
+          const posed = editTransformKey(clip ? clipProject(next, clip) : { ...next, velocities: undefined }, {
+            objectId: camera.id, target: 'model', channel, value: effective[channel],
+            time: clip ? clipSourceTime(clip, at) : motionTime(next, at, camera.id),
+          });
+          next = clip ? replaceClipTracks(next, clip.id, posed.tracks) : { ...posed, velocities: next.velocities };
+        }
       }
       next.objects = next.objects.filter(o => o.id !== action.objectId);
       next.cameras = next.cameras?.filter(camera => camera.id !== action.objectId);

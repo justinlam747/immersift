@@ -103,8 +103,8 @@ describe('locked shot camera rendering', () => {
     try {
       view.sync(project, 1); view.show(true);
       const target = new Vector3(1, 1.25, 0);
-      const expected = target.clone().sub(view.camera.position).normalize();
-      expect(view.camera.getWorldDirection(new Vector3()).distanceTo(expected)).toBeLessThan(1e-10);
+      expect(view.camera.position.toArray()).toEqual([5, 2, 7]);
+      expect(view.camera.getWorldDirection(new Vector3()).distanceTo(new Vector3(0, 0, -1))).toBeLessThan(1e-10);
       expect(view.lockGuide.target.position.toArray()).toEqual(target.toArray());
       expect(view.body.quaternion.equals(view.camera.quaternion)).toBe(true);
       expect(view.camera.layers.mask).toBe(1);
@@ -114,6 +114,7 @@ describe('locked shot camera rendering', () => {
 
   it('applies the lock after live camera movement and accepts a dragged world-space aim point', () => {
     const project = lockedProject(), view = createShotCamera(new Scene());
+    project.camera!.cameraLock!.mode = 'orbit';
     try {
       view.sync(project, 0); view.show(true);
       view.camera.position.set(-2, 4, 3); view.camera.quaternion.identity();

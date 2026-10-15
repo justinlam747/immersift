@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CAMERA_ID, fromQuaternion, getSceneCamera, toQuaternion, type Project, type Vec3 } from '../core/project';
-import { cameraLockTarget, cameraPoseAt } from '../core/cameraPose';
+import { cameraFollowOffset, cameraLockTarget, cameraPoseAt } from '../core/cameraPose';
 import { resolveCameraLock } from '../core/cameraLock';
 import { applyCameraLens } from './cameraOptics';
 import { createCameraLockGuide } from './cameraLockGuide';
@@ -53,7 +53,9 @@ export function createShotCamera(scene: THREE.Scene, objectId = CAMERA_ID) {
     const lock = getSceneCamera(project, objectId)?.cameraLock;
     const target = lock && cameraLockTarget(project, time, lock);
     if (lock && target) {
-      const pose = resolveCameraLock({ position: camera.position.toArray(), rotation: fromQuaternion(camera.quaternion) }, targetOverride ?? target, lock);
+      const pose = resolveCameraLock({ position: camera.position.toArray(), rotation: fromQuaternion(camera.quaternion) }, targetOverride ?? target,
+        lock.mode === 'target' ? { ...lock, positionOffset: cameraFollowOffset(project, objectId, lock) } : lock);
+      camera.position.fromArray(pose.position);
       camera.quaternion.copy(toQuaternion(pose.rotation)); camera.updateMatrixWorld(true);
     }
     lockGuide.sync(project, time, camera, targetOverride);

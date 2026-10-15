@@ -13,8 +13,10 @@ import { staticSet } from '../src/core/sets';
 import { sampleGuideScene } from '../src/scene/guideScene';
 import { samplePhoneReviewCamera } from '../src/scene/phoneReviewCamera';
 
+const makeOrbitLock = (targetId: string) => ({ ...makeCameraLock(targetId), mode: 'orbit' as const });
+
 function locked(): Project {
-  return { ...makeProject(), duration: 6, camera: { ...makeCamera(), position: [0, 1.25, 5], rotation: [0, 0, 0], cameraLock: makeCameraLock(HUMANOID_ID) }, cameraTakes: [] };
+  return { ...makeProject(), duration: 6, camera: { ...makeCamera(), position: [0, 1.25, 5], rotation: [0, 0, 0], cameraLock: makeOrbitLock(HUMANOID_ID) }, cameraTakes: [] };
 }
 function angles(rotation: Vec3) { return new Euler().setFromQuaternion(toQuaternion(rotation), 'YXZ'); }
 function rotationYXZ(pitch: number, yaw: number, roll: number): Vec3 {
@@ -31,7 +33,7 @@ function staticCameraAsset(duration: number, position: Vec3) {
 describe('character-relative camera poses', () => {
   it('persists independent primary and secondary camera locks and still accepts ordinary scenes', () => {
     const project = locked();
-    project.cameras = [{ ...makeCamera(), id: 'side', name: 'Side', cameraLock: { ...makeCameraLock(HUMANOID_ID), mode: 'orbit', yaw: false, orbitAxis: [1, 2, 3] } }];
+    project.cameras = [{ ...makeCamera(), id: 'side', name: 'Side', cameraLock: { ...makeOrbitLock(HUMANOID_ID), mode: 'orbit', yaw: false, orbitAxis: [1, 2, 3] } }];
     expect(parseProject(JSON.stringify(project))).toEqual(project);
     expect(parseProject(JSON.stringify(makeProject())).camera).toBeUndefined();
     expect(cameraPoseAt(makeProject(), 0)).toBeUndefined();
@@ -60,7 +62,7 @@ describe('character-relative camera poses', () => {
 
   it('locks heading while allowing independent pitch, camera height and roll', () => {
     const pose = { position: [3, 2, 4] as Vec3, rotation: rotationYXZ(.3, .5, -.2) };
-    const lock = { ...makeCameraLock(HUMANOID_ID), pitch: false };
+    const lock = { ...makeOrbitLock(HUMANOID_ID), pitch: false };
     const result = resolveCameraLock(pose, [0, 1, 0], lock), orientation = angles(result.rotation);
     expect(orientation.x).toBeCloseTo(.3, 10); expect(orientation.z).toBeCloseTo(-.2, 10);
     expect(orientation.y).toBeCloseTo(Math.atan2(3, 4), 10);
@@ -71,7 +73,7 @@ describe('character-relative camera poses', () => {
 
   it('can lock only pitch and keeps free yaw and roll in the camera heading basis', () => {
     const pose = { position: [3, 2, 4] as Vec3, rotation: rotationYXZ(.3, .5, -.2) };
-    const result = resolveCameraLock(pose, [0, 7, 0], { ...makeCameraLock(HUMANOID_ID), yaw: false });
+    const result = resolveCameraLock(pose, [0, 7, 0], { ...makeOrbitLock(HUMANOID_ID), yaw: false });
     const orientation = angles(result.rotation);
     expect(orientation.x).toBeCloseTo(Math.PI / 4, 10); expect(orientation.y).toBeCloseTo(.5, 10); expect(orientation.z).toBeCloseTo(-.2, 10);
     expect(pose.rotation).toEqual(rotationYXZ(.3, .5, -.2));
@@ -84,9 +86,9 @@ describe('character-relative camera poses', () => {
     expect(cameraPoseAt(project, 0)!.rotation).toEqual(project.camera!.rotation);
     expect(() => validateProject(project)).not.toThrow();
     const pose = { position: [0, 0, 0] as Vec3, rotation: [11, 22, 33] as Vec3 };
-    expect(resolveCameraLock(pose, pose.position, makeCameraLock(HUMANOID_ID))).toEqual(pose);
-    expect(resolveCameraLock(pose, [1, 2, 3], { ...makeCameraLock(HUMANOID_ID), yaw: false, pitch: false })).toEqual(pose);
-    const vertical = resolveCameraLock(pose, [0, 3, 0], makeCameraLock(HUMANOID_ID));
+    expect(resolveCameraLock(pose, pose.position, makeOrbitLock(HUMANOID_ID))).toEqual(pose);
+    expect(resolveCameraLock(pose, [1, 2, 3], { ...makeOrbitLock(HUMANOID_ID), yaw: false, pitch: false })).toEqual(pose);
+    const vertical = resolveCameraLock(pose, [0, 3, 0], makeOrbitLock(HUMANOID_ID));
     expect(vertical.rotation.every(Number.isFinite)).toBe(true);
     expectAimed(vertical.position, vertical.rotation, [0, 3, 0]);
     expect(original.camera!.cameraLock!.offset).toEqual([0, 1.25, 0]);
@@ -155,7 +157,7 @@ describe('character-relative camera poses', () => {
   });
 
   it('strips scene lock metadata from retained take transforms and remaps locks when cloning a filming set', () => {
-    const project = locked(); project.cameras = [{ ...makeCamera(), id: 'side', name: 'Side', cameraLock: makeCameraLock(HUMANOID_ID) }];
+    const project = locked(); project.cameras = [{ ...makeCamera(), id: 'side', name: 'Side', cameraLock: makeOrbitLock(HUMANOID_ID) }];
     const asset = staticCameraAsset(1, [0, 1, 4]);
     expect(createCameraTake(project, asset, { startingTransform: project.camera }).startingTransform.cameraLock).toBeUndefined();
     const saved = staticSet(project, 'Character camera setup');
@@ -166,7 +168,7 @@ describe('character-relative camera poses', () => {
   });
 
   it('clears deleted director targets and retains lock configuration during camera pose updates', () => {
-    let project = locked(); project.cameras = [{ ...makeCamera(), id: 'side', name: 'Side', cameraLock: makeCameraLock(HUMANOID_ID) }];
+    let project = locked(); project.cameras = [{ ...makeCamera(), id: 'side', name: 'Side', cameraLock: makeOrbitLock(HUMANOID_ID) }];
     const moved = applyDirectorActions(project, [{ kind: 'camera_pose', position: [3, 2, 5], rotation: [0, 0, 0] }]);
     expect(moved.camera!.cameraLock).toEqual(project.camera!.cameraLock);
     project = putKey(putKey(project, 'model', 'position', 0, [0, 0, 0], 'linear'), 'model', 'position', 2, [4, 0, 0], 'linear');

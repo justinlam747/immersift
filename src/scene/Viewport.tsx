@@ -520,7 +520,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       const target = selectedCamera().camera, id = selectedCameraId(), s = studio.get();
       const lock = getSceneCamera(s.project, id)?.cameraLock;
       const rotation = new THREE.Euler().setFromQuaternion(target.quaternion, 'YXZ');
-      if (lock) {
+      if (lock?.mode === 'orbit') {
         const authored = new THREE.Euler().setFromQuaternion(toQuaternion(sample(s.project, 'model', 'rotation', s.time, id)), 'YXZ');
         if (lock.yaw) rotation.y = authored.y;
         if (lock.pitch) rotation.x = authored.x;
@@ -589,8 +589,8 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
         if (target) activeCamera.position.fromArray(orbitCameraPosition(activeCamera.position.toArray(), target, lock.orbitAxis, -event.movementX * .004));
       }
       const look = new THREE.Euler().setFromQuaternion(activeCamera.quaternion, 'YXZ');
-      if (!lock?.yaw && lock?.mode !== 'orbit') look.y -= event.movementX * .004;
-      if (!lock?.pitch) look.x = THREE.MathUtils.clamp(look.x - event.movementY * .004, -1.5, 1.5);
+      if (lock?.mode !== 'orbit') look.y -= event.movementX * .004;
+      if (lock?.mode !== 'orbit' || !lock.pitch) look.x = THREE.MathUtils.clamp(look.x - event.movementY * .004, -1.5, 1.5);
       activeCamera.quaternion.setFromEuler(look);
       savePilot();
     }
@@ -934,7 +934,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       }
       orbit.enabled = !s.phoneControl && !s.exporting && !dragging && !s.directorPicking && (feedIdsRef.current ? inputFeed === 'editor' : s.camera === 'orbit');
       const orbitMoving = orbit.enabled && orbit.update();
-      if ([...keys].some(key => movementKeys.has(key)) && canPilot()) {
+      if ([...keys].some(key => movementKeys.has(key)) && canPilot() && getSceneCamera(project, selectedCameraId())?.cameraLock?.mode !== 'target') {
         beginPilot();
         moveCamera(selectedCamera().camera, dt);
         savePilot();

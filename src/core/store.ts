@@ -19,7 +19,7 @@ import { createCameraTake, previewCameraTake, retainBakedRotationArcs, type Crea
 import { cameraTake } from './phoneMotion';
 import { deleteWorkflowNode, workflowDownstream, workflowExecutionOrder, type WorkflowGraph } from './workflow';
 import { cameraLockSchema, orbitCameraPosition, resolveCameraLock, type CameraLock } from './cameraLock';
-import { cameraLockTarget, cameraPoseAt } from './cameraPose';
+import { cameraFollowOffset, cameraLockTarget, cameraPoseAt } from './cameraPose';
 
 const STORAGE = 'take-one-scene-v1';
 function restore(): Project | undefined { try { const raw = localStorage.getItem(STORAGE); return raw ? parseProject(raw) : undefined; } catch { return undefined; } }
@@ -196,10 +196,10 @@ function withCameraLock(project: Project, cameraId: string, cameraLock: CameraLo
   return cameraId === CAMERA_ID ? { ...project, camera: update(project.camera!) }
     : { ...project, cameras: project.cameras?.map(camera => camera.id === cameraId ? update(camera) : camera) };
 }
-function withCameraRotation(project: Project, cameraId: string, rotation: Vec3): Project {
+function withCameraTransform(project: Project, cameraId: string, channel: 'position' | 'rotation', value: Vec3): Project {
   const clip = clipAt(project, state.time, cameraId);
-  const edited = editTransformKey(clip ? clipProject(project, clip) : { ...project, velocities: undefined }, { objectId: cameraId, target: 'model', channel: 'rotation',
-    time: clip ? clipSourceTime(clip, state.time) : motionTime(project, state.time, cameraId), value: rotation });
+  const edited = editTransformKey(clip ? clipProject(project, clip) : { ...project, velocities: undefined }, { objectId: cameraId, target: 'model', channel,
+    time: clip ? clipSourceTime(clip, state.time) : motionTime(project, state.time, cameraId), value });
   return clip ? replaceClipTracks(project, clip.id, edited.tracks) : { ...edited, velocities: project.velocities };
 }
 export const studio = {
@@ -599,6 +599,7 @@ export const studio = {
     const { time, selected } = sceneTime === undefined ? poseTime(clip, objectId, 'model')
       : { time: clip ? clipSourceTime(clip, at) : motionTime(state.project, at, objectId), selected: undefined };
     for (const channel of ['position', 'rotation'] as const) {
+      if (channel === 'position' && getSceneCamera(state.project, objectId)?.cameraLock?.mode === 'target') continue;
       project = editTransformKey(project, { objectId, target: 'model', channel, time,
         value: pose[channel], gestureStart: baseline });
     }
@@ -613,15 +614,27 @@ export const studio = {
   },
   setCameraLock: (cameraId: string, lock: CameraLock | undefined) => {
     const camera = requireCameraLockEdit(cameraId);
-    const cameraLock = lock ? cameraLockSchema.parse(lock) : undefined;
-    if (cameraLock && !state.project.objects.some(object => object.id === cameraLock.targetId && object.kind === 'humanoid' && !object.hidden)) throw new Error('Choose a visible character to lock onto.');
+    let cameraLock = lock ? cameraLockSchema.parse(lock) : undefined;
+    const targetId = cameraLock?.targetId;
+    if (targetId && !state.project.objects.some(object => object.id === targetId && object.kind === 'humanoid' && !object.hidden)) throw new Error('Choose a visible character to lock onto.');
+    const visible = cameraPoseAt(state.project, state.time, cameraId)!;
+    if (cameraLock?.mode === 'target' && (camera.cameraLock?.mode !== 'target' || camera.cameraLock.targetId !== cameraLock.targetId)) {
+      const target = cameraLockTarget(state.project, state.time, cameraLock)!;
+      cameraLock = { ...cameraLock, positionOffset: visible.position.map((value, axis) => value - target[axis]) as Vec3 };
+    } else if (cameraLock?.mode === 'target' && !cameraLock.positionOffset) {
+      cameraLock = { ...cameraLock, positionOffset: cameraFollowOffset(state.project, cameraId, camera.cameraLock!) };
+    }
+    if (cameraLock) cameraLock = cameraLockSchema.parse(cameraLock);
     if (JSON.stringify(camera.cameraLock) === JSON.stringify(cameraLock)) return;
     let project = withCameraLock(state.project, cameraId, cameraLock);
-    // A released aim axis keeps the direction visible at the current playhead.
-    if (camera.cameraLock && (!cameraLock || camera.cameraLock.yaw && !cameraLock.yaw || camera.cameraLock.pitch && !cameraLock.pitch)) {
-      project = withCameraRotation(project, cameraId, cameraPoseAt(state.project, state.time, cameraId)!.rotation);
+    if (camera.cameraLock?.mode === 'target' && cameraLock?.mode !== 'target') {
+      project = withCameraTransform(project, cameraId, 'position', visible.position);
     }
-    commit(validateProject(project), cameraLock ? 'Relative camera updated.' : 'Camera aim released.');
+    // Mode changes and released aim axes retain the visible framing.
+    if (camera.cameraLock && (!cameraLock || camera.cameraLock.mode !== cameraLock.mode || camera.cameraLock.yaw && !cameraLock.yaw || camera.cameraLock.pitch && !cameraLock.pitch)) {
+      project = withCameraTransform(project, cameraId, 'rotation', visible.rotation);
+    }
+    commit(validateProject(project), cameraLock ? 'Relative camera updated.' : 'Camera lock released.');
   },
   moveCameraLockPoint: (cameraId: string, offset: Vec3) => {
     const camera = requireCameraLockEdit(cameraId, true);
@@ -714,7 +727,8 @@ export const studio = {
     let project = state.project;
     for (const camera of sceneCameras(project)) if (camera.cameraLock?.targetId === objectId) {
       const effective = cameraPoseAt(project, state.time, camera.id)!;
-      project = withCameraRotation(withCameraLock(project, camera.id, undefined), camera.id, effective.rotation);
+      project = withCameraTransform(withCameraLock(project, camera.id, undefined), camera.id, 'rotation', effective.rotation);
+      project = withCameraTransform(project, camera.id, 'position', effective.position);
     }
     project = { ...project, objects: project.objects.filter(o => o.id !== objectId), cameras: project.cameras?.filter(camera => camera.id !== objectId), tracks: project.tracks.filter(t => t.objectId !== objectId), clips: project.clips?.filter(clip => clip.objectId !== objectId), velocities: project.velocities?.filter(track => track.objectId !== objectId) };
     if (objectId === CAMERA_ID) delete project.camera;

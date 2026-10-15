@@ -74,10 +74,12 @@ test('relative camera controls expose target offsets, custom orbit, guides and o
   expect(errors).toEqual([]);
 });
 
-test('target lock follows character motion while horizontal-only aim permits vertical camera movement and look', async ({ page }) => {
+test('character lock follows position at a fixed offset and allows free mouse aim', async ({ page }) => {
   await ready(page);
   const island = await controls(page);
   await island.getByLabel('Relative camera mode').selectOption('target');
+  await expect(island.getByLabel('Lock horizontal aim', { exact: true })).toHaveCount(0);
+  await expect(island.getByLabel('Camera offset X', { exact: true })).toBeVisible();
   const original = await cameraState(page);
   await page.evaluate(async () => {
     const storePath = '/src/core/store.ts', projectPath = '/src/core/project.ts';
@@ -86,35 +88,20 @@ test('target lock follows character motion while horizontal-only aim permits ver
     studio.openProject(moving); studio.seek(2);
   });
   const followed = await cameraState(page);
-  expect(followed.pose.position).toEqual(original.pose.position);
-  expect(followed.pose.rotation).not.toEqual(original.pose.rotation);
-  expect(followed.target).toEqual([2, 1.75, 1]);
+  expect(followed.pose.position).toEqual(original.pose.position.map((value: number, axis: number) => value + [2, .5, 1][axis]));
+  expect(followed.pose.rotation).toEqual(original.pose.rotation);
   await page.getByRole('button', { name: 'Camera view', exact: true }).click();
-  await page.getByRole('button', { name: 'Camera lock settings', exact: true }).click();
-  await island.getByLabel('Lock vertical aim', { exact: true }).uncheck();
-  const released = await cameraState(page);
   const canvas = page.getByLabel('Interactive 3D character viewport');
   const box = (await canvas.boundingBox())!;
   await page.mouse.click(box.x + box.width * .35, box.y + box.height * .3);
   await page.keyboard.down('KeyE'); await page.waitForTimeout(200); await page.keyboard.up('KeyE');
-  const raised = await cameraState(page);
-  expect(raised.pose.position[1]).toBeGreaterThan(released.pose.position[1]);
-  expect(raised.project.camera.cameraLock).toMatchObject({ yaw: true, pitch: false });
-  const angles = async () => page.evaluate(async () => {
-    const posePath = '/src/core/cameraPose.ts', storePath = '/src/core/store.ts', projectPath = '/src/core/project.ts';
-    const threePath = '/node_modules/three/build/three.module.js';
-    const { Euler } = await import(threePath), { toQuaternion } = await import(projectPath), { studio } = await import(storePath);
-    const state = studio.get(), pose = (await import(posePath)).cameraPoseAt(state.project, state.time);
-    const value = new Euler().setFromQuaternion(toQuaternion(pose.rotation), 'YXZ'); return { pitch: value.x, yaw: value.y };
-  });
-  const beforeLook = await angles();
+  expect((await cameraState(page)).pose.position).toEqual(followed.pose.position);
   await page.mouse.move(box.x + box.width * .35, box.y + box.height * .3); await page.mouse.down();
   await page.mouse.move(box.x + box.width * .35 + 60, box.y + box.height * .3 + 35, { steps: 6 }); await page.mouse.up();
-  const afterLook = await angles();
-  expect(Math.abs(afterLook.pitch - beforeLook.pitch)).toBeGreaterThan(.05);
-  expect(afterLook.yaw).toBeCloseTo(beforeLook.yaw, 5);
+  const aimed = await cameraState(page);
+  expect(aimed.pose.position).toEqual(followed.pose.position);
+  expect(aimed.pose.rotation).not.toEqual(followed.pose.rotation);
 });
-
 test('camera relative controls are reachable from Objects and fit the mobile inspector', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 }); await ready(page);
   await page.getByRole('button', { name: 'Scene menu', exact: true }).click();
@@ -157,7 +144,7 @@ test('the visible lock point can be dragged with the world gizmo as one undoable
   await page.keyboard.press('Control+z'); expect((await cameraState(page)).project).toEqual(before.project);
 });
 
-test('a paired iPhone keeps a moving camera aimed at the character and saves that framing while JPEG preview stays live', async ({ page }) => {
+test('a paired iPhone follows the character at a fixed distance and saves free aim while JPEG preview stays live', async ({ page }) => {
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   await ready(page);
   const island = await controls(page);
@@ -211,22 +198,24 @@ test('a paired iPhone keeps a moving camera aimed at the character and saves tha
     await control('stop');
     const recorded = await page.evaluate(async () => {
       const storePath = '/src/core/store.ts', posePath = '/src/core/cameraPose.ts', threePath = '/node_modules/three/build/three.module.js';
-      const { studio } = await import(storePath), { cameraLockTarget } = await import(posePath), { Vector3, Quaternion } = await import(threePath);
+      const { studio } = await import(storePath), { cameraFollowOffset, cameraLockTarget } = await import(posePath), { Vector3, Quaternion } = await import(threePath);
       const { project } = studio.get() as { project: Project }, take = project.cameraTakes!.at(-1)!, clip = project.clips!.find(clip => clip.cameraTakeId === take.id)!;
       const lock = project.camera!.cameraLock!;
-      const aimErrors = take.samples.map(sample => {
+      const offset = cameraFollowOffset(project, '__shot_camera__', lock);
+      const offsetErrors = take.samples.map(sample => {
         const target = cameraLockTarget(project, clip.start + sample.time, lock)!;
-        const desired = new Vector3(...target).sub(new Vector3(...sample.position)).normalize();
-        return new Vector3(0, 0, -1).applyQuaternion(new Quaternion(...sample.quaternion)).distanceTo(desired);
+        return new Vector3(...sample.position).sub(new Vector3(...target)).distanceTo(new Vector3(...offset));
       });
-      return { take, aimErrors, startTarget: cameraLockTarget(project, clip.start, lock),
+      const turn = new Quaternion(...take.samples[0].quaternion).angleTo(new Quaternion(...take.samples.at(-1)!.quaternion));
+      return { take, offsetErrors, turn, startTarget: cameraLockTarget(project, clip.start, lock),
         endTarget: cameraLockTarget(project, clip.start + take.duration, lock) };
     });
     expect(recorded.take.recording.source).toBe('phone');
     expect(recorded.take.samples.length).toBeGreaterThan(10);
     expect(recorded.take.samples.at(-1)!.position).not.toEqual(recorded.take.samples[0].position);
     expect(recorded.endTarget).not.toEqual(recorded.startTarget);
-    expect(Math.max(...recorded.aimErrors)).toBeLessThan(1e-6);
+    expect(Math.max(...recorded.offsetErrors)).toBeLessThan(1e-6);
+    expect(recorded.turn).toBeGreaterThan(.3);
     expect(recorded.take.startingTransform.cameraLock).toBeUndefined();
     const stoppedPreviews = previews;
     await expect.poll(() => previews).toBeGreaterThan(stoppedPreviews + 1);

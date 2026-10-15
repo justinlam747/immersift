@@ -503,3 +503,7 @@ The one-hand capture path now uses ARKit camera pose for world placement; the ea
 ## Camera framing during playback - 2026-10-14
 
 - Resolve transient camera drafts at state transitions that can suspend the frame scheduler; cleanup inside the render callback cannot run after export disables that callback. Bind pending edits to the immutable project snapshot, discard them before preview or export takes ownership, and verify suspension directly alongside pause, automatic playback end and same-ID project replacement. See [viewport draft lifecycle](../src/scene/Viewport.tsx) and [playback framing checks](../tests/browser/camera-playback.spec.ts).
+
+## Character follow position and free aim - 2026-10-15
+
+- Store a follow camera's fixed offset when enabling or retargeting the constraint, using its effective pose at the current playhead to avoid a jump. Resolve each frame as target plus that offset, independently of mouse or phone translation, while preserving free orientation. For older locks without a stored offset, derive it from sampled initial camera framing rather than the camera object's base position. Verify repeated live frames do not accumulate motion, keyed initial framing survives, and retargeting retains the visible pose. See [follow resolution](../src/core/cameraPose.ts), [constraint transitions](../src/core/store.ts) and [follow checks](../tests/camera-follow.test.ts).
