@@ -511,3 +511,7 @@ The one-hand capture path now uses ARKit camera pose for world placement; the ea
 ## Shared tracking across phone views - 2026-10-15
 
 - Lease one lazy detector worker per phone controller across sidebar and split views, resetting its observations once per sensor epoch. Closing one view must leave the remaining views active; release the worker after its final consumer closes, and keep other phones independent. Verify worker creation, repeated cleanup, epoch replacement and reopening with concurrent consumers. See [shared Pose tracking](../src/scene/sharedForearmTracker.ts) and [worker lifetime checks](../tests/shared-forearm-tracker.test.ts).
+
+## Workflow video and editor playback - 2026-10-15
+
+- Bridge native video controls to the editor clock with explicit ownership when the same asset appears in several previews. Keep the active video's duration transient rather than changing the authored composition; release ownership and restore composition bounds when that preview closes. Wait for metadata before publishing a media duration, and distinguish programmatic seeks from user seeks to avoid feedback loops. Verify play, pause and seeking in both directions with an actual MP4, including a longer video than the edited scene, duplicate previews and history media loaded on demand. See [workflow media controls](../src/components/WorkflowVideo.tsx), [playback bounds](../tests/workflow-playback.test.ts) and [browser playback checks](../tests/browser/workflow-nodes.spec.ts).

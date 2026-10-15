@@ -2,6 +2,7 @@ import { assetUrl } from '../core/api';
 import type { CameraTake } from '../core/cameraTakes';
 import { currentWorkflowRevision, type WorkflowNode } from '../core/workflow';
 import WorkflowReferenceMedia from './WorkflowReferenceMedia';
+import WorkflowVideo from './WorkflowVideo';
 
 export default function WorkflowNodeMedia({ node, takes }: { node: WorkflowNode; takes?: CameraTake[] }) {
   if (node.type === 'reference') return <WorkflowReferenceMedia node={node} />;
@@ -9,5 +10,5 @@ export default function WorkflowNodeMedia({ node, takes }: { node: WorkflowNode;
   const take = node.type === 'camera-take' ? takes?.find(take => take.id === node.config.takeId) : undefined;
   const assetId = video && (video.type === 'reference-video' || video.type === 'generated-video') ? video.assetId : take?.referenceAssetIds?.at(-1);
   if (!assetId) return null;
-  return <div className="workflow-node-media nodrag nopan nowheel"><video className="workflow-node-video" controls playsInline preload="metadata" src={assetUrl(assetId)} aria-label={`${node.label} preview`} onClick={event => event.stopPropagation()} /><a className="text-link workflow-node-download" href={assetUrl(assetId, true)} download onClick={event => event.stopPropagation()} aria-label={`Download ${node.label} MP4`}>Download MP4</a></div>;
+  return <div className="workflow-node-media nodrag nopan nowheel"><WorkflowVideo className="workflow-node-video" preload="metadata" src={assetUrl(assetId)} aria-label={`${node.label} preview`} onClick={event => event.stopPropagation()} /><a className="text-link workflow-node-download" href={assetUrl(assetId, true)} download onClick={event => event.stopPropagation()} aria-label={`Download ${node.label} MP4`}>Download MP4</a></div>;
 }

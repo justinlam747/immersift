@@ -24,6 +24,7 @@ import { cameraFollowOffset, cameraLockTarget, cameraPoseAt } from './cameraPose
 const STORAGE = 'take-one-scene-v1';
 function restore(): Project | undefined { try { const raw = localStorage.getItem(STORAGE); return raw ? parseProject(raw) : undefined; } catch { return undefined; } }
 export interface EditorState {
+  workflowPlaybackDuration?: number;
   project: Project; preview: Project | null; exporting: boolean; objectId: string; time: number; playing: boolean; loop: boolean; selected: string; channel: Channel;
   selectedKey: string | null; mode: 'translate' | 'rotate' | 'scale'; space: 'world' | 'local';
   showRig: boolean; showGrid: boolean; renderDistance: number; selectionActive: boolean; camera: 'orbit' | 'shot'; frameRequest: number;
@@ -385,18 +386,18 @@ export const studio = {
   seek: (time: number) => {
     const playbackProject = state.preview ?? state.project;
     const clip = state.preview ? undefined : playbackProject.clips?.find(value => value.id === state.editingClip);
-    emit({ time: snapTime(clip ? Math.max(clip.start, Math.min(clip.start + clip.duration, time)) : time, playbackProject.duration), playing: false });
+    emit({ time: snapTime(clip ? Math.max(clip.start, Math.min(clip.start + clip.duration, time)) : time, state.workflowPlaybackDuration ?? playbackProject.duration), playing: false });
   },
   togglePlay: () => {
     if (state.exporting) return;
     const playbackProject = state.preview ?? state.project;
-    const clip = state.preview ? undefined : playbackProject.clips?.find(value => value.id === state.editingClip), start = clip?.start ?? 0, end = clip ? clip.start + clip.duration : playbackProject.duration;
+    const clip = state.preview ? undefined : playbackProject.clips?.find(value => value.id === state.editingClip), start = clip?.start ?? 0, end = clip ? clip.start + clip.duration : state.workflowPlaybackDuration ?? playbackProject.duration;
     emit({ playing: !state.playing, time: state.time >= end || state.time < start ? start : state.time });
   },
   tick: (delta: number) => {
     if (!state.playing || state.exporting) return;
     const playbackProject = state.preview ?? state.project;
-    const clip = state.preview ? undefined : playbackProject.clips?.find(value => value.id === state.editingClip), start = clip?.start ?? 0, duration = clip?.duration ?? playbackProject.duration;
+    const clip = state.preview ? undefined : playbackProject.clips?.find(value => value.id === state.editingClip), start = clip?.start ?? 0, duration = clip?.duration ?? state.workflowPlaybackDuration ?? playbackProject.duration;
     const t = state.time + Math.min(delta, .1), end = start + duration;
     emit({ time: t >= end ? (state.loop ? start + (t - start) % duration : end) : t, playing: t >= end ? state.loop : true });
   },

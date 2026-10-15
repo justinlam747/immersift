@@ -48,7 +48,7 @@ function Lane({ target, channel, label, track, duration, offset }: { target: str
 }
 
 export default function Timeline({ collapsed = false, onOpenKeys }: { collapsed?: boolean; onOpenKeys?: () => void }) {
-  const s = useStudioFields('selected', 'channel', 'selectedKey', 'timelineMode', 'project', 'objectId', 'editingClip', 'playing');
+  const s = useStudioFields('selected', 'channel', 'selectedKey', 'timelineMode', 'project', 'objectId', 'editingClip', 'playing', 'workflowPlaybackDuration');
   const [view, setView] = useState<'auto' | 'blocks' | 'keys'>('auto');
   const graphMode = s.timelineMode !== 'keys';
   const camera = getSceneCamera(s.project, s.objectId);
@@ -60,6 +60,10 @@ export default function Timeline({ collapsed = false, onOpenKeys }: { collapsed?
     keys: track.keys.map(key => ({ ...key, time: clipSceneTime(clip, key.time) - clip.start })).filter(key => key.time >= -1e-8 && key.time <= duration + 1e-8) }))
     : s.project.tracks.map(track => ({ ...track, keys: track.keys.map(key => ({ ...key, time: motionSceneTime(s.project, key.time, track.objectId) })) })), [s.project, clip, duration, graphMode]);
   if (collapsed) return null;
+  if (s.workflowPlaybackDuration !== undefined) return <section className="timeline" aria-label="Workflow video timeline">
+    <div className="timeline-toolbar"><TimelineTransport keyTimes={[]} duration={s.workflowPlaybackDuration} offset={0} /></div>
+    <TimelinePlayhead duration={s.workflowPlaybackDuration} />
+  </section>;
   if (showBlocks) return <AnimationTimeline onManual={() => { studio.patch({ positionMode: 'keyframe' }); setView('keys'); }} />;
   const selectedBone = s.selected === 'model' ? 'chest' : s.selected;
   const boneName = BONES.find(b => b.id === selectedBone)?.name ?? 'Chest';

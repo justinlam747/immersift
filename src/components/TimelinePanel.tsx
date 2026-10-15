@@ -7,7 +7,7 @@ import { TimelineTimecode } from './TimelineClock';
 const MIN_HEIGHT = 180;
 
 export default function TimelinePanel() {
-  const s = useStudioFields('timelineMode', 'playing', 'project', 'loop');
+  const s = useStudioFields('timelineMode', 'playing', 'project', 'loop', 'workflowPlaybackDuration');
   const panel = useRef<HTMLDivElement>(null);
   const drag = useRef<{ y: number; height: number } | null>(null);
   const [height, setHeight] = useState(220);
@@ -46,7 +46,7 @@ export default function TimelinePanel() {
       <span className="timeline-panel-title"><Film size={13} />Timeline</span>
       {collapsed && <div className="timeline-mini-transport">
         <button className="icon-button" aria-label={s.playing ? 'Pause timeline' : 'Play timeline'} title={s.playing ? 'Pause' : 'Play'} onClick={studio.togglePlay}>{s.playing ? <Pause size={13} /> : <Play size={13} />}</button>
-        <TimelineTimecode duration={s.project.duration} compact />
+        <TimelineTimecode duration={s.workflowPlaybackDuration ?? s.project.duration} compact />
         <button className={`icon-button ${s.loop ? 'is-on' : ''}`} aria-label="Loop timeline" aria-pressed={s.loop} title="Loop timeline" onClick={() => studio.patch({ loop: !s.loop })}><Repeat2 size={14} /></button>
       </div>}
       {!collapsed && <div className="timeline-resizer" role="separator" tabIndex={0} aria-label="Resize timeline" aria-orientation="horizontal" aria-valuemin={MIN_HEIGHT} aria-valuemax={maxHeight} aria-valuenow={expandedHeight} aria-controls="timeline-editor" title="Drag to resize timeline; use Up and Down arrows when focused"
