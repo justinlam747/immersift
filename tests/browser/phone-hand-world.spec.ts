@@ -28,7 +28,8 @@ async function openReach(page: Page) {
   });
   await page.getByRole('button', { name: 'Phone mapping', exact: true }).click();
   await page.getByRole('combobox', { name: 'Phone role', exact: true }).selectOption('pov');
-  const controls = page.getByRole('region', { name: 'Reach and grab', exact: true });
+  await page.locator('.phone-reach-details > summary').click();
+  const controls = page.getByRole('region', { name: 'Hand tracking', exact: true });
   await controls.getByRole('checkbox', { name: 'Hand tracking', exact: true }).check();
   await controls.getByRole('combobox', { name: 'Hand smoothing', exact: true }).selectOption('one-euro');
   await expect.poll(async () => !!(await capture(page)).phone.pairing).toBe(true);
@@ -70,7 +71,7 @@ test('looking down with a visible hand lowers the tracked wrist and loaded upper
   }, 50);
   try {
     await expect.poll(async () => (await capture(page)).phone.tracking).toBe('normal');
-    await controls.getByRole('button', { name: 'Set starting pose', exact: true }).click();
+    await page.getByRole('button', { name: 'Set starting pose', exact: true }).click();
     await expect.poll(async () => (await capture(page)).hands[0]?.weight).toBeGreaterThan(.99);
     await expect.poll(async () => !!(await capture(page)).palm).toBe(true);
     const before = await capture(page);
@@ -111,7 +112,7 @@ test('a stationary world hand stays planted while the camera translates and look
   }, 50);
   try {
     await expect.poll(async () => (await capture(page)).phone.tracking).toBe('normal');
-    await controls.getByRole('button', { name: 'Set starting pose', exact: true }).click();
+    await page.getByRole('button', { name: 'Set starting pose', exact: true }).click();
     await expect.poll(async () => (await capture(page)).hands[0]?.weight).toBeGreaterThan(.99);
     await expect.poll(async () => !!(await capture(page)).palm).toBe(true);
     const before = await capture(page);

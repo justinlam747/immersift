@@ -4,6 +4,7 @@ import { WebSocket } from 'ws';
 import type { Project } from '../../src/core/project';
 import type { PhoneCameraState } from '../../src/scene/phoneCamera';
 import { bodyPoseFixture } from '../fixtures/bodyPose';
+import { enableObjectInteractions } from './helpers/experimental-interactions';
 
 const distance = (a: number[], b: number[]) => Math.hypot(...a.map((value, axis) => value - b[axis]));
 const targetId = 'supporting-character';
@@ -79,6 +80,7 @@ async function openBodyCapture(page: Page, playhead = 1) {
 }
 
 test('motion capture dents a squishy ball and saves its recovery for replay', async ({ page }, info) => {
+  await enableObjectInteractions(page);
   const sender = await openBodyCapture(page, 0);
   try {
     await sender.controls.getByRole('button', { name: 'Add squishy ball', exact: true }).click();

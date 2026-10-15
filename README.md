@@ -32,6 +32,8 @@ Copy `.env.example` to `.env` to configure optional server providers. `FAL_KEY` 
 
 ## Director and character motion
 
+V1 focuses on motion tracking and recording. Ball deformation and cup grabbing are retained as development prototypes, but their controls and live interactions are disabled by default. To work on those prototypes locally, set `VITE_EXPERIMENTAL_OBJECT_INTERACTIONS=true` in `.env` and restart Vite (or rebuild). Leave it unset or `false` for v1 demo builds. Existing props and previously recorded deformation remain loadable and playable.
+
 The **Director** microphone button opens the existing conversational assistant for scene changes, placement, animation and camera direction. It supports text, appearance references and optional voice through the configured Gemini connection. Its draft and conversation remain available when switching to Objects or Workflow.
 
 The **Timeline** starts collapsed at the bottom of the scene. Expand it to edit animation blocks, camera/object keyframes, value curves and velocity timing. **Scene menu → Show timeline** saves visibility across reloads; **Animate** opens it again. Use **K** to save a key, **Delete** to remove the selected key or clip, and **Show skeleton** with the joint selector to pose humanoids. GLB import remains available alongside Gaussian imports; environments with both representations expose **Environment view** to switch between splats and textured meshes.

@@ -56,7 +56,8 @@ test('sidebar forearm overlay follows visible observations and toggles without c
   });
   await page.getByRole('button', { name: 'Phone mapping', exact: true }).click();
   await page.getByRole('combobox', { name: 'Phone role', exact: true }).selectOption('pov');
-  const controls = page.getByRole('region', { name: 'Reach and grab', exact: true });
+  await page.locator('.phone-reach-details > summary').click();
+  const controls = page.getByRole('region', { name: 'Hand tracking', exact: true });
   await controls.getByRole('checkbox', { name: 'Hand tracking', exact: true }).check();
   await expect.poll(async () => !!(await phoneState(page)).pairing).toBe(true);
   const code = (await phoneState(page)).pairing!.code;
@@ -85,7 +86,7 @@ test('sidebar forearm overlay follows visible observations and toggles without c
   const white = async () => (await pixel()).slice(0, 3).every(value => value > 240);
   try {
     await expect.poll(async () => (await phoneState(page)).tracking).toBe('normal');
-    await controls.getByRole('button', { name: 'Set starting pose', exact: true }).click();
+    await page.getByRole('button', { name: 'Set starting pose', exact: true }).click();
     await expect.poll(async () => (await phoneState(page)).aligned).toBe(true);
     const settings = await phoneState(page);
     const toggle = controls.getByRole('button', { name: 'Forearm tracking', exact: true });

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+vi.mock('../src/core/releaseFeatures', () => ({ EXPERIMENTAL_OBJECT_INTERACTIONS: true }));
 import { makeReachCup } from '../src/core/handGrab';
 import { HUMANOID_ID, makeCamera, makeProject, sample, type Vec3 } from '../src/core/project';
 import { studio } from '../src/core/store';

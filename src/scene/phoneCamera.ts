@@ -12,6 +12,7 @@ import { HAND_RECEIPT_TIMEOUT, MAX_HAND_CAPTURE_AGE } from '../core/handTracking
 import { createMediaPipeHands } from '../core/mediaPipeHands';
 import { handFilterModes, type HandFilterMode } from '../core/handSmoothing';
 import { createHandGrab, grabObjectAt, grabbedObjectTake, type HandObjectPose, type HandGrabDiagnostics } from '../core/handGrab';
+import { EXPERIMENTAL_OBJECT_INTERACTIONS } from '../core/releaseFeatures';
 import { createHandCalibration, type HandCalibrationState } from '../core/handCalibration';
 import { createHandWorldMapper } from '../core/handWorld';
 import { studio } from '../core/store';
@@ -342,7 +343,7 @@ export function createPhoneCamera(id: string = uid(), initialHandInput: HandInpu
           livePov.joints = handPose(state.targetId, { ...livePov, scale: povScale }, mappedTargets);
           if (state.handInput === 'mediapipe') {
             const selected = mappedTargets[0];
-            grab.update(pose.time, selected, selected && readPhoneHandFrame(state.targetId, selected.side, pose.time), grabObjectAt(studio.get().project, state.grabTargetId, studio.get().time));
+            if (EXPERIMENTAL_OBJECT_INTERACTIONS) grab.update(pose.time, selected, selected && readPhoneHandFrame(state.targetId, selected.side, pose.time), grabObjectAt(studio.get().project, state.grabTargetId, studio.get().time));
             if ((grab.held() ?? null) !== state.heldObjectId) update({ heldObjectId: grab.held() ?? null });
           }
         }
@@ -487,6 +488,7 @@ export function createPhoneCamera(id: string = uid(), initialHandInput: HandInpu
     get: () => state,
     objectPoses: () => grab.poses(),
     setGrabTarget(objectId) {
+      if (objectId !== null && !EXPERIMENTAL_OBJECT_INTERACTIONS) return false;
       if (take || objectId !== null && !grabObjectAt(studio.get().project, objectId, studio.get().time)) return false;
       grab.reset(); update({ grabTargetId: objectId, heldObjectId: null }); return true;
     },
@@ -799,7 +801,7 @@ export function createPhoneCamera(id: string = uid(), initialHandInput: HandInpu
       if ([...controllers].some(phone => phone !== controller && phone.get().recording)) { update({ message: 'Another phone is recording. Stop and save that take first.' }); return; }
       const reachCapture = state.mode === 'pov' && state.handTracking;
       const clips = s.project.clips?.filter(clip => clip.objectId === objectId || reachCapture && clip.objectId === state.grabTargetId) ?? [];
-      if ((compatibility.legacyHands || reachCapture) && clips.some(clip => start >= clip.start && start < clip.start + clip.duration)) { update({ message: 'Move the playhead to an empty part of the character and cup tracks before recording.' }); return; }
+      if ((compatibility.legacyHands || reachCapture) && clips.some(clip => start >= clip.start && start < clip.start + clip.duration)) { update({ message: 'Move the playhead to an empty part of the recorded tracks before recording.' }); return; }
       const end = compatibility.legacyHands || reachCapture ? Math.min(s.project.duration, start + 10, ...clips.filter(clip => clip.start > start).map(clip => clip.start)) : s.project.duration;
       if (end - start < 1 / 30) { update({ message: 'Move the playhead earlier to leave room for a take.' }); return; }
       closeReview();

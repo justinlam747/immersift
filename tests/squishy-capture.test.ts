@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+vi.mock('../src/core/releaseFeatures', () => ({ EXPERIMENTAL_OBJECT_INTERACTIONS: true }));
 import { insertClip } from '../src/core/clips';
 import { HUMANOID_ID, makeProject, parseProject, sample, type Project, type Vec3 } from '../src/core/project';
 import { makeSquishyBall, makeSquishAnimation, sampleSquish } from '../src/core/squishyBall';

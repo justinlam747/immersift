@@ -3,6 +3,7 @@ import { fromQuaternion, relativePosition, sample, sampleHumanoidPose, toQuatern
 import { bodyPoseTake, previewBodyPose, type BodyPoseSample } from '../core/bodyRecording';
 import { visibleBodyLandmark, type BodyPoseObservation } from '../core/bodyPose';
 import { studio } from '../core/store';
+import { EXPERIMENTAL_OBJECT_INTERACTIONS } from '../core/releaseFeatures';
 import { makeSquishAnimation, restSquish, stepSquish, worldToSquishPoint, type SquishPose, type SquishState } from '../core/squishyBall';
 import type { PhoneCameraController } from './phoneCamera';
 import { startBodyCaptureStream } from './bodyCaptureStream';
@@ -80,7 +81,7 @@ export function createBodyCapture(startStream?: typeof startBodyCaptureStream) {
       if (editor.exporting || editor.preview || editor.phoneControl || !controller.get().connected || !controller.setBodyTracking(true)) throw new Error('Connect the phone and stop camera or POV control before body capture.');
       studio.patch({ playing: false, objectId, selected: 'model', selectionActive: false });
       session = { controller, project: editor.project, time: editor.time, observedAt: -Infinity, sourceTime: -Infinity, samples: [],
-        squishy: editor.project.objects.filter(object => object.kind === 'box' && object.squishy && !object.hidden)
+        squishy: editor.project.objects.filter(object => EXPERIMENTAL_OBJECT_INTERACTIONS && object.kind === 'box' && object.squishy && !object.hidden)
           .map(object => ({ objectId: object.id, state: restSquish(), samples: [] })), deformedAt: performance.now() };
       update({ phoneId: controller.id, objectId, active: true, tracking: false, recording: false, elapsed: 0, message: 'Waiting for a visible body…' });
       try { session.stopStream = startStream?.(controller, capture); }

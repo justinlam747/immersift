@@ -108,7 +108,8 @@ test('scene Phone feed overlays fresh hand and forearm bones, shares tracking in
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   const viewport = await openPhoneFeed(page);
   await page.getByRole('combobox', { name: 'Phone role', exact: true }).selectOption('pov');
-  const controls = page.getByRole('region', { name: 'Reach and grab', exact: true });
+  await page.locator('.phone-reach-details > summary').click();
+  const controls = page.getByRole('region', { name: 'Hand tracking', exact: true });
   const tracking = controls.getByRole('checkbox', { name: 'Hand tracking', exact: true });
   await tracking.check();
   const sender = await connectPhone(page);
@@ -128,7 +129,7 @@ test('scene Phone feed overlays fresh hand and forearm bones, shares tracking in
   const canvas = canvases.first();
   try {
     await expect.poll(async () => (await phoneState(page)).tracking).toBe('normal');
-    await controls.getByRole('button', { name: 'Set starting pose', exact: true }).click();
+    await page.getByRole('button', { name: 'Set starting pose', exact: true }).click();
     await expect.poll(async () => (await phoneState(page)).aligned).toBe(true);
     await expect.poll(() => green(canvas, 80, 30)).toBe(true);
     await expect.poll(() => amber(canvas, 120, 72)).toBe(true);

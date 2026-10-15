@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { enableObjectInteractions } from './helpers/experimental-interactions';
 import { once } from 'node:events';
 import { WebSocket } from 'ws';
 import type { Project, Track, Vec3 } from '../../src/core/project';
@@ -24,6 +25,7 @@ async function capture(page: Page): Promise<ReachCapture> {
 const distance = (a: number[], b: number[]) => Math.hypot(...a.map((value, axis) => value - b[axis]));
 
 async function openReach(page: Page) {
+  await enableObjectInteractions(page);
   await page.goto('/#editor');
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false', { timeout: 20_000 });
   await page.evaluate(async () => {
@@ -33,7 +35,8 @@ async function openReach(page: Page) {
   });
   await page.getByRole('button', { name: 'Phone mapping', exact: true }).click();
   await page.getByRole('combobox', { name: 'Phone role', exact: true }).selectOption('pov');
-  const controls = page.getByRole('region', { name: 'Reach and grab', exact: true });
+  await page.locator('.phone-reach-details > summary').click();
+  const controls = page.getByRole('region', { name: 'Hand tracking', exact: true });
   await controls.getByRole('checkbox', { name: 'Hand tracking', exact: true }).check();
   await expect(controls.getByRole('combobox', { name: 'Tracked arm', exact: true })).toHaveValue('Left');
   return controls;
@@ -59,7 +62,7 @@ test('one MediaPipe arm amplifies short reach, wraps a nearby cup and saves matc
   }, 67);
   try {
     await expect.poll(async () => (await capture(page)).phone.tracking).toBe('normal');
-    await controls.getByRole('button', { name: 'Set starting pose', exact: true }).click();
+    await page.getByRole('button', { name: 'Set starting pose', exact: true }).click();
     await expect.poll(async () => (await capture(page)).phone.aligned).toBe(true);
     await expect.poll(async () => (await capture(page)).hands[0]?.weight).toBeGreaterThan(.95);
     const smoothing = controls.getByRole('combobox', { name: 'Hand smoothing', exact: true });
@@ -100,7 +103,7 @@ test('one MediaPipe arm amplifies short reach, wraps a nearby cup and saves matc
     await expect(controls.getByLabel('Grab measurements', { exact: true })).toContainText('Palm distance');
     const right = Object.fromEntries(Object.entries(open.pov!.joints!).filter(([target]) =>
       target.endsWith('.R') && (/^(arm|forearm|hand)\./.test(target) || target.startsWith('finger.'))));
-    await controls.getByRole('button', { name: 'Record reach', exact: true }).click();
+    await page.getByRole('button', { name: 'Record movement', exact: true }).click();
     await expect.poll(async () => (await capture(page)).phone.recording).toBe(true);
     await expect(smoothing).toBeDisabled();
     await expect(amplification).toBeDisabled();
@@ -139,7 +142,7 @@ test('one MediaPipe arm amplifies short reach, wraps a nearby cup and saves matc
     for (const [target, value] of Object.entries(right)) expect(raised.pov!.joints![target]).toEqual(value);
     curl = 0;
     await expect.poll(async () => (await capture(page)).phone.heldObjectId).toBeNull();
-    await controls.getByRole('button', { name: 'Stop & save reach', exact: true }).click();
+    await page.getByRole('button', { name: /^Stop & save/ }).click();
     await expect.poll(async () => (await capture(page)).phone.recording).toBe(false);
     await expect(smoothing).toBeEnabled();
     await expect(amplification).toBeEnabled();
@@ -197,12 +200,11 @@ test('live hand camera displays consecutive RGB frames from the sensor socket wi
     if (sensors.readyState === WebSocket.OPEN) sensors.send(JSON.stringify({ type: 'sensor-video', version: 1, seq, time,
       rgb: { width: 160, height: 90, jpeg: images[image] } }));
   }, 50);
-  const canvas = page.getByLabel('Live hand camera feed', { exact: true });
+  const canvas = page.getByRole('complementary', { name: 'Phone mapping', exact: true }).getByLabel('Live phone camera feed', { exact: true });
   const color = () => canvas.evaluate((element: HTMLCanvasElement) => Array.from(element.getContext('2d')!.getImageData(80, 45, 1, 1).data));
   try {
     await expect(canvas).toBeVisible();
     await expect.poll(async () => { const pixel = await color(); return pixel[0] > 200 && pixel[2] < 40; }).toBe(true);
-    await expect(page.getByText('Live phone feed', { exact: true })).toBeVisible();
     image = 1;
     await expect.poll(async () => { const pixel = await color(); return pixel[2] > 200 && pixel[0] < 40; }).toBe(true);
     expect(accepted).toBeGreaterThan(1);
@@ -242,25 +244,23 @@ test('live phone feed overlays recent MediaPipe landmarks and clears them when d
     if (sensors.readyState === WebSocket.OPEN) sensors.send(JSON.stringify({ type: 'sensor-video', version: 1, seq, time,
       rgb: { width: 160, height: 90, jpeg } }));
   }, 50);
-  const canvas = controls.getByLabel('Live hand camera feed', { exact: true });
+  const canvas = page.getByRole('complementary', { name: 'Phone mapping', exact: true }).getByLabel('Live phone camera feed', { exact: true });
   const pixel = () => canvas.evaluate((element: HTMLCanvasElement) => Array.from(element.getContext('2d')!.getImageData(80, 45, 1, 1).data));
   const green = async () => { const color = await pixel(); return color[1] > 180 && color[0] < 130 && color[2] < 200; };
   const white = async () => (await pixel()).slice(0, 3).every(value => value > 240);
   try {
     await expect.poll(async () => (await capture(page)).phone.tracking).toBe('normal');
-    await controls.getByRole('button', { name: 'Set starting pose', exact: true }).click();
+    await page.getByRole('button', { name: 'Set starting pose', exact: true }).click();
     await expect.poll(async () => (await capture(page)).phone.aligned).toBe(true);
-    const toggle = controls.getByRole('button', { name: 'Hand landmarks', exact: true });
-    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    const toggle = controls.getByRole('checkbox', { name: 'Hand tracking', exact: true });
+    await expect(toggle).toBeChecked();
     await expect.poll(green).toBe(true);
-    await expect(controls.getByText(/MediaPipe landmarks · approximate \d+ ms offset/)).toBeVisible();
-    await toggle.click(); await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await toggle.uncheck();
     await expect.poll(white).toBe(true);
-    await toggle.click(); await expect.poll(green).toBe(true);
+    await toggle.check(); await expect.poll(green).toBe(true);
     sendImagesAndHands = false;
     // RGB stays unchanged: observation expiry itself must redraw and remove the skeleton.
     await expect.poll(white).toBe(true);
-    await expect(controls.getByText('Waiting for matching hand landmarks', { exact: true })).toBeVisible();
   } finally {
     clearInterval(timer); sensors.close(); socket.close();
     if (!page.isClosed()) await page.evaluate(async () => { const path = '/src/scene/phoneCamera.ts'; (await import(path)).phoneCamera.disconnect(); });

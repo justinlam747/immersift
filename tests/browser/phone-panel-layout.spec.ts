@@ -22,9 +22,12 @@ for (const mobile of [false, true]) test(`phone sidebar has one top preview, foc
   await panel.getByRole('combobox', { name: 'Phone role', exact: true }).selectOption('pov');
   await expect(panel.getByRole('region', { name: 'Walking settings', exact: true })).toBeVisible();
   await panel.locator('.phone-reach-details > summary').click();
+  await expect(panel.getByRole('button', { name: 'Add test cup', exact: true })).toHaveCount(0);
+  await expect(panel.getByRole('combobox', { name: 'Grab object', exact: true })).toHaveCount(0);
   await panel.getByRole('checkbox', { name: 'Hand tracking', exact: true }).check();
   await panel.getByRole('button', { name: 'Motion capture', exact: true }).click();
   await expect(panel.getByRole('region', { name: 'Full-body posing', exact: true })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Add squishy ball', exact: true })).toHaveCount(0);
   await expect(panel.getByRole('checkbox', { name: 'Hand tracking', exact: true })).toHaveCount(0);
   await expect(panel.getByRole('region', { name: 'Walking settings', exact: true })).toHaveCount(0);
   expect(await page.evaluate(async () => { const path = '/src/scene/phoneCamera.ts'; return (await import(path)).phoneCamera.get().handTracking; })).toBe(false);

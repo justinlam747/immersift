@@ -3,6 +3,7 @@ import { Quaternion, Vector3 } from 'three';
 import { GRAB_CLOSE_AMOUNT, makeReachCup, type HandGrabDiagnostics } from '../core/handGrab';
 import { sample, toQuaternion } from '../core/project';
 import { studio, useStudioFields } from '../core/store';
+import { EXPERIMENTAL_OBJECT_INTERACTIONS } from '../core/releaseFeatures';
 import type { PhoneCameraController, PhoneCameraState } from '../scene/phoneCamera';
 
 const grabMessages: Record<HandGrabDiagnostics['status'], string> = {
@@ -73,8 +74,8 @@ export default function ReachCaptureControls({ controller, phone }: { controller
       const cup = makeReachCup(position.toArray()); studio.spawn(cup); controller.setGrabTarget(cup.id); setError('');
     } catch (reason) { setError((reason as Error).message); }
   }
-  return <section className="phone-recording-settings" aria-label="Reach and grab">
-    <h3>Reach and grab</h3>
+  return <section className="phone-recording-settings" aria-label="Hand tracking">
+    <h3>Hand tracking</h3>
     <label className="field-label"><span>Hand tracking</span><input type="checkbox" aria-label="Hand tracking" checked={phone.handTracking} disabled={locked} onChange={event => {
       controller.setHandInput('mediapipe'); controller.setHandTracking(event.target.checked);
     }} /></label>
@@ -82,13 +83,13 @@ export default function ReachCaptureControls({ controller, phone }: { controller
     <label className="field-label"><span>Reach amplification <span aria-label="Reach amplification value">{phone.handReachScale.toFixed(2)}×</span></span>
       <input type="range" aria-label="Reach amplification" min={1} max={2} step={.05} value={phone.handReachScale} disabled={locked || phone.handInput !== 'mediapipe'} onChange={event => controller.setHandReachScale(Number(event.target.value))} />
     </label>
-    <p className="small-copy">Try 1.3–1.5× to reach the cup with less physical extension. The character's arm length still limits its reach.</p>
+    <p className="small-copy">Increase reach with less physical extension. The character's arm length still limits its reach.</p>
     <p className="small-copy">{phone.handInput === 'mediapipe' ? `MediaPipe + ${phone.handFilter === 'one-euro' ? 'One Euro' : 'Kalman'} · one arm. SLAM anchors the hand in 3D from Set starting pose; depth estimates reach. Gradual rest when hidden, smooth return when visible.` : 'Fused hand tracking uses its own motion filter.'}</p>
     <label className="field-label"><span>Arm</span><select aria-label="Tracked arm" value={phone.trackedHand === 'Right' ? 'Right' : 'Left'} disabled={locked} onChange={event => controller.setTrackedHand(event.target.value as 'Left' | 'Right')}><option value="Left">Left</option><option value="Right">Right</option></select></label>
-    <label className="field-label"><span>Grab object</span><select aria-label="Grab object" value={objects.some(object => object.id === phone.grabTargetId) ? phone.grabTargetId! : ''} disabled={locked} onChange={event => controller.setGrabTarget(event.target.value || null)}><option value="">Choose an object</option>{objects.map(object => <option key={object.id} value={object.id}>{object.name}</option>)}</select></label>
+    {EXPERIMENTAL_OBJECT_INTERACTIONS && <><label className="field-label"><span>Grab object</span><select aria-label="Grab object" value={objects.some(object => object.id === phone.grabTargetId) ? phone.grabTargetId! : ''} disabled={locked} onChange={event => controller.setGrabTarget(event.target.value || null)}><option value="">Choose an object</option>{objects.map(object => <option key={object.id} value={object.id}>{object.name}</option>)}</select></label>
     <button className="button secondary" disabled={locked || phone.aligned || !phone.targetId} onClick={addCup}>Add test cup</button>
     <p className="small-copy">Show only your selected hand. Open it, reach the cup, then close your grip near it. Open to release. Reach uses reliable camera depth when available, with palm size as a fallback.</p>
-    {phone.handTracking && <GrabFeedback controller={controller} phone={phone} objectName={objects.find(object => object.id === phone.heldObjectId)?.name} />}
+    {phone.handTracking && <GrabFeedback controller={controller} phone={phone} objectName={objects.find(object => object.id === phone.heldObjectId)?.name} />}</>}
     {error && <p className="inline-error" role="alert">{error}</p>}
   </section>;
 }
