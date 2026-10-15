@@ -78,6 +78,57 @@ async function openBodyCapture(page: Page, playhead = 1) {
     lowerArm: () => { offset = 100; }, close: () => { clearInterval(timer); sensors.close(); phone.close(); } };
 }
 
+test('motion capture dents a squishy ball and saves its recovery for replay', async ({ page }, info) => {
+  const sender = await openBodyCapture(page, 0);
+  try {
+    await sender.controls.getByRole('button', { name: 'Add squishy ball', exact: true }).click();
+    const ballId = await page.evaluate(async ({ targetId, observation }) => {
+      const storePath = '/src/core/store.ts', projectPath = '/src/core/project.ts', mannequinPath = '/src/scene/mannequin.ts';
+      const { studio } = await import(storePath), { sample, sampleHumanoidPose, toQuaternion, HUMANOID_DIMENSIONS } = await import(projectPath);
+      const model = await (await import(mannequinPath)).createMannequin();
+      const project = studio.get().project, character = project.objects.find((object: { id: string }) => object.id === targetId)!;
+      model.root.position.fromArray(sample(project, 'model', 'position', 0, targetId));
+      model.root.quaternion.copy(toQuaternion(sample(project, 'model', 'rotation', 0, targetId)));
+      model.root.scale.fromArray(character.dimensions.map((value: number, index: number) => value / HUMANOID_DIMENSIONS[index]));
+      for (const [id, value] of Object.entries(sampleHumanoidPose(project, 0, targetId))) model.setJointPose(id, value);
+      model.root.updateMatrixWorld(true);
+      for (const [id, value] of Object.entries(model.retargetBody(observation))) model.setJointPose(id, value);
+      model.root.updateMatrixWorld(true);
+      const hand = model.getPartBounds('hand.L').getCenter(model.root.position.clone());
+      const ball = project.objects.find((object: { squishy?: unknown }) => object.squishy)!;
+      studio.patch({ frameRequest: studio.get().frameRequest + 1, project: { ...project, objects: project.objects.map((object: { id: string }) => object.id === ball.id
+        ? { ...object, position: [hand.x, hand.y - ball.dimensions[1] / 2, hand.z + .2] } : object) } });
+      model.dispose(); return ball.id;
+    }, { targetId, observation: bodyPoseFixture() });
+    const amount = () => page.evaluate(async ballId => {
+      const path = '/src/scene/bodyCapture.ts';
+      return (await import(path)).bodyCapture.deformations().find((value: { objectId: string }) => value.objectId === ballId)?.pose.amount ?? 0;
+    }, ballId);
+    await sender.controls.getByRole('button', { name: 'Start body capture', exact: true }).click();
+    await expect.poll(amount).toBeGreaterThan(.15);
+    await sender.controls.getByRole('button', { name: 'Record body take', exact: true }).click();
+    await expect.poll(async () => (await snapshot(page)).capture.elapsed).toBeGreaterThan(.3);
+    await page.screenshot({ path: info.outputPath('squishy-ball-contact.png') });
+    sender.lowerArm();
+    await expect.poll(amount).toBeLessThan(.02);
+    await sender.controls.getByRole('button', { name: 'Save body take', exact: true }).click();
+    const saved = await snapshot(page), clip = saved.project.clips!.find(clip => clip.objectId === ballId)!;
+    expect(clip.deformation).toBeDefined();
+    expect(Math.max(...clip.deformation!.samples.map(frame => frame.amount))).toBeGreaterThan(.15);
+    expect(clip.deformation!.samples.at(-1)!.amount).toBeLessThan(.03);
+    expect(saved.project.clips!.some(clip => clip.objectId === targetId)).toBe(true);
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('take-one-scene-v1'))).toContain('deformation');
+    await page.reload();
+    await expect.poll(async () => (await snapshot(page)).project.clips?.some(clip => clip.objectId === ballId)).toBe(true);
+    const replay = await page.evaluate(async ({ ballId, time }) => {
+      const storePath = '/src/core/store.ts', squishPath = '/src/core/squishyBall.ts';
+      const { studio } = await import(storePath); studio.seek(time);
+      return (await import(squishPath)).sampleSquish(studio.get().project, time, ballId)?.amount;
+    }, { ballId, time: clip.start });
+    expect(replay).toBeGreaterThan(.15);
+  } finally { sender.close(); }
+});
+
 test('the main scene phone feed stays visible while full-body movement updates its preview', async ({ page }) => {
   const sender = await openBodyCapture(page);
   const viewport = page.getByRole('region', { name: 'Scene editor', exact: true });

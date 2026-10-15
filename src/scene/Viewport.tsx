@@ -28,7 +28,8 @@ import { createLiveHandObjects, createLivePovSmoothing, readPovHandFrame } from 
 import { createSceneSampler } from '../core/sceneSampler';
 import { createDesktopCameraDrafts } from './desktopCameraDrafts';
 import { applyHandIk } from './handIk';
-import { bodyCapture, registerBodyPoseSolver } from './bodyCapture';
+import { bodyCapture, registerBodyPoseSolver, registerBodyContactSampler } from './bodyCapture';
+import { sampleSquish } from '../core/squishyBall';
 import { orbitCameraPosition } from '../core/cameraLock';
 import { CAMERA_LOCK_GUIDE_LAYER } from './cameraLockGuide';
 import { cameraFrameInPane, splitViewPanes, visibleEditorSize } from './splitView';
@@ -368,6 +369,14 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
     const unregisterHandFrame = registerPhoneHandFrame((objectId, side, time) => {
       const model = models.get(objectId);
       return model && readPovHandFrame(model, side, time);
+    });
+    const unregisterBodyContact = registerBodyContactSampler((objectId, joints, project, time) => {
+      const model = models.get(objectId);
+      if (!model) return [];
+      for (const [id, rotation] of Object.entries(joints)) model.setJointPose(id, rotation);
+      model.setHipsOffset(sample(project, 'hips', 'position', time, objectId));
+      model.root.updateMatrixWorld(true);
+      return ['hand.L', 'hand.R'].map(id => model.getPartBounds(id).getCenter(new THREE.Vector3()).toArray() as Vec3);
     });
     function selectedRoot() { return isSceneCamera(studio.get().project, studio.get().objectId) ? selectedCamera().camera : selectedModel()?.root ?? props.get(studio.get().objectId)?.root; }
 
@@ -906,7 +915,11 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
         model.helper.visible = model.root.visible && !s.preview && selected && s.showRig;
         model.markers.forEach((marker, joint) => { marker.visible = model.root.visible && !s.preview && selected && s.showRig; marker.scale.setScalar(joint === s.selected ? 1.8 : 1); });
       });
-      props.forEach((prop, id) => prop.highlight(!s.preview && s.selectionActive && s.objectId === id && !s.playing));
+      const liveSquish = new Map(bodyCapture.deformations().map(value => [value.objectId, value.pose]));
+      props.forEach((prop, id) => {
+        prop.highlight(!s.preview && s.selectionActive && s.objectId === id && !s.playing);
+        prop.deform(liveSquish.get(id) ?? sampleSquish(project, s.time, id));
+      });
       const selection = !s.phoneControl && (!inShot || !!feedIdsRef.current?.includes('editor')) && !s.preview && s.selectionActive && hasTarget(project, s.objectId) && !s.playing ? `${s.objectId}:${s.selected}:${s.cameraTargetEditing ? 'target' : 'object'}` : '';
       if (selection !== lastSelection) {
         const object = s.cameraTargetEditing ? shots.get(s.objectId)?.lockGuide.target : s.selected === 'model' ? selectedRoot() : selectedModel()?.bones.get(s.selected);
@@ -1150,7 +1163,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
         const target = feedDestinations.find(target => pane.key ? target.key === pane.key : target.id === pane.id);
         return !target || Math.abs(target.x - pane.x) + Math.abs(target.width - pane.width) > 1;
       });
-      return s.playing || dragging || piloting || povDragging || previewPanning || orbitMoving || !!controls.length || testingLocomotion || connectedPreview || hasSplats
+      return s.playing || bodyCapture.deformations().some(value => value.pose.amount > 0) || dragging || piloting || povDragging || previewPanning || orbitMoving || !!controls.length || testingLocomotion || connectedPreview || hasSplats
         || !!feedsMoving || !!desktopPov.pose() && (keys.size > 0 || performance.now() < offlineActivityUntil || desktopPov.status().mode !== 'idle');
     });
     function refreshScheduling() {
@@ -1247,6 +1260,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
       // Save the phone take before applying any deferred desktop camera pose.
       phoneMappings.stopAll();
       unregisterBody();
+      unregisterBodyContact();
       blur(); flushCameraDrafts(); cameraDrafts.clear(); discardPlaybackCameraDrafts(); desktopCameraRef.current = null;
       disposed = true; scheduler?.dispose(); wakeViewport.current = () => {}; focusPovInput.current = () => {}; unsubscribeStudio(); unsubscribePhones(); void environment.dispose().then(() => { directorOptics?.dispose(); optics.dispose(); shading.dispose(); directorRenderer?.dispose(); renderer.dispose(); }); skybox.dispose(); unregisterNavigation(); unregisterPov(); unregisterHands(); unregisterHandFrame(); unregisterExport(); unregisterDirector(); unregisterSurfaceProbes(); placement.geometry.dispose(); placement.material.dispose(); resize.disconnect(); overlayResize.disconnect(); overlayChanges.disconnect(); shots.forEach(view => view.dispose()); povCameras.clear(); reviewCameras.clear();
       renderer.domElement.removeEventListener('pointerdown', pointerDown, true); renderer.domElement.removeEventListener('pointermove', pointerMove); renderer.domElement.removeEventListener('pointerup', pointerUp); renderer.domElement.removeEventListener('pointercancel', blur);

@@ -14,6 +14,7 @@ import { sceneThemeSchema, characterLightingSchema, type SceneTheme, type Charac
 import { migrateLegacyCameraTakes, validateCameraTakes, type CameraTake } from './cameraTakes';
 import { validateWorkflow, type WorkflowGraph } from './workflow';
 import { cameraLockSchema, type CameraLock } from './cameraLock';
+import { validateSquishyBall, validateSquishDeformation, type SquishyBallConfig, type SquishDeformation } from './squishyBall';
 
 export type Vec3 = [number, number, number];
 export type Channel = 'position' | 'rotation' | 'scale';
@@ -28,6 +29,7 @@ export interface AnimationAsset {
   velocityKeys?: VelocityKey[];
   velocityWindow?: VelocityWindow;
   lens?: CameraLens;
+  deformation?: SquishDeformation;
 }
 export interface AnimationClip {
   id: string; name: string; objectId: string; source: AnimationAsset['source'];
@@ -37,6 +39,7 @@ export interface AnimationClip {
   velocityKeys?: VelocityKey[];
   velocityWindow?: VelocityWindow;
   lens?: CameraLens;
+  deformation?: SquishDeformation;
 }
 export interface SceneObject {
   id: string; kind: 'humanoid' | 'box'; name: string;
@@ -45,6 +48,7 @@ export interface SceneObject {
   pose?: Record<string, Vec3>;
   appearance?: HumanoidAppearance;
   geometry?: PropGeometry;
+  squishy?: SquishyBallConfig;
   modelAssetId?: string;
   // Global translation shared by the static pose and all position animation.
   // Older scenes omit this layer and retain their original world coordinates.
@@ -355,6 +359,10 @@ export function validateProject(input: unknown): Project {
     if (o?.appearance !== undefined) o.appearance = humanoidAppearanceSchema.parse(o.appearance);
     if (o?.pose !== undefined && (o.kind !== 'humanoid' || !o.pose || Array.isArray(o.pose) || typeof o.pose !== 'object' || !Object.entries(o.pose).every(([id, value]) => known.has(id) && validVec(value)))) throw new Error('Invalid static character pose.');
     if (o?.geometry !== undefined && (o.kind !== 'box' || !propGeometrySchema.safeParse(o.geometry).success)) throw new Error('Invalid prop geometry.');
+    if (o?.squishy !== undefined) {
+      validateSquishyBall(o.squishy);
+      if (o.kind !== 'box' || o.modelAssetId || o.geometry?.parts.length !== 1 || o.geometry.parts[0].shape !== 'sphere') throw new Error('Squishy settings need a sphere prop.');
+    }
     if (o?.modelAssetId !== undefined && (!validId(o.modelAssetId) || o.geometry !== undefined)) throw new Error('Invalid object model.');
     if (!o || !validId(o.id) || o.id === CAMERA_ID || objects.has(o.id) || !['humanoid', 'box'].includes(o.kind) ||
       (o.kind === 'box' && o.id === HUMANOID_ID) || typeof o.name !== 'string' || !o.name.trim() || o.name.length > 120 ||
@@ -452,6 +460,10 @@ export function validateProject(input: unknown): Project {
       if (clip.lens !== undefined) {
         if (!isSceneCamera(p, clip.objectId)) throw new Error('Lens settings belong to camera blocks.');
         clip.lens = cameraLensSchema.parse(clip.lens);
+      }
+      if (clip.deformation !== undefined) {
+        if (!objects.get(clip.objectId)?.squishy) throw new Error('Squish deformation needs a squishy ball.');
+        validateSquishDeformation(clip.deformation, clip.sourceDuration);
       }
       validateProject({ ...p, workflow: undefined, cameraTakes: undefined, selectedCameraTakeId: undefined, clips: undefined, velocities: undefined, duration: Math.max(2, clip.sourceDuration), tracks: clip.tracks });
       validateVelocityKeys(clip.velocityKeys, clip.sourceDuration);

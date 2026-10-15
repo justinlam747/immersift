@@ -1,5 +1,6 @@
 import { CAMERA_ID, HUMANOID_ID, clipTimelineTime, isSceneCamera, makeCamera, makeObject, makeProject, snapTime, uid, validateProject, type AnimationAsset, type AnimationClip, type Project, type Track } from './project';
 import { MAX_COMPOSITION_DURATION } from './composition';
+import { makeSquishyBall, validateSquishDeformation } from './squishyBall';
 
 export function clipProject(project: Project, clip: AnimationClip): Project {
   return { ...project, clips: undefined, velocities: undefined, tracks: clip.tracks, duration: Math.max(2, clip.sourceDuration) };
@@ -17,7 +18,11 @@ function copyTracks(tracks: Track[], objectId: string) {
 export function validateAnimation(input: unknown): AnimationAsset {
   const asset = structuredClone(input) as AnimationAsset;
   if (!asset || !['humanoid', 'box', 'camera'].includes(asset.kind)) throw new Error('Unsupported animation type.');
-  const object = makeObject(asset.kind === 'box' ? 'box' : 'humanoid');
+  const object = asset.deformation !== undefined ? makeSquishyBall() : makeObject(asset.kind === 'box' ? 'box' : 'humanoid');
+  if (asset.deformation !== undefined) {
+    if (asset.kind !== 'box') throw new Error('Squish deformation belongs to prop animations.');
+    validateSquishDeformation(asset.deformation, asset.duration);
+  }
   object.id = asset.kind === 'box' ? 'animation_object' : HUMANOID_ID;
   const objectId = asset.kind === 'camera' ? CAMERA_ID : object.id;
   if (!Array.isArray(asset.tracks)) throw new Error('Invalid animation tracks.');
@@ -39,7 +44,7 @@ export function animationFromClip(project: Project, clip: AnimationClip): Animat
   // Preserve the source window, so saving a split never reconstructs its interpolation.
   return validateAnimation({ ...animationFromTracks({ ...project, duration: clip.sourceDuration, velocities: undefined }, clip.objectId, clip.name, clip.source, clip.tracks),
     range: { start: clip.sourceStart, end: clip.sourceEnd, duration: clip.duration }, velocityKeys: clip.velocityKeys, velocityWindow: clip.velocityWindow,
-    ...(clip.lens ? { lens: clip.lens } : {}) });
+    ...(clip.lens ? { lens: clip.lens } : {}), ...(clip.deformation ? { deformation: structuredClone(clip.deformation) } : {}) });
 }
 // Wrap an object's raw (unblocked) keyframes into blocks around [gapStart, gapEnd), so a new clip can take that time without losing them.
 export function saveUnblockedKeyframes(project: Project, objectId: string, gapStart: number, gapEnd: number): Project {
@@ -64,6 +69,7 @@ export function insertClip(project: Project, input: AnimationAsset, objectId: st
   const clip: AnimationClip = { id: uid(), name: asset.name, source: asset.source, objectId, start: at, duration: asset.range?.duration ?? asset.duration,
     sourceDuration: asset.duration, sourceStart: asset.range?.start ?? 0, sourceEnd: asset.range?.end ?? asset.duration, tracks: copyTracks(asset.tracks, objectId),
     ...(asset.lens ? { lens: { ...asset.lens } } : {}),
+    ...(asset.deformation ? { deformation: structuredClone(asset.deformation) } : {}),
     ...(asset.velocityKeys ? { velocityKeys: asset.velocityKeys.map(key => ({ ...key, id: uid() })) } : {}), ...(asset.velocityWindow ? { velocityWindow: asset.velocityWindow } : {}) };
   const duration = Math.max(project.duration, Math.ceil(at + clip.duration));
   if (duration > MAX_COMPOSITION_DURATION) throw new Error('This scene supports 60 seconds. Shorten or remove a block to make room.');

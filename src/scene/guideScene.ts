@@ -12,6 +12,7 @@ import { renderGuideFrames } from './guideFrames';
 import { recordCanvas, type GuideExportOptions } from './guideExport';
 import { applyCharacterLighting } from './sceneTheme';
 import { cameraPoseAt } from '../core/cameraPose';
+import { sampleSquish } from '../core/squishyBall';
 
 export type GuideSceneObjects = { models: Map<string, Mannequin>; props: Map<string, ReturnType<typeof createProp>> };
 
@@ -26,6 +27,7 @@ export function sampleGuideScene(project: Project, time: number, { models, props
     root.position.fromArray(sample(project, 'model', 'position', time, object.id));
     root.quaternion.copy(toQuaternion(sample(project, 'model', 'rotation', time, object.id)));
     root.scale.fromArray(sample(project, 'model', 'scale', time, object.id));
+    if (object.kind !== 'humanoid') props.get(object.id)?.deform(sampleSquish(project, time, object.id));
     if (model) {
       root.scale.multiply(new THREE.Vector3(...object.dimensions.map((value, index) => value / HUMANOID_DIMENSIONS[index]) as Vec3));
       for (const id of model.bones.keys()) model.setJointPose(id, sample(project, id, 'rotation', time, object.id));
