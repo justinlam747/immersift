@@ -3,10 +3,13 @@ import { X } from 'lucide-react';
 import { studio } from '../core/store';
 import { CAMERA_ID } from '../core/project';
 import type { ViewportFeedId } from './viewportFeeds';
+import type { PhoneCameraController } from './phoneCamera';
+import PhoneFeed from './PhoneFeed';
 import { closeLayout, layoutGeometry, splitLayout, updateLayout, type ViewLayout, type LayoutDivider } from './viewportLayout';
 import './viewportLayout.css';
 
-export default function ViewportFeeds({ layout, cameras, onLayout, disabled, onPovTarget, characters, targetId, povTargetLocked = false, toolsHost }: {
+export default function ViewportFeeds({ layout, cameras, onLayout, disabled, onPovTarget, characters, targetId, povTargetLocked = false, toolsHost, phoneController }: {
+  phoneController?: PhoneCameraController;
   toolsHost: HTMLDivElement | null;
   layout: ViewLayout; cameras: { id: string; name: string }[]; onLayout: (layout: ViewLayout) => void;
   disabled: boolean; onPovTarget: (id: string) => void; characters: { id: string; name: string }[]; targetId: string; povTargetLocked?: boolean;
@@ -28,7 +31,7 @@ export default function ViewportFeeds({ layout, cameras, onLayout, disabled, onP
   const drag = useRef<{ key: string; x: number; y: number; kind: 'corner' | 'divider'; axis?: 'x' | 'y'; bounds: Bounds } | null>(null);
   const [preview, setPreview] = useState<(Bounds & { axis: 'x' | 'y'; ratio: number }) | null>(null);
   const { panes, dividers } = layoutGeometry(layout);
-  const choices = [{ id: 'editor', name: 'Editor' }, { id: 'pov', name: 'POV' }, ...(cameras.length ? cameras.map(camera => ({ id: `camera:${camera.id}`, name: camera.name })) : [{ id: 'new-camera', name: 'Camera' }])];
+  const choices = [{ id: 'editor', name: 'Editor' }, { id: 'pov', name: 'POV' }, ...(cameras.length ? cameras.map(camera => ({ id: `camera:${camera.id}`, name: camera.name })) : [{ id: 'new-camera', name: 'Camera' }]), { id: 'phone', name: 'Phone feed' }];
   function selectView(key: string, value: string) {
     if (value === 'new-camera') { studio.addCamera(); value = `camera:${CAMERA_ID}`; }
     onLayout(updateLayout(layout, key, node => node.kind === 'view' ? { ...node, view: value as ViewportFeedId } : node));
@@ -64,6 +67,7 @@ export default function ViewportFeeds({ layout, cameras, onLayout, disabled, onP
   const cancel = () => { drag.current = null; setPreview(null); };
   return <div ref={host} className="composition-views" aria-label="Composition views">
     {panes.map((pane, index) => <div key={pane.key} className="composition-pane" data-view={pane.id} style={{ left: `${pane.x * 100}%`, top: `${pane.y * 100}%`, width: `${pane.width * 100}%`, height: `${pane.height * 100}%` }}>
+      {pane.id === 'phone' && <PhoneFeed controller={phoneController} />}
       <div className={`composition-view-header${pane.y === 0 ? ' is-top-row' : ''}${pane.y === 0 && pane.x === 0 ? ' is-toolbar-adjacent' : ''}`}>
         <select aria-label={`View ${index + 1} type`} value={choices.some(choice => choice.id === pane.id) ? pane.id : 'editor'} disabled={disabled} onChange={event => selectView(pane.key, event.target.value)}>
           {choices.map(choice => <option key={choice.id} value={choice.id} disabled={choice.id === 'pov' && !characters.length}>{choice.name}</option>)}

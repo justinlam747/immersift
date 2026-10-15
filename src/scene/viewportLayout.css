@@ -1,5 +1,8 @@
 .composition-views { position: absolute; top: 0; left: 0; width: var(--editor-width, 100%); height: var(--editor-height, 100%); pointer-events: none; z-index: 4; }
 .composition-pane { position: absolute; container-type: inline-size; }
+.viewport-phone-feed { position: absolute; inset: 0; overflow: hidden; background: var(--bg); pointer-events: auto; }
+.viewport-phone-feed canvas { display: block; width: 100%; height: 100%; object-fit: cover; }
+.viewport-phone-feed p { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); margin: 0; padding: 8px 12px; max-width: calc(100% - 32px); border-radius: 10px; background: var(--panel); color: var(--muted); font-size: 12px; text-align: center; }
 .composition-view-header { position: absolute; left: 8px; top: 8px; display: flex; align-items: center; gap: 2px; max-width: calc(100% - 16px); padding: 3px; background: var(--panel); border: 1px solid var(--line); border-radius: 11px; box-shadow: 0 3px 10px oklch(25% .01 90 / .025); pointer-events: auto; }
 .composition-view-header.is-top-row { top: var(--view-toolbar-top, 8px); }
 .composition-view-header.is-toolbar-adjacent { left: var(--view-toolbar-end, 344px); max-width: calc(100% - var(--view-toolbar-end, 344px) - 8px); }

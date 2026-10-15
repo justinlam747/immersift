@@ -551,7 +551,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
         if (inputFeed.startsWith('camera:')) selectDesktopCamera(inputFeed.slice(7));
         cameraInputActive = inputFeed.startsWith('camera:');
         if (canWalkPov() && event.button === 0) { povDragging = true; renderer.domElement.setPointerCapture(event.pointerId); invalidate(); return; }
-        if (inputFeed === 'pov' || inputFeed === 'mapping') return;
+        if (inputFeed === 'pov' || inputFeed === 'mapping' || inputFeed === 'phone') return;
       }
       if (desktopCameraRef.current && !feedIdsRef.current) {
         if (!inCameraPane(event.clientX, event.clientY)) { blur(); cameraInputActive = false; return; }
@@ -1085,7 +1085,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
         }
         renderer.setViewport(0, 0, width, height); renderer.setScissorTest(false); renderer.clear();
         for (const pane of feedPanes) {
-          if (pane.width < 1 || pane.id === 'mapping') continue;
+          if (pane.width < 1 || pane.id === 'mapping' || pane.id === 'phone') continue;
           const view = pane.id === 'pov' ? pov && primary ? povCameras.get(primary.id) : desktopPov.pose() || passivePovModel ? desktopPovCamera : undefined
             : pane.id === 'editor' ? pane.key && pane.key !== activeEditorKey ? editorViews.get(pane.key)?.camera ?? camera : camera : shots.get(pane.id.slice(7))?.camera;
           if (!view) continue;
@@ -1260,7 +1260,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
   return <section className={`viewport${(desktopCamera || state.camera === 'shot') && !showingPov ? ' shot-active' : ''}${inPov ? ' pov-active' : ''}${desktopCamera ? ' split-active' : ''}`} style={{ '--pov-width': `${splitRatio * 100}%` } as CSSProperties} aria-label="Scene editor" aria-busy={loading && !error} data-render-mode={renderMode}>
     {renderMode !== 'rendered' && state.project.environment && !state.project.environment.colliderAssetId && state.project.environment.renderMode !== 'mesh' && <p className="viewport-shading-note">Environment has no mesh; its background stays rendered.</p>}
     <div ref={host} className="canvas-host"><div className="shot-frame" hidden={!!feedIds || (!desktopCamera && state.camera !== 'shot') || showingPov} aria-label="Camera frame"><span>{desktopCamera?.name ?? getSceneCamera(state.project, state.objectId)?.name ?? 'Camera'} · 16:9 · {Math.round(frameScale * 100)}%</span></div></div>
-    {!state.preview && !state.exporting && <ViewportFeedPanel toolsHost={toolsHost} layout={viewLayout ?? layoutFromFeeds(visibleFeeds)} onLayout={changeLayout} cameras={desktopCameras} characters={characters} targetId={(phonePov ? phone?.targetId : povTarget?.id) ?? ''} povTargetLocked={!!phonePov} disabled={loading || !!error}
+    {!state.preview && !state.exporting && <ViewportFeedPanel toolsHost={toolsHost} phoneController={sensorMapping?.controller} layout={viewLayout ?? layoutFromFeeds(visibleFeeds)} onLayout={changeLayout} cameras={desktopCameras} characters={characters} targetId={(phonePov ? phone?.targetId : povTarget?.id) ?? ''} povTargetLocked={!!phonePov} disabled={loading || !!error}
       onPovTarget={id => { setPovTargetId(id); requestAnimationFrame(() => focusPovInput.current()); }} />}
     {!!feedIds?.includes('pov') && !phonePov && <p className="desktop-pov-hint">Click POV · WASD walk · drag or arrows to look · Shift run</p>}
     {!feedIds && monitors.map((monitor, index) => <div key={monitor.id} className="pov-film-label" style={{ right: `calc(16px + ${index} * (min(25%, 220px) + 8px))` }}>{monitor.id === CAMERA_ID ? 'Film camera' : monitor.name} · 16:9</div>)}
