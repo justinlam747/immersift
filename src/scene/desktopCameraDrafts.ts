@@ -10,7 +10,7 @@ function copyPose(pose: ShotCamera): ShotCamera {
   return { position: [...pose.position], rotation: [...pose.rotation] };
 }
 
-/** Hold desktop camera edits until a phone take has finished saving. */
+/** Hold desktop camera edits while playback or a phone take owns the timeline. */
 export function createDesktopCameraDrafts() {
   const drafts = new Map<string, CameraDraft>();
   return {

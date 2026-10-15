@@ -42,6 +42,8 @@ For captured body motion, open **Phone mapping → Full-body posing**, choose a 
 
 For relative camera framing, select a camera in **Objects**, or open **Camera lock settings** in the viewport toolbar. **Character lock** keeps the aim on a character-local point while you move the camera; unlock vertical aim for free up/down looks. **Move lock point** exposes a draggable target in Editor view, and its XYZ fields offer precise placement. **Orbit character** adds a rotation axis, radius and orbit buttons; dragging horizontally in Camera view rotates around the chosen axis. The scene uses **Y for height** and **XZ for the horizontal plane**. The connecting line and orbit sphere appear in Editor views and stay out of camera output. Camera locks persist with the project; saved camera takes freeze their resolved framing.
 
+In **Camera view**, WASD, Q/E and mouse aiming also work while the timeline plays. Movement adjusts live framing without recording a camera path or pausing the animation. Pausing keeps the final framing as one undoable camera edit at the playhead (or at the preceding camera block's end when its pose is being held).
+
 ## Persistence and recovery
 
 Project v2 is extended with a take library and versioned workflow graph. Compatible legacy camera clips are promoted into deterministic take IDs on load. Canonical tracks, easing, rotation paths and velocity timing remain supported. Saved Gaussian and mesh environments retain their selected representation in the viewport, previews and reference renders.
