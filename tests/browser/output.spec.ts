@@ -23,6 +23,34 @@ async function waitForGuide(page: Page) {
   await expect(page.getByRole('button', { name: 'Upload images', exact: true })).toBeEnabled();
 }
 
+test('exports a standalone reference MP4 without a prompt or configured AI video provider', async ({ page }) => {
+  test.setTimeout(180000);
+  let submissions = 0;
+  page.on('request', request => { if (request.url().endsWith('/api/jobs') && request.method() === 'POST') submissions++; });
+  await page.route('**/api/capabilities', async route => {
+    const response = await route.fetch(); await route.fulfill({ json: { ...await response.json(), fal: false } });
+  });
+  await openOutput(page);
+  await page.evaluate(async () => {
+    const path = '/src/core/store.ts'; (await import(path)).studio.duration(60);
+  });
+  await expect(page.getByRole('textbox', { name: 'Video instructions' })).toBeEmpty();
+  await page.getByRole('button', { name: 'Export reference video', exact: true }).click();
+  const download = page.getByRole('link', { name: 'Download reference MP4', exact: true });
+  await expect(download).toBeVisible({ timeout: 120000 });
+  const pending = page.waitForEvent('download'); await download.click();
+  const file = await pending; expect(file.suggestedFilename()).toMatch(/\.mp4$/); expect(await file.failure()).toBeNull();
+  const generation = (await scene(page)).generation!;
+  expect(generation.guideAssetId).toBeTruthy(); expect(generation.jobId).toBeUndefined(); expect(submissions).toBe(0);
+  const response = await page.request.get((await download.getAttribute('href'))!);
+  expect(response.headers()['content-type']).toContain('video/mp4'); expect((await response.body()).length).toBeGreaterThan(1000);
+  await page.evaluate(async () => {
+    const path = '/src/core/store.ts'; (await import(path)).studio.duration(5);
+  });
+  await expect(download).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Update reference video', exact: true })).toBeEnabled();
+});
+
 for (const mobile of [false, true]) test(`Output opens without a render and keeps the scene interactive on ${mobile ? 'mobile' : 'desktop'}`, async ({ page }, info) => {
   if (mobile) await page.setViewportSize({ width: 390, height: 844 });
   let uploads = 0, submissions = 0;

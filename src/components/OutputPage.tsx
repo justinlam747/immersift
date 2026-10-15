@@ -29,7 +29,7 @@ function readDraft(project: Project): Draft {
 function saveDraft(id: string, draft: Draft) { try { localStorage.setItem(draftKey(id), JSON.stringify(draft)); } catch { /* Settings remain available in this editor session. */ } }
 
 export default function OutputPage({ open, onClose, onOpen, floatingHost }: { open: boolean; onClose: () => void; onOpen: () => void; floatingHost: HTMLElement | null }) {
-  const s = useStudioFields('project', 'phoneControl'), generation = s.project.generation, session = useOutputSession();
+  const s = useStudioFields('project', 'phoneControl', 'exporting', 'preview'), generation = s.project.generation, session = useOutputSession();
   const [draft, setDraft] = useState(() => readDraft(s.project));
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null), [connectionError, setConnectionError] = useState(''), [connectionVersion, setConnectionVersion] = useState(0);
   const [imageBusy, setImageBusy] = useState(!!generation?.imageRequest), [promptBusy, setPromptBusy] = useState(false), [uploading, setUploading] = useState(false), [error, setError] = useState('');
@@ -114,6 +114,12 @@ export default function OutputPage({ open, onClose, onOpen, floatingHost }: { op
         </>}
         <div className="output-references"><h3>Video references <span>{references.length} / 9</span></h3>{references.length > 0 && <div className="reference-strip">{references.map((id, index) => <div key={id}><img src={assetUrl(id)} alt={`Video reference ${index + 1}`} /><button aria-label={`Remove video reference ${index + 1}`} disabled={locked} onClick={() => removeReference(id)}><X size={13} /></button></div>)}</div>}</div>
         {!generation && <details className="output-baseline-disclosure" open={baselineOpen} onToggle={event => setBaselineOpen(event.currentTarget.open)}><summary>Visual baseline <span>Optional</span></summary>{baselineControls}</details>}
+      </section>
+      <section className="output-generation" aria-label="Reference video export">
+        <div className="output-section-title"><h3>Reference video</h3><p className="output-summary">{s.project.duration}s · 16:9 · MP4</p></div>
+        <p className="output-note">Export your scene and camera motion directly.</p>
+        {currentGuide ? <a className="button secondary" href={assetUrl(generation.guideAssetId, true)} download><Download size={14} />Download reference MP4</a>
+          : <button className="button secondary" disabled={locked || s.exporting || !!s.preview || !capabilities?.videoExport} onClick={() => void prepare()}><Download size={14} />{stale ? 'Update reference video' : 'Export reference video'}</button>}
       </section>
       <section className="output-generation" aria-label="Video generation">
         <div className="output-section-title"><h3>Generate video</h3><p className="output-summary">{s.project.duration}s · 16:9 · Audio off</p></div>
