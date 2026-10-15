@@ -511,6 +511,7 @@ The one-hand capture path now uses ARKit camera pose for world placement; the ea
 ## Shared tracking across phone views - 2026-10-15
 
 - Lease one lazy detector worker per phone controller across sidebar and split views, resetting its observations once per sensor epoch. Closing one view must leave the remaining views active; release the worker after its final consumer closes, and keep other phones independent. Verify worker creation, repeated cleanup, epoch replacement and reopening with concurrent consumers. See [shared Pose tracking](../src/scene/sharedForearmTracker.ts) and [worker lifetime checks](../tests/shared-forearm-tracker.test.ts).
+- An active capture session must own its processing loop and detector lease independently of visible feed components. Closing every feed should retain inference, stale-data expiry, reacquisition and recording; reopening controls should recover the session's selected character without restarting its worker. Release processing on explicit stop, interruption or editor solver disposal. Verify these transitions with all feeds closed, including saving a changing recording after reopening. See [capture ownership](../src/scene/bodyCapture.ts), [processing stream](../src/scene/bodyCaptureStream.ts) and [sidebar lifetime checks](../tests/browser/body-capture.spec.ts).
 
 ## Workflow video and editor playback - 2026-10-15
 

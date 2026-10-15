@@ -4,22 +4,23 @@ import { bodyPoseTake, previewBodyPose, type BodyPoseSample } from '../core/body
 import type { BodyPoseObservation } from '../core/bodyPose';
 import { studio } from '../core/store';
 import type { PhoneCameraController } from './phoneCamera';
+import { startBodyCaptureStream } from './bodyCaptureStream';
 
 type Solver = (objectId: string, observation: BodyPoseObservation, project: Project, time: number) => Record<string, Vec3> | undefined;
 let solver: Solver | undefined;
 export function registerBodyPoseSolver(handler: Solver) {
   solver = handler;
-  return () => { if (solver === handler) solver = undefined; };
+  return () => { if (solver === handler) { solver = undefined; bodyCapture.stop(); } };
 }
 
 const MAX_AGE_MS = 750;
 interface CaptureState { phoneId: string | null; objectId: string | null; active: boolean; tracking: boolean; recording: boolean; elapsed: number; message: string }
 
-export function createBodyCapture() {
+export function createBodyCapture(startStream?: typeof startBodyCaptureStream) {
   let state: CaptureState = { phoneId: null, objectId: null, active: false, tracking: false, recording: false, elapsed: 0, message: 'Place your phone so your whole body is visible.' };
   const listeners = new Set<() => void>();
   let session: { controller: PhoneCameraController; project: Project; time: number; preview?: Project;
-    joints?: Record<string, Vec3>; posedJoints?: Record<string, Vec3>; observedAt: number; sourceTime: number; recordingAt?: number; recordingLimit?: number; samples: BodyPoseSample[] } | undefined;
+    joints?: Record<string, Vec3>; posedJoints?: Record<string, Vec3>; observedAt: number; sourceTime: number; recordingAt?: number; recordingLimit?: number; samples: BodyPoseSample[]; stopStream?: () => void } | undefined;
   function update(patch: Partial<CaptureState>) {
     if (!Object.entries(patch).some(([key, value]) => state[key as keyof CaptureState] !== value)) return;
     state = { ...state, ...patch }; listeners.forEach(listener => listener());
@@ -51,6 +52,8 @@ export function createBodyCapture() {
       studio.patch({ playing: false, objectId, selected: 'model', selectionActive: false });
       session = { controller, project: editor.project, time: editor.time, observedAt: -Infinity, sourceTime: -Infinity, samples: [] };
       update({ phoneId: controller.id, objectId, active: true, tracking: false, recording: false, elapsed: 0, message: 'Waiting for a visible body…' });
+      try { session.stopStream = startStream?.(controller, capture); }
+      catch (error) { capture.stop(false); throw error; }
     },
     observe(observation: BodyPoseObservation, now = performance.now()) {
       if (!session || !validSession()) { endInterruptedSession(); return; }
@@ -124,7 +127,8 @@ export function createBodyCapture() {
     stop(saveRecording = true) {
       if (!session) return;
       if (saveRecording && session.recordingAt !== undefined) { capture.finishRecording(); return; }
-      clearPreview(); const controller = session.controller; session = undefined;
+      clearPreview(); const { controller, stopStream } = session; session = undefined;
+      stopStream?.();
       controller.setBodyTracking(false);
       update({ active: false, tracking: false, recording: false, phoneId: null, objectId: null, message: 'Body capture stopped.' });
     },
@@ -132,5 +136,5 @@ export function createBodyCapture() {
   return capture;
 }
 
-export const bodyCapture = createBodyCapture();
+export const bodyCapture = createBodyCapture(startBodyCaptureStream);
 export const useBodyCapture = () => useSyncExternalStore(bodyCapture.subscribe, bodyCapture.get, bodyCapture.get);

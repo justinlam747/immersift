@@ -56,6 +56,31 @@ afterEach(() => {
 });
 
 describe('paired iPhone full-body capture', () => {
+  it('owns its processing stream independently of UI subscribers and releases it on Stop', () => {
+    const stopStream = vi.fn(), startStream = vi.fn(() => stopStream);
+    capture = createBodyCapture(startStream);
+    const closeSidebar = capture.subscribe(vi.fn());
+    capture.start(controller, HUMANOID_ID);
+    expect(startStream).toHaveBeenCalledWith(controller, capture);
+    closeSidebar();
+    capture.observe(observation(1), now);
+    expect(capture.get()).toMatchObject({ active: true, tracking: true, objectId: HUMANOID_ID });
+    expect(studio.get().preview).not.toBeNull(); expect(stopStream).not.toHaveBeenCalled();
+    capture.stop(); capture.stop();
+    expect(stopStream).toHaveBeenCalledOnce(); expect(phoneState.bodyTracking).toBe(false);
+  });
+
+  it('releases its stream on interruption and rolls back a processing startup failure', () => {
+    const stopStream = vi.fn();
+    capture = createBodyCapture(() => stopStream); capture.start(controller, HUMANOID_ID);
+    studio.openProject({ ...makeProject(), id: 'new-body-scene' }); capture.tick();
+    expect(stopStream).toHaveBeenCalledOnce(); expect(capture.get().active).toBe(false);
+    capture = createBodyCapture(() => { throw new Error('Body processing unavailable'); });
+    expect(() => capture.start(controller, HUMANOID_ID)).toThrow('Body processing unavailable');
+    expect(capture.get()).toMatchObject({ active: false, recording: false });
+    expect(phoneState.bodyTracking).toBe(false); expect(studio.get().preview).toBeNull();
+  });
+
   it('previews mapped joints while preserving authored fingers, unsolved joints, roots and other objects', () => {
     const original = studio.get().project, serialized = JSON.stringify(original);
     capture.start(controller, HUMANOID_ID); capture.observe(observation(1), now);

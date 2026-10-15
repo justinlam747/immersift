@@ -11,25 +11,17 @@ function BodyCameraFeed({ controller }: { controller: PhoneCameraController }) {
   const canvas = useRef<HTMLCanvasElement>(null), status = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     const stream = createHandImageStream(), shared = acquireForearmTracker(controller);
-    let frame = 0, epoch = -1, observedKey = '', drawnKey = '', displayedStatus = '';
+    let frame = 0, epoch = -1, drawnKey = '', displayedStatus = '';
     function draw() {
-      // Disconnect resets the sensor epoch too. Keep its usable take before treating a new clock as a retake.
-      bodyCapture.tick();
       const debug = controller.handDebug(), sensor = debug.sensors.video ?? debug.sensors.frame;
       if (epoch !== debug.sensorEpoch) {
-        if (epoch !== -1) bodyCapture.resetSource();
-        epoch = debug.sensorEpoch; stream.reset(); observedKey = ''; drawnKey = '';
+        epoch = debug.sensorEpoch; stream.reset(); drawnKey = '';
       }
       if (sensor) stream.request({ key: `${epoch}:${sensor.seq}:${sensor.time}`, seq: sensor.seq, time: sensor.time, rgb: sensor.rgb });
       const image = stream.current();
       const tracker = shared.forEpoch(debug.sensorEpoch);
       const age = debug.sensors.videoAgeMs ?? debug.sensors.frameAgeMs ?? Infinity;
-      if (image && age < 750) tracker.request(image.image, image.source);
       const observation = tracker.current()?.body;
-      if (observation && observation.key !== observedKey) {
-        observedKey = observation.key;
-        if (age < 750 && sensor && sensor.time - observation.time <= .5 && sensor.time >= observation.time) bodyCapture.observe(observation);
-      }
       const context = canvas.current?.getContext('2d');
       const key = image ? `${image.source.key}:${observation?.key}:${age < 750}` : '';
       if (image && context && canvas.current && key !== drawnKey) {
@@ -59,8 +51,7 @@ export default function BodyCaptureControls({ controller, phone }: { controller:
   const capture = useBodyCapture(), active = capture.active && capture.phoneId === controller.id;
   const characters = editor.project.objects.filter(object => object.kind === 'humanoid' && !object.hidden);
   const [targetId, setTargetId] = useState(''), [error, setError] = useState('');
-  const selected = characters.find(object => object.id === targetId) ?? characters.find(object => object.id === editor.objectId) ?? characters[0];
-  useEffect(() => () => { if (bodyCapture.get().phoneId === controller.id) bodyCapture.stop(); }, [controller]);
+  const selected = characters.find(object => object.id === (active ? capture.objectId : targetId)) ?? characters.find(object => object.id === editor.objectId) ?? characters[0];
   function action(operation: () => void) { setError(''); try { operation(); } catch (reason) { setError((reason as Error).message); } }
   return <section className="phone-recording-settings body-capture-controls" aria-label="Full-body posing">
     <h3>Full-body posing</h3>

@@ -25,7 +25,10 @@ async function openBodyCapture(page: Page, playhead = 1) {
     lowered.worldLandmarks[index] = { x: .24, y, z: 0, visibility: .95 };
     lowered.landmarks[index] = { x: .572, y: .4 + y * .3, z: 0, visibility: .95 };
   }
-  await page.route('**/forearmTracking.worker.ts*', route => route.fulfill({ contentType: 'application/javascript', body: `
+  let workerLoads = 0;
+  await page.route('**/forearmTracking.worker.ts*', route => {
+    workerLoads++;
+    return route.fulfill({ contentType: 'application/javascript', body: `
     const raised = ${JSON.stringify(raised)}, lowered = ${JSON.stringify(lowered)};
     self.postMessage({type:'ready',delegate:'GPU'});
     self.onmessage = ({data}) => {
@@ -33,7 +36,8 @@ async function openBodyCapture(page: Page, playhead = 1) {
       const body = {...(data.time < 100 ? raised : lowered), key:data.key, time:data.time};
       self.postMessage({type:'result',id:data.id,observation:{key:data.key,time:data.time,arms:[],inferenceMs:4,body}});
     };
-  ` }));
+  ` });
+  });
   await page.goto('/#editor');
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false', { timeout: 20_000 });
   await page.evaluate(async ({ playhead, targetId }) => {
@@ -69,7 +73,7 @@ async function openBodyCapture(page: Page, playhead = 1) {
     if (video && sensors.readyState === WebSocket.OPEN) sensors.send(JSON.stringify({ type: 'sensor-video', version: 1, seq, time,
       rgb: { width: 160, height: 90, jpeg } }));
   }, 50);
-  return { controls, remoteState: () => remoteState, setVideo: (enabled: boolean) => { video = enabled; },
+  return { controls, remoteState: () => remoteState, workerLoads: () => workerLoads, setVideo: (enabled: boolean) => { video = enabled; },
     lowerArm: () => { offset = 100; }, close: () => { clearInterval(timer); sensors.close(); phone.close(); } };
 }
 
@@ -128,6 +132,43 @@ test('full-body phone preview isolates the selected character, expires stale RGB
   } finally { sender.close(); }
 });
 
+test('full-body tracking keeps solving and reacquiring in the editor while Phone mapping is closed', async ({ page }) => {
+  const sender = await openBodyCapture(page);
+  try {
+    await sender.controls.getByRole('button', { name: 'Start body capture', exact: true }).click();
+    await expect.poll(async () => (await snapshot(page)).capture.tracking).toBe(true);
+    const raised = (await snapshot(page)).preview!.objects.find(object => object.id === targetId)!.pose!['arm.L'];
+    await expect(page.getByRole('region', { name: 'Phone feed', exact: true })).toHaveCount(0);
+    expect(sender.workerLoads()).toBe(1);
+    await page.getByRole('button', { name: 'Close phone mapping', exact: true }).click();
+    await expect(sender.controls).toHaveCount(0);
+    expect((await snapshot(page)).capture).toMatchObject({ active: true, tracking: true, objectId: targetId });
+    expect((await snapshot(page)).phone.bodyTracking).toBe(true);
+
+    sender.lowerArm();
+    await expect.poll(async () => {
+      const arm = (await snapshot(page)).preview?.objects.find(object => object.id === targetId)?.pose?.['arm.L'];
+      return arm ? distance(arm, raised) : 0;
+    }).toBeGreaterThan(40);
+    sender.setVideo(false);
+    await expect.poll(async () => (await snapshot(page)).capture.tracking).toBe(false);
+    const paused = await snapshot(page);
+    expect(paused.capture.active).toBe(true); expect(paused.phone.bodyTracking).toBe(true); expect(paused.preview).toBeNull();
+    sender.setVideo(true);
+    await expect.poll(async () => (await snapshot(page)).capture.tracking).toBe(true);
+
+    await page.getByRole('button', { name: 'Phone mapping', exact: true }).click();
+    await expect(sender.controls.getByRole('combobox', { name: 'Body capture character', exact: true })).toHaveValue(targetId);
+    await expect(sender.controls.getByRole('combobox', { name: 'Body capture character', exact: true })).toBeDisabled();
+    await expect(sender.controls.getByLabel('Live full-body camera feed', { exact: true })).toBeVisible();
+    expect(sender.workerLoads()).toBe(1);
+    await sender.controls.getByRole('button', { name: 'Stop body capture', exact: true }).click();
+    await expect.poll(() => sender.remoteState().bodyTracking).toBe(false);
+    const stopped = await snapshot(page);
+    expect(stopped.capture.active).toBe(false); expect(stopped.preview).toBeNull();
+  } finally { sender.close(); }
+});
+
 test('full-body recording saves changing canonical joints and replays them after reload', async ({ page }) => {
   const sender = await openBodyCapture(page, 0);
   try {
@@ -136,10 +177,16 @@ test('full-body recording saves changing canonical joints and replays them after
     await expect.poll(async () => (await snapshot(page)).capture.tracking).toBe(true);
     const raised = (await snapshot(page)).preview!.objects.find(object => object.id === targetId)!.pose!['arm.L'];
     await sender.controls.getByRole('button', { name: 'Record body take', exact: true }).click();
+    await page.getByRole('button', { name: 'Close phone mapping', exact: true }).click();
+    await expect(sender.controls).toHaveCount(0);
     await expect.poll(async () => (await snapshot(page)).capture.elapsed).toBeGreaterThan(.25);
     sender.lowerArm();
     await expect.poll(async () => distance((await snapshot(page)).preview!.objects.find(object => object.id === targetId)!.pose!['arm.L'], raised)).toBeGreaterThan(40);
     await expect.poll(async () => (await snapshot(page)).capture.elapsed).toBeGreaterThan(.8);
+    expect((await snapshot(page)).capture).toMatchObject({ active: true, recording: true, objectId: targetId });
+    await page.getByRole('button', { name: 'Phone mapping', exact: true }).click();
+    await expect(sender.controls.getByRole('combobox', { name: 'Body capture character', exact: true })).toHaveValue(targetId);
+    expect(sender.workerLoads()).toBe(1);
     await sender.controls.getByRole('button', { name: 'Save body take', exact: true }).click();
     await expect(sender.controls.getByLabel('Body capture status', { exact: true })).toHaveText('Full-body take saved to the timeline.');
     const recorded = await snapshot(page), clip = recorded.project.clips!.find(value => value.objectId === targetId)!;
