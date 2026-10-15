@@ -507,3 +507,7 @@ The one-hand capture path now uses ARKit camera pose for world placement; the ea
 ## Character follow position and free aim - 2026-10-15
 
 - Store a follow camera's fixed offset when enabling or retargeting the constraint, using its effective pose at the current playhead to avoid a jump. Resolve each frame as target plus that offset, independently of mouse or phone translation, while preserving free orientation. For older locks without a stored offset, derive it from sampled initial camera framing rather than the camera object's base position. Verify repeated live frames do not accumulate motion, keyed initial framing survives, and retargeting retains the visible pose. See [follow resolution](../src/core/cameraPose.ts), [constraint transitions](../src/core/store.ts) and [follow checks](../tests/camera-follow.test.ts).
+
+## Shared tracking across phone views - 2026-10-15
+
+- Lease one lazy detector worker per phone controller across sidebar and split views, resetting its observations once per sensor epoch. Closing one view must leave the remaining views active; release the worker after its final consumer closes, and keep other phones independent. Verify worker creation, repeated cleanup, epoch replacement and reopening with concurrent consumers. See [shared Pose tracking](../src/scene/sharedForearmTracker.ts) and [worker lifetime checks](../tests/shared-forearm-tracker.test.ts).

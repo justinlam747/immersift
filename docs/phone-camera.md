@@ -2,6 +2,10 @@
 
 The iPhone companion uses ARKit world tracking to send phone position and orientation to the Mac or Windows editor. A connection can control the scene camera or a selected humanoid in Character POV mode. Camera mode remains the default. The editor returns either the 480×270 JPEG baseline (up to six frames per second) or an experimental 960×540 WebRTC view targeting 60/30 fps. The paired phone also sends camera images to the local editor for video monitoring and pose detection. The shot monitor shows the virtual scene, not an AR overlay on the room. See the [latency experiment](phone-latency-experiment.md) for comparison steps and measurement limits.
 
+## Phone feed in the scene editor
+
+Choose **Phone feed** from an editor view's dropdown to see the paired phone's camera image. Active POV hand tracking overlays the observed hand, finger and visible forearm bones; enabling body tracking overlays the visible body skeleton. Bones use matching camera-frame coordinates and clear when observations expire, tracking is disabled or the phone disconnects. The sidebar and split views share one desktop Pose tracker per phone. Viewing this feed does not start capture or change scene control, and this desktop overlay needs no iPhone rebuild.
+
 ## Setup
 
 1. Stop the ordinary development server and run `npm run dev:phone` on Mac or Windows. Open `http://127.0.0.1:5173`. The editor and application API stay on loopback; a separate tracking-only listener binds to port 3003 on the local network. `PHONE_PORT` can change that port.

@@ -1,29 +1,28 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStudioFields } from '../core/store';
 import { bodyCapture, useBodyCapture } from '../scene/bodyCapture';
-import { createForearmTracker } from '../scene/forearmTracker';
+import { acquireForearmTracker } from '../scene/sharedForearmTracker';
+import { drawBodyLandmarks } from '../scene/bodyLandmarks';
 import { createHandImageStream } from '../scene/handImageStream';
 import type { PhoneCameraController, PhoneCameraState } from '../scene/phoneCamera';
 import './reach-capture.css';
 
-const connections = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24],
-  [23, 25], [25, 27], [27, 31], [24, 26], [26, 28], [28, 32], [0, 7], [0, 8]];
-
 function BodyCameraFeed({ controller }: { controller: PhoneCameraController }) {
   const canvas = useRef<HTMLCanvasElement>(null), status = useRef<HTMLSpanElement>(null);
   useEffect(() => {
-    const stream = createHandImageStream(); let tracker = createForearmTracker();
+    const stream = createHandImageStream(), shared = acquireForearmTracker(controller);
     let frame = 0, epoch = -1, observedKey = '', drawnKey = '', displayedStatus = '';
     function draw() {
       // Disconnect resets the sensor epoch too. Keep its usable take before treating a new clock as a retake.
       bodyCapture.tick();
       const debug = controller.handDebug(), sensor = debug.sensors.video ?? debug.sensors.frame;
       if (epoch !== debug.sensorEpoch) {
-        if (epoch !== -1) { tracker.dispose(); tracker = createForearmTracker(); bodyCapture.resetSource(); }
+        if (epoch !== -1) bodyCapture.resetSource();
         epoch = debug.sensorEpoch; stream.reset(); observedKey = ''; drawnKey = '';
       }
       if (sensor) stream.request({ key: `${epoch}:${sensor.seq}:${sensor.time}`, seq: sensor.seq, time: sensor.time, rgb: sensor.rgb });
       const image = stream.current();
+      const tracker = shared.forEpoch(debug.sensorEpoch);
       const age = debug.sensors.videoAgeMs ?? debug.sensors.frameAgeMs ?? Infinity;
       if (image && age < 750) tracker.request(image.image, image.source);
       const observation = tracker.current()?.body;
@@ -39,16 +38,7 @@ function BodyCameraFeed({ controller }: { controller: PhoneCameraController }) {
         if (canvas.current.height !== height) canvas.current.height = height;
         context.drawImage(image.image, 0, 0, width, height);
         if (observation && age < 750 && Math.abs(image.source.time - observation.time) <= .15) {
-          context.strokeStyle = '#e8b46a'; context.fillStyle = '#e8b46a'; context.lineWidth = Math.max(2, width / 250);
-          const points = observation.landmarks;
-          const visible = (index: number) => points[index]?.visibility >= .65;
-          for (const [a, b] of connections) if (visible(a) && visible(b)) {
-            context.beginPath(); context.moveTo(points[a].x * width, points[a].y * height);
-            context.lineTo(points[b].x * width, points[b].y * height); context.stroke();
-          }
-          for (const point of points) if (point.visibility >= .65) {
-            context.beginPath(); context.arc(point.x * width, point.y * height, Math.max(2, width / 180), 0, Math.PI * 2); context.fill();
-          }
+          drawBodyLandmarks(context, observation, width, height);
         }
         drawnKey = key;
       }
@@ -58,7 +48,7 @@ function BodyCameraFeed({ controller }: { controller: PhoneCameraController }) {
       frame = requestAnimationFrame(draw);
     }
     draw();
-    return () => { cancelAnimationFrame(frame); tracker.dispose(); stream.reset(); };
+    return () => { cancelAnimationFrame(frame); shared.dispose(); stream.reset(); };
   }, [controller]);
   return <figure className="reach-camera-feed"><canvas ref={canvas} width={640} height={360} aria-label="Live full-body camera feed" />
     <figcaption><span ref={status} role="status">Loading body tracking…</span></figcaption></figure>;
