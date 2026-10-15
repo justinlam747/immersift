@@ -9,7 +9,6 @@ import ProjectsPanel from './components/ProjectsPanel';
 import { studio, useStudioFields } from './core/store';
 import Viewport from './scene/Viewport';
 import { phoneMappings } from './scene/phoneCamera';
-import ScenePlaybackControls from './components/ScenePlaybackControls';
 import TimelinePanel from './components/TimelinePanel';
 import Inspector from './components/Inspector';
 import DirectorPanel from './components/DirectorPanel';
@@ -192,7 +191,7 @@ export default function Editor({ onHome, onOutput, onOutputClose, outputOpen = f
         {!s.phoneControl && s.selectionActive && selectedObject && !s.playing && !s.preview && <Inspector onClose={() => studio.patch({ selectionActive: false })} />}
         {notice && <div className="notice"><Check size={15} /><span>{notice}</span><button aria-label="Dismiss notification" onClick={() => setNotice('')}><X size={14} /></button></div>}
       </div>
-      <div inert={s.phoneControl || s.exporting} className={panel === 'animate' && !s.preview ? 'phone-timeline-lock' : undefined}>{panel === 'animate' && !s.preview ? <TimelinePanel /> : <ScenePlaybackControls />}</div>
+      {panel === 'animate' && !s.preview && <div inert={s.phoneControl || s.exporting} className="phone-timeline-lock"><TimelinePanel /></div>}
     </main>
     {sidePanel === 'objects' && <ObjectsPanel onClose={() => setSidePanel(null)} />}
     {sidePanel === 'phone' && <PhoneCameraPanel onClose={() => setSidePanel(null)} />}

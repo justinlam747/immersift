@@ -31,10 +31,10 @@ test('Phone feed fills a view, shows live RGB without alignment, resizes and cle
   const socket = new WebSocket(url); await once(socket, 'open');
   const pixel = () => feed.locator('canvas').evaluate(element => Array.from((element as HTMLCanvasElement).getContext('2d')!.getImageData(160, 90, 1, 1).data));
   try {
-    await expect(feed.getByRole('status')).toHaveText('Live phone feed');
     await expect.poll(async () => { const [r, g, b] = await pixel(); return r > 180 && g < 50 && b < 50; }).toBe(true);
+    await expect(feed.getByRole('status')).toHaveCount(0);
     age = 1000; await expect(feed.getByRole('status')).toHaveText('Phone feed paused');
-    age = 5; await expect(feed.getByRole('status')).toHaveText('Live phone feed');
+    age = 5; await expect(feed.getByRole('status')).toHaveCount(0);
     await page.getByRole('button', { name: 'Split view 1', exact: true }).focus(); await page.keyboard.press('Enter');
     await expect(viewport.getByRole('region', { name: 'Phone feed', exact: true })).toHaveCount(2);
     await page.getByRole('combobox', { name: 'View 2 type', exact: true }).selectOption('editor');

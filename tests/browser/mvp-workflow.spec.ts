@@ -67,14 +67,14 @@ test('studio keeps Director, timeline, Gaussian and GLB controls alongside workf
   await expect(page.getByRole('heading', { name: /Scene Knowledge/i })).toHaveCount(0);
 });
 
-test('take previews use their own playback range and protect source timeline edits', async ({ page }) => {
+test('take previews omit playback controls and protect source timeline edits', async ({ page }) => {
   await ready(page); await composeCamera(page);
   const panel = await workflow(page);
   await panel.getByRole('button', { name: 'Save camera take', exact: true }).click();
   const before = await project(page);
   await panel.getByRole('button', { name: 'Preview', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Scene playback', exact: true })).toBeVisible();
-  await expect(page.getByLabel('Scene playback time', { exact: true })).toHaveAttribute('max', '5');
+  await expect(page.getByRole('region', { name: 'Scene playback', exact: true })).toHaveCount(0);
+  await expect(page.getByLabel('Scene playback time', { exact: true })).toHaveCount(0);
   await expect(page.locator('.timeline-panel')).toHaveCount(0);
   await page.keyboard.press('k'); await page.keyboard.press('Delete');
   expect(await project(page)).toEqual(before);

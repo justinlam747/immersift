@@ -38,6 +38,6 @@ export default function PhoneFeed({ controller }: { controller?: PhoneCameraCont
   }, [controller]);
   return <div className="viewport-phone-feed" role="region" aria-label="Phone feed">
     <canvas ref={canvas} width={640} height={360} aria-label="Live phone camera feed" />
-    <p role="status">{status}</p>
+    {status !== 'Live phone feed' && <p role="status">{status}</p>}
   </div>;
 }
