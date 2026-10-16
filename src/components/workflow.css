@@ -78,8 +78,8 @@
 .workflow-inline-controls :is(input,textarea,select,button):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .workflow-inline-controls .button { min-height: 36px; padding: 9px 11px; font-size: 11px; }
 .workflow-inline-controls .secondary { border: 1px solid var(--line); }
-.workflow-node-prompt { position: relative; padding-bottom: 26px; }
-.workflow-node-prompt > button { position: absolute; right: 3px; bottom: 0; display: flex; align-items: center; gap: 5px; font-size: 10px; }
+.workflow-node-prompt { position: relative; }
+.workflow-node-prompt > button { position: absolute; right: 3px; top: 0; display: flex; align-items: center; gap: 5px; font-size: 10px; }
 .workflow-node-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .workflow-node-actions > * { flex: 1; }
 .workflow-capture-summary { color: var(--muted); font-size: 10px; text-align: center; }
