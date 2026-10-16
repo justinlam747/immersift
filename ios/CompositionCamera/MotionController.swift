@@ -86,6 +86,11 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
     @Published private(set) var recording = false
     @Published private(set) var paused = false
     @Published private(set) var povMode = false
+    @Published private(set) var pendingMode: String?
+    var displayedMode: String { pendingMode ?? (povMode ? "pov" : "camera") }
+    var switchingMode: Bool { pendingMode != nil }
+    private var modeRequestID: String?
+    private var modeDeadline: DispatchWorkItem?
     @Published private(set) var translationScale = 5.0
     @Published private(set) var rotationResponse = 0.7
     @Published private(set) var horizontalAssist = true
@@ -386,8 +391,15 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
     }
 
     var cameraNotice: String? {
-        message.isEmpty || message == cameraGuidance ? nil : message
+        message.isEmpty || message == cameraGuidance || Self.routineCameraMessages.contains(message) ? nil : message
     }
+
+    private static let routineCameraMessages: Set<String> = [
+        "Phone control released. Saved motion is unchanged.",
+        "Phone control released for mode change.",
+        "Camera mode selected. Set starting pose to begin.",
+        "POV mode selected. Set starting pose to begin."
+    ]
 
     private func applyState(_ event: [String: Any]) {
         povMode = event["mode"] as? String == "pov"
@@ -447,6 +459,17 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
         }
         message = (event["message"] as? String).flatMap { $0.isEmpty ? nil : $0 }
             ?? cameraGuidance
+        if let requested = pendingMode, let requestID = modeRequestID {
+            let responseID = event["modeRequestId"] as? String
+            let confirmed = event["mode"] as? String
+            // Older desktops omit IDs. A confirmed matching mode is still authoritative.
+            if responseID == requestID || (responseID == nil && confirmed.map({ $0 == "pov" ? "pov" : "camera" }) == requested) {
+                clearModeRequest()
+                if (povMode ? "pov" : "camera") != requested && (event["message"] as? String ?? "").isEmpty {
+                    message = "Mode could not be changed. Check the selected target in the desktop editor."
+                }
+            }
+        }
         updateSensorConnection()
     }
 
@@ -470,19 +493,34 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
     }
 
     func control(_ action: String) {
-        guard connectionReady, let task = socket else { return }
+        guard connectionReady, !switchingMode, let task = socket else { return }
         flushSettings(through: task)
         send(["type": "control", "action": action], through: task)
     }
 
     func setMode(_ value: String) {
-        guard connectionReady, !recording, completedTake == nil,
+        guard connectionReady, !recording, !switchingMode, completedTake == nil,
               ["camera", "pov"].contains(value), let task = socket else { return }
         guard (value == "pov") != povMode else { return }
-        // Flush settings for the current target before asking the desktop to change its mapping.
-        // The picker follows the desktop's confirmed mode, including rejected requests.
+        // Show the tap immediately, while keeping capture tied to confirmed desktop state.
+        pendingMode = value
+        let requestID = UUID().uuidString
+        modeRequestID = requestID
+        message = ""
         flushSettings(through: task)
-        send(["type": "settings", "mode": value], through: task)
+        send(["type": "settings", "mode": value, "modeRequestId": requestID], through: task)
+        let deadline = DispatchWorkItem { [weak self] in
+            guard let self, self.modeRequestID == requestID else { return }
+            self.clearModeRequest()
+            self.message = "Mode switch timed out. Check the desktop connection and try again."
+        }
+        modeDeadline = deadline
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8, execute: deadline)
+    }
+
+    private func clearModeRequest() {
+        modeDeadline?.cancel(); modeDeadline = nil
+        modeRequestID = nil; pendingMode = nil
     }
 
     func setTranslationScale(_ value: Double) {
@@ -877,6 +915,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
 
     private func stopTransport(message: String) {
         generation += 1
+        clearModeRequest()
         awaitingCameraPermission = false
         reconnect?.cancel(); reconnect = nil
         connectionDeadline?.cancel(); connectionDeadline = nil

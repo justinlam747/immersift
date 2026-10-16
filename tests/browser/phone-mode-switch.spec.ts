@@ -7,6 +7,7 @@ import { CAMERA_ID, type Project } from '../../src/core/project';
 type StateMessage = {
   type: 'state'; mode?: 'camera' | 'pov' | 'secondary'; aligned: boolean; recording: boolean;
   paused?: boolean; lastTake?: PhoneTake | null; message?: string;
+  modeRequestId?: string;
 };
 
 async function phoneInfo(page: Page) {
@@ -47,7 +48,11 @@ async function pair(page: Page) {
   return {
     pairing, socket, acknowledgments,
     control: (action: string, takeId?: string) => socket.send(JSON.stringify({ type: 'control', action, ...(takeId ? { takeId } : {}) })),
-    mode: (mode: 'camera' | 'pov') => socket.send(JSON.stringify({ type: 'settings', mode })),
+    mode: (mode: 'camera' | 'pov') => {
+      const modeRequestId = crypto.randomUUID();
+      socket.send(JSON.stringify({ type: 'settings', mode, modeRequestId }));
+      return modeRequestId;
+    },
     pose: (next: number[]) => { position = next; },
     close: () => { clearInterval(timer); socket.close(); },
   };
@@ -73,9 +78,9 @@ test('one paired phone switches live Camera to POV and back, releasing alignment
     sender.pose([0, 0, -.2]);
     await expect.poll(async () => (await phoneInfo(page)).pose?.position).not.toEqual(cameraStart.position);
 
-    sender.mode('pov');
+    const povRequest = sender.mode('pov');
     await expect(role).toHaveValue('pov');
-    await expect.poll(() => sender.acknowledgments.at(-1)).toMatchObject({ mode: 'pov', aligned: false, recording: false });
+    await expect.poll(() => sender.acknowledgments.find(ack => ack.modeRequestId === povRequest)).toMatchObject({ mode: 'pov', aligned: false, recording: false });
     const switchedPov = await phoneInfo(page), project = (await scene(page)).project as Project;
     expect(switchedPov.state.aligned).toBe(false); expect(switchedPov.pose).toBeUndefined(); expect(switchedPov.pov).toBeUndefined();
     expect((await scene(page)).phoneControl).toBe(false);
@@ -90,9 +95,9 @@ test('one paired phone switches live Camera to POV and back, releasing alignment
     expect((await phoneInfo(page)).pov?.objectId).toBe(switchedPov.state.targetId);
     expect((await scene(page)).objectId).toBe(switchedPov.state.targetId);
 
-    sender.mode('camera');
+    const cameraRequest = sender.mode('camera');
     await expect(role).toHaveValue('camera');
-    await expect.poll(() => sender.acknowledgments.at(-1)).toMatchObject({ mode: 'camera', aligned: false, recording: false });
+    await expect.poll(() => sender.acknowledgments.find(ack => ack.modeRequestId === cameraRequest)).toMatchObject({ mode: 'camera', aligned: false, recording: false });
     const switchedCamera = await phoneInfo(page);
     expect(switchedCamera.state.targetId).toBe(CAMERA_ID); expect(switchedCamera.pose).toBeUndefined(); expect(switchedCamera.pov).toBeUndefined();
     expect((await scene(page)).phoneControl).toBe(false);
@@ -113,8 +118,8 @@ test('phone mode requests preserve active and paused capture and the saved take 
     const before = sender.acknowledgments.length;
     const message = expected.recording ? 'Stop recording before switching Camera or POV mode.'
       : 'Keep or retake the saved take before switching Camera or POV mode.';
-    sender.mode('pov');
-    await expect.poll(() => sender.acknowledgments.slice(before).find(ack => ack.message === message)).toMatchObject({ mode: 'camera', ...expected });
+    const modeRequestId = sender.mode('pov');
+    await expect.poll(() => sender.acknowledgments.slice(before).find(ack => ack.modeRequestId === modeRequestId)).toMatchObject({ mode: 'camera', message, ...expected });
     expect((await phoneInfo(page)).state).toMatchObject({ mode: 'camera', message, ...expected });
     await expect(role).toHaveValue('camera');
   };
@@ -147,9 +152,9 @@ test('phone mode requests preserve active and paused capture and the saved take 
     expect((await scene(page)).project.clips).toEqual([clip]);
     sender.control('review-keep', saved.id);
     await expect.poll(async () => (await phoneInfo(page)).state.lastTake).toBeNull();
-    sender.mode('pov');
+    const modeRequestId = sender.mode('pov');
     await expect(role).toHaveValue('pov');
-    await expect.poll(() => sender.acknowledgments.at(-1)).toMatchObject({ mode: 'pov', aligned: false, recording: false, lastTake: null });
+    await expect.poll(() => sender.acknowledgments.find(ack => ack.modeRequestId === modeRequestId)).toMatchObject({ mode: 'pov', aligned: false, recording: false, lastTake: null });
     expect((await scene(page)).project.clips).toEqual([clip]);
     expect((await phoneInfo(page)).state.pairing?.id).toBe(sender.pairing.id);
     expect((await phoneInfo(page)).state.connected).toBe(true);

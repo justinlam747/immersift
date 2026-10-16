@@ -43,8 +43,9 @@ The interactive prototype has three pages:
    Paused time is excluded from the duration. Keeping a take downloads prototype
    metadata; it does not save a native camera animation to the desktop editor.
 
-The sidebar keeps a fixed 280px usable width, plus the trailing safe-area inset,
-on all three pages. Minimize sidebar expands the camera to the full phone width;
+The sidebar keeps a fixed 280px total width on all three pages. The trailing
+safe-area inset is contained inside this width instead of adding a blank outer
+strip. Minimize sidebar expands the camera to the full phone width;
 Restore sidebar returns the same settings and width. In camera mode, the record
 circle and paused Finish action remain in a compact footer inside the camera's
 safe area while minimized.
@@ -56,12 +57,15 @@ layout and visual styling, and `public/ios-layout.js` for the local flow. Refres
 after saving. The toolbar offers 852 × 393, 932 × 430 and 956 × 440 landscape
 phone sizes. Desktop previews have no simulated hardware insets. Camera settings
 have 20px inner padding; recording buttons share their horizontal alignment.
+Camera, Recording, and Preview settings cards have 16px padding on every side.
 Camera overlays use 12px margins. The sidebar is 280px wide across Pair, Camera, and Review;
 its controls use that available width without a reserved strip at the right edge.
 On narrower desktop windows, the complete preview scales to fit its available
 width so the sidebar remains visible. Its internal settings width and device
 proportions stay fixed. On a touch device in landscape, it fills the browser
-viewport and adds the browser's actual safe-area insets. Native iOS continues to
+viewport and protects controls using the browser's actual safe-area insets.
+The sidebar's trailing padding uses the greater of its ordinary padding and the
+safe inset, rather than adding both. Native iOS continues to
 measure the physical device's safe area, as described in the native camera flow.
 
 This is a proposed camera interface, rather than an exact mirror of the current

@@ -8,14 +8,24 @@ phone bridge, ARKit tracking, and desktop-rendered scene preview.
 ## Pair
 
 The QR camera starts scanning on arrival and fills the available height. The
-white sidebar has the same 280-point usable width as Camera and Review, plus
-the device's trailing safe inset. It holds immersift, scanning status, and
+white sidebar has the same 280-point total width as Camera and Review. The
+device's trailing safe inset stays inside that width. It holds immersift, scanning status, and
 Enter manually. First use requests camera permission automatically. The scanner
 reads the desktop Phone mapping QR and releases the camera before ARKit starts. Manual
 entry accepts the computer address and eight-digit pairing code. Camera mode
 opens after the desktop confirms pairing, and connection errors remain visible.
 
 ## Camera
+
+Selecting Camera or POV immediately updates the mode field and shows switching
+feedback. Capture controls stay locked until the desktop confirms the request.
+Mode requests carry a UUID that is echoed with their success or rejection; these
+results are queued separately from coalesced preview/progress state so a slow
+earlier update cannot erase them. Rejection restores the confirmed selection,
+and an eight-second deadline clears a request that receives no confirmation.
+Disconnecting also clears pending selection. Update the desktop bridge and iOS
+app together for this protocol change. Routine phone-control release messages
+are omitted from the recording notice; actionable errors remain visible.
 
 The camera pane fills the height beside a separate 280-point white sidebar. Back, the
 camera name, and LIVE/REC share one row. Paused capture has no badge or center label.
@@ -76,8 +86,10 @@ The elapsed time comes from the desktop and excludes pauses. Set the starting
 pose again after finishing or retrying a take.
 
 The native controls follow the HTML preview: camera settings use 20-point padding,
-pairing and review use 12 points, and the sidebar keeps 280 usable points plus
-the device's trailing safe inset. Menus have full-width bordered fields, sliders
+pairing and review use 12 points, and the sidebar keeps 280 total points.
+Trailing padding is the greater of that ordinary padding and the device's safe
+inset, keeping controls reachable without an additional blank strip. Camera,
+Recording, and Preview settings cards have 16-point inner padding. Menus have full-width bordered fields, sliders
 have thin neutral tracks and outlined thumbs, and the footer holds a centered
 64-point red record circle without an empty status row. Actionable notices appear
 above the footer without moving it. Scroll indicators stay hidden. Camera/POV,

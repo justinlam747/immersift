@@ -698,6 +698,58 @@ describe('phone mappings', () => {
     pending.shift()!();
     await Promise.resolve(); await Promise.resolve();
   });
+  it('preserves each correlated mode result ahead of newer progress when state delivery is slow', async () => {
+    const pending: (() => void)[] = [], sent: { mode: string; modeRequestId?: string; recording: boolean; translationScale: number; message: string }[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith('/state')) {
+        sent.push(JSON.parse(init.body as string));
+        return new Promise<Response>(resolve => pending.push(() => resolve(new Response(null, { status: 204 }))));
+      }
+      return url === '/api/phone/session' ? Response.json({ id: 'mode-session', code: '12345678', addresses: ['192.168.1.2:3003'], expiresAt: Date.now() + 600000 })
+        : new Response(null, { status: 204 });
+    }));
+    const first = '13a17e1f-29c5-433a-a63a-02fd7ef4fd01', second = '13a17e1f-29c5-433a-a63a-02fd7ef4fd02', rejected = '13a17e1f-29c5-433a-a63a-02fd7ef4fd03';
+    const phone = controller(); await pair(phone); await phone.align();
+    events(phone).send({ type: 'settings', mode: 'pov', modeRequestId: first });
+    phone.setTranslationScale(3);
+    events(phone).send({ type: 'settings', mode: 'camera', modeRequestId: second });
+    await phone.align(); phone.record();
+    events(phone).send({ type: 'settings', mode: 'pov', modeRequestId: rejected });
+    phone.setLens(defaultCameraLens);
+    expect(phone.get()).toMatchObject({ mode: 'camera', recording: true });
+    expect(sent).toHaveLength(1);
+    for (let count = 2; count <= 5; count++) {
+      pending.shift()!();
+      await vi.waitFor(() => expect(sent).toHaveLength(count));
+    }
+    expect(sent[1]).toMatchObject({ mode: 'pov', modeRequestId: first, recording: false, translationScale: 1 });
+    expect(sent[2]).toMatchObject({ mode: 'camera', modeRequestId: second, recording: false, translationScale: 5 });
+    expect(sent[3]).toMatchObject({ mode: 'camera', modeRequestId: rejected, recording: true });
+    expect(sent[3].message).toContain('Stop recording before switching');
+    expect(sent[4]).toMatchObject({ mode: 'camera', recording: true });
+    expect(sent[4]).not.toHaveProperty('modeRequestId');
+    pending.shift()!();
+  });
+  it('clears queued mode acknowledgments when the phone pairing ends', async () => {
+    const pending: { resolve: () => void; signal: AbortSignal }[] = [], sent: { modeRequestId?: string }[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith('/state')) {
+        sent.push(JSON.parse(init.body as string));
+        return new Promise<Response>(resolve => pending.push({ resolve: () => resolve(new Response(null, { status: 204 })), signal: init.signal as AbortSignal }));
+      }
+      return url === '/api/phone/session' ? Response.json({ id: `mode-session-${++session}`, code: '12345678', addresses: ['192.168.1.2:3003'], expiresAt: Date.now() + 600000 })
+        : new Response(null, { status: 204 });
+    }));
+    const phone = controller(); await pair(phone);
+    events(phone).send({ type: 'settings', mode: 'pov', modeRequestId: '13a17e1f-29c5-433a-a63a-02fd7ef4fd01' });
+    phone.disconnect(); await pair(phone);
+    expect(pending[0].signal.aborted).toBe(true);
+    pending[0].resolve();
+    await Promise.resolve(); await Promise.resolve();
+    expect(sent).toHaveLength(2);
+    expect(sent.every(value => value.modeRequestId === undefined)).toBe(true);
+    pending[1].resolve();
+  });
   it('persists lens settings on the selected camera and freezes captured settings during a real take', async () => {
     const secondary = controller(); secondary.setMode('secondary', 'side-camera');
     await pair(secondary); await secondary.align();

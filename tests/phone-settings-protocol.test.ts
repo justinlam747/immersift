@@ -3,6 +3,15 @@ import { phoneMessageSchema, phoneStateSchema } from '../src/core/phoneProtocol'
 import { defaultLocomotionSettings } from '../src/core/phoneWalk';
 
 describe('phone settings protocol', () => {
+  it('correlates optional mode requests and rejects IDs without a valid mode', () => {
+    const modeRequestId = '09d2bf88-f795-4632-b14b-a1d53209d1cf';
+    expect(phoneMessageSchema.parse({ type: 'settings', mode: 'pov', modeRequestId })).toMatchObject({ mode: 'pov', modeRequestId });
+    expect(phoneStateSchema.parse({ aligned: false, recording: false, mode: 'camera', modeRequestId, message: 'No character available.' })).toMatchObject({ modeRequestId });
+    for (const patch of [{ modeRequestId }, { modeRequestId, translationScale: 1 }, { mode: 'pov', modeRequestId: 'invalid' }]) {
+      expect(phoneMessageSchema.safeParse({ type: 'settings', ...patch }).success).toBe(false);
+    }
+    expect(phoneStateSchema.safeParse({ aligned: false, recording: false, modeRequestId: 'invalid' }).success).toBe(false);
+  });
   it('accepts independent partial settings with the existing desktop ranges', () => {
     for (const patch of [
       { mode: 'camera' }, { mode: 'pov' },

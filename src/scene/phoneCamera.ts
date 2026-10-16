@@ -157,29 +157,46 @@ export function createPhoneCamera(id: string = uid(), initialHandInput: HandInpu
     update({ preview: value }); if (changed) sendState();
   });
   let stateSending = false, stateDirty = false, lastProgressSent = 0, settingsDepth = 0;
+  const modeAcknowledgments: string[] = [];
   let stateRequest: AbortController | undefined;
   let deletion: Promise<unknown> = Promise.resolve();
   function update(patch: Partial<PhoneCameraState>) { state = { ...state, ...patch }; listeners.forEach(listener => listener()); }
-  function sendState() {
-    // Remote settings acknowledge the complete packet after its setters finish.
-    if (settingsDepth) return;
-    stateDirty = true;
-    if (stateSending) return;
-    const id = state.pairing?.id;
-    if (!id) { stateDirty = false; return; }
-    stateDirty = false; stateSending = true;
-    const request = new AbortController(); stateRequest = request;
-    const body = JSON.stringify({ aligned: state.aligned, recording: state.recording, paused: state.paused, translationScale: state.translationScale, mode: state.mode,
+  function serializeState(modeRequestId?: string) {
+    return JSON.stringify({ aligned: state.aligned, recording: state.recording, paused: state.paused, translationScale: state.translationScale, mode: state.mode,
+      ...(modeRequestId ? { modeRequestId } : {}),
       handTracking: state.handTracking, handInput: state.handInput, handFilter: state.handFilter, handReachScale: state.handReachScale, trackedHand: state.trackedHand, horizontalAssist: state.horizontalAssist, recordingOptions: state.recordingOptions,
       handMount: state.handMount, handCameraOffset: state.handCameraOffset, handCameraYaw: state.handCameraYaw, bodyTracking: state.bodyTracking,
       preview: { mode: state.preview.mode, quality: state.preview.quality, fps: state.preview.fps }, locomotion: state.locomotion,
       lens: state.lens, lensAvailable: state.lensAvailable, elapsed: state.elapsed, cameraName: state.cameraName,
       lastTake: state.lastTake, reviewPlaying: state.reviewPlaying, reviewTime: state.reviewTime, message: state.message.slice(0, 500) });
+  }
+  function sendState(modeRequestId?: string) {
+    // Remote settings acknowledge the complete packet after its setters finish.
+    if (settingsDepth) return;
+    const id = state.pairing?.id;
+    if (!id) { stateDirty = false; modeAcknowledgments.length = 0; return; }
+    if (modeRequestId) {
+      modeAcknowledgments.push(serializeState(modeRequestId));
+      // Native sends one mode request at a time; bound retention if a different caller floods a stalled connection.
+      if (modeAcknowledgments.length > 16) modeAcknowledgments.shift();
+      stateDirty = false;
+    } else stateDirty = true;
+    flushState();
+  }
+  function flushState() {
+    if (stateSending) return;
+    const id = state.pairing?.id;
+    if (!id || !modeAcknowledgments.length && !stateDirty) return;
+    const acknowledgment = modeAcknowledgments.shift();
+    const body = acknowledgment ?? serializeState();
+    if (!acknowledgment) stateDirty = false;
+    stateSending = true;
+    const request = new AbortController(); stateRequest = request;
     void fetch(`/api/phone/${id}/state`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: AbortSignal.any([request.signal, AbortSignal.timeout(2000)]) })
       .catch(() => {}).finally(() => {
         if (stateRequest !== request) return;
         stateRequest = undefined; stateSending = false;
-        if (stateDirty && state.pairing) sendState();
+        flushState();
       });
   }
   function progressState() {
@@ -429,7 +446,7 @@ export function createPhoneCamera(id: string = uid(), initialHandInput: HandInpu
           playback: { ...state.locomotion.playback, ...settings.locomotion.playback } });
         if (settings.lens !== undefined) controller.setLens(settings.lens);
       } finally {
-        settingsDepth--; sendState();
+        settingsDepth--; sendState(settings.modeRequestId);
       }
       return;
     }
@@ -826,7 +843,7 @@ export function createPhoneCamera(id: string = uid(), initialHandInput: HandInpu
       revision++; events?.close(); events = undefined; clearInterval(watch); watch = undefined;
       clearInterval(sensorWatch); sensorWatch = undefined;
       clearTimeout(recoveryTimer); recoveryTimer = undefined;
-      stateRequest?.abort(); stateRequest = undefined; stateSending = false; stateDirty = false; lastProgressSent = 0;
+      stateRequest?.abort(); stateRequest = undefined; stateSending = false; stateDirty = false; modeAcknowledgments.length = 0; lastProgressSent = 0;
       const id = state.pairing?.id;
       update({ pairing: null, connected: false, bodyTracking: false });
       stopTake(take ? undefined : 'Phone disconnected.'); latest = undefined;

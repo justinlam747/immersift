@@ -17,6 +17,7 @@ export const phoneTakeSchema = z.object({ id: takeId, duration: z.number().finit
   lens: cameraLensSchema, mode: z.enum(['camera', 'pov']), name: z.string().min(1).max(120), translationScale: translationScaleSchema.optional() }).strict();
 export const phoneStateSchema = z.object({ aligned: z.boolean(), recording: z.boolean(),
   mode: z.enum(['camera', 'pov', 'secondary']).optional(),
+  modeRequestId: z.string().uuid().optional(),
   handTracking: z.boolean().optional(),
   bodyTracking: z.boolean().optional(),
   handInput: z.enum(handInputs).optional(),
@@ -67,11 +68,14 @@ export const phoneDiagnosticsSchema = z.object({ type: z.literal('diagnostics'),
 }).strict();
 export const phoneSettingsMessageSchema = z.object({
   type: z.literal('settings'), mode: z.enum(['camera', 'pov']).optional(), translationScale: translationScaleSchema.optional(), lens: cameraLensSchema.optional(),
+  modeRequestId: z.string().uuid().optional(),
   horizontalAssist: z.boolean().optional(), recordingOptions: cameraRecordingPatchSchema.optional(), preview: phonePreviewPatchSchema.optional(),
   handTracking: z.boolean().optional(), bodyTracking: z.boolean().optional(), handInput: z.enum(handInputs).optional(), handFilter: z.enum(handFilterModes).optional(), trackedHand: z.enum(trackedHands).optional(), locomotion: locomotionPatchSchema.optional(),
   handReachScale: handReachScaleSchema.optional(),
   handMount: handMountSchema.optional(), handCameraOffset: handCameraOffsetSchema.optional(), handCameraYaw: handCameraYawSchema.optional(),
-}).strict().refine(value => Object.entries(value).some(([key, setting]) => key !== 'type' && setting !== undefined), 'Settings must include a value');
+}).strict()
+  .refine(value => value.modeRequestId === undefined || value.mode !== undefined, 'Mode request IDs require a mode')
+  .refine(value => Object.entries(value).some(([key, setting]) => key !== 'type' && key !== 'modeRequestId' && setting !== undefined), 'Settings must include a value');
 export const phoneMessageSchema = z.union([phonePoseSchema, phoneHandsSchema, phoneSignalSchema, phoneDiagnosticsSchema,
   z.object({ type: z.literal('preview-ready'), version: z.literal(1) }).strict(),
   z.object({ type: z.literal('pulse'), version: z.literal(1), streamId, id: z.number().int().min(0).max(65535) }).strict(),

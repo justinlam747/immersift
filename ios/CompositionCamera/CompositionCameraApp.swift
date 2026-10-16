@@ -53,15 +53,14 @@ private struct CameraScreen: View {
                         if !sidebarCollapsed {
                             Group {
                                 if let take = controller.completedTake {
-                                    ReviewSidebar(controller: controller, take: take)
+                                    ReviewSidebar(controller: controller, take: take, safeTrailing: safeGeometry.safeAreaInsets.trailing)
                                 } else {
-                                    CameraSidebar(controller: controller, gridVisible: $gridVisible)
+                                    CameraSidebar(controller: controller, gridVisible: $gridVisible, safeTrailing: safeGeometry.safeAreaInsets.trailing)
                                 }
                             }
                             .padding(.top, safeGeometry.safeAreaInsets.top)
                             .padding(.bottom, safeGeometry.safeAreaInsets.bottom)
-                            .padding(.trailing, safeGeometry.safeAreaInsets.trailing)
-                            .frame(width: 280 + safeGeometry.safeAreaInsets.trailing)
+                            .frame(width: 280)
                         }
                     }
                 } else {
@@ -170,11 +169,11 @@ private struct CameraScreen: View {
                 }.frame(minHeight: max(0, size.height - safeArea.top - safeArea.bottom - 24))
             }
             .scrollIndicators(.hidden)
-            .padding(.horizontal, 12)
+            .padding(.leading, 12)
+            .padding(.trailing, max(12, safeArea.trailing))
             .padding(.top, 12 + safeArea.top)
             .padding(.bottom, 12 + safeArea.bottom)
-            .padding(.trailing, safeArea.trailing)
-            .frame(width: 280 + safeArea.trailing, height: size.height)
+            .frame(width: 280, height: size.height)
             .background(CameraPalette.panel)
             }
         }
@@ -368,15 +367,25 @@ private struct CameraMonitor: View {
 private struct CameraSidebar: View {
     @ObservedObject var controller: MotionController
     @Binding var gridVisible: Bool
+    let safeTrailing: CGFloat
 
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(spacing: 16) {
-                    CameraSettingPicker(title: "Mode", value: Binding(get: { controller.povMode ? "pov" : "camera" }, set: controller.setMode), options: [("Camera", "camera"), ("POV", "pov")], accented: true)
+                    CameraSettingPicker(title: "Mode", value: Binding(get: { controller.displayedMode }, set: controller.setMode), options: [("Camera", "camera"), ("POV", "pov")], accented: true)
                         .disabled(!controller.connectionReady || controller.recording || controller.completedTake != nil)
                         .accessibilityLabel("Phone mode")
                         .accessibilityHint("Switch modes without pairing again, then set the starting pose.")
+                    if let pendingMode = controller.pendingMode {
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small)
+                            Text(pendingMode == "pov" ? "Switching to POV…" : "Switching to Camera…")
+                                .font(CameraFont.body(11)).foregroundStyle(CameraPalette.muted)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityElement(children: .combine)
+                    }
                     VStack(alignment: .leading, spacing: 8) {
                         Button { controller.control("align") } label: { Label("Set starting pose", systemImage: "viewfinder") }
                             .buttonStyle(CameraButtonStyle(compact: true))
@@ -459,11 +468,14 @@ private struct CameraSidebar: View {
                             }.padding(.top, 16).disabled(controller.recording)
                         }.cameraSettingsGroup()
                     }
-                }.padding(20)
+                }
+                .disabled(controller.switchingMode)
+                .padding(.leading, 20).padding(.trailing, max(20, safeTrailing))
+                .padding(.vertical, 20)
             }
             .scrollIndicators(.hidden)
             CameraTransport(controller: controller)
-                .padding(.horizontal, 20).padding(.vertical, 12)
+                .padding(.leading, 20).padding(.trailing, max(20, safeTrailing)).padding(.vertical, 12)
                 .overlay(alignment: .top) { CameraPalette.line.frame(height: 1) }
         }.background(CameraPalette.panel)
             .toggleStyle(CameraCheckboxStyle())
@@ -484,7 +496,7 @@ private struct CameraSidebar: View {
 private extension View {
     func cameraSettingsGroup() -> some View {
         font(CameraFont.body(11)).foregroundStyle(CameraPalette.muted)
-            .padding(.horizontal, 4).padding(.vertical, 12).overlay(RoundedRectangle(cornerRadius: 12).stroke(CameraPalette.line, lineWidth: 1))
+            .padding(16).overlay(RoundedRectangle(cornerRadius: 12).stroke(CameraPalette.line, lineWidth: 1))
     }
 }
 
@@ -573,8 +585,8 @@ private struct CameraTransport: View {
                 }.frame(width: 64, height: 64)
             }
             .buttonStyle(.plain)
-            .disabled(!controller.recording && !controller.aligned)
-            .opacity(!controller.recording && !controller.aligned ? 0.34 : 1)
+            .disabled(controller.switchingMode || (!controller.recording && !controller.aligned))
+            .opacity(controller.switchingMode || (!controller.recording && !controller.aligned) ? 0.34 : 1)
             .accessibilityLabel(recordingLabel)
             .accessibilityHint(controller.recording && !controller.paused ? "Pauses this take. Tap again to resume." : "")
             .frame(maxWidth: .infinity)
@@ -608,6 +620,7 @@ private struct CameraTransport: View {
 private struct ReviewSidebar: View {
     @ObservedObject var controller: MotionController
     let take: CameraTake
+    let safeTrailing: CGFloat
 
     var body: some View {
         VStack(spacing: 16) {
@@ -615,7 +628,7 @@ private struct ReviewSidebar: View {
                 Text("immersift").font(CameraFont.body(16, weight: .bold)).foregroundStyle(CameraPalette.accent)
                 Spacer()
                 Label("Take captured", systemImage: "checkmark").font(CameraFont.body(10)).foregroundStyle(CameraPalette.muted)
-            }.padding(.horizontal, 12).padding(.top, 12)
+            }.padding(.leading, 12).padding(.trailing, max(12, safeTrailing)).padding(.top, 12)
             ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Review take").font(CameraFont.body(22, weight: .semibold))
@@ -631,7 +644,7 @@ private struct ReviewSidebar: View {
                             }
                         }.padding(.top, 12)
                     }
-                    .padding(.horizontal, 12)
+                    .padding(.leading, 12).padding(.trailing, max(12, safeTrailing))
             }
             .scrollIndicators(.hidden)
             VStack(spacing: 6) {
@@ -641,7 +654,7 @@ private struct ReviewSidebar: View {
                     .buttonStyle(CameraTextButtonStyle())
                 Text(controller.message).font(CameraFont.body(10)).foregroundStyle(CameraPalette.muted)
                     .multilineTextAlignment(.center).lineLimit(2)
-            }.padding(.horizontal, 12).padding(.bottom, 12)
+            }.padding(.leading, 12).padding(.trailing, max(12, safeTrailing)).padding(.bottom, 12)
         }.background(CameraPalette.panel)
     }
 }
