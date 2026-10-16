@@ -65,10 +65,16 @@ test('Workflows is a pane view with inline Take, Object and Final Output control
   const object = panel.locator('.workflow-type-object');
   await expect(object.locator('.workflow-object-skeleton')).toBeVisible();
   await object.getByLabel('Object prompt', { exact: true }).fill('A ceramic mug');
+  await expect(object.getByRole('button', { name: 'Prompt to object', exact: true })).toHaveCount(0);
+  await expect(object.getByText('Stable Fast 3D · Image to object')).toHaveCount(0);
+  expect(await object.locator('.workflow-inline-controls').evaluate(element => ({ overflow: getComputedStyle(element).overflowY, scrolls: element.scrollHeight > element.clientHeight }))).toEqual({ overflow: 'visible', scrolls: false });
   await panel.getByRole('button', { name: 'Zoom Out', exact: true }).click();
   await panel.getByRole('button', { name: 'Zoom Out', exact: true }).click();
   await object.getByRole('button', { name: 'Generate image', exact: true }).click();
   await expect(object.getByAltText('Object concept')).toBeVisible({ timeout: 20000 });
+  const imageButton = await object.getByRole('button', { name: 'Regenerate image', exact: true }).boundingBox();
+  const objectButton = await object.getByRole('button', { name: 'Generate object', exact: true }).boundingBox();
+  expect(imageButton!.y).toBeCloseTo(objectButton!.y, 0);
   await object.getByRole('button', { name: 'Generate object', exact: true }).click();
   await expect(object.getByRole('link', { name: 'Download 3D object' })).toBeVisible({ timeout: 20000 });
   await page.screenshot({ path: info.outputPath('workflow-creative-workspace.png'), fullPage: true });
@@ -132,4 +138,24 @@ test('canvas context menu creates nodes and dismisses with Escape and outside cl
   await openNodeMenu(panel);
   await canvas.locator('.react-flow__pane').click({ position: { x: 5, y: 5 } });
   await expect(menu).not.toBeVisible();
+});
+
+test('Object node generates from a prompt with one action and keeps scrolling inside the prompt', async ({ page }, info) => {
+  await page.goto('/#editor');
+  await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
+  await page.getByLabel('View 1 type', { exact: true }).selectOption('workflows');
+  const panel = page.getByRole('region', { name: 'Workflow editor', exact: true });
+  await openNodeMenu(panel);
+  await panel.getByRole('button', { name: 'Object', exact: true }).click();
+  const object = panel.locator('.workflow-type-object');
+  const prompt = object.getByLabel('Object prompt', { exact: true });
+  await prompt.fill('A classic red leather punching bag with stitched seams. '.repeat(35));
+  expect(await prompt.evaluate(element => ({ scrolls: element.scrollHeight > element.clientHeight, overflow: getComputedStyle(element).overflowY }))).toEqual({ scrolls: true, overflow: 'auto' });
+  await object.getByRole('button', { name: 'Generate object', exact: true }).click();
+  const download = object.getByRole('link', { name: 'Download 3D object', exact: true });
+  await expect(download).toBeVisible({ timeout: 20000 });
+  await expect(download).toHaveText('');
+  await expect(download.locator('svg')).toBeVisible();
+  await expect(object.getByRole('button', { name: 'Regenerate image', exact: true })).toBeEnabled();
+  await page.screenshot({ path: info.outputPath('object-node.png'), fullPage: true });
 });
