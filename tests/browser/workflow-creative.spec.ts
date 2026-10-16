@@ -29,6 +29,7 @@ test('Workflows is a pane view with inline Take, Object and Final Output control
   await expect(panel.locator('.workflow-recording-status')).toHaveCount(0, { timeout: 10000 });
   const take = panel.locator('.workflow-type-take');
   await expect(take).toHaveCount(1);
+  await panel.getByRole('button', { name: 'Fit View', exact: true }).click();
   await expect(take.getByLabel('Take 1 prompt', { exact: true })).toBeVisible();
   await take.getByLabel('Take 1 prompt', { exact: true }).fill('Warm ceramic studio');
   await take.getByRole('button', { name: 'Optimize', exact: true }).click();
@@ -50,6 +51,7 @@ test('Workflows is a pane view with inline Take, Object and Final Output control
   await openNodeMenu(panel);
   await panel.getByRole('button', { name: 'Final Output', exact: true }).click();
   const output = panel.locator('.workflow-type-video-output');
+  await panel.getByRole('button', { name: 'Fit View', exact: true }).click();
   await output.getByLabel('Final Output file name').fill('My workflow');
   await output.getByLabel('Final Output format').selectOption('webm');
   await page.evaluate(async () => {
@@ -63,6 +65,7 @@ test('Workflows is a pane view with inline Take, Object and Final Output control
   await openNodeMenu(panel);
   await panel.getByRole('button', { name: 'Object', exact: true }).click();
   const object = panel.locator('.workflow-type-object');
+  await panel.getByRole('button', { name: 'Fit View', exact: true }).click();
   await expect(object.locator('.workflow-object-skeleton')).toBeVisible();
   await object.getByLabel('Object prompt', { exact: true }).fill('A ceramic mug');
   await expect(object.getByRole('button', { name: 'Prompt to object', exact: true })).toHaveCount(0);
@@ -148,6 +151,7 @@ test('Object node generates from a prompt with one action and keeps scrolling in
   await openNodeMenu(panel);
   await panel.getByRole('button', { name: 'Object', exact: true }).click();
   const object = panel.locator('.workflow-type-object');
+  await panel.getByRole('button', { name: 'Fit View', exact: true }).click();
   const prompt = object.getByLabel('Object prompt', { exact: true });
   await prompt.fill('A classic red leather punching bag with stitched seams. '.repeat(35));
   expect(await prompt.evaluate(element => ({ scrolls: element.scrollHeight > element.clientHeight, overflow: getComputedStyle(element).overflowY }))).toEqual({ scrolls: true, overflow: 'auto' });
@@ -158,4 +162,34 @@ test('Object node generates from a prompt with one action and keeps scrolling in
   await expect(download.locator('svg')).toBeVisible();
   await expect(object.getByRole('button', { name: 'Regenerate image', exact: true })).toBeEnabled();
   await page.screenshot({ path: info.outputPath('object-node.png'), fullPage: true });
+});
+
+test('adding, selecting and deleting nodes preserves canvas pan and zoom', async ({ page }) => {
+  await page.goto('/#editor');
+  await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
+  await page.getByLabel('View 1 type', { exact: true }).selectOption('workflows');
+  const panel = page.getByRole('region', { name: 'Workflow editor', exact: true });
+  const pane = panel.locator('.react-flow__pane');
+  await pane.dragTo(pane, { sourcePosition: { x: 1200, y: 850 }, targetPosition: { x: 1300, y: 900 } });
+  await panel.getByRole('button', { name: 'Zoom Out', exact: true }).click();
+  const viewport = panel.locator('.react-flow__viewport');
+  const transform = await viewport.evaluate(element => element.style.transform);
+  async function unchanged() {
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    expect(await viewport.evaluate(element => element.style.transform)).toBe(transform);
+  }
+  await pane.click({ button: 'right', position: { x: 160, y: 160 } });
+  await panel.getByRole('dialog', { name: 'Add workflow node' }).getByRole('button', { name: 'Object', exact: true }).click();
+  await expect(panel.locator('.workflow-type-object')).toBeVisible();
+  await unchanged();
+  await pane.click({ button: 'right', position: { x: 800, y: 160 } });
+  await panel.getByRole('dialog', { name: 'Add workflow node' }).getByRole('button', { name: 'Final Output', exact: true }).click();
+  await expect(panel.locator('.workflow-type-video-output')).toBeVisible();
+  await unchanged();
+  await panel.locator('.workflow-type-object .workflow-canvas-node-heading strong').click();
+  await expect(panel.locator('.workflow-type-object')).toHaveClass(/selected/);
+  await unchanged();
+  await panel.getByRole('button', { name: 'Delete Final Output', exact: true }).click();
+  await expect(panel.locator('.workflow-type-video-output')).toHaveCount(0);
+  await unchanged();
 });
