@@ -722,7 +722,7 @@ export function createPhoneCamera(id: string = uid(), initialHandInput: HandInpu
         if (!response.ok) throw new Error('The phone bridge is unavailable. See the phone setup guide.');
         const pairing: PhonePairing = await response.json();
         if (current !== revision) { void fetch(`/api/phone/${pairing.id}`, { method: 'DELETE' }).catch(() => {}); return; }
-        update({ pairing, message: 'Scan this code in immersift Camera.' });
+        update({ pairing, message: 'Scan this code in Immersive Camera.' });
         const source = new EventSource(`/api/phone/${pairing.id}/events`); events = source;
         source.onmessage = event => { if (current === revision && source === events) { try { receive(JSON.parse(event.data)); } catch { loseTracking('Invalid tracking data. Pair again.'); } } };
         source.onopen = () => {

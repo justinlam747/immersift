@@ -39,7 +39,7 @@ const projects = {
     title: 'Find your angle.',
     description: 'Move through the scene like a camera operator. Pair an iPhone to capture a handheld camera take, or work with the desktop camera. Preview the movement alongside your composition before you generate.',
     image: 'phone-camera.png',
-    alt: 'The iPhone camera capture panel and camera controls in immersift.',
+    alt: 'The iPhone camera capture panel and camera controls in Immersive.',
     steps: ['Frame the composition. Position the camera, follow a character, or orbit the action.', 'Record a move. Capture an iPhone camera take, pause and resume, and scale the movement.', 'Choose your shot. Preview the take and use the camera movement in your reference render.'],
   },
 };
@@ -97,7 +97,7 @@ const steps = [
   { title: 'Make your move.', label: 'Animation & performance', image: 'timeline.png', alt: 'Refine character poses and movement in the animation timeline.', description: 'A pose. A performance. A change of pace. Bring your scene to life, with timing you can come back and refine.' },
   { title: 'Find your angle.', label: 'Camera capture', image: 'phone-camera.png', alt: 'Capture a handheld camera take using the iPhone companion.', description: 'Move the camera yourself. Record a handheld iPhone take, preview the movement, and see the scene from a new perspective.' },
   { title: 'Explore the take.', label: 'Workflow preview · In development', image: 'project-workflow.png', alt: 'Development preview of takes, objects, and final output on the workflow canvas.', description: 'Bring your scene into a take. Add your references and direction, explore variations, and choose the moments you want to keep. New workflow shown in development.' },
-  { title: 'See what’s next.', label: 'Interactions · Experimental', image: 'interactions.png', alt: 'An experimental character and object interaction in immersift.', description: 'We’re exploring a more physical kind of performance. Contact, grabbing, and objects that respond to you. Early experiments, still in development.' },
+  { title: 'See what’s next.', label: 'Interactions · Experimental', image: 'interactions.png', alt: 'An experimental character and object interaction in Immersive.', description: 'We’re exploring a more physical kind of performance. Contact, grabbing, and objects that respond to you. Early experiments, still in development.' },
 ];
 const tour = document.querySelector('#tour');
 const tourImage = document.querySelector('#tour-image');

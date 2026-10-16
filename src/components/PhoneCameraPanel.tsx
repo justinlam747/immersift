@@ -14,7 +14,7 @@ import PhoneFeed from '../scene/PhoneFeed';
 import './phone-mapping.css';
 
 const redundantStatusMessages = new Set([
-  'Pair your phone, then align POV.', 'Opening phone connection…', 'Scan this code in immersift Camera.', 'Paused.',
+  'Pair your phone, then align POV.', 'Opening phone connection…', 'Scan this code in Immersive Camera.', 'Paused.',
   'Move and look through the character’s eyes.', 'Recording your camera movement…', 'Recording your character performance…',
   'Move the phone to frame your shot.', 'Character POV is live.', 'Camera is live.',
   'Phone control released. Saved motion is unchanged.',

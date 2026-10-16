@@ -1,4 +1,4 @@
-# Immersift
+# Immersive
 
 A spatial reference studio for AI video. Compose a Gaussian splat or mesh scene, animate it or record a handheld/POV camera take, render a reference, and reuse it across generation branches.
 

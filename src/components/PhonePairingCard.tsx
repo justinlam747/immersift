@@ -19,7 +19,7 @@ export default function PhonePairingCard({ pairing, onRenew }: { pairing: PhoneP
     {expired ? <p role="status">Pairing code expired. Generate a new code to connect.</p> : <>
       {address && <>
         <div className="phone-pairing-qr"><QRCodeSVG value={phonePairingCode(pairing, address, now)} size={176} marginSize={4} level="M" role="img" aria-label="iPhone pairing QR code" /></div>
-        <p className="phone-pairing-hint">Scan with immersift Camera to pair.</p>
+        <p className="phone-pairing-hint">Scan with Immersive Camera to pair.</p>
         {manual && <label className="field-label">Connection address<select aria-label="Pairing connection address" value={address} onChange={event => setSelected(event.target.value)}>
           {addresses.map(value => <option key={value} value={value}>{value}</option>)}
         </select></label>}

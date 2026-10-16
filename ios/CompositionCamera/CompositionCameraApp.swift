@@ -134,7 +134,7 @@ private struct CameraScreen: View {
             }
             if !sidebarCollapsed { ScrollView {
                 VStack(spacing: 20) {
-                    Text("immersift").font(CameraFont.body(22, weight: .bold)).tracking(-0.8).foregroundStyle(CameraPalette.accent)
+                    Text("Immersive").font(CameraFont.body(22, weight: .bold)).tracking(-0.8).foregroundStyle(CameraPalette.accent)
                     VStack(spacing: 14) {
                         Image(systemName: "qrcode.viewfinder").font(.system(size: 28, weight: .light))
                         Text(controller.hasPairing ? "Reconnecting to your desktop." : "Point at the QR on your desktop.")
@@ -616,7 +616,7 @@ private struct ReviewSidebar: View {
     var body: some View {
         VStack(spacing: 16) {
             HStack {
-                Text("immersift").font(CameraFont.body(16, weight: .bold)).foregroundStyle(CameraPalette.accent)
+                Text("Immersive").font(CameraFont.body(16, weight: .bold)).foregroundStyle(CameraPalette.accent)
                 Spacer()
                 Label("Take captured", systemImage: "checkmark").font(CameraFont.body(10)).foregroundStyle(CameraPalette.muted)
             }.padding(.leading, 12).padding(.trailing, max(12, safeTrailing)).padding(.top, 12)
@@ -882,7 +882,7 @@ private struct CameraPairingCode: Decodable {
         case invalid, expired
         var errorDescription: String? {
             switch self {
-            case .invalid: return "This isn't an immersift pairing code. Scan the QR shown by Phone mapping → Pair iPhone."
+            case .invalid: return "This isn't an Immersive pairing code. Scan the QR shown by Phone mapping → Pair iPhone."
             case .expired: return "This pairing code expired. Choose New pairing code on your computer."
             }
         }

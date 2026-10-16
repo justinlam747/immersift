@@ -60,7 +60,7 @@ export default function HomePage({ onOpen, onOutput }: { onOpen: () => void; onO
 
   return <div className="home-shell">
     <aside className="home-sidebar" aria-label="Workspace sidebar">
-      <div className="brand home-brand"><span>immersift<span className="brand-period">.</span></span></div>
+      <div className="brand home-brand" role="img" aria-label="Immersive"><img className="brand-mark" src="/branding/immersive-mark.png" alt="" width="34" height="34" /><span className="brand-name">Immersive</span></div>
       <button ref={newProjectButton} className="button primary new-project-button" disabled={!!opening} onClick={() => setCreating(true)}><Plus size={17} />New project</button>
       <button className="button secondary new-project-button open-scene-button" aria-label="Open scene" title="Open scene" disabled={!!opening || creating} onClick={() => fileInput.current?.click()}><FolderOpen size={17} />Open scene</button>
       <input ref={fileInput} hidden type="file" accept={SCENE_FILE_ACCEPT} aria-label="Import scene file" onChange={async event => {
