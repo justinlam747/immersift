@@ -1,6 +1,6 @@
 # Workflow nodes
 
-Choose **Workflows** from a viewport's view selector. It fills that pane and also works beside another view. The header workflow icon switches the first pane. Drag node headings to arrange the canvas, draw wires between compatible handles, and double-click a wire to disconnect it.
+Choose **Workflows** from a viewport's view selector. The canvas fills the view with a floating Close button; workflow edits save automatically after a short pause and when leaving the view. It fills that pane and also works beside another view. The header workflow icon switches the first pane. Drag node headings to arrange the canvas, draw wires between compatible handles, and double-click a wire to disconnect it.
 
 Right-click an empty area of the workflow canvas to add a node at that position. Keyboard users can focus the canvas and press Shift+F10. The menu also contains recording controls and expandable Workflow tools. Escape or clicking outside closes it.
 

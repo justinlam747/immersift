@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { Camera, Copy, GitBranch, Import, Play, Plus, Save, Trash2, Workflow, X } from 'lucide-react';
+import { Camera, Copy, GitBranch, Import, Play, Plus, Trash2, Workflow, X } from 'lucide-react';
 import { api, assetUrl, type Capabilities } from '../core/api';
 import { studio, useStudioFields } from '../core/store';
 import { sceneSignature } from '../core/proposals';
@@ -46,6 +46,14 @@ export default function WorkflowPanel({ onClose }: { onClose: () => void }) {
   useEffect(() => () => { if (capture.current) { clearInterval(capture.current.timer); capture.current = null; studio.patch({ playing: false }); } }, []);
   useEffect(() => { studio.editWorkflowProject(synchronizeWorkflow, { history: false }); }, [s.project.id, s.project.cameraTakes, s.project.objects, s.project.environment, s.project.tracks, s.project.clips, s.project.duration, s.project.camera, s.project.cameras, s.project.sceneTheme, s.project.skybox]);
   useEffect(() => { let live = true; api.capabilities().then(value => { if (live) setCapabilities(value); }).catch(error => { if (live) setError(error.message); }); return () => { live = false; }; }, []);
+  useEffect(() => {
+    let active = true;
+    const timer = setTimeout(() => { void saveCurrentProject().catch(error => { if (active) setError(`Autosave failed: ${error.message}`); }); }, 600);
+    return () => { active = false; clearTimeout(timer); };
+  }, [s.project]);
+  useEffect(() => () => {
+    void saveCurrentProject().catch(error => studio.patch({ status: `Autosave failed: ${error.message}` }));
+  }, []);
   const node = graph?.nodes.find(node => node.id === selected);
   const locked = busy || s.phoneControl || s.exporting || !!s.preview || elapsed !== null;
   const pending = graph?.nodes.some(node => node.execution) ?? false;
@@ -148,7 +156,7 @@ export default function WorkflowPanel({ onClose }: { onClose: () => void }) {
   const inputConnections = node ? graph!.connections.filter(edge => edge.toNodeId === node.id) : [];
   const candidates = node ? node.inputs.flatMap(port => graph!.nodes.filter(source => source.id !== node.id).flatMap(source => source.outputs.filter(output => workflowPortsCompatible(output.type, port.type)).map(output => ({ key: `${source.id}/${output.id}/${port.id}`, label: `${source.label} → ${port.label}`, value: { fromNodeId: source.id, fromPortId: output.id, toNodeId: node.id, toPortId: port.id } })))) : [];
   return <section ref={panelRef} className={`workflow-panel ${node ? 'has-detail' : ''} ${advanced ? 'advanced-open' : ''}`} aria-label="Workflow editor">
-    <header className="workflow-heading"><div><Workflow size={17} /><h2>Workflows</h2><span>{s.project.name}</span></div><div><button className="button secondary" disabled={editingLocked} onClick={() => { void saveCurrentProject().catch(error => setError(error.message)); }}><Save size={15} />Save</button><button className="icon-button" aria-label="Close workflow" onClick={onClose}><X size={18} /></button></div></header>
+    <div className="workflow-floating-actions"><button className="icon-button" aria-label="Close workflow" onClick={onClose}><X size={18} /></button></div>
     {elapsed !== null && <div className="workflow-recording-status" role="status"><span>Recording take</span><button className="button secondary" onClick={stopCapture}>Stop · {elapsed.toFixed(1)}s</button></div>}
     {menu && <div ref={menuRef} className="workflow-context-menu" role="dialog" aria-label="Add workflow node" tabIndex={-1} style={{ left: menu.x, top: menu.y }}>
       <header><strong>Add node</strong><button className="icon-button" aria-label="Close node menu" onClick={() => setMenu(undefined)}><X size={16} /></button></header>

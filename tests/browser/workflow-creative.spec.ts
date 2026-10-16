@@ -110,12 +110,19 @@ test('canvas context menu creates nodes and dismisses with Escape and outside cl
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
   await page.getByLabel('View 1 type', { exact: true }).selectOption('workflows');
   const panel = page.getByRole('region', { name: 'Workflow editor', exact: true });
-  await expect(panel.locator('.workflow-creation-toolbar, .workflow-more-nodes')).toHaveCount(0);
+  await expect(panel.locator('.workflow-creation-toolbar, .workflow-more-nodes, .workflow-heading')).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Close workflow', exact: true })).toBeVisible();
   const canvas = panel.getByLabel('Workflow canvas', { exact: true });
   await canvas.locator('.react-flow__pane').click({ button: 'right', position: { x: 180, y: 140 } });
   const menu = panel.getByRole('dialog', { name: 'Add workflow node' });
   await expect(menu).toBeVisible();
+  const saved = page.waitForRequest(request => request.method() === 'PUT' && request.url().includes('/api/projects/') && request.postDataJSON()?.workflow?.nodes.some((node: any) => node.type === 'object'));
   await menu.getByRole('button', { name: 'Object', exact: true }).click();
+  const savedRequest = await saved;
+  expect((await savedRequest.response())?.ok()).toBe(true);
+  const persisted = await page.request.get(savedRequest.url());
+  expect((await persisted.json()).workflow.nodes.some((node: any) => node.type === 'object')).toBe(true);
   await expect(menu).not.toBeVisible();
   await expect(panel.locator('.workflow-type-object')).toHaveCount(1);
   expect(await page.evaluate(async () => { const path = '/src/core/store.ts'; const { studio } = await import(path); return studio.get().project.workflow.nodes.find((node: any) => node.type === 'object').position; })).toEqual({ x: 180, y: 140 });
@@ -123,6 +130,6 @@ test('canvas context menu creates nodes and dismisses with Escape and outside cl
   await page.keyboard.press('Escape');
   await expect(menu).not.toBeVisible();
   await openNodeMenu(panel);
-  await panel.getByRole('heading', { name: 'Workflows', exact: true }).click();
+  await canvas.locator('.react-flow__pane').click({ position: { x: 5, y: 5 } });
   await expect(menu).not.toBeVisible();
 });
