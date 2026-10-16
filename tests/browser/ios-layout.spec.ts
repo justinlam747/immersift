@@ -47,13 +47,24 @@ async function expectCameraZoomLayout(page: Page) {
   expect(zoom.x + zoom.width).toBeLessThanOrEqual(camera.x + camera.width - (minimized ? safe.trailing : 0) - 11 * safe.scale);
   expect(zoom.y).toBeGreaterThan(camera.y);
   expect(zoom.y + zoom.height).toBeLessThan(readouts.y);
-  expect(zoom.width).toBeLessThanOrEqual(280 * safe.scale + .1);
+  expect(zoom.width).toBeLessThanOrEqual(360 * safe.scale + .1);
   if (minimized) {
     const transport = await bounds(page.locator('.recording-controls'));
     expect(zoom.y + zoom.height).toBeLessThanOrEqual(transport.y - 11 * safe.scale);
   }
   await expect(page.locator('.record-rail #zoom')).toHaveCount(0);
-  await expect(page.getByRole('slider', { name: 'Camera zoom', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Show zoom dial', exact: true })).toBeVisible();
+  await expect(page.getByRole('slider', { name: 'Camera zoom', exact: true })).toHaveCount(1);
+}
+
+async function swipeScene(page: Page, millimeters: number) {
+  const camera = await bounds(page.locator('.camera-main'));
+  const safe = await metrics(page);
+  const start = { x: camera.x + camera.width / 2, y: camera.y + camera.height * .25 };
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x + millimeters * 6 * safe.scale, start.y, { steps: 8 });
+  await page.mouse.up();
 }
 
 async function expectCameraLayout(page: Page) {
@@ -184,18 +195,42 @@ test('minimizing preserves settings and leaves recording transport usable in the
   expect((await bounds(page.locator('.record-rail'))).width).toBeCloseTo(railWidth, 1);
 });
 
-test('scene zoom remains accessible with the sidebar minimized and locks for the whole take', async ({ page }) => {
+test('swiping the scene reveals a circular dial, changes zoom and then dismisses it', async ({ page }) => {
   await page.goto('/ios-layout.html');
   await pair(page);
+  const toggle = page.getByRole('button', { name: 'Show zoom dial', exact: true });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await swipeScene(page, 10);
+  await expect(page.locator('#zoom')).toHaveValue('45');
+  await expect(page.locator('#zoom-value')).toHaveText('45 mm');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  expect(await page.locator('#scene').evaluate(element => (element as HTMLElement).style.getPropertyValue('--zoom'))).toBe(String(45 / 35));
+  await page.locator('.phone').screenshot({ path: 'test-results/ios-camera-zoom-dial.png' });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false', { timeout: 3000 });
+  await swipeScene(page, -5);
+  await expect(page.locator('#zoom')).toHaveValue('40');
+  await page.getByRole('button', { name: 'Minimize sidebar' }).click();
+  await swipeScene(page, 5);
+  await expect(page.locator('#zoom')).toHaveValue('45');
+  await expectCameraZoomLayout(page);
+  await page.locator('.phone').screenshot({ path: 'test-results/ios-camera-zoom-dial-minimized.png' });
+});
+
+test('zoom dial supports keyboard adjustment and stays locked throughout a take', async ({ page }) => {
+  await page.goto('/ios-layout.html');
+  await pair(page);
+  const toggle = page.getByRole('button', { name: 'Show zoom dial', exact: true });
   const zoom = page.getByRole('slider', { name: 'Camera zoom', exact: true });
-  await zoom.focus();
+  await toggle.focus();
+  await toggle.press('Tab');
+  await expect(zoom).toBeFocused();
   await zoom.press('ArrowRight');
   await expect(zoom).toHaveValue('36');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   await expect(page.locator('#zoom-value')).toHaveText('36 mm');
   await expect(page.locator('#lens-readout')).toHaveText('36 mm');
   expect(await page.locator('#scene').evaluate(element => (element as HTMLElement).style.getPropertyValue('--zoom'))).toBe(String(36 / 35));
   await zoom.blur();
-  await page.locator('.phone').screenshot({ path: 'test-results/ios-camera-zoom.png' });
   await page.getByRole('button', { name: 'Set starting pose', exact: true }).click();
   await page.getByRole('button', { name: 'Minimize sidebar' }).click();
   await expectCameraZoomLayout(page);
@@ -203,15 +238,42 @@ test('scene zoom remains accessible with the sidebar minimized and locks for the
   await zoom.press('ArrowRight');
   await expect(zoom).toHaveValue('37');
   await zoom.blur();
-  await page.locator('.phone').screenshot({ path: 'test-results/ios-camera-zoom-minimized.png' });
   await page.getByRole('button', { name: 'Record take', exact: true }).click();
   await expect(zoom).toBeDisabled();
+  await expect(toggle).toBeDisabled();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await swipeScene(page, 5);
+  await expect(zoom).toHaveValue('37');
   await page.getByRole('button', { name: 'Stop take', exact: true }).click();
   await expect(zoom).toBeDisabled();
+  await expect(toggle).toBeDisabled();
   await page.getByRole('button', { name: 'Finish take', exact: true }).click();
   await page.getByRole('button', { name: 'Try another take' }).click();
   await expect(zoom).toBeEnabled();
   await expect(zoom).toHaveValue('37');
+});
+
+test('dial clamps lens limits and mode changes cancel an in-progress swipe', async ({ page }) => {
+  await page.goto('/ios-layout.html');
+  await pair(page);
+  await swipeScene(page, 40);
+  await expect(page.locator('#zoom')).toHaveValue('70');
+  await swipeScene(page, -50);
+  await expect(page.locator('#zoom')).toHaveValue('24');
+  const camera = await bounds(page.locator('.camera-main'));
+  const safe = await metrics(page);
+  const start = { x: camera.x + camera.width / 2, y: camera.y + camera.height * .25 };
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x + 60 * safe.scale, start.y, { steps: 5 });
+  await expect(page.locator('#zoom')).toHaveValue('34');
+  await page.getByLabel('Phone mode').selectOption('pov');
+  await expect(page.locator('#zoom-control')).toBeHidden();
+  await page.getByLabel('Phone mode').selectOption('camera');
+  await page.mouse.move(start.x + 120 * safe.scale, start.y, { steps: 5 });
+  await page.mouse.up();
+  await expect(page.locator('#zoom')).toHaveValue('34');
+  await expect(page.getByRole('button', { name: 'Show zoom dial', exact: true })).toHaveAttribute('aria-expanded', 'false');
 });
 
 test('recording footer stays pinned and review fills the height with safe playback controls', async ({ page }) => {
@@ -390,5 +452,25 @@ test.describe('landscape touch browser', () => {
     await page.getByRole('button', { name: 'Minimize sidebar' }).click();
     await expectCameraZoomLayout(page);
     expect(await page.evaluate(() => ({ width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight }))).toEqual({ width: 956, height: 440 });
+  });
+
+  test('touch swipes adjust the dial and cancellation ends the gesture cleanly', async ({ page }) => {
+    await page.goto('/ios-layout.html');
+    await pair(page);
+    const camera = await bounds(page.locator('.camera-main'));
+    const start = { x: camera.x + camera.width / 2, y: camera.y + camera.height * .25 };
+    const touch = await page.context().newCDPSession(page);
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [start] });
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: start.x + 60, y: start.y }] });
+    await expect(page.locator('#zoom')).toHaveValue('45');
+    await expect(page.getByRole('button', { name: 'Show zoom dial', exact: true })).toHaveAttribute('aria-expanded', 'true');
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+    await expect(page.getByRole('button', { name: 'Show zoom dial', exact: true })).toHaveAttribute('aria-expanded', 'false');
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [start] });
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: start.x - 30, y: start.y }] });
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect(page.locator('#zoom')).toHaveValue('40');
+    expect(await page.evaluate(() => ({ x: scrollX, y: scrollY }))).toEqual({ x: 0, y: 0 });
+    await touch.detach();
   });
 });

@@ -15,6 +15,73 @@ let playhead = 0;
 let playbackStartedAt = 0;
 let sidebarMinimized = false;
 let recordedSettings = null;
+let zoomGesture = null;
+let zoomDismissTimer = null;
+let renderedZoomLens = null;
+const zoomMultiplier = lens => `${Number((lens / 35).toFixed(1))}×`;
+
+// The wheel rotates beneath a stationary pointer; each millimeter spans three degrees.
+const svgNamespace = 'http://www.w3.org/2000/svg';
+for (let lens = 24; lens <= 70; lens++) {
+  const group = document.createElementNS(svgNamespace, 'g');
+  group.dataset.focal = String(lens);
+  group.setAttribute('transform', `rotate(${(lens - 35) * 3} 180 270)`);
+  const tick = document.createElementNS(svgNamespace, 'line');
+  const major = lens % 5 === 0 || lens === 24;
+  tick.setAttribute('class', `zoom-tick${major ? ' major' : ''}`);
+  tick.setAttribute('x1', '180'); tick.setAttribute('x2', '180');
+  tick.setAttribute('y1', '18'); tick.setAttribute('y2', major ? '37' : '28');
+  group.append(tick);
+  if ([24, 35, 50, 70].includes(lens)) {
+    const label = document.createElementNS(svgNamespace, 'text');
+    label.setAttribute('class', 'zoom-tick-label');
+    label.setAttribute('x', '180'); label.setAttribute('y', '58');
+    label.textContent = zoomMultiplier(lens);
+    group.append(label);
+  }
+  $('#zoom-ticks').append(group);
+}
+function cancelZoomGesture() {
+  const gesture = zoomGesture;
+  zoomGesture = null;
+  if (gesture && $('.camera-main').hasPointerCapture(gesture.id)) $('.camera-main').releasePointerCapture(gesture.id);
+}
+function closeZoomDial() {
+  clearTimeout(zoomDismissTimer);
+  zoomDismissTimer = null;
+  cancelZoomGesture();
+  $('#zoom-control').classList.remove('open');
+  $('#zoom-toggle').setAttribute('aria-expanded', 'false');
+  $('#zoom').tabIndex = -1;
+}
+function openZoomDial() {
+  if (page !== 2 || recording || $('#role').value !== 'camera') return;
+  clearTimeout(zoomDismissTimer);
+  $('#zoom-control').classList.add('open');
+  $('#zoom-toggle').setAttribute('aria-expanded', 'true');
+  $('#zoom').tabIndex = 0;
+}
+function scheduleZoomDismiss() {
+  clearTimeout(zoomDismissTimer);
+  zoomDismissTimer = setTimeout(() => {
+    // Keyboard users keep a visible dial while its adjustment control is focused.
+    if (!zoomGesture && !$('#zoom').matches(':focus') && !$('#zoom-toggle').matches(':focus-visible')) closeZoomDial();
+  }, 1200);
+}
+function renderZoomDial(lens) {
+  if (lens === renderedZoomLens) return;
+  renderedZoomLens = lens;
+  const multiplier = zoomMultiplier(lens);
+  $('#zoom-multiplier').textContent = $('#zoom-badge').textContent = multiplier;
+  $('#zoom').setAttribute('aria-valuetext', `${lens} millimeters, ${Number((lens / 35).toFixed(1))} times`);
+  $('#zoom-ticks').setAttribute('transform', `rotate(${-(lens - 35) * 3} 180 270)`);
+  $$('#zoom-ticks > g').forEach(group => {
+    const focal = Number(group.dataset.focal);
+    group.querySelector('line').style.stroke = focal === lens ? '#ffd65a' : '';
+    const label = group.querySelector('text');
+    if (label) label.style.opacity = Math.abs(focal - lens) < 8 ? '0' : '1';
+  });
+}
 const locomotionFields = ['idle-threshold', 'jog-threshold', 'run-threshold', 'stride', 'idle-speed', 'walk-speed', 'jog-speed', 'run-speed'];
 const values = () => ({
   lens: Number($('#zoom').value), aperture: Number($('#aperture').value), exposure: Number($('#exposure').value),
@@ -33,6 +100,7 @@ const canOpenPage = next => !recording && (next === 1 || paired) && (next !== 3 
 const currentDuration = () => elapsed + (recording && !paused ? (performance.now() - startedAt) / 1000 : 0);
 function showPage(next) {
   if (!canOpenPage(next)) return;
+  closeZoomDial();
   stopPlayback();
   if (next === 1) { paired = false; aligned = false; renderTransport(); }
   page = next;
@@ -51,6 +119,7 @@ function connectPreview() {
   showPage(2);
 }
 function syncSidebar() {
+  closeZoomDial();
   $('.phone').classList.toggle('sidebar-minimized', sidebarMinimized);
   ['.pairing-content', '.record-rail', '.review-copy'].forEach(selector => { $(selector).hidden = sidebarMinimized; });
   const toggle = $('#sidebar-toggle');
@@ -78,8 +147,10 @@ function applyCameraSettings() {
   $('#speed-value').textContent = `${v.speed}×`;
   $('#turn-response-value').textContent = `${Math.round(v.turnResponse * 100)}%`;
   $('#lens-readout').textContent = $('#zoom-value').textContent = `${v.lens} mm`;
+  renderZoomDial(v.lens);
   const scene = $('#scene');
   const camera = v.role === 'camera';
+  if (!camera) closeZoomDial();
   scene.style.setProperty('--brightness', camera ? Math.pow(2, v.exposure * .5) : 1);
   scene.style.setProperty('--zoom', camera ? v.lens / 35 : 1);
   scene.style.setProperty('--background-blur', `${camera ? Math.max(0, (16 - v.aperture) / 3 * (1 - Math.min(v.focus / 10, 1))) : 0}px`);
@@ -92,6 +163,7 @@ function applyCameraSettings() {
   locomotionFields.forEach(id => { $(`#${id}-value`).textContent = `${Number($(`#${id}`).value).toFixed(2)}${id.endsWith('-speed') || id === 'stride' ? '×' : ''}`; });
 }
 function renderTransport() {
+  if (recording) closeZoomDial();
   $('#timecode').textContent = timecode(currentDuration());
   $('#record').setAttribute('aria-label', recording ? paused ? 'Resume take' : 'Stop take' : 'Record take');
   $('#record').setAttribute('title', recording ? paused ? 'Resume recording' : 'Stop recording (pause take)' : 'Record take');
@@ -102,6 +174,7 @@ function renderTransport() {
   $('#take-status').replaceChildren();
   $('#take-status').append(document.createElement('i'), document.createTextNode(recording ? 'REC' : 'LIVE'));
   ['speed','turn-response','zoom','aperture','exposure','focus','align','role','back-pair','horizontal-assist','key-interval','interpolation','hand-tracking','tracked-hand', ...locomotionFields].forEach(id => { $(`#${id}`).disabled = recording; });
+  $('#zoom-toggle').disabled = recording;
   $('#record').disabled = !recording && (!paired || !aligned);
   $('#alignment-note').hidden = aligned || recording;
   $$('[data-page]').forEach(button => { button.disabled = !canOpenPage(Number(button.dataset.page)); });
@@ -184,7 +257,56 @@ $('#pair-form').onsubmit = event => {
 $$('[data-page]').forEach(button => { button.onclick = () => showPage(Number(button.dataset.page)); });
 $('#back-pair').onclick = () => showPage(1);
 $('#size').onchange = () => { $('.phone').dataset.size = $('#size').value; fitDevice(); };
-['zoom','aperture','exposure','focus','speed','turn-response','horizontal-assist','key-interval','interpolation','hand-tracking','tracked-hand', ...locomotionFields].forEach(id => { $(`#${id}`).oninput = applyCameraSettings; });
+['aperture','exposure','focus','speed','turn-response','horizontal-assist','key-interval','interpolation','hand-tracking','tracked-hand', ...locomotionFields].forEach(id => { $(`#${id}`).oninput = applyCameraSettings; });
+$('#zoom').oninput = () => { applyCameraSettings(); openZoomDial(); scheduleZoomDismiss(); };
+$('#zoom-toggle').onclick = () => {
+  if ($('#zoom-control').classList.contains('open')) closeZoomDial();
+  else { openZoomDial(); scheduleZoomDismiss(); }
+};
+$('#zoom-control').addEventListener('focusin', event => {
+  if (event.target.id === 'zoom' || event.target.matches(':focus-visible')) openZoomDial();
+});
+$('#zoom-control').addEventListener('focusout', scheduleZoomDismiss);
+$('#zoom-control').addEventListener('keydown', event => {
+  // A badge focused after a pointer click can enter keyboard mode without a new focus event.
+  if (event.target.id === 'zoom-toggle' && event.key === 'Tab' && !event.shiftKey) openZoomDial();
+  if (event.key === 'Escape') { $('#zoom-toggle').focus(); closeZoomDial(); }
+});
+$('.camera-main').addEventListener('pointerdown', event => {
+  if (page !== 2 || recording || $('#role').value !== 'camera' || !event.isPrimary || event.button !== 0 || event.target.closest('button,input,select,a')) return;
+  cancelZoomGesture();
+  clearTimeout(zoomDismissTimer);
+  const scene = $('.camera-main');
+  zoomGesture = { id:event.pointerId, x:event.clientX, y:event.clientY, lens:Number($('#zoom').value), scale:scene.getBoundingClientRect().width / scene.offsetWidth, dragging:false };
+  scene.setPointerCapture(event.pointerId);
+});
+$('.camera-main').addEventListener('pointermove', event => {
+  if (!zoomGesture || zoomGesture.id !== event.pointerId) return;
+  const x = (event.clientX - zoomGesture.x) / zoomGesture.scale;
+  const y = (event.clientY - zoomGesture.y) / zoomGesture.scale;
+  if (!zoomGesture.dragging) {
+    if (Math.abs(y) > 6 && Math.abs(y) > Math.abs(x)) { cancelZoomGesture(); scheduleZoomDismiss(); return; }
+    if (Math.abs(x) < 6) return;
+    zoomGesture.dragging = true;
+    openZoomDial();
+  }
+  event.preventDefault();
+  const lens = Math.max(24, Math.min(70, Math.round(zoomGesture.lens + x / 6)));
+  if (lens !== Number($('#zoom').value)) {
+    $('#zoom').value = String(lens);
+    $('#zoom').dispatchEvent(new Event('input', { bubbles:true }));
+  }
+});
+$('.camera-main').addEventListener('pointerup', event => {
+  if (!zoomGesture || zoomGesture.id !== event.pointerId) return;
+  cancelZoomGesture();
+  scheduleZoomDismiss();
+});
+$('.camera-main').addEventListener('pointercancel', closeZoomDial);
+$('.camera-main').addEventListener('lostpointercapture', event => {
+  if (zoomGesture?.id === event.pointerId) closeZoomDial();
+});
+window.addEventListener('blur', closeZoomDial);
 $('#role').onchange = () => {
   aligned = false;
   elapsed = 0;

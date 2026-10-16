@@ -313,6 +313,9 @@ private struct CameraMonitor: View {
                 }.foregroundStyle(.white)
             } else {
                 if gridVisible { CompositionGrid().allowsHitTesting(false) }
+                if !controller.povMode {
+                    CameraZoomControl(controller: controller, safeArea: safeArea, sidebarCollapsed: sidebarCollapsed)
+                }
                 VStack {
                     HStack(spacing: 12) {
                         Button { controller.disconnect() } label: {
@@ -348,16 +351,6 @@ private struct CameraMonitor: View {
                     .padding(.trailing, (sidebarCollapsed ? 264 : 12) + safeArea.trailing)
                     .padding(.bottom, 12 + safeArea.bottom)
                 }.foregroundStyle(.white).shadow(color: .black.opacity(0.25), radius: 2, y: 1)
-                if !controller.povMode {
-                    VStack {
-                        Spacer()
-                        CameraZoomControl(controller: controller)
-                            .frame(maxWidth: 280)
-                            .frame(maxWidth: .infinity)
-                    }
-                    .padding(.leading, 12 + safeArea.leading).padding(.trailing, 12 + safeArea.trailing)
-                    .padding(.bottom, (sidebarCollapsed ? 96 : 44) + safeArea.bottom)
-                }
                 if sidebarCollapsed {
                     VStack {
                         Spacer()
@@ -374,18 +367,172 @@ private struct CameraMonitor: View {
     }
 }
 
-private struct CameraZoomControl: View {
+@MainActor private struct CameraZoomControl: View {
     @ObservedObject var controller: MotionController
+    let safeArea: EdgeInsets
+    let sidebarCollapsed: Bool
+    @Environment(\.scenePhase) private var phase
+    @StateObject private var feedback = CameraZoomFeedback()
+    @GestureState private var dragging = false
+    @State private var dragOrigin: Double?
+    @State private var dragCancelled = false
+    @State private var dialVisible = false
+    @State private var hideTask: Task<Void, Never>?
+
+    private var enabled: Bool {
+        controller.connectionReady && controller.lensAvailable && !controller.povMode
+            && !controller.recording && !controller.switchingMode && controller.completedTake == nil && phase == .active
+    }
 
     var body: some View {
-        CameraSlider(title: "Zoom", value: Binding(get: { controller.focalLength }, set: controller.setFocalLength),
-            range: 24...70, step: 1, readout: String(format: "%g mm", controller.focalLength),
-            selectionHaptics: true, sliderLabel: "Camera zoom")
-        .disabled(!controller.connectionReady || !controller.lensAvailable || controller.recording || controller.switchingMode)
-        .padding(.horizontal, 16).padding(.vertical, 12)
-        .foregroundStyle(CameraPalette.text)
-        .background(CameraPalette.panel.opacity(0.96), in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(CameraPalette.line, lineWidth: 1))
+        GeometryReader { geometry in
+            let dialWidth = min(360, max(0, geometry.size.width - safeArea.leading - safeArea.trailing - 24))
+            ZStack(alignment: .bottom) {
+                // This surface sits below the HUD, so navigation and capture buttons retain their own gestures.
+                Color.clear.contentShape(Rectangle())
+                    .allowsHitTesting(enabled)
+                    .accessibilityHidden(true)
+                ZStack(alignment: .bottom) {
+                    if dialVisible && enabled {
+                        CameraZoomArc(focalLength: controller.focalLength)
+                            .frame(height: 170 * dialWidth / 360)
+                            .transition(.opacity)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                    Button {
+                        revealDial()
+                        hideAfterInactivity()
+                    } label: {
+                        Text(String(format: "%.1f×", controller.focalLength / 35))
+                            .font(CameraFont.body(12, weight: .semibold)).monospacedDigit()
+                            .foregroundStyle(.white)
+                            .frame(width: 44, height: 44)
+                            .background(.black.opacity(0.68), in: Circle())
+                            .overlay(Circle().stroke(.white.opacity(0.22), lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .opacity(enabled ? 1 : 0.34)
+                    .disabled(!enabled)
+                    .accessibilityLabel("Camera zoom")
+                    .accessibilityValue(String(format: "%.1f times, %g millimetres", controller.focalLength / 35, controller.focalLength))
+                    .accessibilityHint("Swipe up or down to adjust zoom.")
+                    .accessibilityAdjustableAction { direction in
+                        guard enabled else { return }
+                        revealDial()
+                        feedback.prepare()
+                        switch direction {
+                        case .increment: changeZoom(to: controller.focalLength + 1)
+                        case .decrement: changeZoom(to: controller.focalLength - 1)
+                        @unknown default: break
+                        }
+                        hideAfterInactivity()
+                    }
+                }
+                .frame(width: dialWidth)
+                .padding(.leading, safeArea.leading).padding(.trailing, safeArea.trailing)
+                .padding(.bottom, (sidebarCollapsed ? 96 : 44) + safeArea.bottom)
+            }
+            .simultaneousGesture(DragGesture(minimumDistance: 8)
+                .updating($dragging) { _, active, _ in active = true }
+                .onChanged { value in
+                    guard enabled, !dragCancelled else { return }
+                    if dragOrigin == nil {
+                        dragOrigin = controller.focalLength
+                        revealDial()
+                        feedback.prepare()
+                    }
+                    if let origin = dragOrigin { changeZoom(to: origin + Double(value.translation.width) / 6) }
+                }
+                .onEnded { _ in finishDrag() }, including: enabled ? .all : .none)
+        }
+        .onChange(of: dragging) { _, active in
+            if !active { dragCancelled = false; finishDrag() }
+        }
+        .onChange(of: enabled) { _, available in
+            if !available { cancelZoom() }
+        }
+        .onDisappear { cancelZoom() }
+    }
+
+    private func revealDial() {
+        hideTask?.cancel(); hideTask = nil
+        dialVisible = true
+    }
+
+    private func changeZoom(to value: Double) {
+        guard enabled else { return }
+        let snapped = min(70, max(24, value.rounded()))
+        let previous = controller.focalLength
+        guard abs(previous - snapped) > 0.000001 else { return }
+        controller.setFocalLength(snapped)
+        if abs(controller.focalLength - previous) > 0.000001 { feedback.selectionChanged() }
+    }
+
+    private func finishDrag() {
+        dragOrigin = nil
+        if enabled && dialVisible { hideAfterInactivity() }
+    }
+
+    private func hideAfterInactivity() {
+        hideTask?.cancel()
+        hideTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(1200))
+            guard !Task.isCancelled else { return }
+            dialVisible = false
+            hideTask = nil
+        }
+    }
+
+    private func cancelZoom() {
+        hideTask?.cancel(); hideTask = nil
+        dragOrigin = nil; dragCancelled = dragging; dialVisible = false
+    }
+}
+
+@MainActor private final class CameraZoomFeedback: ObservableObject {
+    private let generator = UISelectionFeedbackGenerator()
+    func prepare() { generator.prepare() }
+    func selectionChanged() { generator.selectionChanged(); generator.prepare() }
+}
+
+private struct CameraZoomArc: View {
+    let focalLength: Double
+    private let selected = Color(red: 1, green: 214 / 255, blue: 90 / 255)
+
+    var body: some View {
+        Canvas { context, size in
+            context.scaleBy(x: size.width / 360, y: size.width / 360)
+            let center = CGPoint(x: 180, y: 270)
+            context.fill(Path(ellipseIn: CGRect(x: -88, y: 2, width: 536, height: 536)), with: .color(.black.opacity(0.76)))
+            for millimetres in 24...70 {
+                let angle = (Double(millimetres) - focalLength) * .pi / 60
+                guard abs(angle) < .pi / 2 else { continue }
+                let major = millimetres % 5 == 0
+                let outer: CGFloat = 252
+                let inner: CGFloat = major ? 233 : 242
+                func point(_ distance: CGFloat) -> CGPoint {
+                    CGPoint(x: center.x + CGFloat(sin(angle)) * distance, y: center.y - CGFloat(cos(angle)) * distance)
+                }
+                var tick = Path()
+                tick.move(to: point(outer)); tick.addLine(to: point(inner))
+                context.stroke(tick, with: .color(.white.opacity(major ? 0.9 : 0.45)), lineWidth: major ? 1.5 : 1)
+                if [24, 35, 50, 70].contains(millimetres) && abs(Double(millimetres) - focalLength) > 8 {
+                    context.draw(Text(String(format: "%.1f×", Double(millimetres) / 35))
+                        .font(CameraFont.body(11, weight: .semibold)).foregroundColor(.white.opacity(0.9)),
+                        at: point(212), anchor: .center)
+                }
+            }
+            var pointer = Path()
+            pointer.move(to: CGPoint(x: center.x - 4, y: 10))
+            pointer.addLine(to: CGPoint(x: center.x + 4, y: 10))
+            pointer.addLine(to: CGPoint(x: center.x, y: 23)); pointer.closeSubpath()
+            context.fill(pointer, with: .color(selected))
+            context.draw(Text(String(format: "%.1f×", focalLength / 35)).font(CameraFont.body(21, weight: .bold)).foregroundColor(selected),
+                at: CGPoint(x: center.x, y: 53), anchor: .center)
+            context.draw(Text(String(format: "%g MM", focalLength)).font(CameraFont.body(10, weight: .semibold)).foregroundColor(.white.opacity(0.7)),
+                at: CGPoint(x: center.x, y: 85), anchor: .center)
+        }.clipped()
     }
 }
 
@@ -692,8 +839,6 @@ private struct CameraSlider: View {
     let range: ClosedRange<Double>
     let step: Double
     let readout: String
-    var selectionHaptics = false
-    var sliderLabel: String? = nil
 
     var body: some View {
         VStack(spacing: 8) {
@@ -702,8 +847,8 @@ private struct CameraSlider: View {
                 Spacer()
                 Text(readout).fontWeight(.semibold).monospacedDigit()
             }.font(CameraFont.body(12))
-            CameraRangeSlider(value: $value, range: range, step: step, selectionHaptics: selectionHaptics)
-                .accessibilityLabel(sliderLabel ?? title).accessibilityValue(readout)
+            CameraRangeSlider(value: $value, range: range, step: step)
+                .accessibilityLabel(title).accessibilityValue(readout)
         }
     }
 }
@@ -713,7 +858,6 @@ private struct CameraRangeSlider: UIViewRepresentable {
     @Binding var value: Double
     let range: ClosedRange<Double>
     let step: Double
-    var selectionHaptics = false
     @Environment(\.isEnabled) private var enabled
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -735,7 +879,6 @@ private struct CameraRangeSlider: UIViewRepresentable {
         slider.setThumbImage(thumb, for: .highlighted)
         slider.setMinimumTrackImage(track, for: .normal)
         slider.setMaximumTrackImage(track, for: .normal)
-        slider.addTarget(context.coordinator, action: #selector(Coordinator.began(_:)), for: .touchDown)
         slider.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .valueChanged)
         slider.setContentHuggingPriority(.defaultLow, for: .horizontal)
         return slider
@@ -752,13 +895,8 @@ private struct CameraRangeSlider: UIViewRepresentable {
 
     @MainActor final class Coordinator: NSObject {
         var parent: CameraRangeSlider
-        private let feedback: UISelectionFeedbackGenerator?
         init(_ parent: CameraRangeSlider) {
             self.parent = parent
-            feedback = parent.selectionHaptics ? UISelectionFeedbackGenerator() : nil
-        }
-        @objc func began(_ slider: UISlider) {
-            if slider.isEnabled { feedback?.prepare() }
         }
         @objc func changed(_ slider: UISlider) {
             guard slider.isEnabled else { return }
@@ -766,14 +904,7 @@ private struct CameraRangeSlider: UIViewRepresentable {
             let snapped = min(parent.range.upperBound, max(parent.range.lowerBound, parent.range.lowerBound + offset.rounded() * parent.step))
             slider.value = Float(snapped)
             let previous = parent.value
-            if abs(previous - snapped) > 0.000001 {
-                parent.value = snapped
-                // Only user input that actually changes a lens step produces feedback.
-                if abs(parent.value - previous) > 0.000001 {
-                    feedback?.selectionChanged()
-                    feedback?.prepare()
-                }
-            }
+            if abs(previous - snapped) > 0.000001 { parent.value = snapped }
         }
     }
 

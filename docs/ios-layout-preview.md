@@ -21,9 +21,14 @@ The interactive prototype has three pages:
    Back, camera labels, timecode and sidebar actions sit inside safe-area padding.
    The sidebar starts with a **Camera / POV** mode selector and Set starting pose,
    followed by Motion speed, Turn response (10–100%, Smooth to Direct),
-   and Depth of field. A 24–70 mm Zoom slider sits directly over the camera scene,
-   above its bottom readouts. It stays available when the sidebar is minimized,
-   moving above the compact recording controls. Camera settings
+   and Depth of field. Swipe horizontally across the camera scene to reveal a
+   circular zoom dial: a translucent dark arc, millimeter ticks, and a fixed yellow
+   pointer. Drag right to zoom in or left to zoom out, in 1 mm steps from 24–70 mm.
+   The wheel rotates beneath the pointer and shows both magnification (35 mm is 1×)
+   and focal length. A small zoom badge also opens the dial; it closes after 1.2
+   seconds without interaction. Keyboard focus keeps it open, and the Camera zoom
+   range supports arrow keys for precise adjustment. The badge stays available when
+   the sidebar is minimized, moving above the compact recording controls. Camera settings
    holds exposure, focus distance, horizontal assist and the grid toggle. Lens controls
    appear only in Camera mode; horizontal assist and the grid toggle remain available
    in either mode. POV settings appear only in POV mode.
@@ -37,8 +42,8 @@ The interactive prototype has three pages:
    stays pinned at the bottom. Tap it to start; the red square stops movement capture by pausing the
    same take. Tap the circle again to resume. Finish appears only while paused
    and completes the take before opening review. Capture settings, including the
-   scene's zoom slider, lock during a take. On iPhone, dragging zoom gives haptic
-   feedback; the HTML preview demonstrates the slider without device haptics.
+   scene's zoom dial, lock during a take. On iPhone, dragging zoom gives haptic
+   feedback; the HTML preview demonstrates the dial without device haptics.
 3. **Review take** — a full-height take preview sits beside a white details sidebar.
    Inspect the captured settings and active recording duration in borderless rows,
    play/scrub a simulated camera move, keep a JSON summary, or try another take.
