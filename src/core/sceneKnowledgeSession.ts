@@ -6,8 +6,9 @@ import { directorSession } from './directorSession';
 import { canConditionScene, canConnectSceneNodes, canConnectSceneInput, sceneGraph, sceneInputs, sceneAnalysisSignature, sceneEnvironmentRequest, sceneGenerationPending, sceneJobMatchesRun, sceneKnowledgeSignature, seedSceneKnowledge, type SceneFact, type SceneKnowledge, type SceneSource, type SceneNodeKind } from './sceneKnowledge';
 import type { EnvironmentJob } from './environment';
 import { refinedScenePromptSchema } from './outputPrompts';
+import { referenceScenePlanSchema } from './referenceScene';
 
-type Work = 'upload' | 'analyze' | 'generate' | 'optimize';
+type Work = 'upload' | 'analyze' | 'generate' | 'optimize' | 'reference';
 interface SessionState { busy: Work | null; error: string; status: string }
 let state: SessionState = { busy: null, error: '', status: '' };
 let projectId = studio.get().project.id;
@@ -16,6 +17,7 @@ let revision = 0;
 let polling: ReturnType<typeof setTimeout> | undefined;
 let active = false;
 let savedProject: ReturnType<typeof studio.get>['project'] | undefined;
+let pendingReferenceSave: { projectId: string; sourceId: string; workflowNodeId?: string; objectIds: string[] } | undefined;
 const listeners = new Set<() => void>();
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 const getState = () => state;
@@ -70,6 +72,7 @@ async function receive(job: EnvironmentJob, id: string, token: number) {
 }
 
 export const sceneKnowledgeSession = {
+  get: getState,
   addNode(kind: SceneNodeKind, position: { x: number; y: number }) {
     const knowledge = currentKnowledge(), graph = sceneGraph(knowledge);
     if (!graph.nodes.includes(kind)) this.update({ graph: { ...graph, nodes: [...graph.nodes, kind] }, layout: { ...knowledge.layout, [kind]: position } });
@@ -131,6 +134,42 @@ export const sceneKnowledgeSession = {
       write({ ...knowledge, sources: [...knowledge.sources, ...unique], graph: { ...graph, nodes: [...graph.nodes, ...unique.map(source => `source-${source.id}`)] }, layout, anchorSourceId: knowledge.anchorSourceId ?? unique[0]?.id });
       await save(id); if (sameProject(id, token)) notify({ status: 'References saved. Analyze them to build scene knowledge.' });
     });
+  },
+  async createReferenceScene(sourceId: string, workflowNodeId?: string) {
+    let created = false;
+    await work('reference', async (id, token) => {
+      const currentSource = () => {
+        if (!workflowNodeId) return currentKnowledge().sources.find(source => source.id === sourceId);
+        const node = studio.get().project.workflow?.nodes.find(node => node.id === workflowNodeId);
+        return node?.type === 'reference' && node.config.assetIds.includes(sourceId) ? { enabled: true, kind: 'image' as const, assetId: sourceId } : undefined;
+      };
+      const source = currentSource();
+      if (!source?.enabled || source.kind !== 'image') throw new Error('Choose an enabled photo to create a reference scene.');
+      const director = directorSession(id).get();
+      if (studio.directorBusy() || studio.get().preview || studio.get().playing || director.busy || director.execution?.status === 'running') throw new Error('Finish capture, playback or the current edit before creating a reference scene.');
+      const pending = pendingReferenceSave;
+      if (pending?.projectId === id && pending.sourceId === sourceId && pending.workflowNodeId === workflowNodeId
+        && pending.objectIds.every(objectId => studio.get().project.objects.some(object => object.id === objectId))) {
+        await save(id);
+        if (sameProject(id, token)) { if (pendingReferenceSave === pending) pendingReferenceSave = undefined; created = true; notify({ status: 'Reference scene saved. Open Scene Editor to edit its gray shapes.' }); }
+        return;
+      }
+      await save(id);
+      if (!sameProject(id, token)) return;
+      const result = referenceScenePlanSchema.safeParse(await api.createReferenceScene(source.assetId));
+      if (!result.success) throw new Error('The scene reference was invalid. Your scene has not changed; try again.');
+      if (!sameProject(id, token)) return;
+      const latest = currentSource();
+      if (!latest?.enabled || latest.kind !== 'image' || latest.assetId !== source.assetId) throw new Error('The reference changed while creating the scene. Choose the current photo and try again.');
+      const objects = studio.addReferenceScene(result.data, source.assetId);
+      const pendingSave = { projectId: id, sourceId, workflowNodeId, objectIds: objects.map(object => object.id) };
+      pendingReferenceSave = pendingSave;
+      try { await save(id); }
+      catch { throw new Error('The reference scene is in your browser draft, but the server save failed. Choose Create reference scene again to retry saving without regenerating.'); }
+      if (pendingReferenceSave === pendingSave) pendingReferenceSave = undefined;
+      if (sameProject(id, token)) { created = true; notify({ status: 'Reference scene saved. Its gray shapes are editable in Scene Editor.' }); }
+    });
+    return created;
   },
   analyze() {
     return work('analyze', async (id, token) => {

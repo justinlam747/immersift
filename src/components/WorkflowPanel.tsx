@@ -16,10 +16,11 @@ import { createWorkflowMedia, downloadWorkflowOutput, type CreationAction } from
 import WorkflowCreativeNode, { type CreativeNodeActions } from './WorkflowCreativeNode';
 import { CAMERA_ID, type Project } from '../core/project';
 import { compositionSnapshot } from '../core/cameraTakes';
+import { sceneKnowledgeSession } from '../core/sceneKnowledgeSession';
 import './workflow.css';
 
 const WorkflowCanvas = lazy(() => import('./WorkflowCanvas'));
-export default function WorkflowPanel({ onClose }: { onClose: () => void }) {
+export default function WorkflowPanel({ onClose, onReferenceCreated }: { onClose: () => void; onReferenceCreated?: () => void }) {
   const s = useStudioFields('project', 'phoneControl', 'exporting', 'preview', 'selectedClip'), graph = s.project.workflow;
   const [selected, setSelected] = useState<string>(), [layout, setLayout] = useState<'cards' | 'canvas'>('canvas'), [addType, setAddType] = useState<WorkflowNodeType>('reference-render');
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [capabilities, setCapabilities] = useState<Capabilities>();
@@ -84,6 +85,18 @@ export default function WorkflowPanel({ onClose }: { onClose: () => void }) {
     setBusy(true); setError('');
     try { await downloadWorkflowOutput(id); }
     catch (error) { setError((error as Error).message); }
+    finally { setBusy(false); }
+  }
+  async function createReferenceScene(assetId: string) {
+    if (editingLocked || !node || node.type !== 'reference') return;
+    const projectId = s.project.id;
+    setBusy(true); setError('');
+    try {
+      const created = await sceneKnowledgeSession.createReferenceScene(assetId, node.id);
+      if (studio.get().project.id !== projectId) return;
+      if (created) (onReferenceCreated ?? onClose)();
+      else setError(sceneKnowledgeSession.get().error || 'Finish the current scene operation and try again.');
+    } catch (error) { if (studio.get().project.id === projectId) setError((error as Error).message); }
     finally { setBusy(false); }
   }
   function remove(id: string) {
@@ -186,7 +199,7 @@ export default function WorkflowPanel({ onClose }: { onClose: () => void }) {
         })}
       </div>}
     </div>
-    {node && !['take', 'generated', 'object', 'video-output'].includes(node.type) && <aside className="workflow-detail" aria-label="Node settings"><header><h3>{node.label}</h3><button className="icon-button" aria-label="Close node settings" onClick={() => setSelected(undefined)}><X size={16} /></button></header><label className="field-label">Node name<input aria-label="Node name" defaultValue={node.label} key={node.id} disabled={editingLocked} onBlur={event => { if (event.target.value.trim()) change(graph => renameWorkflowNode(graph, node.id, event.target.value)); }} /></label><WorkflowNodeSettings key={node.id} node={node} project={s.project} disabled={editingLocked} change={change} />
+    {node && !['take', 'generated', 'object', 'video-output'].includes(node.type) && <aside className="workflow-detail" aria-label="Node settings"><header><h3>{node.label}</h3><button className="icon-button" aria-label="Close node settings" onClick={() => setSelected(undefined)}><X size={16} /></button></header><label className="field-label">Node name<input aria-label="Node name" defaultValue={node.label} key={node.id} disabled={editingLocked} onBlur={event => { if (event.target.value.trim()) change(graph => renameWorkflowNode(graph, node.id, event.target.value)); }} /></label><WorkflowNodeSettings key={node.id} node={node} project={s.project} disabled={editingLocked} change={change} onCreateReferenceScene={createReferenceScene} />
       <WorkflowNodeMedia node={node} takes={s.project.cameraTakes} />
       {node.type === 'camera-take' && <button className="button secondary" disabled={editingLocked || !s.project.cameraTakes?.some(take => take.id === node.config.takeId)} onClick={() => referenceBranch(node.config.takeId)}><GitBranch size={14} />Reference branch</button>}
       <section className="workflow-connections"><h4>Inputs</h4>{inputConnections.map(edge => <div key={edge.id}><span>{graph!.nodes.find(node => node.id === edge.fromNodeId)?.label} → {node.inputs.find(port => port.id === edge.toPortId)?.label}</span><button aria-label="Disconnect input" className="text-link" disabled={editingLocked} onClick={() => change(graph => disconnectWorkflow(graph, edge.id))}>Disconnect</button></div>)}{node.inputs.length > 0 && <><select aria-label="Connect workflow input" value={connection} disabled={editingLocked} onChange={event => setConnection(event.target.value)}><option value="">Choose a compatible node</option>{candidates.map(candidate => <option key={candidate.key} value={candidate.key}>{candidate.label}</option>)}</select><button className="button secondary" disabled={editingLocked || !connection} onClick={() => { const candidate = candidates.find(candidate => candidate.key === connection); if (candidate) change(graph => connectWorkflow(graph, candidate.value)); setConnection(''); }}>Connect input</button></>}</section>

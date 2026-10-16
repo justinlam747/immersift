@@ -4,6 +4,7 @@ import path from 'node:path';
 import { createApp } from '../../server/app';
 import { mockWorlds } from '../fixtures/environment';
 import { mockProviders } from '../fixtures/providers';
+import { referenceCity } from '../fixtures/referenceScene';
 import { PhoneRelay } from '../../server/phoneRelay';
 import type { Response } from 'express';
 const dataDir = await mkdtemp(path.join(os.tmpdir(), 'composition-browser-test-'));
@@ -21,5 +22,5 @@ phone.routes = app => {
   });
   phoneRoutes(app);
 };
-const { app } = await createApp({ dataDir, providers: mockProviders, worlds: mockWorlds(), phone });
+const { app } = await createApp({ dataDir, providers: mockProviders, worlds: mockWorlds(), phone, referenceScenePlanner: async () => structuredClone(referenceCity) });
 app.listen(Number(process.env.TEST_API_PORT || 3002), '127.0.0.1', () => console.log('TEST ONLY studio server (mock providers, no paid calls)'));

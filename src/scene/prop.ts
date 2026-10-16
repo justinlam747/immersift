@@ -1,4 +1,4 @@
-import { Box3, BoxGeometry, Color, CylinderGeometry, Group, Matrix4, Mesh, MeshStandardMaterial, SphereGeometry, Vector3 } from 'three';
+import { Box3, BoxGeometry, Color, ConeGeometry, CylinderGeometry, Group, Matrix4, Mesh, MeshStandardMaterial, SphereGeometry, Vector3 } from 'three';
 import { toQuaternion, type SceneObject, type Vec3 } from '../core/project';
 import type { PropGeometry } from '../core/propGeometry';
 import type { SquishPose } from '../core/squishyBall';
@@ -39,10 +39,17 @@ export function createProp(object: PropObject) {
   }
   function primitive() {
     const group = new Group();
+    const lowPoly = object.geometry?.lowPoly === true && !object.squishy;
+    const materials = new Map<string, MeshStandardMaterial>();
     const parts: PropGeometry['parts'] = object.geometry?.parts ?? [{ shape: 'box', position: [0, .5, 0], size: [1, 1, 1], rotation: [0, 0, 0], color: '#cdc7bc' }];
     for (const part of parts) {
-      const geometry = part.shape === 'box' ? new BoxGeometry(1, 1, 1) : part.shape === 'sphere' ? new SphereGeometry(.5, object.squishy ? 32 : 24, object.squishy ? 24 : 16) : new CylinderGeometry(.5, .5, 1, 24);
-      const mesh = new Mesh(geometry, new MeshStandardMaterial({ color: part.color, roughness: .7 }));
+      const geometry = part.shape === 'box' ? new BoxGeometry(1, 1, 1)
+        : part.shape === 'sphere' ? new SphereGeometry(.5, object.squishy ? 32 : lowPoly ? 6 : 24, object.squishy ? 24 : lowPoly ? 4 : 16)
+        : part.shape === 'cone' ? new ConeGeometry(.5, 1, lowPoly ? 8 : 24)
+        : new CylinderGeometry(.5, .5, 1, lowPoly ? 8 : 24);
+      let material = materials.get(part.color);
+      if (!material) { material = new MeshStandardMaterial({ color: part.color, roughness: .7, flatShading: lowPoly, fog: !lowPoly }); materials.set(part.color, material); }
+      const mesh = new Mesh(geometry, material);
       mesh.position.fromArray(part.position); mesh.scale.fromArray(part.size); mesh.quaternion.copy(toQuaternion(part.rotation)); group.add(mesh);
     }
     install(group);

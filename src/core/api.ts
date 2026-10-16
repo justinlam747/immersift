@@ -8,6 +8,7 @@ import type { PromptTarget, RefinedPrompt } from './outputPrompts';
 import type { AnimationAsset, ImageRequest, Project, SceneObject } from './project';
 import type { ObjectSpec } from './proposals';
 import type { ProjectPreview } from './projectPreview';
+import type { ReferenceScenePlan } from './referenceScene';
 import type { DirectorDecision, DirectorExecution, DirectorInput, DirectorProposal, DirectorTurn } from './director';
 import type { DirectorAgentProject, DirectorMemory } from './directorAgent';
 export interface Asset { id: string; mimeType: string; size: number; role: 'reference' | 'scene-video' | 'guide' | 'output' | 'skybox' | 'model' | 'character' | 'texture' | 'environment' | 'collider' | 'environment-mesh'; createdAt: string; duration?: number; width?: number; height?: number; firstFrameAssetId?: string; lastFrameAssetId?: string }
@@ -50,6 +51,7 @@ export const api = {
     return response.blob();
   },
   analyzeSceneKnowledge: (knowledge: SceneKnowledge, signal?: AbortSignal) => request<SceneFact[]>('/scene-knowledge/analyze', { ...json({ knowledge }), signal }),
+  createReferenceScene: (assetId: string) => request<ReferenceScenePlan>('/scene-references', json({ assetId })),
   uploadSceneVideo: (file: Blob) => request<SceneVideoUpload>('/scene-knowledge/video', { method: 'POST', headers: { 'Content-Type': file.type || 'application/octet-stream' }, body: file }),
   importEnvironment: (file: File, signal?: AbortSignal) => request<Environment>(`/environment-imports?filename=${encodeURIComponent(file.name)}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file, signal }),
   importMeshEnvironment: (file: File, signal?: AbortSignal) => request<Environment>(`/environments/mesh/import?name=${encodeURIComponent(file.name)}`, { method: 'POST', headers: { 'Content-Type': 'model/gltf-binary' }, body: file, signal }),

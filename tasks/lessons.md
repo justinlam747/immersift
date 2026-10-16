@@ -548,3 +548,8 @@ The one-hand capture path now uses ARKit camera pose for world placement; the ea
 ## Short workflow takes and provider duration limits - 2026-10-15
 
 - Keep recorded take duration independent of the provider's allowed request duration. Render the original timeline window, hold its final pose when padding to a supported duration, and trim the generated video back to the recorded length before sequencing. Price the provider duration rather than the trimmed output, and keep the frozen motion guide authoritative instead of submitting a second conflicting timeline. Verify a three-second take produces a four-second provider request and a three-second generated clip, including actual encoded media. See [workflow creation](../src/core/workflowCreation.ts), [guide timing](../src/scene/guideScene.ts), [creation checks](../tests/workflow-creation.test.ts) and [browser checks](../tests/browser/workflow-creative.spec.ts).
+
+## Approximate photo scene references - 2026-10-16
+
+- Ask image analysis for bounded template parameters, then build canonical editable geometry locally. Reuse the provider schema adapter for numeric tuples, retain source provenance, and recheck project/source ownership before applying a late response. See [reference plans](../src/core/referenceScene.ts), [provider analysis](../server/referenceScene.ts) and [session checks](../tests/reference-scene-session.test.ts).
+- Keep applied geometry separate from final-save success: retry persistence without paying for another plan or appending duplicates. Clear asynchronous retry markers only by identity so an earlier project save cannot clear a newer project result. Verify the rendered overview as well as state; distance fog can hide correctly framed reference meshes.

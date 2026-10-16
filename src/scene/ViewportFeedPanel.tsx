@@ -70,7 +70,7 @@ export default function ViewportFeeds({ layout, cameras, onLayout, disabled, onP
     {panes.map((pane, index) => <div key={pane.key} className="composition-pane" data-view={pane.id} style={{ left: `${pane.x * 100}%`, top: `${pane.y * 100}%`, width: `${pane.width * 100}%`, height: `${pane.height * 100}%` }}>
       {pane.id === 'phone' && <PhoneFeed controller={phoneController} />}
       {pane.id === 'video' && <div className="viewport-video-background" role="img" aria-label="Blank video view" />}
-      {pane.id === 'workflows' && <WorkflowPanel onClose={() => selectView(pane.key, 'editor')} />}
+      {pane.id === 'workflows' && <WorkflowPanel onClose={() => selectView(pane.key, 'editor')} onReferenceCreated={() => selectView(pane.key, studio.get().project.camera ? `camera:${CAMERA_ID}` : 'editor')} />}
       <div className={`composition-view-header${pane.y === 0 ? ' is-top-row' : ''}${pane.y === 0 && pane.x === 0 ? ' is-toolbar-adjacent' : ''}`}>
         <select aria-label={`View ${index + 1} type`} value={choices.some(choice => choice.id === pane.id) ? pane.id : 'editor'} disabled={disabled} onChange={event => selectView(pane.key, event.target.value)}>
           {choices.map(choice => <option key={choice.id} value={choice.id} disabled={choice.id === 'pov' && !characters.length}>{choice.name}</option>)}

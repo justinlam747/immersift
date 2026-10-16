@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp } from 'lucide-react';
+import { ArrowDown, ArrowUp, Box } from 'lucide-react';
 import { api, assetUrl } from '../core/api';
 import { PREPARED_MOTIONS } from '../core/preparedMotion';
 import type { Project } from '../core/project';
@@ -9,8 +9,8 @@ import { attachWorkflowReferenceImage, updateWorkflowNode, workflowVideoConnecti
 import { studio } from '../core/store';
 import WorkflowReferencePreview from './WorkflowReferencePreview';
 
-export default function WorkflowNodeSettings({ node, project, disabled, change }: { node: WorkflowNode; project: Project; disabled: boolean; change: (operation: (graph: WorkflowGraph) => WorkflowGraph) => void }) {
-  const [error, setError] = useState(''), [uploading, setUploading] = useState(false);
+export default function WorkflowNodeSettings({ node, project, disabled, change, onCreateReferenceScene }: { node: WorkflowNode; project: Project; disabled: boolean; change: (operation: (graph: WorkflowGraph) => WorkflowGraph) => void; onCreateReferenceScene?: (assetId: string) => Promise<void> }) {
+  const [error, setError] = useState(''), [uploading, setUploading] = useState(false), [creatingReference, setCreatingReference] = useState(false);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const update = (config: Record<string, unknown>) => change(graph => updateWorkflowNode(graph, node.id, config));
@@ -33,12 +33,19 @@ export default function WorkflowNodeSettings({ node, project, disabled, change }
       change(graph => attachWorkflowReferenceImage(graph, node.id, asset.id));
     } catch (error) { if (mounted.current) setError((error as Error).message); } finally { if (mounted.current) setUploading(false); }
   }
-  return <fieldset disabled={disabled || uploading} className="workflow-settings">
+  async function createReference(assetId: string) {
+    if (!onCreateReferenceScene || creatingReference) return;
+    setCreatingReference(true);
+    try { await onCreateReferenceScene(assetId); }
+    finally { if (mounted.current) setCreatingReference(false); }
+  }
+  return <fieldset disabled={disabled || uploading || creatingReference} className="workflow-settings">
     {(node.type === 'reference' || node.type === 'ai-generation') && project.workflow && <WorkflowReferencePreview graph={project.workflow} node={node} />}
     {node.type === 'reference' && <>
       <label className="field-label">Describe this reference<textarea aria-label="Reference description" maxLength={1000} value={node.config.description} onChange={event => update({ description: event.target.value })} placeholder="Describe what later nodes should preserve: colors, materials, lighting or character details." /></label>
       <label className="field-label">Reference images<input aria-label="Workflow reference image" type="file" accept="image/png,image/jpeg,image/webp" disabled={node.config.assetIds.length >= 9} onChange={event => { void upload(event.target.files?.[0]); event.target.value = ''; }} /></label>
       <div className="workflow-images">{node.config.assetIds.map(id => <div key={id}><img src={assetUrl(id)} alt="Reference image" /><button type="button" className="text-link" aria-label="Remove reference image" onClick={() => update({ assetIds: node.config.assetIds.filter(value => value !== id) })}>Remove</button></div>)}</div>
+      {onCreateReferenceScene && node.config.assetIds.length > 0 && <div className="workflow-reference-scene-actions">{node.config.assetIds.length > 1 && <p>Choose an image to approximate.</p>}{node.config.assetIds.map((id, index) => <button type="button" key={id} className="button secondary" onClick={() => void createReference(id)}><Box size={14} />{creatingReference ? 'Creating reference scene…' : `Create reference scene${node.config.assetIds.length > 1 ? ` · Image ${index + 1}` : ''}`}</button>)}<p>Adds editable gray shapes to your scene. Existing objects stay in place.</p></div>}
       <p>Connect References + descriptions to another Reference node or Generate Video. Both the images and your description carry forward. Running a later node prepares its connected references automatically.</p>
     </>}
     {node.type === 'scene' && <p>Uses the current scene and environment. Scene edits refresh dependent references; each completed render keeps its original scene.</p>}

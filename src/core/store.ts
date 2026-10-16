@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { selectorSnapshot, shallowEqual } from './selectorSnapshot';
+import { buildReferenceScene, referenceSceneCamera, type ReferenceScenePlan } from './referenceScene';
 import { sceneKnowledgeSchema, seedSceneKnowledge, sceneKnowledgeSignature, type SceneKnowledge } from './sceneKnowledge';
 import { environmentSourceIds } from './environment';
 import { type AnimationAsset, type Channel, type Project, type Vec3, type ShotCamera, CAMERA_ID, MAX_SCENE_CAMERAS, clipAt, clipSceneTime, clipSourceTime, getSceneCamera, hasTarget, isSceneCamera, sceneCameras, primaryTarget, makeCamera, HUMANOID_ID, makeObject, validateProject, type SceneObject, type Generation, makeProject, moveKey, parseProject, sample, snapTime, clipTimelineTime, clipTimelineSceneTime, motionTime, motionSceneTime, uid } from './project';
@@ -284,6 +285,17 @@ export const studio = {
   applyKnowledgeEnvironment: (knowledge: SceneKnowledge, environment: NonNullable<Project['environment']>) => {
     if (studio.directorBusy() || state.preview) throw new Error('Finish the current capture or preview, then apply the generated scene.');
     commit(validateProject({ ...state.project, environment, sceneKnowledge: sceneKnowledgeSchema.parse(knowledge) }), 'Generated scene applied.');
+  },
+  addReferenceScene: (plan: ReferenceScenePlan, sourceAssetId: string) => {
+    if (studio.directorBusy() || state.preview || state.playing) throw new Error('Finish capture, playback or the current edit before creating a reference scene.');
+    const objects = buildReferenceScene(plan, sourceAssetId);
+    if (state.project.objects.length + objects.length > 32) throw new Error('This reference would exceed the scene limit of 32 objects. Remove some existing objects and try again.');
+    const needsCamera = !state.project.camera;
+    const camera = state.project.camera ?? referenceSceneCamera(objects);
+    const project = validateProject({ ...state.project, objects: [...state.project.objects, ...objects], camera });
+    commit(project, `${objects.length} editable gray reference objects added. Undo is available.`);
+    emit({ objectId: objects[0].id, selectionActive: false, ...(needsCamera ? { camera: 'shot' as const } : {}) });
+    return objects;
   },
   previewDirector: (id: string, project: Project) => {
     const signature = sceneSignature(state.project);

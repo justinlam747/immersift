@@ -138,3 +138,4 @@
 .workflow-object-actions { flex-wrap: nowrap; }
 .workflow-object-actions .button { min-width: 0; white-space: nowrap; }
 .workflow-type-object .workflow-canvas-ports:empty { display: none; }
+.workflow-reference-scene-actions { display: grid; gap: 8px; }

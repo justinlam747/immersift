@@ -36,8 +36,11 @@ import { sceneKnowledgeSchema } from '../src/core/sceneKnowledge';
 import { analyzeSceneKnowledge, saveSceneVideo } from './sceneKnowledge';
 import { sceneSignature } from '../src/core/proposals';
 import { directorInputSchema } from '../src/core/director';
+import { referenceScenePlanSchema } from '../src/core/referenceScene';
+import { planReferenceScene } from './referenceScene';
+import { validateReferenceImages } from './imageInputs';
 
-export async function createApp(options: { dataDir?: string; providers?: (store: FileStore) => Providers; phone?: PhoneRelay; worlds?: WorldProvider; sceneAnalyzer?: typeof analyzeSceneKnowledge } = {}) {
+export async function createApp(options: { dataDir?: string; providers?: (store: FileStore) => Providers; phone?: PhoneRelay; worlds?: WorldProvider; sceneAnalyzer?: typeof analyzeSceneKnowledge; referenceScenePlanner?: typeof planReferenceScene } = {}) {
   const store = new FileStore(path.resolve(options.dataDir ?? process.env.DATA_DIR ?? 'data/studio')); await store.init();
   const providers = options.providers?.(store) ?? liveProviders(store), jobs = new Jobs(store, providers); await jobs.recover();
   const objectJobs = new ObjectJobs(store, providers); await objectJobs.recover();
@@ -113,6 +116,13 @@ export async function createApp(options: { dataDir?: string; providers?: (store:
   app.post('/api/scene-knowledge/analyze', async (req, res) => {
     const input = z.object({ knowledge: sceneKnowledgeSchema }).strict().parse(req.body);
     res.json(await (options.sceneAnalyzer ?? analyzeSceneKnowledge)(store, input.knowledge));
+  });
+  app.post('/api/scene-references', async (req, res) => {
+    const input = z.object({ assetId: z.string().refine(validId) }).strict().parse(req.body);
+    validateReferenceImages([await store.requireAsset(input.assetId, 'reference')]);
+    const plan = referenceScenePlanSchema.safeParse(await (options.referenceScenePlanner ?? planReferenceScene)(store, input.assetId));
+    if (!plan.success) throw new AppError(502, 'INVALID_REFERENCE_SCENE', 'The scene reference was incomplete. Your scene has not changed; retry the request.');
+    res.json(plan.data);
   });
   app.post('/api/environment-jobs', async (req, res) => {
     const { id, projectId, ...input } = environmentRequestSchema.extend({ id: z.string().refine(validId), projectId: z.string().refine(validId) }).strict().parse(req.body);
