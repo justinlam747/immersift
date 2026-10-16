@@ -28,15 +28,13 @@ The interactive prototype has three pages:
    Switching modes keeps the connection and settings, clears the starting pose, and
    requires Set starting pose before recording. The mode selector locks for both active
    and paused takes; finish the take before switching.
-   Recording settings holds Save key every and Interpolation. Preview settings
-   offers JPEG/WebRTC, quality and the WebRTC 30/60 fps target. Character POV adds
+   Recording settings holds Save key every and Interpolation. Character POV adds
    hand tracking, tracked hand and locomotion thresholds, step length and playback rates.
    These settings are simulated; lens settings visually affect the sample studio
    and scroll independently of the recording footer. A red circular record button
    stays pinned at the bottom. Tap it to start; the red square stops movement capture by pausing the
    same take. Tap the circle again to resume. Finish appears only while paused
-   and completes the take before opening review. Capture settings lock during a take;
-   preview transport, quality and frame rate remain adjustable.
+   and completes the take before opening review. Capture settings lock during a take.
 3. **Review take** — a full-height take preview sits beside a white details sidebar.
    Inspect the captured settings and active recording duration in borderless rows,
    play/scrub a simulated camera move, keep a JSON summary, or try another take.
@@ -57,7 +55,7 @@ layout and visual styling, and `public/ios-layout.js` for the local flow. Refres
 after saving. The toolbar offers 852 × 393, 932 × 430 and 956 × 440 landscape
 phone sizes. Desktop previews have no simulated hardware insets. Camera settings
 have 20px inner padding; recording buttons share their horizontal alignment.
-Camera, Recording, and Preview settings cards have 16px padding on every side.
+Camera and Recording settings cards have 16px padding on every side.
 Camera overlays use 12px margins. The sidebar is 280px wide across Pair, Camera, and Review;
 its controls use that available width without a reserved strip at the right edge.
 On narrower desktop windows, the complete preview scales to fit its available

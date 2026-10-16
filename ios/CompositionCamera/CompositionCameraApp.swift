@@ -442,15 +442,6 @@ private struct CameraSidebar: View {
                             CameraSettingPicker(title: "Interpolation", value: Binding(get: { controller.recordingEase }, set: controller.setRecordingEase), options: [("Linear", "linear"), ("Smooth", "smooth"), ("Ease in", "ease-in"), ("Ease out", "ease-out")])
                         }.padding(.top, 16).disabled(controller.recording)
                     }.cameraSettingsGroup()
-                    DisclosureGroup("Preview settings") {
-                        VStack(spacing: 16) {
-                            CameraSettingPicker(title: "Preview", value: Binding(get: { controller.previewMode }, set: controller.setPreviewMode), options: [("WebRTC", "webrtc"), ("JPEG", "jpeg")])
-                            CameraSettingPicker(title: "Quality", value: Binding(get: { controller.previewQuality }, set: controller.setPreviewQuality), options: [("Low · 360p", "low"), ("Standard · 540p", "standard"), ("High · 720p", "high")])
-                            if controller.previewMode == "webrtc" {
-                                CameraSettingPicker(title: "Frame rate", value: Binding(get: { controller.previewFPS }, set: controller.setPreviewFPS), options: [("30 fps", 30), ("60 fps", 60)])
-                            }
-                        }.padding(.top, 16)
-                    }.cameraSettingsGroup()
                     if controller.povMode {
                         DisclosureGroup("POV settings") {
                             VStack(spacing: 16) {

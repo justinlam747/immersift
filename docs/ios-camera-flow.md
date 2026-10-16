@@ -70,14 +70,15 @@ Turn response uses the app's existing quaternion smoothing: lower values soften
 hand shake, higher values follow turns faster. It is stored locally on the phone.
 
 Camera settings includes horizontal assist. Recording exposes key spacing
-(1–30 frames) and linear, smooth, ease-in, or ease-out interpolation. Preview
-exposes WebRTC/JPEG transport, low/standard/high quality, and WebRTC 30/60 fps.
+(1–30 frames) and linear, smooth, ease-in, or ease-out interpolation.
+Preview transport, quality and frame rate use the desktop configuration and
+are not exposed in the phone sidebar.
 Character POV adds hand tracking and left/right hand selection, plus stride,
 idle/jog/run speed thresholds, and idle/walk/jog/run playback multipliers.
 The phone sends validated partial settings updates to the desktop and reads
 back the confirmed state. Walking thresholds must stay ordered with the same
-gaps as the desktop controls. Capture and motion settings lock during recording;
-preview controls remain editable. Hand calibration still uses the desktop flow.
+gaps as the desktop controls. Capture and motion settings lock during recording.
+Hand calibration still uses the desktop flow.
 
 A red record circle remains at the bottom while settings scroll. During capture
 it becomes a red square; tapping it pauses the same take. Tapping the circle
@@ -88,8 +89,8 @@ pose again after finishing or retrying a take.
 The native controls follow the HTML preview: camera settings use 20-point padding,
 pairing and review use 12 points, and the sidebar keeps 280 total points.
 Trailing padding is the greater of that ordinary padding and the device's safe
-inset, keeping controls reachable without an additional blank strip. Camera,
-Recording, and Preview settings cards have 16-point inner padding. Menus have full-width bordered fields, sliders
+inset, keeping controls reachable without an additional blank strip. Camera and
+Recording settings cards have 16-point inner padding. Menus have full-width bordered fields, sliders
 have thin neutral tracks and outlined thumbs, and the footer holds a centered
 64-point red record circle without an empty status row. Actionable notices appear
 above the footer without moving it. Scroll indicators stay hidden. Camera/POV,

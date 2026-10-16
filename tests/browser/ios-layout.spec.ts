@@ -190,7 +190,7 @@ test('recording footer stays pinned and review fills the height with safe playba
   expect(screen.x + screen.width - keep.x - keep.width).toBeCloseTo(12, 1);
 });
 
-test('capture settings lock during a take while preview quality remains adjustable', async ({ page }) => {
+test('capture settings lock during a take and the sidebar omits preview settings', async ({ page }) => {
   await page.goto('/ios-layout.html');
   await pair(page);
   await page.getByLabel('Phone mode').selectOption('pov');
@@ -200,19 +200,14 @@ test('capture settings lock during a take while preview quality remains adjustab
   await page.getByText('Recording settings', { exact: true }).click();
   await page.getByLabel('Save key every').selectOption('5');
   await page.getByLabel('Interpolation').selectOption('smooth');
-  await page.getByText('Preview settings', { exact: true }).click();
-  await page.getByRole('combobox', { name: 'Frame rate', exact: true }).selectOption('60');
-  await expect(page.locator('#fps-readout')).toHaveText('60 fps');
+  await expect(page.getByText('Preview settings', { exact: true })).toHaveCount(0);
+  await expect(page.locator('#preview-mode, #preview-quality, #preview-fps')).toHaveCount(0);
   await page.getByRole('button', { name: 'Set starting pose', exact: true }).click();
   await page.getByRole('button', { name: 'Record take', exact: true }).click();
   for (const id of ['speed','turn-response','zoom','aperture','exposure','focus','role','horizontal-assist','key-interval','interpolation','hand-tracking','tracked-hand','idle-threshold','jog-threshold']) {
     await expect(page.locator(`#${id}`)).toBeDisabled();
   }
-  await expect(page.getByLabel('Preview quality')).toBeEnabled();
-  await page.getByLabel('Preview quality').selectOption('high');
-  await page.getByRole('combobox', { name: 'Preview', exact: true }).selectOption('jpeg');
-  await expect(page.locator('#preview-fps-control')).toBeHidden();
-  await expect(page.locator('#fps-readout')).toHaveText('6 fps');
+  await expect(page.locator('#fps-readout')).toHaveText('30 fps');
   await page.getByRole('button', { name: 'Stop take', exact: true }).click();
   await expect(page.getByLabel('Phone mode')).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Set starting pose', exact: true })).toBeDisabled();
@@ -312,7 +307,7 @@ test('settings sections leave space around their controls without moving the rec
   await pair(page);
   const footer = await bounds(page.locator('.recording-controls'));
   const safe = await metrics(page);
-  for (const [name, selector] of [['Camera settings', '#exposure'], ['Recording settings', '#key-interval'], ['Preview settings', '#preview-mode']]) {
+  for (const [name, selector] of [['Camera settings', '#exposure'], ['Recording settings', '#key-interval']]) {
     const section = page.locator('details').filter({ has: page.getByText(name, { exact: true }) });
     await section.locator('summary').click();
     const card = await bounds(section);

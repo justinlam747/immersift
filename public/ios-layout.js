@@ -21,7 +21,7 @@ const values = () => ({
   focus: Number($('#focus').value), speed: Number($('#speed').value), turnResponse: Number($('#turn-response').value),
   role: $('#role').value, horizontalAssist: $('#horizontal-assist').value === 'on',
   recordingIntervalFrames: Number($('#key-interval').value), recordingEase: $('#interpolation').value,
-  previewMode: $('#preview-mode').value, previewQuality: $('#preview-quality').value, previewFPS: Number($('#preview-fps').value),
+  previewMode: 'webrtc', previewQuality: 'standard', previewFPS: 30,
   handTracking: $('#hand-tracking').checked, trackedHand: $('#tracked-hand').value,
   locomotion: Object.fromEntries(locomotionFields.map(id => [id, Number($(`#${id}`).value)])),
 });
@@ -88,7 +88,6 @@ function applyCameraSettings() {
   $('#mode-readout').textContent = camera ? 'Camera A' : 'Character POV';
   $('#pov-settings').hidden = camera;
   $('#tracked-hand-control').hidden = !v.handTracking;
-  $('#preview-fps-control').hidden = v.previewMode !== 'webrtc';
   $('#fps-readout').textContent = `${v.previewMode === 'webrtc' ? v.previewFPS : 6} fps`;
   locomotionFields.forEach(id => { $(`#${id}-value`).textContent = `${Number($(`#${id}`).value).toFixed(2)}${id.endsWith('-speed') || id === 'stride' ? '×' : ''}`; });
 }
@@ -185,7 +184,7 @@ $('#pair-form').onsubmit = event => {
 $$('[data-page]').forEach(button => { button.onclick = () => showPage(Number(button.dataset.page)); });
 $('#back-pair').onclick = () => showPage(1);
 $('#size').onchange = () => { $('.phone').dataset.size = $('#size').value; fitDevice(); };
-['zoom','aperture','exposure','focus','speed','turn-response','horizontal-assist','key-interval','interpolation','preview-mode','preview-quality','preview-fps','hand-tracking','tracked-hand', ...locomotionFields].forEach(id => { $(`#${id}`).oninput = applyCameraSettings; });
+['zoom','aperture','exposure','focus','speed','turn-response','horizontal-assist','key-interval','interpolation','hand-tracking','tracked-hand', ...locomotionFields].forEach(id => { $(`#${id}`).oninput = applyCameraSettings; });
 $('#role').onchange = () => {
   aligned = false;
   elapsed = 0;
