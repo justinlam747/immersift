@@ -1,4 +1,4 @@
-# immersift demo waitlist
+# Immersive demo waitlist
 
 A standalone landing page for Vercel. This folder is its own project; deploying it does not expose the editor, its API keys, saved scenes, or local server. It has a static frontend and one Node.js signup function with durable **private** Vercel Blob storage.
 
@@ -48,22 +48,14 @@ npm run build
 npm run test:browser
 ```
 
-Browser tests use installed Edge and an isolated preview on port 4176. They intercept the signup endpoint and do not write real waitlist records. Tests cover mobile overflow, scene loading, menu and modal keyboard controls, feature navigation, forward/reverse pinned scrolling, reduced motion, consent, pending submissions, persistence failures, and retries. Unit tests cover record creation, deduplication, validation, and HTTP guards. A real production storage smoke test is still required after connecting your Vercel store.
+Browser tests use installed Edge and an isolated preview on port 4176. They intercept the signup endpoint and do not write real waitlist records. Tests cover a single-screen hero at desktop and mobile sizes, the email box and submit button staying in view, logo loading, privacy, consent, pending submissions, persistence failures, and retries. Unit tests cover record creation, deduplication, validation, and HTTP guards. A real production storage smoke test is still required after connecting your Vercel store.
 
 ## Edit the page
 
-- Copy and sections: `public/index.html`.
-- Visual design and responsive layouts: `public/styles.css`.
-- Form behavior: `public/app.js`.
-- Signup validation/storage contract: `lib/waitlist.mjs` and `api/waitlist.js`.
-- App screenshots: `public/showcase/`, captured from the actual editor with sample data using `scripts/capture-showcase.mjs`. This repository-only capture tool needs the main app dependencies and installed Edge; the deployed page needs neither. No provider requests or customer projects are used.
-- Spotlight video: `public/showcase/composition-reference.mp4`, a silent four-second reference render from the sample composition. It plays on request using native video controls; it is not an AI-generated result.
-- Page interactions: `public/motion.js`. Project cards open keyboard-accessible walkthroughs, and the studio cards support native touch scrolling and arrow controls.
-- Scroll tour: the five `steps` in `public/motion.js` share their image, description, readout, and buttons. GSAP ScrollTrigger pins the tour while native scrolling moves through those steps, then releases the page after the final frame. Reverse scroll retraces the steps. The buttons move to the corresponding scroll position. Reduced motion and viewports shorter than 600px use manual step buttons without pinning. Without GSAP, the same buttons work as a static image tour.
-- Motion libraries ship locally from installed dependencies. All content and the signup form remain visible if the motion library fails to load.
+- Hero headline, description, email signup, and privacy copy: `public/index.html`.
+- Apple-style system font, white/orange styling, and responsive single-screen layout: `public/styles.css`.
+- Signup confirmation, retries, and privacy disclosure: `public/app.js`.
+- Signup validation and private storage: `lib/waitlist.mjs` and `api/waitlist.js`.
+- Current logo and icons: `public/branding/`.
 
-The layout follows the supplied FLITE product-page reference: split composition hero, three project cards, a cinematic scene, horizontal studio cards, a dark capability list, a pinned image tour, roadmap, workflow spotlight, centered FAQs, split signup, and dark footer. Typography uses the device’s Apple-inspired system font stack; no external font requests are required. The white, graphite, and orange palette stays consistent with immersift.
-
-Images are editor captures, not examples of generated AI video. The composition, animation, camera capture, body performance, director, object library, and saved-project descriptions reflect existing app capabilities. New Take/Generated/Object workflow UI is labeled **in development**, and contact/grabbing/deformation is labeled **experimental**. The page makes no launch-date, customer, testimonial, or YC-affiliation claims.
-
-The sample scenes use the [Quaternius Universal Animation Library](https://quaternius.com/packs/universalanimationlibrary.html) CC0 model documented in the main project's `public/models/SOURCE.md`.
+The active page has one hero with its email field and submit button directly below the headline. The privacy explanation opens only when requested. It loads no animation library, external font, video, feature tour, or project gallery. Existing showcase source assets remain available in the repository for future use.
