@@ -21,6 +21,27 @@ h1, h2, p { margin: 0; }
 .header { display: flex; align-items: center; justify-content: space-between; padding: 28px 40px; gap: 20px; }
 .wordmark { display: inline-flex; align-items: center; gap: 9px; font-size: 23px; font-weight: 600; letter-spacing: -1px; }
 .wordmark img { display: block; width: 36px; height: 36px; object-fit: contain; }
+.pill-menu { --menu-surface: oklch(0.96 0 0); position: absolute; z-index: 4; top: 24px; left: 50%; transform: translateX(-50%); width: 52px; height: 44px; overflow: hidden; border-radius: 24px; background: var(--menu-surface); }
+.pill-menu.is-open { width: 260px; height: 184px; border-radius: 26px; box-shadow: 0 12px 36px oklch(0 0 0 / .07); }
+.menu-toggle { position: absolute; top: 0; left: calc(50% - 26px); display: grid; place-items: center; width: 52px; height: 44px; border: 0; border-radius: 24px; background: transparent; }
+.menu-toggle:focus-visible { outline-offset: -5px; }
+.hamburger { display: grid; gap: 5px; width: 18px; }
+.hamburger span { display: block; height: 1.5px; border-radius: 2px; background: currentColor; transform-origin: center; }
+.is-open .hamburger span:first-child { transform: translateY(3.25px) rotate(45deg); }
+.is-open .hamburger span:last-child { transform: translateY(-3.25px) rotate(-45deg); }
+.menu-links { position: absolute; top: 57px; left: 24px; right: 24px; display: grid; gap: 4px; visibility: hidden; opacity: 0; transform: translateY(10px); }
+.is-open .menu-links { visibility: visible; opacity: 1; transform: translateY(0); }
+.menu-links a { display: flex; justify-content: space-between; align-items: center; padding: 10px 8px; border-radius: 10px; font-size: 20px; letter-spacing: -.04em; }
+.menu-links a:hover { background: oklch(0.92 0 0); }
+@media (prefers-reduced-motion: no-preference) {
+  .pill-menu { transition: width .55s cubic-bezier(.22, 1, .36, 1), height .55s cubic-bezier(.22, 1, .36, 1), border-radius .55s cubic-bezier(.22, 1, .36, 1), box-shadow .4s; }
+  .hamburger span { transition: transform .4s cubic-bezier(.22, 1, .36, 1); }
+  .menu-links { transition: opacity .16s, transform .2s, visibility .16s; }
+  .is-open .menu-links { transition: opacity .3s .15s, transform .4s .12s, visibility 0s; }
+}
+@media (max-width: 600px) {
+  .pill-menu { top: 16px; left: auto; right: 22px; transform: none; transform-origin: top right; }
+}
 .hero { display: grid; place-items: center; padding: 32px 24px 64px; }
 .hero-content { width: 100%; max-width: 760px; text-align: center; }
 h1 { font-size: clamp(40px, 6.7vw, 88px); font-weight: 500; letter-spacing: -.055em; line-height: 1.06; margin: 25px 0 23px; text-wrap: balance; }

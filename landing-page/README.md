@@ -58,4 +58,4 @@ Browser tests use installed Edge and an isolated preview on port 4176. They inte
 - Signup validation and private storage: `lib/waitlist.mjs` and `api/waitlist.js`.
 - Current logo and icons: `public/branding/`.
 
-The active page has one hero with its email field and submit button directly below the headline. The visible page contains only the brand, headline, email box, and Join waitlist button. It loads no animation library, external font, video, feature tour, or project gallery. Existing showcase source assets remain available in the repository for future use.
+The active page has one hero with its email field and submit button directly below the headline. A hamburger-only pill expands into Home and Join waitlist navigation, with Escape/outside-click dismissal and reduced-motion support. It loads no animation library, external font, video, feature tour, or project gallery. Existing showcase source assets remain available in the repository for future use.
