@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { fromQuaternion, relativePosition, sample, sampleHumanoidPose, toQuaternion, type Project, type Vec3 } from '../core/project';
 import { bodyPoseTake, previewBodyPose, type BodyPoseSample } from '../core/bodyRecording';
 import { visibleBodyLandmark, type BodyPoseObservation } from '../core/bodyPose';
+import { createOneEuroQuaternionFilter } from '../core/handSmoothing';
 import { studio } from '../core/store';
 import { EXPERIMENTAL_OBJECT_INTERACTIONS } from '../core/releaseFeatures';
 import { makeSquishAnimation, restSquish, stepSquish, worldToSquishPoint, type SquishPose, type SquishState } from '../core/squishyBall';
@@ -30,7 +31,8 @@ export function createBodyCapture(startStream?: typeof startBodyCaptureStream) {
   const listeners = new Set<() => void>();
   let session: { controller: PhoneCameraController; project: Project; time: number; preview?: Project;
     joints?: Record<string, Vec3>; posedJoints?: Record<string, Vec3>; observedAt: number; sourceTime: number; recordingAt?: number; recordingLimit?: number; samples: BodyPoseSample[]; stopStream?: () => void;
-    squishy: SquishyCapture[]; deformedAt: number } | undefined;
+    squishy: SquishyCapture[]; deformedAt: number;
+    jointFilters: Map<string, ReturnType<typeof createOneEuroQuaternionFilter>> } | undefined;
   function update(patch: Partial<CaptureState>) {
     if (!Object.entries(patch).some(([key, value]) => state[key as keyof CaptureState] !== value)) return;
     state = { ...state, ...patch }; listeners.forEach(listener => listener());
@@ -80,7 +82,7 @@ export function createBodyCapture(startStream?: typeof startBodyCaptureStream) {
       if (!editor.project.objects.some(object => object.id === objectId && object.kind === 'humanoid' && !object.hidden)) throw new Error('Select a visible humanoid for body capture.');
       if (editor.exporting || editor.preview || editor.phoneControl || !controller.get().connected || !controller.setBodyTracking(true)) throw new Error('Connect the phone and stop camera or POV control before body capture.');
       studio.patch({ playing: false, objectId, selected: 'model', selectionActive: false });
-      session = { controller, project: editor.project, time: editor.time, observedAt: -Infinity, sourceTime: -Infinity, samples: [],
+      session = { controller, project: editor.project, time: editor.time, observedAt: -Infinity, sourceTime: -Infinity, samples: [], jointFilters: new Map(),
         squishy: editor.project.objects.filter(object => EXPERIMENTAL_OBJECT_INTERACTIONS && object.kind === 'box' && object.squishy && !object.hidden)
           .map(object => ({ objectId: object.id, state: restSquish(), samples: [] })), deformedAt: performance.now() };
       update({ phoneId: controller.id, objectId, active: true, tracking: false, recording: false, elapsed: 0, message: 'Waiting for a visible body…' });
@@ -96,10 +98,20 @@ export function createBodyCapture(startStream?: typeof startBodyCaptureStream) {
       try { solved = solver?.(state.objectId!, observation, session.project, session.time); }
       catch (error) { capture.stop(false); update({ message: (error as Error).message }); return; }
       if (!solved || !Object.keys(solved).length) { capture.loseTracking(); return; }
-      const previous = session.joints, dt = (now - session.observedAt) / 1000;
       const joints = sampleHumanoidPose(session.project, session.time, state.objectId!);
-      for (const [id, value] of Object.entries(solved)) joints[id] = previous && dt < .75
-        ? fromQuaternion(toQuaternion(previous[id] ?? value).slerp(toQuaternion(value), 1 - Math.exp(-Math.max(0, dt) * 14))) : value;
+      // Use capture time, not network arrival intervals. Missing joints restart at
+      // their next observation rather than carrying a stale pose through occlusion.
+      for (const id of session.jointFilters.keys()) if (!(id in solved)) session.jointFilters.delete(id);
+      for (const [id, value] of Object.entries(solved)) {
+        const rotation = toQuaternion(value);
+        let filter = session.jointFilters.get(id);
+        if (!filter) {
+          filter = createOneEuroQuaternionFilter({ minCutoff: .8, beta: .8, derivativeCutoff: 1, maxGap: .3 });
+          session.jointFilters.set(id, filter);
+          filter.reset(rotation.toArray(), observation.time);
+          joints[id] = value;
+        } else joints[id] = fromQuaternion(rotation.fromArray(filter.filter(rotation.toArray(), observation.time)!));
+      }
       session.joints = joints; session.posedJoints = Object.fromEntries(Object.keys(solved).map(id => [id, joints[id]])); session.observedAt = now;
       let contacts: Vec3[];
       try { contacts = session.squishy.length ? contactSampler?.(state.objectId!, joints, session.project, session.time)
@@ -131,7 +143,7 @@ export function createBodyCapture(startStream?: typeof startBodyCaptureStream) {
       if (session.recordingAt !== undefined && now - session.recordingAt >= session.recordingLimit! * 1000) capture.finishRecording();
     },
     loseTracking() {
-      clearPreview(); if (session) { session.joints = undefined; session.squishy.forEach(entry => { entry.contact = undefined; }); }
+      clearPreview(); if (session) { session.joints = undefined; session.jointFilters.clear(); session.squishy.forEach(entry => { entry.contact = undefined; }); }
       if (state.tracking) update({ tracking: false, message: 'Body tracking lost. Keep shoulders, hips and limbs in view.' });
     },
     resetSource() {

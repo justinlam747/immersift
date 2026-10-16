@@ -533,3 +533,7 @@ The one-hand capture path now uses ARKit camera pose for world placement; the ea
 ## Retained prototypes outside release scope - 2026-10-15
 
 - Exclude a retained interaction prototype through one default-off build flag at both its controls and live capture entry points. Keep saved playback compatible, and verify ordinary character capture still works when older projects contain interaction clips. Opt prototype tests in explicitly while testing release defaults separately; hiding controls alone does not prevent controller calls or automatic contact processing. See [release feature policy](../src/core/releaseFeatures.ts), [capture guards](../src/scene/bodyCapture.ts), [phone controller](../src/scene/phoneCamera.ts) and [v1 compatibility checks](../tests/v1-interactions.test.ts).
+
+## Adaptive body pose smoothing - 2026-10-15
+
+- Filter solved joint quaternions independently using capture timestamps so network arrival jitter cannot change the motion. Discard a joint's filter when it is absent, and clear all filters on tracking loss so reacquisition starts from current evidence. Verify stationary jitter reduction and fast gesture response together, including uneven arrival times and rotation wrapping. See [body capture smoothing](../src/scene/bodyCapture.ts) and [capture checks](../tests/body-capture.test.ts).

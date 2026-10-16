@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clipPreview, insertClip } from '../src/core/clips';
 import { FINGER_JOINTS } from '../src/core/fingerRig';
 import { validBodyPoseObservation, visibleBodyLandmark, type BodyPoseObservation } from '../src/core/bodyPose';
-import { BONES, HUMANOID_ID, makeCamera, makeObject, makeProject, parseProject, sample, sampleHumanoidPose, type AnimationAsset, type Project, type Vec3 } from '../src/core/project';
+import { BONES, HUMANOID_ID, makeCamera, makeObject, makeProject, parseProject, sample, sampleHumanoidPose, toQuaternion, type AnimationAsset, type Project, type Vec3 } from '../src/core/project';
 import { studio } from '../src/core/store';
 import { createBodyCapture, registerBodyPoseSolver } from '../src/scene/bodyCapture';
 import type { PhoneCameraController, PhoneCameraState } from '../src/scene/phoneCamera';
@@ -56,6 +56,45 @@ afterEach(() => {
 });
 
 describe('paired iPhone full-body capture', () => {
+  it('suppresses small stationary jitter while following a fast gesture', () => {
+    capture.start(controller, HUMANOID_ID);
+    const filtered: number[] = [];
+    for (let frame = 0; frame < 40; frame++) {
+      solved = { 'arm.L': [frame % 2 ? 2 : -2, 0, 0] };
+      now += 100; capture.observe(observation(1 + frame / 10), now);
+      if (frame >= 20) filtered.push(sample(studio.get().preview!, 'arm.L', 'rotation', 2)[0]);
+    }
+    expect(Math.sqrt(filtered.reduce((sum, value) => sum + value * value, 0) / filtered.length)).toBeLessThan(.7);
+    solved = { 'arm.L': [90, 0, 0] }; now += 100; capture.observe(observation(5), now);
+    const gesture = sample(studio.get().preview!, 'arm.L', 'rotation', 2)[0];
+    expect(gesture).toBeGreaterThan(60); expect(gesture).toBeLessThan(90);
+  });
+
+  it('filters the same captured movement identically despite uneven network arrival times', () => {
+    function movement(delays: number[]) {
+      capture.start(controller, HUMANOID_ID);
+      const poses: Vec3[] = [];
+      for (let frame = 0; frame < 12; frame++) {
+        solved = { 'arm.L': [Math.sin(frame / 3) * 45, 5, 10] };
+        now += delays[frame % delays.length]; capture.observe(observation(1 + frame / 10), now);
+        poses.push(sample(studio.get().preview!, 'arm.L', 'rotation', 2));
+      }
+      capture.stop(false); return poses;
+    }
+    expect(movement([20, 180, 80, 120])).toEqual(movement([100]));
+  });
+
+  it('restarts a joint after occlusion and takes the short path across rotation wrapping', () => {
+    capture.start(controller, HUMANOID_ID);
+    solved = { 'arm.L': [0, 0, 179] }; capture.observe(observation(1), now);
+    solved = { 'arm.L': [0, 0, -179] }; now += 100; capture.observe(observation(1.1), now);
+    const wrapped = sample(studio.get().preview!, 'arm.L', 'rotation', 2);
+    expect(toQuaternion(wrapped).angleTo(toQuaternion([0, 0, 180]))).toBeLessThan(Math.PI / 180);
+    solved = { 'thigh.R': [-20, 0, 3] }; now += 100; capture.observe(observation(1.2), now);
+    solved = { 'arm.L': [-90, 0, 12] }; now += 100; capture.observe(observation(1.3), now);
+    expect(sample(studio.get().preview!, 'arm.L', 'rotation', 2)).toEqual(solved['arm.L']);
+  });
+
   it('owns its processing stream independently of UI subscribers and releases it on Stop', () => {
     const stopStream = vi.fn(), startStream = vi.fn(() => stopStream);
     capture = createBodyCapture(startStream);
