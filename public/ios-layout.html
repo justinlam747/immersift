@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>immersift · Camera flow</title>
+  <title>Immersive · Camera flow</title>
   <link rel="stylesheet" href="ios-layout.css">
   <script src="ios-layout.js" defer></script>
 </head>
@@ -12,7 +12,6 @@
     <symbol id="i-camera" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"/><circle cx="12" cy="13" r="3"/></symbol>
     <symbol id="i-qr" viewBox="0 0 24 24"><path d="M4 8V4h4m8 0h4v4m0 8v4h-4M8 20H4v-4M8 8h2v2H8zm6 0h2v2h-2zM8 14h2v2H8zm6 0h2v2h-2z"/></symbol>
     <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
-    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
     <symbol id="i-link" viewBox="0 0 24 24"><path d="m10 13 4-4m-6 6-1 1a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0m2 3 1-1a4 4 0 0 1 6 6l-4 4a4 4 0 0 1-6 0"/></symbol>
     <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18m6-18v18M3 9h18M3 15h18"/></symbol>
     <symbol id="i-aperture" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m14.31 8 5.74 9.94M9.69 8h11.48m-13.79 4 5.74-9.94M9.69 16 3.95 6.06M14.31 16H2.83m13.79-4-5.74 9.94"/></symbol>
@@ -27,7 +26,7 @@
     <symbol id="i-sidebar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16m-5-11 3 3-3 3"/></symbol>
   </svg>
   <header class="page-header">
-    <a class="wordmark" href="ios-layout.html">immersift<span> / Camera preview</span></a>
+    <a class="wordmark" href="ios-layout.html">Immersive<span> / Camera preview</span></a>
   </header>
   <nav class="flow" aria-label="Camera flow">
     <button data-page="1" aria-current="step"><span class="step-number">1</span><span>Pair</span></button>
@@ -60,7 +59,7 @@
           <span class="scanner-caption" role="status"><i></i> Scanning…</span>
         </div>
         <div class="pairing-content">
-          <span class="wordmark">immersift</span>
+          <span class="wordmark">Immersive</span>
           <div class="pairing-instruction"><svg class="icon" aria-hidden="true"><use href="#i-qr"/></svg><p>Point at the QR on your desktop.</p></div>
           <button id="manual" class="text-button">Enter manually</button>
         </div>
@@ -145,9 +144,9 @@
           <div class="review-scrub"><input id="scrub" type="range" min="0" max="100" value="0" aria-label="Preview playhead"><span id="review-time">00:00.0</span></div>
         </div>
         <aside class="review-copy" aria-label="Take details and actions">
-          <header class="review-heading"><span class="wordmark">immersift</span><span class="connection"><svg class="icon"><use href="#i-check"/></svg> Take captured</span></header>
+          <header class="review-heading"><span class="wordmark">Immersive</span><span class="connection">Take captured</span></header>
           <div class="review-details"><h1>Review take</h1><p id="take-title">Take 01 · Scene camera</p><dl><div><dt>Duration</dt><dd id="summary-duration"></dd></div><div id="summary-lens-row"><dt>Lens / aperture</dt><dd id="summary-lens"></dd></div><div><dt id="summary-motion-label">Exposure / motion</dt><dd id="summary-motion"></dd></div></dl></div>
-          <div class="review-actions"><button id="keep" class="button primary"><svg class="icon"><use href="#i-check"/></svg> Keep take</button><button id="retake" class="text-button">Try another take <svg class="icon"><use href="#i-arrow"/></svg></button><p id="save-status" role="status"></p></div>
+          <div class="review-actions"><button id="keep" class="button primary">Keep take</button><button id="retake" class="text-button">Try another take <svg class="icon"><use href="#i-arrow"/></svg></button><p id="save-status" role="status"></p></div>
         </aside>
       </section>
     </main>

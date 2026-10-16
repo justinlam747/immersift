@@ -229,7 +229,7 @@ function stopRecording() {
   $('#summary-motion-label').textContent = take.settings.role === 'pov' ? 'Motion' : 'Exposure / motion';
   $('#summary-motion').textContent = take.settings.role === 'pov' ? `${take.settings.speed}×` : `${take.settings.exposure.toFixed(1)} EV / ${take.settings.speed}×`;
   $('#keep').disabled = false;
-  $('#keep').lastChild.textContent = ' Keep take';
+  $('#keep').textContent = 'Keep take';
   $('#save-status').textContent = '';
   playhead = 0;
   updatePlayhead();
@@ -346,7 +346,7 @@ $('#keep').onclick = () => {
   anchor.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   $('#keep').disabled = true;
-  $('#keep').lastChild.textContent = ' Take kept';
+  $('#keep').textContent = 'Take kept';
   $('#save-status').textContent = 'Prototype take settings downloaded as JSON.';
 };
 $('#play').onclick = () => {

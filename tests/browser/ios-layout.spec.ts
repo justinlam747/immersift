@@ -311,7 +311,8 @@ test('recording footer stays pinned and review fills the height with safe playba
   expect(scrub.x - screen.x).toBeCloseTo(12, 1);
   expect(screen.y + screen.height - scrub.y - scrub.height).toBeCloseTo(12, 1);
   const keep = await bounds(page.getByRole('button', { name: 'Keep take' }));
-  expect(screen.x + screen.width - keep.x - keep.width).toBeCloseTo(12, 1);
+  expect(screen.x + screen.width - keep.x - keep.width).toBeCloseTo(20, 1);
+  await page.locator('.phone').screenshot({ path: 'test-results/ios-review-padding.png' });
 });
 
 test('capture settings lock during a take and the sidebar omits preview settings', async ({ page }) => {

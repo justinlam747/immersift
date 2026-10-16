@@ -187,14 +187,14 @@ input[type=range]:disabled { opacity:.34; cursor:default; }
 .review-scrub { position:absolute; left:calc(var(--safe-leading) + 12px); right:calc(var(--camera-trailing) + 12px); bottom:calc(var(--safe-bottom) + 12px); display:flex; align-items:center; gap:10px; color:var(--shot-ink); font-size:10px; font-variant-numeric:tabular-nums; }
 .review-scrub input { height:24px; }
 .review-copy { width:var(--sidebar-width); flex-shrink:0; min-height:0; display:flex; flex-direction:column; gap:16px; overflow:hidden; background:var(--panel); }
-.review-heading { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-shrink:0; padding:calc(var(--safe-top) + 12px) max(12px,var(--safe-trailing)) 0 12px; }
-.review-details { flex:1; min-height:0; overflow:auto; scrollbar-width:none; padding:0 max(12px,var(--safe-trailing)) 0 12px; }
+.review-heading { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-shrink:0; padding:calc(var(--safe-top) + 20px) max(20px,var(--safe-trailing)) 0 20px; }
+.review-details { flex:1; min-height:0; overflow:auto; scrollbar-width:none; padding:0 max(20px,var(--safe-trailing)) 0 20px; }
 .review-copy h1 { margin:0 0 10px; font-size:22px; font-weight:600; letter-spacing:-.6px; }
 .review-copy p { margin:0; color:var(--muted); font-size:11px; }
 .review-details dl { margin:20px 0 0; font-size:11px; }
 .review-details dl div { display:flex; justify-content:space-between; gap:12px; padding:8px 0; }
 .review-details dt { color:var(--muted); }.review-details dd { margin:0; font-weight:600; font-variant-numeric:tabular-nums; }
-.review-actions { margin-top:auto; flex-shrink:0; padding:0 max(12px,var(--safe-trailing)) calc(var(--safe-bottom) + 12px) 12px; }
+.review-actions { margin-top:auto; flex-shrink:0; padding:0 max(20px,var(--safe-trailing)) calc(var(--safe-bottom) + 20px) 20px; }
 #save-status { margin-top:10px; text-align:center; font-size:10px; }
 #save-status:empty { display:none; }
 .prototype-note { max-width:932px; margin:0 auto 28px; padding:0 2px; color:var(--faint); font-size:11px; }

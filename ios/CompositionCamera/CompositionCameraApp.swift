@@ -795,8 +795,8 @@ private struct ReviewSidebar: View {
             HStack {
                 Text("Immersive").font(CameraFont.body(16, weight: .bold)).foregroundStyle(CameraPalette.accent)
                 Spacer()
-                Label("Take captured", systemImage: "checkmark").font(CameraFont.body(10)).foregroundStyle(CameraPalette.muted)
-            }.padding(.leading, 12).padding(.trailing, max(12, safeTrailing)).padding(.top, 12)
+                Text("Take captured").font(CameraFont.body(10)).foregroundStyle(CameraPalette.muted)
+            }.padding(.leading, 20).padding(.trailing, max(20, safeTrailing)).padding(.top, 20)
             ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Review take").font(CameraFont.body(22, weight: .semibold))
@@ -812,17 +812,17 @@ private struct ReviewSidebar: View {
                             }
                         }.padding(.top, 12)
                     }
-                    .padding(.leading, 12).padding(.trailing, max(12, safeTrailing))
+                    .padding(.leading, 20).padding(.trailing, max(20, safeTrailing))
             }
             .scrollIndicators(.hidden)
             VStack(spacing: 6) {
-                Button { controller.keepTake() } label: { Label("Keep take", systemImage: "checkmark") }
+                Button("Keep take") { controller.keepTake() }
                     .buttonStyle(CameraButtonStyle(primary: true))
                 Button { controller.retake() } label: { Label("Try another take", systemImage: "arrow.right") }
                     .buttonStyle(CameraTextButtonStyle())
                 Text(controller.message).font(CameraFont.body(10)).foregroundStyle(CameraPalette.muted)
                     .multilineTextAlignment(.center).lineLimit(2)
-            }.padding(.leading, 12).padding(.trailing, max(12, safeTrailing)).padding(.bottom, 12)
+            }.padding(.leading, 20).padding(.trailing, max(20, safeTrailing)).padding(.bottom, 20)
         }.background(CameraPalette.panel)
     }
 }
