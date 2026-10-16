@@ -7,8 +7,9 @@ import { FileStore, type StoredJob } from '../server/storage';
 import { makeProject } from '../src/core/project';
 import { liveProviders } from '../server/providers';
 import { referencePng } from './fixtures/providers';
-const mocks = vi.hoisted(() => ({ config: vi.fn(), upload: vi.fn(), submit: vi.fn(), status: vi.fn(), result: vi.fn() }));
-vi.mock('@fal-ai/client', () => ({ createFalClient: (config: unknown) => { mocks.config(config); return { storage: { upload: mocks.upload }, queue: { submit: mocks.submit, status: mocks.status, result: mocks.result } }; } }));
+import { panoramaPng } from './fixtures/skybox';
+const mocks = vi.hoisted(() => ({ config: vi.fn(), upload: vi.fn(), submit: vi.fn(), status: vi.fn(), result: vi.fn(), subscribe: vi.fn() }));
+vi.mock('@fal-ai/client', () => ({ createFalClient: (config: unknown) => { mocks.config(config); return { subscribe: mocks.subscribe, storage: { upload: mocks.upload }, queue: { submit: mocks.submit, status: mocks.status, result: mocks.result } }; } }));
 
 describe('live provider request contracts (transport mocked, no paid calls)', () => {
   let store: FileStore, directory: string;
@@ -86,6 +87,25 @@ describe('live provider request contracts (transport mocked, no paid calls)', ()
     expect(body.contents[0].parts).toEqual([{ text: 'Keep the layout, use daylight' }, { inlineData: { mimeType: 'image/png', data: referencePng.toString('base64') } }]);
     expect(body.generationConfig.imageConfig.aspectRatio).toBe('16:9');
     expect(result.size).toBe(generated.length);
+  });
+  it('preserves portrait source framing in a Gemini first frame', async () => {
+    const source = await store.asset(panoramaPng(9, 16), 'image/png', 'reference');
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({ candidates: [{ content: { parts: [{ inlineData: { mimeType: 'image/png', data: referencePng.toString('base64') } }] } }] }));
+    vi.stubGlobal('fetch', fetchMock);
+    await liveProviders(store).image('Keep portrait framing', source.id);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).generationConfig.imageConfig.aspectRatio).toBe('9:16');
+  });
+  it('routes standalone and reference images to FLUX and validates returned image bytes', async () => {
+    mocks.subscribe.mockResolvedValue({ data: { images: [{ url: 'https://fal.media/workflow-image.png' }] } });
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => new Response(referencePng)));
+    const provider = liveProviders(store);
+    const image = await provider.image('A ceramic mug', undefined, undefined, undefined, 'flux');
+    expect(image.mimeType).toBe('image/png');
+    expect(mocks.subscribe).toHaveBeenLastCalledWith('fal-ai/flux-2', { input: expect.objectContaining({ prompt: 'A ceramic mug' }) });
+    await provider.image('Preserve composition', image.id, undefined, undefined, 'flux');
+    expect(mocks.subscribe).toHaveBeenLastCalledWith('fal-ai/flux-2/edit', { input: expect.objectContaining({ image_urls: [`data:image/png;base64,${referencePng.toString('base64')}`] }) });
+    mocks.subscribe.mockResolvedValue({ data: { images: [{ url: 'https://example.com/untrusted.png' }] } });
+    await expect(provider.image('A mug', undefined, undefined, undefined, 'flux')).rejects.toMatchObject({ code: 'INVALID_OUTPUT_URL' });
   });
   it('explicitly identifies the selected baseline separately from supporting references in Seedance', async () => {
     const guide = await store.asset(Buffer.from('guide'), 'video/mp4', 'guide');

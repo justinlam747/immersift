@@ -55,27 +55,37 @@ export function sceneAssetReferences(project: Project): { id: string; role: Asse
   }
   for (const take of project.cameraTakes ?? []) {
     add(take.thumbnailAssetId, 'reference'); take.referenceAssetIds?.forEach(id => add(id, 'guide'));
+    snapshot(take.composition?.project);
   }
   function snapshot(value?: WorkflowSceneSnapshot) { if (value) sceneAssetReferences(value).forEach(ref => add(ref.id, ref.role)); }
   function output(value: WorkflowOutput) {
     if (value.type === 'reference-context') value.references.forEach(reference => reference.assetIds.forEach(id => add(id, 'reference')));
     if (value.type === 'reference-video') add(value.assetId, 'guide');
     else if (value.type === 'generated-video') add(value.assetId, 'output');
+    else if (value.type === 'video-sequence') value.clips.forEach(clip => add(clip.assetId, 'output'));
+    else if (value.type === 'object') add(value.modelAssetId, 'model');
     else if (value.type === 'scene') snapshot(value.projectSnapshot);
     else if (value.type === 'comparison') { add(value.referenceAssetId, 'guide'); value.outputAssetIds.forEach(id => add(id, 'output')); }
     else if (value.type === 'generation-metadata' && typeof value.metadata.referenceAssetId === 'string') add(value.metadata.referenceAssetId, 'guide');
   }
   for (const node of project.workflow?.nodes ?? []) {
+    if (node.type === 'take') add(node.config.firstFrameAssetId, 'reference');
+    if (node.type === 'generated') add(node.config.assetId, 'output');
+    if (node.type === 'object') { add(node.config.sourceAssetId, 'reference'); add(node.config.modelAssetId, 'model'); }
     if (node.type === 'reference') node.config.assetIds.forEach(id => add(id, 'reference'));
     if (node.type === 'scene') snapshot(node.config.projectSnapshot);
     if (node.type === 'ai-generation') node.config.appearanceAssetIds.forEach(id => add(id, 'reference'));
     snapshot(node.execution?.projectSnapshot);
+    add(node.execution?.guideAssetId, 'guide');
     for (const revision of node.revisions) {
       revision.outputs.forEach(output); Object.values(revision.inputOutputs ?? {}).flat().forEach(output);
       snapshot(revision.projectSnapshot);
       if ('projectSnapshot' in revision.config) snapshot(revision.config.projectSnapshot);
       if ('appearanceAssetIds' in revision.config) revision.config.appearanceAssetIds.forEach(id => add(id, 'reference'));
       if ('assetIds' in revision.config) revision.config.assetIds.forEach(id => add(id, 'reference'));
+      if ('firstFrameAssetId' in revision.config) add(revision.config.firstFrameAssetId, 'reference');
+      if ('sourceAssetId' in revision.config) add(revision.config.sourceAssetId, 'reference');
+      if ('modelAssetId' in revision.config) add(revision.config.modelAssetId, 'model');
     }
   }
   return [...refs].map(([id, role]) => ({ id, role }));
@@ -101,10 +111,10 @@ export function importedScene(project: Project): Project {
   const copy = portableScene(project);
   const current = copy.generation?.sourceSignature === sceneSignature(copy);
   copy.id = uid();
-  copy.cameraTakes?.forEach(take => { take.projectId = copy.id; });
+  const rebindSnapshot = (value?: WorkflowSceneSnapshot) => { if (value) { value.id = copy.id; if (value.sceneKnowledge?.run?.job) value.sceneKnowledge.run.job.projectId = copy.id; } };
+  copy.cameraTakes?.forEach(take => { take.projectId = copy.id; rebindSnapshot(take.composition?.project); });
   if (copy.workflow) {
     copy.workflow.id = uid();
-    const rebindSnapshot = (value?: WorkflowSceneSnapshot) => { if (value) { value.id = copy.id; if (value.sceneKnowledge?.run?.job) value.sceneKnowledge.run.job.projectId = copy.id; } };
     const rebindOutput = (output: WorkflowOutput) => { if (output.type === 'scene') { output.sceneId = copy.id; rebindSnapshot(output.projectSnapshot); } };
     for (const node of copy.workflow.nodes) {
       if (node.type === 'scene') { rebindSnapshot(node.config.projectSnapshot); if (node.config.projectSnapshot) node.config.sceneSignature = sceneSignature(node.config.projectSnapshot); }

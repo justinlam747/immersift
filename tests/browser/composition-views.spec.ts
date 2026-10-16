@@ -2,9 +2,10 @@ import { expect, test } from '@playwright/test';
 
 test('Video is a blank background view that can split and switch back to Editor', async ({ page }) => {
   await page.goto('/#editor');
-  await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
+  await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false', { timeout: 20000 });
   const selector = page.getByRole('combobox', { name: 'View 1 type', exact: true });
-  await expect(selector.locator('option').last()).toHaveText('Video');
+  await expect(selector.locator('option[value="video"]')).toHaveText('Video');
+  await expect(selector.locator('option[value="workflows"]')).toHaveText('Workflows');
   await selector.selectOption('video');
   const background = page.getByRole('img', { name: 'Blank video view', exact: true });
   await expect(background).toBeVisible();

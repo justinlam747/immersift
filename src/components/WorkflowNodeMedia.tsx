@@ -10,5 +10,6 @@ export default function WorkflowNodeMedia({ node, takes }: { node: WorkflowNode;
   const take = node.type === 'camera-take' ? takes?.find(take => take.id === node.config.takeId) : undefined;
   const assetId = video && (video.type === 'reference-video' || video.type === 'generated-video') ? video.assetId : take?.referenceAssetIds?.at(-1);
   if (!assetId) return null;
-  return <div className="workflow-node-media nodrag nopan nowheel"><WorkflowVideo className="workflow-node-video" preload="metadata" src={assetUrl(assetId)} aria-label={`${node.label} preview`} onClick={event => event.stopPropagation()} /><a className="text-link workflow-node-download" href={assetUrl(assetId, true)} download onClick={event => event.stopPropagation()} aria-label={`Download ${node.label} MP4`}>Download MP4</a></div>;
+  const format = video && (video.type === 'reference-video' || video.type === 'generated-video') ? video.format : 'mp4';
+  return <div className="workflow-node-media nodrag nopan nowheel"><WorkflowVideo className="workflow-node-video" preload="metadata" src={assetUrl(assetId)} aria-label={`${node.label} preview`} onClick={event => event.stopPropagation()} /><a className="text-link workflow-node-download" href={assetUrl(assetId, true)} download onClick={event => event.stopPropagation()} aria-label={`Download ${node.label} ${format.toUpperCase()}`}>Download {format.toUpperCase()}</a></div>;
 }

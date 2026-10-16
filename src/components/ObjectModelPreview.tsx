@@ -22,7 +22,7 @@ function characterPreview(assetId: string | undefined, appearance: SceneObject['
   return { root, ready, get naturalSize() { return size; }, resize(dimensions: Vec3) { root.scale.set(...dimensions.map((value, index) => value / size[index]) as Vec3); }, dispose() { disposed = true; model?.dispose(); } };
 }
 
-export default function ObjectModelPreview({ model, onSize = ignoreSize }: { model: PreviewModel; onSize?: (size: Vec3 | null) => void }) {
+export default function ObjectModelPreview({ model, onSize = ignoreSize, tone = 'light' }: { model: PreviewModel; onSize?: (size: Vec3 | null) => void; tone?: 'light' | 'dark' }) {
   const { kind, modelAssetId, geometry, appearance, dimensions } = model;
   // Project validation clones object data, so use values rather than identities
   // to keep name/size edits from rebuilding the renderer and resetting orbit.
@@ -36,7 +36,7 @@ export default function ObjectModelPreview({ model, onSize = ignoreSize }: { mod
     try { renderer = new WebGLRenderer({ antialias: true }); } catch { setStatus('This browser could not start the 3D preview.'); return; }
     const container = host.current!; renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); container.appendChild(renderer.domElement);
     renderer.domElement.setAttribute('aria-label', kind === 'humanoid' ? 'Character 3D preview' : 'Object 3D preview');
-    const scene = new Scene(); scene.background = new Color('#ffffff');
+    const scene = new Scene(); scene.background = new Color().setScalar(tone === 'dark' ? .012 : 1);
     scene.add(new HemisphereLight('#ffffff', '#b5b2a9', 3));
     const light = new DirectionalLight('#ffffff', 3); light.position.set(3, 5, 4); scene.add(light);
     const camera = new PerspectiveCamera(38, 1, .01, 100);
@@ -68,7 +68,7 @@ export default function ObjectModelPreview({ model, onSize = ignoreSize }: { mod
       loaded = true; fit(); onSize(prop.naturalSize); setStatus('');
     }).catch(error => { if (!disposed) setStatus(error.message); });
     return () => { disposed = true; frame.current = null; resize.disconnect(); controls.removeEventListener('change', render); controls.dispose(); prop.dispose(); renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove(); };
-  }, [source, onSize]);
+  }, [source, onSize, tone]);
   useEffect(() => { frame.current?.(); }, [dimensions?.[0], dimensions?.[1], dimensions?.[2]]);
   return <div className="object-model-preview"><div ref={host} />{status && (status === 'Loading model...' ? <section className="model-preview-progress"><ProgressStatus key={source} label={status} /></section> : <p role="alert">{status}</p>)}</div>;
 }

@@ -108,14 +108,15 @@ export async function renderGuideSnapshot(source: Project, fallbackCamera: THREE
     options.signal?.throwIfAborted();
     options.onProgress?.({ stage: 'loading', completed: total, total });
     let preparedView = '';
+    const sourceTime = (time: number) => Math.min(options.endTime ?? project.duration, (options.startTime ?? 0) + time);
     const draw = (time: number) => {
-      sampleGuideScene(project, time, { models, props }, camera);
-      const lens = project.camera ? cameraLensAt(project, time, CAMERA_ID) : undefined;
+      sampleGuideScene(project, sourceTime(time), { models, props }, camera);
+      const lens = project.camera ? cameraLensAt(project, sourceTime(time), CAMERA_ID) : undefined;
       optics.render(camera, lens, () => environment.render(renderer, camera, lens), project.sceneTheme, !!project.environment);
     };
     const drawFrame = async (time: number) => {
-      sampleGuideScene(project, time, { models, props }, camera);
-      const lens = project.camera ? cameraLensAt(project, time, CAMERA_ID) : undefined;
+      sampleGuideScene(project, sourceTime(time), { models, props }, camera);
+      const lens = project.camera ? cameraLensAt(project, sourceTime(time), CAMERA_ID) : undefined;
       const view = [...camera.matrixWorld.elements, ...camera.projectionMatrix.elements].join(',');
       if (project.environment && preparedView !== view) {
         await awaitWithAbort(environment.prepare(renderer, camera, lens), options.signal); preparedView = view;

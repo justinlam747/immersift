@@ -67,7 +67,7 @@ export async function saveGuide(store: FileStore, bytes: Buffer, duration: numbe
     throw new AppError(400, 'INVALID_VIDEO', 'The guide could not be decoded. Export it again in Chrome or Edge.');
   } finally { await Promise.allSettled([unlink(input), unlink(output)]); }
 }
-export async function downloadOutput(url: string, geminiKey?: string): Promise<Buffer> {
+export async function downloadOutput(url: string, geminiKey?: string, kind: 'video' | 'image' = 'video'): Promise<Buffer> {
   for (let redirects = 0; redirects < 5; redirects++) {
     const parsed = new URL(url);
     if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port || !(geminiKey && parsed.hostname === 'generativelanguage.googleapis.com') && !['fal.media', 'fal.ai', 'storage.googleapis.com'].some(host => parsed.hostname === host || parsed.hostname.endsWith(`.${host}`))) throw new AppError(502, 'INVALID_OUTPUT_URL', 'The provider returned an unsupported output location.');
@@ -75,10 +75,11 @@ export async function downloadOutput(url: string, geminiKey?: string): Promise<B
     if (response.status >= 300 && response.status < 400 && response.headers.get('location')) { url = new URL(response.headers.get('location')!, url).href; continue; }
     if (!response.ok || !response.body) throw new AppError(502, 'OUTPUT_DOWNLOAD', 'Could not download the generated video. Check job status again to retry.');
     const reader = response.body.getReader(), chunks: Buffer[] = []; let size = 0;
-    try { while (true) { const { done, value } = await reader.read(); if (done) break; size += value.length; if (size > 100_000_000) throw new AppError(502, 'OUTPUT_TOO_LARGE', 'The output exceeds the 100 MB storage limit.'); chunks.push(Buffer.from(value)); } }
+    try { while (true) { const { done, value } = await reader.read(); if (done) break; size += value.length; if (size > (kind === 'image' ? 30_000_000 : 100_000_000)) throw new AppError(502, 'OUTPUT_TOO_LARGE', 'The provider output exceeds the storage limit.'); chunks.push(Buffer.from(value)); } }
     finally { await reader.cancel(); }
     const bytes = Buffer.concat(chunks);
-    if (bytes.toString('ascii', 4, 8) !== 'ftyp') throw new AppError(502, 'INVALID_OUTPUT', 'The provider did not return an MP4 video.');
+    if (kind === 'image') imageMime(bytes);
+    else if (bytes.toString('ascii', 4, 8) !== 'ftyp') throw new AppError(502, 'INVALID_OUTPUT', 'The provider did not return an MP4 video.');
     return bytes;
   }
   throw new AppError(502, 'OUTPUT_REDIRECT', 'The provider returned too many download redirects.');

@@ -228,7 +228,7 @@ export async function createApp(options: { dataDir?: string; providers?: (store:
   app.get('/api/object-jobs', async (req, res) => res.json(await objectJobs.list(z.string().refine(validId).parse(req.query.projectId))));
   app.get('/api/object-jobs/:id', async (req, res) => res.json(await objectJobs.get(req.params.id)));
   app.post('/api/image-jobs', async (req, res) => {
-    const { projectId, ...input } = z.object({ id: z.string().refine(validId), projectId: z.string().refine(validId), prompt: z.string().trim().min(1).max(4000), guideAssetId: z.string().refine(validId).optional(), count: z.number().int().positive().optional(), paired: z.boolean().optional(), referenceAssetIds: z.array(z.string().refine(validId)).optional() }).strict().parse(req.body);
+    const { projectId, ...input } = z.object({ id: z.string().refine(validId), projectId: z.string().refine(validId), prompt: z.string().trim().min(1).max(4000), guideAssetId: z.string().refine(validId).optional(), count: z.number().int().positive().optional(), paired: z.boolean().optional(), provider: z.enum(['gemini', 'flux']).optional(), referenceAssetIds: z.array(z.string().refine(validId)).optional() }).strict().parse(req.body);
     res.status(202).json(await imageJobs.create(projectId, input));
   });
   app.get('/api/image-jobs/:id', async (req, res) => res.json(await store.get<ImageJob>('image-jobs', req.params.id)));

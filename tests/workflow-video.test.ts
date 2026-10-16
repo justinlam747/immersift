@@ -61,6 +61,16 @@ describe('workflow video assembly', () => {
     const repeated = await assemble([first.id, first.id]).expect(201);
     expect(repeated.body.duration).toBe(4);
   }, 30000);
+  it('trims generated padding and exports a decodable WebM with the selected quality', async () => {
+    const trimmed = await assemble([second.id], { trimDurations: [1], format: 'webm', quality: 'standard' }).expect(201);
+    expect(trimmed.body).toMatchObject({ mimeType: 'video/webm', duration: 1, width: 720, height: 1280 });
+    const frame = await pixel(trimmed.body.id, .5);
+    expect(frame[2]).toBeGreaterThan(200);
+    const rejoined = await assemble([trimmed.body.id, first.id], { format: 'mp4' }).expect(201);
+    expect(rejoined.body.duration).toBeCloseTo(3, 2);
+    await assemble([first.id], { trimDurations: [3] }).expect(400);
+    await assemble([first.id, second.id], { trimDurations: [1] }).expect(400);
+  }, 30000);
   it.each([24, 30] as const)('keeps one-frame guides usable when assembling at %i FPS', async fps => {
     const guide = await request(context.app).post(`/api/assets?role=guide&duration=${1 / 30}&fps=${fps}&aspectRatio=16%3A9`)
       .set('Content-Type', 'video/mp4').send(firstBytes).expect(201);

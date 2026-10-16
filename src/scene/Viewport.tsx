@@ -55,7 +55,7 @@ function primaryPhoneMapping(mappings: readonly PhoneMapping[]) {
     ?? mappings.find(mapping => mapping.controller.get().targetId === CAMERA_ID) ?? mappings[0];
 }
 
-export default function Viewport({ active = true, toolsHost }: { active?: boolean; toolsHost: HTMLDivElement | null }) {
+export default function Viewport({ active = true, toolsHost, workflowRequest = 0, onWorkflowView }: { active?: boolean; toolsHost: HTMLDivElement | null; workflowRequest?: number; onWorkflowView?: (open: boolean) => void }) {
   const activeView = useRef(active);
   activeView.current = active;
   const wakeViewport = useRef<() => void>(() => {});
@@ -111,6 +111,15 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
     setViewLayout(next); setFeedIds([...new Set(layoutGeometry(next).panes.map(pane => pane.id))]);
     wakeViewport.current();
   };
+  const handledWorkflowRequest = useRef(0);
+  useEffect(() => {
+    if (!workflowRequest || workflowRequest === handledWorkflowRequest.current) return;
+    handledWorkflowRequest.current = workflowRequest;
+    const layout = viewLayoutRef.current ?? layoutFromFeeds(feedIdsRef.current ?? visibleFeeds), first = layoutGeometry(layout).panes[0];
+    changeLayout(updateLayout(layout, first.key, node => node.kind === 'view' ? { ...node, view: first.id === 'workflows' ? 'editor' : 'workflows' } : node));
+  }, [workflowRequest]);
+  const allWorkflow = visibleFeeds.every(id => id === 'workflows');
+  useEffect(() => { onWorkflowView?.(allWorkflow); }, [allWorkflow, onWorkflowView]);
   const switchMainView = (view: 'orbit' | 'shot') => {
     if (!feedIds) { void changeCameraView(view); return; }
     const layout = viewLayout ?? layoutFromFeeds(visibleFeeds), pane = layoutGeometry(layout).panes[0];
@@ -1099,7 +1108,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
         }
         renderer.setViewport(0, 0, width, height); renderer.setScissorTest(false); renderer.clear();
         for (const pane of feedPanes) {
-          if (pane.width < 1 || pane.id === 'mapping' || pane.id === 'phone' || pane.id === 'video') continue;
+          if (pane.width < 1 || pane.id === 'mapping' || pane.id === 'phone' || pane.id === 'video' || pane.id === 'workflows') continue;
           const view = pane.id === 'pov' ? pov && primary ? povCameras.get(primary.id) : desktopPov.pose() || passivePovModel ? desktopPovCamera : undefined
             : pane.id === 'editor' ? pane.key && pane.key !== activeEditorKey ? editorViews.get(pane.key)?.camera ?? camera : camera : shots.get(pane.id.slice(7))?.camera;
           if (!view) continue;
@@ -1275,7 +1284,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
   return <section className={`viewport${(desktopCamera || state.camera === 'shot') && !showingPov ? ' shot-active' : ''}${inPov ? ' pov-active' : ''}${desktopCamera ? ' split-active' : ''}`} style={{ '--pov-width': `${splitRatio * 100}%` } as CSSProperties} aria-label="Scene editor" aria-busy={loading && !error} data-render-mode={renderMode}>
     {renderMode !== 'rendered' && state.project.environment && !state.project.environment.colliderAssetId && state.project.environment.renderMode !== 'mesh' && <p className="viewport-shading-note">Environment has no mesh; its background stays rendered.</p>}
     <div ref={host} className="canvas-host"><div className="shot-frame" hidden={!!feedIds || (!desktopCamera && state.camera !== 'shot') || showingPov} aria-label="Camera frame"><span>{desktopCamera?.name ?? getSceneCamera(state.project, state.objectId)?.name ?? 'Camera'} · 16:9 · {Math.round(frameScale * 100)}%</span></div></div>
-    {(!state.preview || bodyCaptureActive) && !state.exporting && <ViewportFeedPanel toolsHost={toolsHost} phoneController={sensorMapping?.controller} layout={viewLayout ?? layoutFromFeeds(visibleFeeds)} onLayout={changeLayout} cameras={desktopCameras} characters={characters} targetId={(phonePov ? phone?.targetId : povTarget?.id) ?? ''} povTargetLocked={!!phonePov} disabled={loading || !!error}
+    {(!state.preview || bodyCaptureActive) && (!state.exporting || visibleFeeds.includes('workflows')) && <ViewportFeedPanel toolsHost={toolsHost} phoneController={sensorMapping?.controller} layout={viewLayout ?? layoutFromFeeds(visibleFeeds)} onLayout={changeLayout} cameras={desktopCameras} characters={characters} targetId={(phonePov ? phone?.targetId : povTarget?.id) ?? ''} povTargetLocked={!!phonePov} disabled={loading || !!error || state.exporting}
       onPovTarget={id => { setPovTargetId(id); requestAnimationFrame(() => focusPovInput.current()); }} />}
     {!!feedIds?.includes('pov') && !phonePov && <p className="desktop-pov-hint">Click POV · WASD walk · drag or arrows to look · Shift run</p>}
     {!feedIds && monitors.map((monitor, index) => <div key={monitor.id} className="pov-film-label" style={{ right: `calc(16px + ${index} * (min(25%, 220px) + 8px))` }}>{monitor.id === CAMERA_ID ? 'Film camera' : monitor.name} · 16:9</div>)}
@@ -1304,7 +1313,7 @@ export default function Viewport({ active = true, toolsHost }: { active?: boolea
     </div>, toolsHost)}
     {!state.project.environment && !sceneCameras(state.project).length && !state.project.objects.some(o => !o.hidden) && <div className="empty-scene"><Box size={30} /><h2>Add a character</h2><button className="button primary" disabled={state.phoneControl} onClick={studio.add}>Add sample mannequin</button></div>}
     {!state.phoneControl && isSceneCamera(state.project, state.objectId) && state.selectionActive && state.camera === 'orbit' && <button className="button secondary camera-match" onClick={() => matchCamera.current()}>Set camera from this view</button>}
-    {!inPov && !state.preview && !state.exporting && <div className="viewport-bottom" inert={state.phoneControl}>
+    {!allWorkflow && !inPov && !state.preview && !state.exporting && <div className="viewport-bottom" inert={state.phoneControl}>
       {desktopCamera && !desktopReadOnly && <p className="desktop-camera-hint">Drag in Camera to aim · WASD to move · Q/E up/down{recording ? ' · Position saves after the take' : ''}</p>}
       {inPov && <label className="desktop-camera-picker">Desktop camera<select aria-label="Desktop camera" value={desktopCamera?.id ?? ''} disabled={loading || !!error} onChange={event => event.target.value ? changeCameraView('shot', event.target.value) : changeCameraView('orbit')}>
         <option value="">Phone POV</option>{desktopCameras.map(view => <option key={view.id} value={view.id}>{view.name}{liveMappings.some(mapping => mapping.controller.get().targetId === view.id) ? ' · Phone' : ''}</option>)}

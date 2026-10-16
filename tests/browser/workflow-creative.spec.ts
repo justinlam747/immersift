@@ -1,0 +1,92 @@
+import { expect, test } from '@playwright/test';
+
+test.afterEach(async ({ page }, info) => {
+  if (info.status !== info.expectedStatus) {
+    await page.screenshot({ path: info.outputPath('failure.png'), fullPage: true });
+    await info.attach('workflow-errors', { body: await page.locator('.workflow-panel').innerText().catch(() => ''), contentType: 'text/plain' });
+  }
+});
+
+test('Workflows is a pane view with inline Take, Object and Final Output controls', async ({ page }, info) => {
+  test.setTimeout(120000);
+  await page.goto('/#editor');
+  await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
+  await page.getByLabel('View 1 type', { exact: true }).selectOption('workflows');
+  const panel = page.getByRole('region', { name: 'Workflow editor', exact: true });
+  await expect(panel).toBeVisible();
+  expect(await panel.evaluate(element => getComputedStyle(element).position)).toBe('absolute');
+  await expect(page.getByRole('slider', { name: 'Timeline playhead' })).not.toBeVisible();
+  await panel.getByLabel('Take recording seconds').fill('3');
+  await panel.getByRole('button', { name: 'Record take', exact: true }).click();
+  await expect(panel.getByRole('button', { name: 'Record take', exact: true })).toBeVisible({ timeout: 10000 });
+  const take = panel.locator('.workflow-type-take');
+  await expect(take).toHaveCount(1);
+  await expect(take.getByLabel('Take 1 prompt', { exact: true })).toBeVisible();
+  await take.getByLabel('Take 1 prompt', { exact: true }).fill('Warm ceramic studio');
+  await take.getByRole('button', { name: 'Optimize', exact: true }).click();
+  await expect(take.getByLabel('Take 1 prompt', { exact: true })).toHaveValue(/Preserve the composition/);
+  await take.getByLabel('Take 1 image provider').selectOption('flux');
+  await take.getByRole('button', { name: 'Generate first frame', exact: true }).click();
+  await expect(take.getByAltText('Take 1 first frame')).toBeVisible({ timeout: 60000 });
+  await take.getByRole('button', { name: 'Generate video', exact: true }).click();
+  const generated = panel.locator('.workflow-type-generated');
+  await expect.poll(async () => {
+    const error = panel.locator('.workflow-error[role="alert"]');
+    return await error.count() ? await error.textContent() : await generated.count() ? 'generated' : 'waiting';
+  }, { timeout: 60000 }).toBe('generated');
+  await expect(generated.locator('video')).toBeVisible();
+  expect(await generated.locator('video').evaluate(async (video: HTMLVideoElement) => {
+    if (video.readyState < 1) await new Promise<void>(resolve => video.addEventListener('loadedmetadata', () => resolve(), { once: true }));
+    return video.duration;
+  })).toBeCloseTo(3, 1);
+  await panel.getByRole('button', { name: 'Final Output', exact: true }).click();
+  const output = panel.locator('.workflow-type-video-output');
+  await output.getByLabel('Final Output file name').fill('My workflow');
+  await output.getByLabel('Final Output format').selectOption('webm');
+  await page.evaluate(async () => {
+    const storePath = '/src/core/store.ts', workflowPath = '/src/core/workflow.ts';
+    const { studio } = await import(storePath), { connectWorkflow } = await import(workflowPath);
+    studio.editWorkflowProject((project: any) => ({ ...project, workflow: connectWorkflow(project.workflow, { fromNodeId: project.workflow.nodes.find((node: any) => node.type === 'generated').id, fromPortId: 'sequence', toNodeId: project.workflow.nodes.find((node: any) => node.type === 'video-output').id, toPortId: 'clips' }) }));
+  });
+  const download = page.waitForEvent('download');
+  await output.getByRole('button', { name: 'Compile & download', exact: true }).click();
+  expect((await download).suggestedFilename()).toBe('My workflow.webm');
+  await panel.getByRole('button', { name: 'Object', exact: true }).click();
+  const object = panel.locator('.workflow-type-object');
+  await expect(object.locator('.workflow-object-skeleton')).toBeVisible();
+  await object.getByLabel('Object prompt', { exact: true }).fill('A ceramic mug');
+  await object.getByRole('button', { name: 'Generate image', exact: true }).click();
+  await expect(object.getByAltText('Object concept')).toBeVisible({ timeout: 20000 });
+  await object.getByRole('button', { name: 'Generate object', exact: true }).click();
+  await expect(object.getByRole('link', { name: 'Download 3D object' })).toBeVisible({ timeout: 20000 });
+  await page.screenshot({ path: info.outputPath('workflow-creative-workspace.png'), fullPage: true });
+  await page.getByLabel('View 1 type', { exact: true }).selectOption('editor');
+  await expect(panel).not.toBeVisible();
+  await page.getByLabel('View 1 type', { exact: true }).selectOption('workflows');
+  await expect(panel.locator('.workflow-type-generated')).toHaveCount(1);
+});
+
+test('records independent 5s and 3s whole-composition takes and works in split views on mobile', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/#editor');
+  await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
+  await page.getByLabel('View 1 type', { exact: true }).selectOption('workflows');
+  const panel = page.getByRole('region', { name: 'Workflow editor', exact: true });
+  await panel.getByLabel('Take recording seconds').fill('5');
+  await panel.getByRole('button', { name: 'Record take', exact: true }).click();
+  await expect(panel.locator('.workflow-type-take')).toHaveCount(1, { timeout: 10000 });
+  await panel.getByLabel('Take recording seconds').fill('3');
+  await panel.getByRole('button', { name: 'Record take', exact: true }).click();
+  await expect(panel.locator('.workflow-type-take')).toHaveCount(2, { timeout: 10000 });
+  expect(await page.evaluate(async () => {
+    const path = '/src/core/store.ts', { studio } = await import(path);
+    return studio.get().project.cameraTakes.map((take: any) => ({ duration: take.duration, objects: take.composition.project.objects.length, camera: !!take.composition.project.camera }));
+  })).toEqual([{ duration: 5, objects: 1, camera: true }, { duration: 3, objects: 1, camera: true }]);
+  const bounds = await panel.boundingBox(); expect(bounds!.width).toBe(390);
+  await page.screenshot({ path: info.outputPath('workflow-mobile.png'), fullPage: true });
+  await page.getByRole('button', { name: 'Split view 1', exact: true }).focus();
+  await page.getByRole('button', { name: 'Split view 1', exact: true }).press('Enter');
+  await page.getByLabel('View 2 type', { exact: true }).selectOption('editor');
+  await expect(page.locator('.composition-pane[data-view="workflows"]')).toHaveCount(1);
+  await expect(page.locator('.composition-pane[data-view="editor"]')).toHaveCount(1);
+});

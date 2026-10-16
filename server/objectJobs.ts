@@ -29,7 +29,7 @@ export class ObjectJobs {
     try { return this.match(await this.get(input.id), input); } catch (error) { if (!(error instanceof AppError && error.status === 404)) throw error; }
     // Director supplies its validated draft; generation must not save unapplied scene edits.
     if (!project) await this.store.get<ProjectRecord>('projects', input.projectId);
-    if (input.stage === 'concept' && !this.providers.configured.gemini) throw new AppError(503, 'GEMINI_NOT_CONFIGURED', 'Configure Gemini to generate a concept image.');
+    if (input.stage === 'concept' && (input.imageProvider === 'flux' ? !this.providers.configured.fal : !this.providers.configured.gemini)) throw new AppError(503, 'IMAGE_PROVIDER_NOT_CONFIGURED', 'Configure the selected image provider to generate a concept image.');
     if (input.stage === 'mesh' && (!this.providers.configured.stableFast3d || !this.providers.objectModel)) throw new AppError(503, 'STABILITY_NOT_CONFIGURED', 'Configure STABILITY_API_KEY on the server to generate 3D objects.');
     if (input.stage !== 'concept') await objectSource(this.store, input.sourceAssetId);
     const job: ObjectJob = { ...input, createdAt: new Date().toISOString(), status: input.stage === 'image' ? 'completed' : 'running' };
@@ -40,7 +40,8 @@ export class ObjectJobs {
   private async run(job: ObjectJob) {
     try {
       if (job.stage === 'concept') {
-        const image = await this.providers.image(`Generate one isolated object on a plain light neutral background, three-quarter view, fully visible with padding. No text, diagram, collage, floor scenery or other objects. This image will become a static 3D prop. Object: ${job.prompt}`);
+        const prompt = `Generate one isolated object on a plain light neutral background, three-quarter view, fully visible with padding. No text, diagram, collage, floor scenery or other objects. This image will become a static 3D prop. Object: ${job.prompt}`;
+        const image = job.imageProvider === 'flux' ? await this.providers.image(prompt, undefined, undefined, undefined, 'flux') : await this.providers.image(prompt);
         job = { ...job, sourceAssetId: image.id };
         // Retain the image even if its dimensions are unsuitable for conversion.
         await this.store.put('object-jobs', job.id, job);

@@ -3,12 +3,16 @@ import { MAX_COMPOSITION_DURATION } from './composition';
 import { validateAnimation } from './clips';
 import { validateProject, type AnimationAsset, type Project } from './project';
 import { DEFAULT_VIDEO_MODEL, DEFAULT_VIDEO_RESOLUTION, VIDEO_MODELS, videoModelConditioning } from './videoModels';
+import type { ImageProvider } from './imageProviders';
 
-export const WORKFLOW_NODE_TYPES = ['scene', 'character', 'text-to-motion', 'camera-take', 'reference-render', 'reference', 'ai-generation', 'output', 'video-output'] as const;
+export const WORKFLOW_NODE_TYPES = ['take', 'generated', 'object', 'scene', 'character', 'text-to-motion', 'camera-take', 'reference-render', 'reference', 'ai-generation', 'output', 'video-output'] as const;
 export type WorkflowNodeType = typeof WORKFLOW_NODE_TYPES[number];
-export type WorkflowPortType = 'scene' | 'character' | 'motion' | 'camera-trajectory' | 'reference-video' | 'reference-context' | 'render-metadata' | 'generated-video' | 'generation-metadata' | 'comparison' | 'video';
+export type WorkflowPortType = 'scene' | 'character' | 'motion' | 'camera-trajectory' | 'reference-video' | 'reference-context' | 'render-metadata' | 'generated-video' | 'generation-metadata' | 'comparison' | 'video' | 'video-sequence' | 'object';
 export interface WorkflowPort { id: string; label: string; type: WorkflowPortType; required?: boolean; multiple?: boolean }
 export interface WorkflowConfigMap {
+  take: { takeId: string; prompt: string; imageProvider: ImageProvider; firstFrameAssetId?: string; videoModel: string; resolution: '480p' | '720p'; aspectRatio: '16:9' | '9:16' };
+  generated: { assetId: string; duration: number; sourceTakeId: string };
+  object: { prompt: string; imageProvider: ImageProvider; sourceAssetId?: string; modelAssetId?: string };
   reference: { assetIds: string[]; description: string };
   scene: { environmentAssetId?: string; sceneSignature?: string; projectSnapshot?: WorkflowSceneSnapshot };
   character: { objectId: string; position?: [number, number, number]; rotation?: [number, number, number] };
@@ -17,12 +21,14 @@ export interface WorkflowConfigMap {
   'reference-render': { fps: 24 | 30; aspectRatio: '16:9' | '9:16'; resolution: '720p'; duration: number };
   'ai-generation': { provider: string; model: string; prompt: string; resolution: '480p' | '720p'; duration: number; appearanceAssetIds: string[] };
   output: { selectedAssetId?: string };
-  'video-output': { clipOrder: string[]; fps: 24 | 30; aspectRatio: '16:9' | '9:16' };
+  'video-output': { clipOrder: string[]; fps: 24 | 30; aspectRatio: '16:9' | '9:16'; fileName?: string; quality?: 'standard' | 'high'; format?: 'mp4' | 'webm' };
 }
 export type WorkflowConfig = WorkflowConfigMap[WorkflowNodeType];
 export type WorkflowSceneSnapshot = Omit<Project, 'workflow' | 'generation' | 'cameraTakes' | 'selectedCameraTakeId'>;
-type VideoOutput = { portId: string; type: 'reference-video' | 'generated-video'; assetId: string; format: 'mp4'; duration: number };
+type VideoOutput = { portId: string; type: 'reference-video' | 'generated-video'; assetId: string; format: 'mp4' | 'webm'; duration: number };
 export type WorkflowOutput =
+  | { portId: string; type: 'video-sequence'; clips: { assetId: string; duration: number }[] }
+  | { portId: string; type: 'object'; modelAssetId: string }
   | { portId: string; type: 'reference-context'; references: WorkflowReference[] }
   | { portId: string; type: 'scene'; sceneId: string; projectSnapshot?: WorkflowSceneSnapshot }
   | { portId: string; type: 'character'; objectId: string }
@@ -38,7 +44,7 @@ export interface WorkflowRevision {
 }
 export interface WorkflowReference { sourceNodeId: string; label: string; assetIds: string[]; description: string }
 export interface WorkflowNodeError { code: string; message: string; remediation: string }
-export interface WorkflowExecution { jobId: string; kind: 'motion' | 'generation'; configRevision: number; inputRevisionIds: string[]; projectSnapshot?: WorkflowSceneSnapshot; startedAt: string }
+export interface WorkflowExecution { jobId: string; kind: 'motion' | 'generation' | 'image' | 'concept' | 'mesh'; configRevision: number; inputRevisionIds: string[]; projectSnapshot?: WorkflowSceneSnapshot; startedAt: string; guideAssetId?: string; direct?: boolean }
 export type WorkflowNode<T extends WorkflowNodeType = WorkflowNodeType> = T extends WorkflowNodeType ? {
   id: string; type: T; label: string; configVersion: 1; configRevision: number; config: WorkflowConfigMap[T];
   inputs: WorkflowPort[]; outputs: WorkflowPort[]; dependencies: string[];
@@ -62,6 +68,9 @@ const duration = z.number().finite().min(1 / 30).max(MAX_COMPOSITION_DURATION);
 const animationDuration = z.number().finite().min(.5).max(10).refine(value => Math.abs(value * 30 - Math.round(value * 30)) < 1e-5, 'Choose a duration aligned to 30 FPS.');
 const vec = z.tuple([z.number().finite().min(-10000).max(10000), z.number().finite().min(-10000).max(10000), z.number().finite().min(-10000).max(10000)]);
 const configSchemas = {
+  take: z.object({ takeId: id, prompt: z.string().max(4000), imageProvider: z.enum(['gemini', 'flux']), firstFrameAssetId: id.optional(), videoModel: z.enum(['seedance-mini', 'seedance-fast', 'seedance']), resolution: z.enum(['480p', '720p']), aspectRatio: z.enum(['16:9', '9:16']) }).strict(),
+  generated: z.object({ assetId: id, duration, sourceTakeId: id }).strict(),
+  object: z.object({ prompt: z.string().max(4000), imageProvider: z.enum(['gemini', 'flux']), sourceAssetId: id.optional(), modelAssetId: id.optional() }).strict(),
   reference: z.object({ assetIds: z.array(id).max(9), description: z.string().max(1000) }).strict(),
   scene: z.object({ environmentAssetId: id.optional(), sceneSignature: z.string().max(100).optional(), projectSnapshot: z.custom<WorkflowSceneSnapshot>(value => { validateSnapshot(value); return true; }).optional() }).strict(),
   character: z.object({ objectId: id, position: vec.optional(), rotation: vec.optional() }).strict(),
@@ -70,10 +79,13 @@ const configSchemas = {
   'reference-render': z.object({ fps: z.union([z.literal(24), z.literal(30)]), aspectRatio: z.enum(['16:9', '9:16']), resolution: z.literal('720p'), duration: duration.refine(value => Math.abs(value * 30 - Math.round(value * 30)) < 1e-5, 'Choose a reference duration aligned to 30 FPS.') }).strict(),
   'ai-generation': z.object({ provider: z.string().trim().min(1).max(80), model: z.string().trim().min(1).max(200), prompt: z.string().max(4000), resolution: z.enum(['480p', '720p']), duration: z.number().int().min(4).max(10), appearanceAssetIds: z.array(id).max(9) }).strict(),
   output: z.object({ selectedAssetId: id.optional() }).strict(),
-  'video-output': z.object({ clipOrder: z.array(id).max(16).refine(values => new Set(values).size === values.length, 'Each clip must appear only once.'), fps: z.union([z.literal(24), z.literal(30)]), aspectRatio: z.enum(['16:9', '9:16']) }).strict(),
+  'video-output': z.object({ clipOrder: z.array(id).max(16).refine(values => new Set(values).size === values.length, 'Each clip must appear only once.'), fps: z.union([z.literal(24), z.literal(30)]), aspectRatio: z.enum(['16:9', '9:16']), fileName: z.string().trim().min(1).max(120).optional(), quality: z.enum(['standard', 'high']).optional(), format: z.enum(['mp4', 'webm']).optional() }).strict(),
 };
-export const WORKFLOW_NODE_LABELS: Record<WorkflowNodeType, string> = { scene: 'Scene', character: 'Character', 'text-to-motion': 'Text to Motion', 'camera-take': 'Camera Take', 'reference-render': 'Reference Render', reference: 'Reference', 'ai-generation': 'Generate Video', output: 'Compare Outputs', 'video-output': 'Output' };
+export const WORKFLOW_NODE_LABELS: Record<WorkflowNodeType, string> = { take: 'Take', generated: 'Generated', object: 'Object', scene: 'Scene', character: 'Character', 'text-to-motion': 'Text to Motion', 'camera-take': 'Camera Take', 'reference-render': 'Reference Render', reference: 'Reference', 'ai-generation': 'Generate Video', output: 'Compare Outputs', 'video-output': 'Final Output' };
 export const defaultWorkflowConfig = <T extends WorkflowNodeType>(type: T): WorkflowConfigMap[T] => ({
+  take: { takeId: 'unassigned', prompt: '', imageProvider: 'gemini', videoModel: DEFAULT_VIDEO_MODEL, resolution: DEFAULT_VIDEO_RESOLUTION, aspectRatio: '16:9' },
+  generated: { assetId: 'unassigned', duration: 5, sourceTakeId: 'unassigned' },
+  object: { prompt: '', imageProvider: 'gemini' },
   reference: { assetIds: [], description: '' },
   scene: {}, character: { objectId: 'humanoid' },
   'text-to-motion': { prompt: '', model: 'prepared-clips', duration: 5 },
@@ -87,6 +99,9 @@ export const defaultWorkflowConfig = <T extends WorkflowNodeType>(type: T): Work
 export function workflowPorts(type: WorkflowNodeType): { inputs: WorkflowPort[]; outputs: WorkflowPort[] } {
   const port = (id: string, label: string, type: WorkflowPortType, required = false, multiple = false): WorkflowPort => ({ id, label, type, ...(required ? { required } : {}), ...(multiple ? { multiple } : {}) });
   switch (type) {
+    case 'take': return { inputs: [], outputs: [port('video', 'Reference video', 'reference-video')] };
+    case 'generated': return { inputs: [port('source', 'Take', 'reference-video'), port('previous', 'Previous clip', 'video-sequence')], outputs: [port('video', 'This clip', 'generated-video'), port('sequence', 'Next clip / Output', 'video-sequence')] };
+    case 'object': return { inputs: [], outputs: [port('object', '3D object', 'object')] };
     case 'reference': return { inputs: [port('references', 'References', 'reference-context', false, true)], outputs: [port('references', 'References + descriptions', 'reference-context')] };
     case 'scene': return { inputs: [], outputs: [port('scene', 'Scene', 'scene')] };
     case 'character': return { inputs: [port('motion', 'Motion', 'motion')], outputs: [port('character', 'Character', 'character')] };
@@ -99,7 +114,7 @@ export function workflowPorts(type: WorkflowNodeType): { inputs: WorkflowPort[];
   }
 }
 export function workflowPortsCompatible(source: WorkflowPortType, target: WorkflowPortType): boolean {
-  return source === target || target === 'video' && (source === 'reference-video' || source === 'generated-video');
+  return source === target || target === 'video' && (source === 'reference-video' || source === 'generated-video' || source === 'video-sequence');
 }
 /** Explicit clip order survives graph layout changes and appends newly connected shots. */
 export function workflowVideoConnections(graph: WorkflowGraph, nodeId: string): WorkflowConnection[] {
@@ -107,6 +122,16 @@ export function workflowVideoConnections(graph: WorkflowGraph, nodeId: string): 
   if (node.type !== 'video-output') return edges;
   const ranks = new Map(node.config.clipOrder.map((id, index) => [id, index]));
   return edges.sort((a, b) => (ranks.get(a.id) ?? Infinity) - (ranks.get(b.id) ?? Infinity));
+}
+/** Show the same flattened clip order that execution sends to the encoder. */
+export function workflowSequenceNodes(graph: WorkflowGraph, nodeId: string): WorkflowNode[] {
+  const expand = (edge: WorkflowConnection): WorkflowNode[] => {
+    const source = findNode(graph, edge.fromNodeId);
+    return source.type === 'generated' && edge.fromPortId === 'sequence'
+      ? [...graph.connections.filter(edge => edge.toNodeId === source.id && edge.toPortId === 'previous').flatMap(expand), source]
+      : [source];
+  };
+  return workflowVideoConnections(graph, nodeId).filter(edge => edge.toPortId === 'clips').flatMap(expand);
 }
 export function createWorkflow(idValue: string = crypto.randomUUID()): WorkflowGraph { return { version: 1, id: idValue, nodes: [], connections: [] }; }
 export function createWorkflowNode<T extends WorkflowNodeType>(type: T, config: Partial<WorkflowConfigMap[T]> = {}, options: { id?: string; label?: string; position?: { x: number; y: number } } = {}): WorkflowNode<T> {
@@ -274,7 +299,9 @@ function validateOutput(value: WorkflowOutput, ports: WorkflowPort[]) {
     case 'character': id.parse(value.objectId); break;
     case 'motion': validateAnimation(value.animation); break;
     case 'camera-trajectory': id.parse(value.takeId); break;
-    case 'reference-video': case 'generated-video': id.parse(value.assetId); duration.parse(value.duration); if (value.format !== 'mp4') fail('VIDEO_FORMAT_UNSUPPORTED', 'Workflow videos must use MP4.'); break;
+    case 'reference-video': case 'generated-video': id.parse(value.assetId); duration.parse(value.duration); if (!['mp4', 'webm'].includes(value.format)) fail('VIDEO_FORMAT_UNSUPPORTED', 'Workflow videos must use MP4 or WebM.'); break;
+    case 'video-sequence': z.array(z.object({ assetId: id, duration }).strict()).min(1).max(16).parse(value.clips); break;
+    case 'object': id.parse(value.modelAssetId); break;
     case 'render-metadata': case 'generation-metadata': z.record(z.string().max(120), z.union([z.string().max(4000), z.number().finite(), z.boolean(), z.null()])).parse(value.metadata); break;
     case 'comparison': z.array(id).max(100).parse(value.outputAssetIds); id.optional().parse(value.referenceAssetId); id.optional().parse(value.selectedAssetId); if (value.selectedAssetId && !value.outputAssetIds.includes(value.selectedAssetId)) fail('INVALID_SELECTION', 'The selected result must be one of the comparison outputs.'); break;
     default: fail('OUTPUT_TYPE_MISMATCH', 'A cached output must contain a supported media type.');
@@ -296,7 +323,8 @@ export function validateWorkflow(input: unknown, capabilities = workflowProvider
     id.optional().parse(node.jobId);
     if (node.execution !== undefined) {
       const execution = node.execution;
-      id.parse(execution.jobId); z.enum(['motion', 'generation']).parse(execution.kind); z.number().int().min(1).max(node.configRevision).parse(execution.configRevision);
+      id.parse(execution.jobId); z.enum(['motion', 'generation', 'image', 'concept', 'mesh']).parse(execution.kind); z.number().int().min(1).max(node.configRevision).parse(execution.configRevision);
+      id.optional().parse(execution.guideAssetId); z.boolean().optional().parse(execution.direct);
       z.array(id).max(256).parse(execution.inputRevisionIds); z.iso.datetime().parse(execution.startedAt);
       if (execution.projectSnapshot !== undefined) validateSnapshot(execution.projectSnapshot);
     }

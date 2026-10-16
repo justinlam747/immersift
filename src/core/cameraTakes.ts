@@ -15,6 +15,8 @@ export interface CameraTake {
   playbackClip?: AnimationClip;
   fieldOfView: number; movementScale: number; startingTransform: ShotCamera;
   lens?: CameraLens; thumbnailAssetId?: string; referenceAssetIds?: string[];
+  /** Complete immutable scene at capture time; playback uses this timeline window. */
+  composition?: { project: CompositionSnapshot; start: number };
   recording: { source: 'phone' | 'desktop' | 'legacy'; fps: 30; sampleCount: number; originalClipId?: string; settings?: CameraRecording; trackingQuality?: 'normal' | 'limited' | 'unknown' };
 }
 export interface CreateCameraTakeOptions {
@@ -22,7 +24,16 @@ export interface CreateCameraTakeOptions {
   samples?: MotionSample[]; movementScale?: number; startingTransform?: ShotCamera;
   fieldOfView?: number; lens?: CameraLens;
   source?: CameraTake['recording']['source']; originalClipId?: string;
+  sourceStart?: number;
   settings?: CameraRecording; trackingQuality?: CameraTake['recording']['trackingQuality'];
+}
+
+export type CompositionSnapshot = Omit<Project, 'workflow' | 'generation' | 'cameraTakes' | 'selectedCameraTakeId'>;
+export function compositionSnapshot(project: Project): CompositionSnapshot {
+  const { workflow: _workflow, generation: _generation, cameraTakes: _takes, selectedCameraTakeId: _selected, ...source } = project;
+  const copy = structuredClone(source);
+  copy.clips = copy.clips?.map(({ cameraTakeId: _take, ...clip }) => clip);
+  return copy;
 }
 
 const idSchema = z.string().refine(value => validId(value), 'Invalid persistent asset ID.');
@@ -38,6 +49,7 @@ const takeSchema = z.object({
   fieldOfView: z.number().finite().min(1).max(179), movementScale: z.number().finite().min(.5).max(10),
   startingTransform: z.object({ position: vectorSchema, rotation: vectorSchema, lens: cameraLensSchema.optional() }).strict(),
   lens: cameraLensSchema.optional(), thumbnailAssetId: idSchema.optional(), referenceAssetIds: z.array(idSchema).max(256).optional(),
+  composition: z.object({ project: z.unknown(), start: z.number().finite().min(0).max(MAX_COMPOSITION_DURATION) }).strict().optional(),
   recording: z.object({ source: z.enum(['phone', 'desktop', 'legacy']), fps: z.literal(30), sampleCount: z.number().int().min(2).max(4000),
     originalClipId: idSchema.optional(), settings: cameraRecordingSchema.optional(), trackingQuality: z.enum(['normal', 'limited', 'unknown']).optional() }).strict(),
 }).strict();
@@ -59,6 +71,12 @@ export function validateCameraTakes(input: unknown, projectId: string): CameraTa
     if (take.projectId !== projectId || ids.has(take.id)) throw new Error('Invalid or duplicate camera take.');
     if (take.samples[0].time !== 0 || take.samples.at(-1)!.time > take.duration + 1e-7 || take.samples.some((s, i) => i > 0 && s.time <= take.samples[i - 1].time)) throw new Error('Invalid camera take timestamps.');
     if (take.recording.sampleCount !== take.samples.length) throw new Error('Invalid camera take sample count.');
+    if (take.composition) {
+      const source = take.composition.project;
+      if (!source || ['workflow', 'generation', 'cameraTakes', 'selectedCameraTakeId'].some(key => (source as unknown as Record<string, unknown>)[key] !== undefined)) throw new Error('A take snapshot must contain only composition data.');
+      take.composition.project = validateProject(source);
+      if (source.id !== projectId || take.composition.start + take.duration > source.duration + 1e-6) throw new Error('Invalid composition take window.');
+    }
     if (take.tracks.some(track => track.objectId !== CAMERA_ID || track.keys.some(key => key.time > take.duration + 1e-7))) throw new Error('Invalid camera take tracks.');
     // Reuse the retained editor's validation, including rotation arcs and interpolation handles.
     validateProject({ version: 2, id: projectId, rig: 'take-one-mannequin-v1', name: '', fps: 30,
@@ -102,6 +120,7 @@ export function createCameraTake(project: Project, asset: AnimationAsset, option
     cameraId, duration: asset.duration, samples, tracks,
     fieldOfView: options.fieldOfView ?? (lens ? 2 * Math.atan(35 / (16 / 9) / (2 * lens.focalLength)) * 180 / Math.PI : 38),
     movementScale: options.movementScale ?? 1, startingTransform: structuredClone(startingTransform),
+    composition: { project: compositionSnapshot({ ...project, duration: Math.max(project.duration, (options.sourceStart ?? 0) + asset.duration) }), start: options.sourceStart ?? 0 },
     ...(lens ? { lens: { ...lens } } : {}),
     recording: { source: options.source ?? 'desktop', fps: 30, sampleCount: samples.length,
       ...(options.originalClipId ? { originalClipId: options.originalClipId } : {}),
@@ -125,7 +144,7 @@ export function createCameraTakeFromClip(project: Project, clipId: string, optio
   if (camera.cameraLock) retainBakedRotationArcs(tracks[1]);
   const original = project.cameraTakes?.find(take => take.id === clip.cameraTakeId), lens = clip.lens ?? camera.lens;
   const take = createCameraTake(project, { id: clip.id, name: clip.name, kind: 'camera', source: clip.source, duration: clip.duration, tracks, lens }, {
-    ...options, cameraId: clip.objectId, originalClipId: clip.id, source: original?.recording.source ?? 'desktop',
+    ...options, sourceStart: clip.start, cameraId: clip.objectId, originalClipId: clip.id, source: original?.recording.source ?? 'desktop',
     movementScale: original?.movementScale, settings: original?.recording.settings, trackingQuality: original?.recording.trackingQuality,
     startingTransform: { position: tracks[0].keys[0].value, rotation: tracks[1].keys[0].value, ...(lens ? { lens } : {}) },
   });
@@ -178,7 +197,7 @@ export function migrateLegacyCameraTakes(project: Project): Project {
     if (getSceneCamera(project, clip.objectId)?.cameraLock) retainBakedRotationArcs(tracks[1]);
     return createCameraTake(project, { id: clip.id, name: clip.name, kind: 'camera', source: 'edited', duration: clip.duration, tracks,
       lens: cameraLensAt(project, clip.start, clip.objectId) }, { id: `legacy_${clip.id}`.slice(0, 80), cameraId: clip.objectId, source: 'legacy',
-        originalClipId: clip.id, createdAt: '1970-01-01T00:00:00.000Z', trackingQuality: 'unknown' });
+        sourceStart: clip.start, originalClipId: clip.id, createdAt: '1970-01-01T00:00:00.000Z', trackingQuality: 'unknown' });
   });
   return { ...project, cameraTakes: takes, selectedCameraTakeId: takes[0].id,
     clips: project.clips?.map(clip => ({ ...clip, ...(takes.find(take => take.recording.originalClipId === clip.id) ? { cameraTakeId: takes.find(take => take.recording.originalClipId === clip.id)!.id } : {}) })) };

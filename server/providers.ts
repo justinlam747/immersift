@@ -1,6 +1,7 @@
 import { stableFast3d } from './stableFast3d';
 import { falCharacterProvider, type CharacterProvider } from './characterProvider';
 import { createFalClient } from '@fal-ai/client';
+import { imageSize } from 'image-size';
 import { videoInput } from './videoInput';
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
@@ -9,6 +10,7 @@ import { applyProposal, movementJointIds, proposalContentSchema, sceneSignature,
 import { AppError, FileStore, type StoredJob } from './storage';
 import { downloadOutput, imageMime } from './media';
 import type { Asset } from '../src/core/api';
+import type { ImageProvider } from '../src/core/imageProviders';
 import { refineOutputPrompt } from './promptRefinement';
 import { referenceImage } from './imageInputs';
 import type { PromptTarget, RefinedPrompt } from '../src/core/outputPrompts';
@@ -25,7 +27,7 @@ export interface Providers {
   objectModel?(sourceAssetId: string): Promise<Buffer>;
   director(input: DirectorInput): Promise<DirectorResponse>;
   directorAgent?(input: DirectorInput, context: DirectorAgentContext, execute: (name: string, args: unknown) => Promise<unknown>, signal?: AbortSignal): Promise<DirectorResponse>;
-  image(prompt: string, sourceAssetId?: string, styleAssetId?: string, referenceAssetIds?: string[]): Promise<Asset>;
+  image(prompt: string, sourceAssetId?: string, styleAssetId?: string, referenceAssetIds?: string[], provider?: ImageProvider): Promise<Asset>;
   refinePrompt(project: Project, target: PromptTarget, prompt: string, previous?: string): Promise<RefinedPrompt>;
   propose(project: Project, kind: ProposalKind, prompt: string, objectId: string): Promise<Proposal>;
   motion(prompt: string, duration: number, seed?: number): Promise<Buffer>;
@@ -39,9 +41,11 @@ export function liveProviders(store: FileStore): Providers {
     const image = kind === 'image';
     if (!geminiKey) throw new AppError(503, 'GEMINI_NOT_CONFIGURED', 'Live AI is unavailable: configure GEMINI_API_KEY on the server.');
     const selectedModel = image ? process.env.GEMINI_IMAGE_MODEL || 'gemini-3.1-flash-image' : process.env.GEMINI_TEXT_MODEL || 'gemini-2.5-flash';
+    const sourceSize = image && source ? imageSize(Buffer.from(source.data, 'base64')) : undefined;
+    const sourceAspect = sourceSize && sourceSize.height > sourceSize.width ? '9:16' : '16:9';
     const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(selectedModel)}:generateContent`, {
       method: 'POST', signal: AbortSignal.timeout(150_000), headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKey },
-      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }, ...(source ? [{ inlineData: source }] : []), ...(style ? [{ inlineData: style }] : []), ...references.map(inlineData => ({ inlineData }))] }], generationConfig: image ? { responseModalities: ['TEXT', 'IMAGE'], ...(source ? { imageConfig: { aspectRatio: '16:9' } } : {}) } : { responseMimeType: 'application/json', responseJsonSchema: z.toJSONSchema(proposalContentSchema.options.find(schema => schema.shape.kind.value === kind)!), temperature: .4 } }),
+      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }, ...(source ? [{ inlineData: source }] : []), ...(style ? [{ inlineData: style }] : []), ...references.map(inlineData => ({ inlineData }))] }], generationConfig: image ? { responseModalities: ['TEXT', 'IMAGE'], ...(source ? { imageConfig: { aspectRatio: sourceAspect } } : {}) } : { responseMimeType: 'application/json', responseJsonSchema: z.toJSONSchema(proposalContentSchema.options.find(schema => schema.shape.kind.value === kind)!), temperature: .4 } }),
     });
     if (!response.ok) throw new AppError(502, 'GEMINI_REQUEST_FAILED', `Gemini rejected the live request (HTTP ${response.status}). Check ${image ? 'the model reference-image and request-size limits, ' : ''}the server key, model access and quota.`);
     const data = await response.json() as { candidates?: { finishReason?: string; content?: { parts?: { text?: string; thought?: boolean; inlineData?: { data: string; mimeType: string } }[] } }[] };
@@ -49,10 +53,20 @@ export function liveProviders(store: FileStore): Providers {
     if (!candidate?.content?.parts || candidate.finishReason && candidate.finishReason !== 'STOP') throw new AppError(502, 'GEMINI_NO_RESULT', 'Gemini returned no complete suggestion. Try a different prompt.');
     return { text: candidate.content.parts.filter(p => !p.thought).map(p => p.text ?? '').join(''), image: candidate.content.parts.find(p => p.inlineData && !p.thought)?.inlineData };
   }
-  async function generateImage(prompt: string, sourceAssetId?: string, styleAssetId?: string, referenceAssetIds?: string[]) {
+  async function generateImage(prompt: string, sourceAssetId?: string, styleAssetId?: string, referenceAssetIds?: string[], provider: ImageProvider = 'gemini') {
     const source = sourceAssetId ? await referenceImage(store, sourceAssetId) : undefined;
     const style = styleAssetId ? await referenceImage(store, styleAssetId) : undefined;
     const references = await Promise.all([...new Set(referenceAssetIds ?? [])].filter(id => id !== sourceAssetId && id !== styleAssetId).map(id => referenceImage(store, id)));
+    if (provider === 'flux') {
+      if (!falKey) throw new AppError(503, 'FAL_NOT_CONFIGURED', 'Configure FAL_KEY to generate FLUX images.');
+      const images = [source, style, ...references].filter((value): value is NonNullable<typeof value> => !!value);
+      if (images.length > 4) throw new AppError(400, 'REFERENCE_LIMIT', 'FLUX.2 accepts up to four image inputs.');
+      const result = await fal.subscribe(images.length ? 'fal-ai/flux-2/edit' : 'fal-ai/flux-2', { input: { prompt, num_images: 1, output_format: 'png', ...(images.length ? { image_urls: images.map(image => `data:${image.mimeType};base64,${image.data}`) } : { image_size: 'square_hd' }) } });
+      const data = result.data as { images?: { url: string }[] };
+      if (!data.images?.[0]?.url) throw new AppError(502, 'NO_REFERENCE_IMAGE', 'FLUX returned no image.');
+      const bytes = await downloadOutput(data.images[0].url, undefined, 'image');
+      return store.asset(bytes, imageMime(bytes), 'reference');
+    }
     const result = await gemini(prompt, 'image', source, style, references);
     if (!result.image) throw new AppError(502, 'NO_REFERENCE_IMAGE', 'Gemini did not return an image. Try a different prompt.');
     const bytes = Buffer.from(result.image.data, 'base64');

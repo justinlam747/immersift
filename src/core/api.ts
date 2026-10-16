@@ -39,7 +39,7 @@ function saveProject(project: Project) {
   return saving;
 }
 export const api = {
-  assembleWorkflowVideo: (input: { assetIds: string[]; fps: 24 | 30; aspectRatio: '16:9' | '9:16' }, signal?: AbortSignal) => request<Asset>('/workflow/assemble', { ...json(input), signal }),
+  assembleWorkflowVideo: (input: { assetIds: string[]; fps: 24 | 30; aspectRatio: '16:9' | '9:16'; quality?: 'standard' | 'high'; format?: 'mp4' | 'webm'; trimDurations?: number[] }, signal?: AbortSignal) => request<Asset>('/workflow/assemble', { ...json(input), signal }),
   importSceneFile: (file: File) => request<Project>('/scene-files/import', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file }),
   exportSceneFile: async (project: Project) => {
     const response = await fetch('/api/scene-files/export', { ...json(project), signal: AbortSignal.timeout(180_000) });

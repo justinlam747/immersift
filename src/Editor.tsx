@@ -15,7 +15,6 @@ import Inspector from './components/Inspector';
 import DirectorPanel from './components/DirectorPanel';
 import PhoneCameraPanel from './components/PhoneCameraPanel';
 import OutputPage from './components/OutputPage';
-import WorkflowPanel from './components/WorkflowPanel';
 import { MIN_RENDER_DISTANCE, MAX_RENDER_DISTANCE } from './core/renderDistance';
 
 function hasStoredOutput() {
@@ -39,6 +38,7 @@ export default function Editor({ onHome, onOutput, onOutputClose, outputOpen = f
   const [sidePanel, setSidePanel] = useState<'objects' | 'projects' | 'phone' | 'director' | null>(null);
   const [directorMounted, setDirectorMounted] = useState(false);
   const [workflowOpen, setWorkflowOpen] = useState(false);
+  const [workflowRequest, setWorkflowRequest] = useState(0);
   const [outputMounted, setOutputMounted] = useState(() => outputOpen || !!s.project.generation || hasStoredOutput());
   useEffect(() => { if (outputOpen || s.project.generation) setOutputMounted(true); }, [outputOpen, s.project.generation]);
   useEffect(() => { if (outputOpen) setSidePanel(null); }, [outputOpen]);
@@ -61,13 +61,13 @@ export default function Editor({ onHome, onOutput, onOutputClose, outputOpen = f
   }
   function toggleSide(panel: typeof sidePanel) {
     if (panel === 'director') setDirectorMounted(true);
-    setWorkflowOpen(false);
     if (outputOpen) onOutputClose();
     const keepEnvironmentPreview = s.preview?.environment && (sidePanel === 'director' && panel === 'objects' || sidePanel === 'objects' && panel === 'director');
     setSidePanel(current => current === panel ? null : panel);
     studio.patch({ ...(keepEnvironmentPreview ? {} : { preview: null }), playing: false }); setMenu(false);
   }
   const selectedObject = hasTarget(s.project, s.objectId);
+  const workflowRunning = s.project.workflow?.nodes.some(node => node.execution || node.status === 'running');
   const [menu, setMenu] = useState(false);
   const [help, setHelp] = useState(false);
   const [dismissedPreview, setDismissedPreview] = useState<typeof s.preview>(null);
@@ -136,7 +136,7 @@ export default function Editor({ onHome, onOutput, onOutputClose, outputOpen = f
     <header className="app-header" inert={saving || s.exporting}>
       <div ref={setToolsHost} className="header-transform-tools" />
       <div className="header-actions">
-        <button className={`icon-button editor-workflow ${workflowOpen ? 'is-on' : ''}`} aria-label="Shot workflow" title="Shot workflow" aria-expanded={workflowOpen} onClick={() => { setWorkflowOpen(value => !value); setSidePanel(null); studio.patch({ preview: null, playing: false, directorPicking: false }); }}><Workflow size={17} /></button>
+        <button className={`icon-button editor-workflow ${workflowOpen ? 'is-on' : ''}`} aria-label="Shot workflow" title="Workflows" aria-expanded={workflowOpen} onClick={() => { setWorkflowRequest(value => value + 1); setSidePanel(null); studio.patch({ preview: null, playing: false, directorPicking: false }); }}><Workflow size={17} /></button>
         <button className={`icon-button editor-output ${outputOpen ? 'is-on' : ''}`} aria-label="Output" title="Output" aria-expanded={outputOpen} onClick={onOutput}><Download size={16} /></button>
         <button className={`icon-button ${sidePanel === 'phone' ? 'is-on' : ''}`} aria-label="Phone mapping" title="Pair phones for camera tracking and POV navigation" aria-expanded={sidePanel === 'phone'} onClick={() => toggleSide('phone')}><Smartphone size={19} /></button>
         <button className={`icon-button ${sidePanel === 'director' ? 'is-on' : ''}`} aria-label="Director" title="Talk to Director" aria-expanded={sidePanel === 'director'} disabled={s.phoneControl} onClick={() => toggleSide('director')}><Mic size={18} /></button>
@@ -149,8 +149,8 @@ export default function Editor({ onHome, onOutput, onOutputClose, outputOpen = f
             <div className="menu-separator" />
             <button className="project-name-action" onClick={() => { setMenu(false); setNaming(true); }} aria-label="Rename project"><Pencil size={16} /><span>{s.project.name}</span></button>
             <div className="menu-separator" />
-            <button disabled={!s.undoCount} onClick={() => { studio.undo(); setMenu(false); }}><Undo2 size={16} /> Undo</button>
-            <button disabled={!s.redoCount} onClick={() => { studio.redo(); setMenu(false); }}><Redo2 size={16} /> Redo</button>
+            <button disabled={!s.undoCount || workflowRunning} onClick={() => { studio.undo(); setMenu(false); }}><Undo2 size={16} /> Undo</button>
+            <button disabled={!s.redoCount || workflowRunning} onClick={() => { studio.redo(); setMenu(false); }}><Redo2 size={16} /> Redo</button>
             <div className="menu-separator" />
             <button disabled={saving} onClick={() => void save()}><Save size={16} />{saving ? 'Saving project...' : 'Save project'}</button>
             <button onClick={() => void save(true)}><FolderOpen size={16} />All projects</button>
@@ -181,11 +181,11 @@ export default function Editor({ onHome, onOutput, onOutputClose, outputOpen = f
     </header>
     <div className={`workspace ${sidePanel || outputOpen ? 'with-panel' : ''}`} inert={saving}>
     <main className={`editor-main panel-${s.preview ? 'scene' : panel}${s.selectionActive && selectedObject && !s.playing && !s.preview ? ' has-selection' : ''}`}>
-      <div className="stage-area" ref={setFloatingHost}><Viewport active={active} toolsHost={toolsHost} />
+      <div className="stage-area" ref={setFloatingHost}><Viewport active={active} toolsHost={toolsHost} workflowRequest={workflowRequest} onWorkflowView={setWorkflowOpen} />
         {s.preview && !bodyCaptureActive && dismissedPreview !== s.preview && <div className="preview-banner">Preview · source project preserved <button className="text-link" onClick={() => studio.patch({ preview: null, playing: false })}>End preview</button><button className="icon-button" aria-label="Dismiss preview notice" onClick={() => setDismissedPreview(s.preview)}><X size={14} /></button></div>}
-        {!s.phoneControl && s.selectionActive && selectedObject && !s.playing && !s.preview && <Inspector onClose={() => studio.patch({ selectionActive: false })} />}
+        {!workflowOpen && !s.phoneControl && s.selectionActive && selectedObject && !s.playing && !s.preview && <Inspector onClose={() => studio.patch({ selectionActive: false })} />}
       </div>
-      {panel === 'animate' && !s.preview && <div inert={s.phoneControl || s.exporting} className="phone-timeline-lock"><TimelinePanel /></div>}
+      {panel === 'animate' && !workflowOpen && !s.preview && <div inert={s.phoneControl || s.exporting} className="phone-timeline-lock"><TimelinePanel /></div>}
     </main>
     {sidePanel === 'objects' && <ObjectsPanel onClose={() => setSidePanel(null)} />}
     {sidePanel === 'phone' && <PhoneCameraPanel onClose={() => setSidePanel(null)} />}
@@ -198,7 +198,6 @@ export default function Editor({ onHome, onOutput, onOutputClose, outputOpen = f
     {(outputMounted || outputOpen || !!s.project.generation) && <OutputPage open={outputOpen && active} onClose={onOutputClose} onOpen={onOutput} floatingHost={floatingHost} />}
     </div>
     {saving && <div className="project-saving" role="status">Saving project…</div>}
-    {workflowOpen && active && <WorkflowPanel onClose={() => setWorkflowOpen(false)} />}
     {naming && <ProjectNameDialog name={s.project.name} title="Rename project" action="Save name" onClose={() => setNaming(false)} onSubmit={async name => { studio.rename(name); await saveCurrentProject(); }} />}
     <span className="status-message sr-only" role="status" aria-live="polite">{s.status}</span>
     {dialogOpen && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setHelp(false); }}>

@@ -45,7 +45,7 @@ describe('typed reusable workflow graph', () => {
     expect(() => updateWorkflowNode(graph, 'joined', { clipOrder: ['gen-edge', 'gen-edge'] })).toThrow('only once');
   });
   it('creates versioned node types with stable IDs and explicit ports', () => {
-    expect(WORKFLOW_NODE_TYPES).toHaveLength(9);
+    expect(WORKFLOW_NODE_TYPES).toHaveLength(12);
     for (const type of WORKFLOW_NODE_TYPES) {
       const node = createWorkflowNode(type, {}, { id: `node-${type}` });
       expect(node).toMatchObject({ type, configVersion: 1, configRevision: 1, status: 'pending', revisions: [], dependencies: [] });

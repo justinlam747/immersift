@@ -287,7 +287,7 @@ describe('independent saved camera takes', () => {
     expect(() => validateProject(studio.get().project)).not.toThrow();
   });
 
-  it('retains a pending paid execution only when undo leaves its settings and inputs compatible', () => {
+  it('preserves an unresolved paid execution and its settings when undo is requested', () => {
     const node = createWorkflowNode('text-to-motion', { model: 'fal-ai/hunyuan-motion', duration: 5, prompt: 'Walk' });
     studio.openProject({ ...scene(), workflow: addWorkflowNode(createWorkflow(), node) });
     studio.editWorkflowProject(project => ({ ...project, workflow: updateWorkflowNode(project.workflow!, node.id, { prompt: 'Run' }) }));
@@ -295,9 +295,9 @@ describe('independent saved camera takes', () => {
       { kind: 'motion', jobId: 'paid-motion-job', configRevision: 2, inputRevisionIds: [], startedAt: new Date().toISOString() }) }), { history: false });
     studio.undo();
     const restored = studio.get().project.workflow!.nodes[0];
-    expect(restored.config).toMatchObject({ prompt: 'Walk' });
-    expect(restored.execution).toBeUndefined();
-    expect(restored.status).toBe('pending');
+    expect(restored.config).toMatchObject({ prompt: 'Run' });
+    expect(restored.execution).toMatchObject({ jobId: 'paid-motion-job', configRevision: 2 });
+    expect(restored.status).toBe('running');
     expect(() => validateProject(studio.get().project)).not.toThrow();
   });
 });

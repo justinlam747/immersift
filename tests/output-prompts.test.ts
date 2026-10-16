@@ -20,6 +20,16 @@ describe('Gemini output prompt refinement', () => {
     await context.store.put('assets', guide.id, { ...guide, firstFrameAssetId: frame.id });
     project.generation = { guideAssetId: guide.id, sourceSignature: sceneSignature(project) }; return project;
   }
+  it.each(['take', 'object'] as const)('optimizes a workflow %s prompt before any reference video exists', async target => {
+    const project = makeProject(), result = await mockProviders(context.store).refinePrompt(project, target, 'A ceramic mug');
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(result) }] } }] }));
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await refineOutputPrompt(context.store, project, target, 'A ceramic mug')).toEqual(result);
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body.systemInstruction.parts[0].text).toContain(target === 'object' ? 'one isolated static 3D object' : 'saved take controls every camera movement');
+    expect(body.contents[0].parts).toHaveLength(1);
+    expect(JSON.parse(body.contents[0].parts[0].text)).toMatchObject({ target, request: 'A ceramic mug' });
+  });
   it('analyzes intent with the local bank and actual first-frame bytes, returning a validated editable draft', async () => {
     const project = await prepared();
     const uploaded = Buffer.concat([referencePng, Buffer.from('uploaded visual reference')]);

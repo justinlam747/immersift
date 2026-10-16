@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const promptTargetSchema = z.enum(['video', 'baseline', 'scene']);
+export const promptTargetSchema = z.enum(['video', 'baseline', 'scene', 'take', 'object']);
 export type PromptTarget = z.infer<typeof promptTargetSchema>;
 export const refinedPromptSchema = z.object({
   prompt: z.string().trim().min(1).max(4000),

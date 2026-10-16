@@ -54,7 +54,7 @@ export interface SceneObject {
   // Older scenes omit this layer and retain their original world coordinates.
   globalPosition?: Vec3;
 }
-export interface ImageRequest { id: string; prompt: string; guideAssetId?: string; count?: number; paired?: boolean; referenceAssetIds?: string[] }
+export interface ImageRequest { id: string; prompt: string; guideAssetId?: string; count?: number; paired?: boolean; referenceAssetIds?: string[]; provider?: import('./imageProviders').ImageProvider }
 export interface Generation {
   videoModel?: VideoModelId;
   videoResolution?: VideoResolution;

@@ -1,6 +1,6 @@
 import type { Project } from '../core/project';
 export type GuideExportProgress = { stage: 'loading' | 'rendering' | 'encoding'; completed: number; total: number };
-export type GuideExportOptions = { project?: Project; duration?: number; fps?: 24 | 30; aspectRatio?: '16:9' | '9:16'; onProgress?: (progress: GuideExportProgress) => void; signal?: AbortSignal };
+export type GuideExportOptions = { project?: Project; duration?: number; startTime?: number; endTime?: number; fps?: 24 | 30; aspectRatio?: '16:9' | '9:16'; onProgress?: (progress: GuideExportProgress) => void; signal?: AbortSignal };
 type Exporter = (options?: GuideExportOptions) => Promise<{ blob: Blob; project: Project; viewSignature?: string }>;
 let exporter: Exporter | undefined;
 let exportView: (() => string | undefined) | undefined;

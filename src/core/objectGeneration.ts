@@ -2,7 +2,7 @@ import { z } from 'zod';
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/);
 const base = { id, projectId: id, name: z.string().trim().min(1).max(120) };
 export const objectJobInputSchema = z.discriminatedUnion('stage', [
-  z.object({ ...base, stage: z.literal('concept'), prompt: z.string().trim().min(1).max(4000) }).strict(),
+  z.object({ ...base, stage: z.literal('concept'), prompt: z.string().trim().min(1).max(4000), imageProvider: z.enum(['gemini', 'flux']).optional() }).strict(),
   z.object({ ...base, stage: z.literal('image'), sourceAssetId: id }).strict(),
   z.object({ ...base, stage: z.literal('mesh'), sourceAssetId: id }).strict(),
 ]);

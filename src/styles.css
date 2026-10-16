@@ -20,6 +20,8 @@
   --blue: var(--accent);
   --graph-handle: var(--accent);
   --focus: var(--faint);
+  --workflow-preview: oklch(17% .005 80);
+  --workflow-preview-ink: oklch(76% .008 80);
   --timeline-tools-gap: 24px;
   font-family: var(--font);
   font-synthesis: none;

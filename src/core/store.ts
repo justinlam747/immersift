@@ -212,18 +212,22 @@ export const studio = {
     if (options.history === false) { emit({ project }); persist(); }
     else commit(project, 'Workflow saved.');
   },
-  saveCurrentCameraTake: (name?: string, cameraId = isSceneCamera(state.project, state.objectId) ? state.objectId : CAMERA_ID): string => {
+  saveCurrentCameraTake: (name?: string, cameraId = isSceneCamera(state.project, state.objectId) ? state.objectId : CAMERA_ID, window?: { start: number; duration: number; project?: Project }): string => {
     if (state.exporting || state.phoneControl || transaction) throw new Error('Finish recording or rendering before saving a take.');
-    const project = state.project.camera || cameraId !== CAMERA_ID ? state.project : { ...state.project, camera: makeCamera() };
+    const source = window?.project ?? state.project;
+    if (source.id !== state.project.id) throw new Error('The project changed during recording.');
+    const project = source.camera || cameraId !== CAMERA_ID ? source : { ...source, camera: makeCamera() };
+    const duration = window?.duration ?? project.duration, start = window?.start ?? 0;
+    if (!Number.isFinite(duration) || !Number.isFinite(start) || duration < 1 / 30 || start < 0 || start + duration > project.duration + 1e-6) throw new Error('Choose a take within the composition timeline.');
     if (!isSceneCamera(project, cameraId)) throw new Error('Choose an available camera.');
     const constrained = !!getSceneCamera(project, cameraId)?.cameraLock;
-    const poses = Array.from({ length: Math.round(project.duration * 30) + 1 }, (_, frame) => cameraPoseAt(project, frame / 30, cameraId)!);
+    const poses = Array.from({ length: Math.round(duration * 30) + 1 }, (_, frame) => cameraPoseAt(project, start + frame / 30, cameraId)!);
     const tracks = (['position', 'rotation'] as const).map(channel => ({ objectId: CAMERA_ID, target: 'model', channel,
       keys: poses.map((pose, frame) => ({ id: uid(), time: frame / 30, value: pose[channel], ease: 'linear' as const })) }));
     if (constrained) retainBakedRotationArcs(tracks[1]);
-    const take = createCameraTake(project, { id: uid(), name: name?.trim() || `Camera take ${(project.cameraTakes?.length ?? 0) + 1}`, kind: 'camera', source: 'edited', duration: project.duration, tracks,
-      lens: getSceneCamera(project, cameraId)?.lens }, { cameraId, source: 'desktop' });
-    commit(validateProject({ ...project, cameraTakes: [...project.cameraTakes ?? [], take], selectedCameraTakeId: take.id }), 'Camera take saved.');
+    const take = createCameraTake(project, { id: uid(), name: name?.trim() || `Take ${(state.project.cameraTakes?.length ?? 0) + 1}`, kind: 'camera', source: 'edited', duration, tracks,
+      lens: getSceneCamera(project, cameraId)?.lens }, { cameraId, source: 'desktop', sourceStart: start });
+    commit(validateProject({ ...state.project, cameraTakes: [...state.project.cameraTakes ?? [], take], selectedCameraTakeId: take.id }), 'Composition take saved.');
     return take.id;
   },
   renameCameraTake: (id: string, name: string) => {
@@ -257,7 +261,7 @@ export const studio = {
     const take = state.project.cameraTakes?.find(value => value.id === id);
     if (!take) throw new Error('Choose a saved camera take.');
     const graph = state.project.workflow;
-    const referencingNodes = graph?.nodes.filter(node => node.type === 'camera-take' && node.config.takeId === id) ?? [];
+    const referencingNodes = graph?.nodes.filter(node => (node.type === 'camera-take' || node.type === 'take') && node.config.takeId === id) ?? [];
     if (!confirmed && (state.project.clips?.some(clip => clip.cameraTakeId === id) || referencingNodes.length || take.referenceAssetIds?.length)) throw new Error('This take is used in the workflow. Confirm removal before deleting it.');
     const project = { ...state.project, cameraTakes: state.project.cameraTakes!.filter(value => value.id !== id),
       clips: state.project.clips?.map(clip => { if (clip.cameraTakeId !== id) return clip; const { cameraTakeId: _id, ...retained } = clip; return retained; }) };
@@ -702,7 +706,7 @@ export const studio = {
     const trajectory = asset.kind === 'camera' ? asset : recording.samples?.length ? cameraTake(recording.samples, recording.settings) : undefined;
     if (trajectory) {
       const take = createCameraTake(project, trajectory, { ...recording, cameraId: camera ? objectId : CAMERA_ID, source: 'phone',
-        name: `Camera take ${(project.cameraTakes?.length ?? 0) + 1}`, originalClipId: id });
+        name: `Take ${(project.cameraTakes?.length ?? 0) + 1}`, originalClipId: id, sourceStart: capturedClip.start });
       project = validateProject({ ...project, cameraTakes: [...project.cameraTakes ?? [], take], selectedCameraTakeId: take.id,
         clips: project.clips?.map(clip => clip.id === id ? { ...clip, cameraTakeId: take.id } : clip) });
     }
@@ -771,10 +775,12 @@ export const studio = {
   },
   import: (raw: string) => { const project = parseProject(raw); commit(project, 'Scene loaded.'); emit({ time: 0, positionMode: 'global', objectId: primaryTarget(project), selectionActive: false, selected: 'model', channel: 'position', mode: 'translate' }); },
   undo: () => {
+    if (state.project.workflow?.nodes.some(node => node.execution || node.status === 'running')) { emit({ status: 'Finish or resume the workflow request before undoing changes.' }); return; }
     const snapshot = past.pop(); if (!snapshot) return; const project = restoreHistory(snapshot);
     future.push(state.project); emit({ project, preview: null, playing: false, time: Math.min(state.time, project.duration), selectedKey: null, selectedVelocityKey: null, undoCount: past.length, redoCount: future.length, status: 'Change undone.' }); persist();
   },
   redo: () => {
+    if (state.project.workflow?.nodes.some(node => node.execution || node.status === 'running')) { emit({ status: 'Finish or resume the workflow request before redoing changes.' }); return; }
     const snapshot = future.pop(); if (!snapshot) return; const project = restoreHistory(snapshot);
     past.push(state.project); emit({ project, preview: null, playing: false, time: Math.min(state.time, project.duration), selectedKey: null, selectedVelocityKey: null, undoCount: past.length, redoCount: future.length, status: 'Change restored.' }); persist();
   },
