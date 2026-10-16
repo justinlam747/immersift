@@ -375,6 +375,7 @@ private struct CameraMonitor: View {
     @StateObject private var feedback = CameraZoomFeedback()
     @GestureState private var dragging = false
     @State private var dragOrigin: Double?
+    @State private var dragAxis: Axis?
     @State private var dragCancelled = false
     @State private var dialVisible = false
     @State private var hideTask: Task<Void, Never>?
@@ -386,52 +387,61 @@ private struct CameraMonitor: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let dialWidth = min(360, max(0, geometry.size.width - safeArea.leading - safeArea.trailing - 24))
-            ZStack(alignment: .bottom) {
+            let top = 56 + safeArea.top
+            let bottom = (sidebarCollapsed ? 96 : 32) + safeArea.bottom
+            let availableHeight = max(0, geometry.size.height - top - bottom)
+            let dialHeight = min(280, availableHeight)
+            let dialWidth = dialHeight * 160 / 280
+            let centerY = top + availableHeight / 2
+            let badgeX = geometry.size.width - safeArea.trailing - 34
+            ZStack(alignment: .topLeading) {
                 // This surface sits below the HUD, so navigation and capture buttons retain their own gestures.
                 Color.clear.contentShape(Rectangle())
                     .allowsHitTesting(enabled)
                     .accessibilityHidden(true)
-                ZStack(alignment: .bottom) {
-                    if dialVisible && enabled {
-                        CameraZoomArc(focalLength: controller.focalLength)
-                            .frame(height: 170 * dialWidth / 360)
-                            .transition(.opacity)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
-                    Button {
-                        revealDial()
-                        hideAfterInactivity()
-                    } label: {
-                        Text(String(format: "%.1f×", controller.focalLength / 35))
-                            .font(CameraFont.body(12, weight: .semibold)).monospacedDigit()
-                            .foregroundStyle(.white)
-                            .frame(width: 44, height: 44)
-                            .background(.black.opacity(0.68), in: Circle())
-                            .overlay(Circle().stroke(.white.opacity(0.22), lineWidth: 1))
-                    }
-                    .buttonStyle(.plain)
-                    .opacity(enabled ? 1 : 0.34)
-                    .disabled(!enabled)
-                    .accessibilityLabel("Camera zoom")
-                    .accessibilityValue(String(format: "%.1f times, %g millimetres", controller.focalLength / 35, controller.focalLength))
-                    .accessibilityHint("Swipe up or down to adjust zoom.")
-                    .accessibilityAdjustableAction { direction in
-                        guard enabled else { return }
-                        revealDial()
-                        feedback.prepare()
-                        switch direction {
-                        case .increment: changeZoom(to: controller.focalLength + 1)
-                        case .decrement: changeZoom(to: controller.focalLength - 1)
-                        @unknown default: break
-                        }
-                        hideAfterInactivity()
-                    }
+                if dialVisible && enabled {
+                    CameraZoomArc(focalLength: controller.focalLength)
+                        .frame(width: dialWidth, height: dialHeight)
+                        .position(x: geometry.size.width - safeArea.trailing - dialWidth / 2, y: centerY)
+                        .transition(.opacity)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                    Text(String(format: "%g mm", controller.focalLength))
+                        .font(CameraFont.body(10, weight: .semibold)).monospacedDigit()
+                        .foregroundStyle(CameraPalette.muted)
+                        .position(x: badgeX, y: centerY + 34)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                 }
-                .frame(width: dialWidth)
-                .padding(.leading, safeArea.leading).padding(.trailing, safeArea.trailing)
-                .padding(.bottom, (sidebarCollapsed ? 96 : 44) + safeArea.bottom)
+                Button {
+                    revealDial()
+                    hideAfterInactivity()
+                } label: {
+                    Text(String(format: "%.1f×", controller.focalLength / 35))
+                        .font(CameraFont.body(dialVisible ? 18 : 12, weight: .semibold)).monospacedDigit()
+                        .foregroundStyle(CameraPalette.accent)
+                        .frame(width: 44, height: 44)
+                        .background(CameraPalette.panel.opacity(0.72), in: Circle())
+                        .overlay(Circle().stroke(CameraPalette.panel.opacity(0.55), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .opacity(enabled ? 1 : 0.34)
+                .disabled(!enabled)
+                .accessibilityLabel("Camera zoom")
+                .accessibilityValue(String(format: "%.1f times, %g millimetres", controller.focalLength / 35, controller.focalLength))
+                .accessibilityHint("Swipe up or down to adjust zoom.")
+                .accessibilityAdjustableAction { direction in
+                    guard enabled else { return }
+                    revealDial()
+                    feedback.prepare()
+                    switch direction {
+                    case .increment: changeZoom(to: controller.focalLength + 1)
+                    case .decrement: changeZoom(to: controller.focalLength - 1)
+                    @unknown default: break
+                    }
+                    hideAfterInactivity()
+                }
+                .position(x: badgeX, y: centerY)
             }
             .simultaneousGesture(DragGesture(minimumDistance: 8)
                 .updating($dragging) { _, active, _ in active = true }
@@ -439,10 +449,12 @@ private struct CameraMonitor: View {
                     guard enabled, !dragCancelled else { return }
                     if dragOrigin == nil {
                         dragOrigin = controller.focalLength
+                        dragAxis = abs(value.translation.height) > abs(value.translation.width) ? .vertical : .horizontal
                         revealDial()
                         feedback.prepare()
                     }
-                    if let origin = dragOrigin { changeZoom(to: origin + Double(value.translation.width) / 6) }
+                    let distance = dragAxis == .vertical ? -value.translation.height : value.translation.width
+                    if let origin = dragOrigin { changeZoom(to: origin + Double(distance) / 6) }
                 }
                 .onEnded { _ in finishDrag() }, including: enabled ? .all : .none)
         }
@@ -470,7 +482,7 @@ private struct CameraMonitor: View {
     }
 
     private func finishDrag() {
-        dragOrigin = nil
+        dragOrigin = nil; dragAxis = nil
         if enabled && dialVisible { hideAfterInactivity() }
     }
 
@@ -486,7 +498,7 @@ private struct CameraMonitor: View {
 
     private func cancelZoom() {
         hideTask?.cancel(); hideTask = nil
-        dragOrigin = nil; dragCancelled = dragging; dialVisible = false
+        dragOrigin = nil; dragAxis = nil; dragCancelled = dragging; dialVisible = false
     }
 }
 
@@ -498,40 +510,35 @@ private struct CameraMonitor: View {
 
 private struct CameraZoomArc: View {
     let focalLength: Double
-    private let selected = Color(red: 1, green: 214 / 255, blue: 90 / 255)
 
     var body: some View {
         Canvas { context, size in
-            context.scaleBy(x: size.width / 360, y: size.width / 360)
-            let center = CGPoint(x: 180, y: 270)
-            context.fill(Path(ellipseIn: CGRect(x: -88, y: 2, width: 536, height: 536)), with: .color(.black.opacity(0.76)))
+            context.scaleBy(x: size.width / 160, y: size.width / 160)
+            let center = CGPoint(x: 172, y: 140)
+            context.fill(Path(ellipseIn: CGRect(x: 34, y: 2, width: 276, height: 276)), with: .color(CameraPalette.panel.opacity(0.4)))
             for millimetres in 24...70 {
                 let angle = (Double(millimetres) - focalLength) * .pi / 60
                 guard abs(angle) < .pi / 2 else { continue }
-                let major = millimetres % 5 == 0
-                let outer: CGFloat = 252
-                let inner: CGFloat = major ? 233 : 242
+                let major = millimetres % 5 == 0 || millimetres == 24
+                let outer: CGFloat = 130
+                let inner: CGFloat = major ? 118 : 123
                 func point(_ distance: CGFloat) -> CGPoint {
-                    CGPoint(x: center.x + CGFloat(sin(angle)) * distance, y: center.y - CGFloat(cos(angle)) * distance)
+                    CGPoint(x: center.x - CGFloat(cos(angle)) * distance, y: center.y + CGFloat(sin(angle)) * distance)
                 }
                 var tick = Path()
                 tick.move(to: point(outer)); tick.addLine(to: point(inner))
-                context.stroke(tick, with: .color(.white.opacity(major ? 0.9 : 0.45)), lineWidth: major ? 1.5 : 1)
+                context.stroke(tick, with: .color(CameraPalette.text.opacity(major ? 0.8 : 0.45)), lineWidth: major ? 1.5 : 1)
                 if [24, 35, 50, 70].contains(millimetres) && abs(Double(millimetres) - focalLength) > 8 {
                     context.draw(Text(String(format: "%.1f×", Double(millimetres) / 35))
-                        .font(CameraFont.body(11, weight: .semibold)).foregroundColor(.white.opacity(0.9)),
-                        at: point(212), anchor: .center)
+                        .font(CameraFont.body(12, weight: .semibold)).foregroundColor(CameraPalette.text),
+                        at: point(96), anchor: .center)
                 }
             }
             var pointer = Path()
-            pointer.move(to: CGPoint(x: center.x - 4, y: 10))
-            pointer.addLine(to: CGPoint(x: center.x + 4, y: 10))
-            pointer.addLine(to: CGPoint(x: center.x, y: 23)); pointer.closeSubpath()
-            context.fill(pointer, with: .color(selected))
-            context.draw(Text(String(format: "%.1f×", focalLength / 35)).font(CameraFont.body(21, weight: .bold)).foregroundColor(selected),
-                at: CGPoint(x: center.x, y: 53), anchor: .center)
-            context.draw(Text(String(format: "%g MM", focalLength)).font(CameraFont.body(10, weight: .semibold)).foregroundColor(.white.opacity(0.7)),
-                at: CGPoint(x: center.x, y: 85), anchor: .center)
+            pointer.move(to: CGPoint(x: 30, y: 136))
+            pointer.addLine(to: CGPoint(x: 30, y: 144))
+            pointer.addLine(to: CGPoint(x: 40, y: 140)); pointer.closeSubpath()
+            context.fill(pointer, with: .color(CameraPalette.accent))
         }.clipped()
     }
 }

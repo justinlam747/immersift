@@ -25,17 +25,17 @@ const svgNamespace = 'http://www.w3.org/2000/svg';
 for (let lens = 24; lens <= 70; lens++) {
   const group = document.createElementNS(svgNamespace, 'g');
   group.dataset.focal = String(lens);
-  group.setAttribute('transform', `rotate(${(lens - 35) * 3} 180 270)`);
+  group.setAttribute('transform', `rotate(${-(lens - 35) * 3} 172 140)`);
   const tick = document.createElementNS(svgNamespace, 'line');
   const major = lens % 5 === 0 || lens === 24;
   tick.setAttribute('class', `zoom-tick${major ? ' major' : ''}`);
-  tick.setAttribute('x1', '180'); tick.setAttribute('x2', '180');
-  tick.setAttribute('y1', '18'); tick.setAttribute('y2', major ? '37' : '28');
+  tick.setAttribute('x1', '42'); tick.setAttribute('x2', major ? '54' : '49');
+  tick.setAttribute('y1', '140'); tick.setAttribute('y2', '140');
   group.append(tick);
   if ([24, 35, 50, 70].includes(lens)) {
     const label = document.createElementNS(svgNamespace, 'text');
     label.setAttribute('class', 'zoom-tick-label');
-    label.setAttribute('x', '180'); label.setAttribute('y', '58');
+    label.setAttribute('x', '76'); label.setAttribute('y', '140');
     label.textContent = zoomMultiplier(lens);
     group.append(label);
   }
@@ -72,14 +72,17 @@ function renderZoomDial(lens) {
   if (lens === renderedZoomLens) return;
   renderedZoomLens = lens;
   const multiplier = zoomMultiplier(lens);
-  $('#zoom-multiplier').textContent = $('#zoom-badge').textContent = multiplier;
+  $('#zoom-multiplier').textContent = multiplier;
   $('#zoom').setAttribute('aria-valuetext', `${lens} millimeters, ${Number((lens / 35).toFixed(1))} times`);
-  $('#zoom-ticks').setAttribute('transform', `rotate(${-(lens - 35) * 3} 180 270)`);
+  $('#zoom-ticks').setAttribute('transform', `rotate(${(lens - 35) * 3} 172 140)`);
   $$('#zoom-ticks > g').forEach(group => {
     const focal = Number(group.dataset.focal);
-    group.querySelector('line').style.stroke = focal === lens ? '#ffd65a' : '';
+    group.querySelector('line').style.stroke = focal === lens ? 'var(--accent)' : '';
     const label = group.querySelector('text');
-    if (label) label.style.opacity = Math.abs(focal - lens) < 8 ? '0' : '1';
+    if (label) {
+      label.style.opacity = Math.abs(focal - lens) < 8 ? '0' : '1';
+      label.setAttribute('transform', `rotate(${(focal - lens) * 3} 76 140)`);
+    }
   });
 }
 const locomotionFields = ['idle-threshold', 'jog-threshold', 'run-threshold', 'stride', 'idle-speed', 'walk-speed', 'jog-speed', 'run-speed'];
@@ -277,21 +280,21 @@ $('.camera-main').addEventListener('pointerdown', event => {
   cancelZoomGesture();
   clearTimeout(zoomDismissTimer);
   const scene = $('.camera-main');
-  zoomGesture = { id:event.pointerId, x:event.clientX, y:event.clientY, lens:Number($('#zoom').value), scale:scene.getBoundingClientRect().width / scene.offsetWidth, dragging:false };
+  zoomGesture = { id:event.pointerId, x:event.clientX, y:event.clientY, lens:Number($('#zoom').value), scale:scene.getBoundingClientRect().width / scene.offsetWidth, axis:null };
   scene.setPointerCapture(event.pointerId);
 });
 $('.camera-main').addEventListener('pointermove', event => {
   if (!zoomGesture || zoomGesture.id !== event.pointerId) return;
   const x = (event.clientX - zoomGesture.x) / zoomGesture.scale;
   const y = (event.clientY - zoomGesture.y) / zoomGesture.scale;
-  if (!zoomGesture.dragging) {
-    if (Math.abs(y) > 6 && Math.abs(y) > Math.abs(x)) { cancelZoomGesture(); scheduleZoomDismiss(); return; }
-    if (Math.abs(x) < 6) return;
-    zoomGesture.dragging = true;
+  if (!zoomGesture.axis) {
+    if (Math.max(Math.abs(x), Math.abs(y)) < 6) return;
+    zoomGesture.axis = Math.abs(y) > Math.abs(x) ? 'vertical' : 'horizontal';
     openZoomDial();
   }
   event.preventDefault();
-  const lens = Math.max(24, Math.min(70, Math.round(zoomGesture.lens + x / 6)));
+  const distance = zoomGesture.axis === 'vertical' ? -y : x;
+  const lens = Math.max(24, Math.min(70, Math.round(zoomGesture.lens + distance / 6)));
   if (lens !== Number($('#zoom').value)) {
     $('#zoom').value = String(lens);
     $('#zoom').dispatchEvent(new Event('input', { bubbles:true }));

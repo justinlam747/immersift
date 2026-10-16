@@ -12,6 +12,7 @@ async function metrics(page: Page) {
     const scale = element.getBoundingClientRect().width / (element as HTMLElement).offsetWidth;
     return {
       scale,
+      top: parseFloat(style.getPropertyValue('--safe-top')) * scale,
       leading: parseFloat(style.getPropertyValue('--safe-leading')) * scale,
       trailing: parseFloat(style.getPropertyValue('--safe-trailing')) * scale,
       bottom: parseFloat(style.getPropertyValue('--safe-bottom')) * scale,
@@ -40,14 +41,22 @@ async function expectPairingLayout(page: Page) {
 async function expectCameraZoomLayout(page: Page) {
   const camera = await bounds(page.locator('.camera-main'));
   const zoom = await bounds(page.locator('#zoom-control'));
+  const badge = await bounds(page.getByRole('button', { name: 'Show zoom dial', exact: true }));
   const readouts = await bounds(page.locator('.viewfinder-bottom'));
   const safe = await metrics(page);
   const minimized = await page.locator('.phone').evaluate(element => element.classList.contains('sidebar-minimized'));
-  expect(zoom.x).toBeGreaterThanOrEqual(camera.x + safe.leading + 11 * safe.scale);
-  expect(zoom.x + zoom.width).toBeLessThanOrEqual(camera.x + camera.width - (minimized ? safe.trailing : 0) - 11 * safe.scale);
-  expect(zoom.y).toBeGreaterThan(camera.y);
+  const trailing = minimized ? safe.trailing : 0;
+  const availableTop = camera.y + safe.top + 56 * safe.scale;
+  const availableBottom = camera.y + camera.height - safe.bottom - (minimized ? 96 : 32) * safe.scale;
+  expect(zoom.x).toBeGreaterThan(camera.x + camera.width / 2);
+  expect(zoom.x + zoom.width).toBeLessThanOrEqual(camera.x + camera.width - trailing + .1);
+  expect(zoom.y).toBeGreaterThanOrEqual(availableTop - .1);
+  expect(zoom.y + zoom.height).toBeLessThanOrEqual(availableBottom + .1);
   expect(zoom.y + zoom.height).toBeLessThan(readouts.y);
-  expect(zoom.width).toBeLessThanOrEqual(360 * safe.scale + .1);
+  expect(zoom.width).toBeLessThanOrEqual(160 * safe.scale + .1);
+  expect(zoom.height).toBeLessThanOrEqual(280 * safe.scale + .1);
+  expect(badge.x + badge.width).toBeCloseTo(camera.x + camera.width - trailing - 12 * safe.scale, 1);
+  expect(badge.y + badge.height / 2).toBeCloseTo((availableTop + availableBottom) / 2, 1);
   if (minimized) {
     const transport = await bounds(page.locator('.recording-controls'));
     expect(zoom.y + zoom.height).toBeLessThanOrEqual(transport.y - 11 * safe.scale);
@@ -57,13 +66,14 @@ async function expectCameraZoomLayout(page: Page) {
   await expect(page.getByRole('slider', { name: 'Camera zoom', exact: true })).toHaveCount(1);
 }
 
-async function swipeScene(page: Page, millimeters: number) {
+async function swipeScene(page: Page, millimeters: number, axis: 'horizontal' | 'vertical' = 'horizontal') {
   const camera = await bounds(page.locator('.camera-main'));
   const safe = await metrics(page);
-  const start = { x: camera.x + camera.width / 2, y: camera.y + camera.height * .25 };
+  const start = { x: camera.x + camera.width / 2, y: camera.y + camera.height * .5 };
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
-  await page.mouse.move(start.x + millimeters * 6 * safe.scale, start.y, { steps: 8 });
+  const travel = millimeters * 6 * safe.scale;
+  await page.mouse.move(start.x + (axis === 'horizontal' ? travel : 0), start.y - (axis === 'vertical' ? travel : 0), { steps: 8 });
   await page.mouse.up();
 }
 
@@ -195,7 +205,7 @@ test('minimizing preserves settings and leaves recording transport usable in the
   expect((await bounds(page.locator('.record-rail'))).width).toBeCloseTo(railWidth, 1);
 });
 
-test('swiping the scene reveals a circular dial, changes zoom and then dismisses it', async ({ page }) => {
+test('scene swipes reveal the themed right-edge dial, change zoom and then dismiss it', async ({ page }) => {
   await page.goto('/ios-layout.html');
   await pair(page);
   const toggle = page.getByRole('button', { name: 'Show zoom dial', exact: true });
@@ -204,10 +214,11 @@ test('swiping the scene reveals a circular dial, changes zoom and then dismisses
   await expect(page.locator('#zoom')).toHaveValue('45');
   await expect(page.locator('#zoom-value')).toHaveText('45 mm');
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expectCameraZoomLayout(page);
   expect(await page.locator('#scene').evaluate(element => (element as HTMLElement).style.getPropertyValue('--zoom'))).toBe(String(45 / 35));
   await page.locator('.phone').screenshot({ path: 'test-results/ios-camera-zoom-dial.png' });
   await expect(toggle).toHaveAttribute('aria-expanded', 'false', { timeout: 3000 });
-  await swipeScene(page, -5);
+  await swipeScene(page, -5, 'vertical');
   await expect(page.locator('#zoom')).toHaveValue('40');
   await page.getByRole('button', { name: 'Minimize sidebar' }).click();
   await swipeScene(page, 5);
@@ -467,7 +478,7 @@ test.describe('landscape touch browser', () => {
     await touch.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
     await expect(page.getByRole('button', { name: 'Show zoom dial', exact: true })).toHaveAttribute('aria-expanded', 'false');
     await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [start] });
-    await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: start.x - 30, y: start.y }] });
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: start.x, y: start.y + 30 }] });
     await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await expect(page.locator('#zoom')).toHaveValue('40');
     expect(await page.evaluate(() => ({ x: scrollX, y: scrollY }))).toEqual({ x: 0, y: 0 });

@@ -82,11 +82,10 @@
           </div>
           <div class="camera-zoom" id="zoom-control">
             <div class="zoom-dial" id="zoom-arc" aria-hidden="true">
-              <svg viewBox="0 0 360 170" focusable="false"><circle class="zoom-dial-surface" cx="180" cy="270" r="268"/><g id="zoom-ticks"></g><path class="zoom-pointer" d="m176 10 4 13 4-13z"/></svg>
-              <span id="zoom-multiplier" class="zoom-multiplier">1×</span>
-              <output id="zoom-value" class="zoom-focal" for="zoom">35 mm</output>
+              <svg viewBox="0 0 160 280" focusable="false"><circle class="zoom-dial-surface" cx="172" cy="140" r="138"/><g id="zoom-ticks"></g><path class="zoom-pointer" d="m30 136 10 4-10 4z"/></svg>
             </div>
-            <button id="zoom-toggle" class="zoom-toggle" aria-label="Show zoom dial" aria-expanded="false" aria-controls="zoom-arc" aria-describedby="zoom-value"><span id="zoom-badge">1×</span></button>
+            <button id="zoom-toggle" class="zoom-toggle" aria-label="Show zoom dial" aria-expanded="false" aria-controls="zoom-arc" aria-describedby="zoom-value"><span id="zoom-multiplier">1×</span></button>
+            <output id="zoom-value" class="zoom-focal" for="zoom">35 mm</output>
             <input id="zoom" class="zoom-accessible-range" type="range" min="24" max="70" step="1" value="35" aria-label="Camera zoom" aria-valuetext="35 millimeters, 1 times" tabindex="-1">
           </div>
         </div>

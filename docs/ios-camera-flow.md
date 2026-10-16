@@ -59,13 +59,17 @@ An existing secondary scene camera is presented as Camera in the phone picker.
 Controls are Motion speed (0.5–10× translation gain), Turn response (10–100%), Zoom (24–70 mm equivalent),
 Depth of field (ƒ/1.4–16), and Set starting pose. Exposure (−2–2 EV), focus
 distance (0.5–10 m), grid, and debug information live in Camera settings.
-Swipe horizontally across the camera preview to reveal a circular zoom dial,
-or tap the compact zoom badge. The dark translucent arc has moving
-1 mm ticks, major 5 mm ticks and a fixed yellow pointer with the selected
-multiplier (35 mm is 1×). Dragging 6 points changes focal length by 1 mm,
-clamped to 24–70 mm; the dial closes after 1.2 seconds without interaction.
-The badge remains reachable with the sidebar minimized, above the compact
-recording controls. VoiceOver can adjust the same control in 1 mm steps.
+Swipe across the camera preview to reveal a circular zoom dial at its right
+edge, or tap the compact zoom badge. The transparent white arc has moving
+1 mm ticks, major 5 mm ticks and a fixed orange pointer. The badge shows the
+selected multiplier (35 mm is 1×), with focal length beneath it while open.
+The dial centers between the header and bottom controls, shrinking to the
+available height and respecting the device's trailing safe inset. It remains
+reachable with the sidebar minimized. The initial swipe direction locks the
+gesture to horizontal or vertical: right or up zooms in, left or down zooms
+out. Every 6 points changes focal length by 1 mm, clamped to 24–70 mm; the
+dial closes after 1.2 seconds without interaction. VoiceOver can adjust the
+same control in 1 mm steps.
 Accepted user adjustments produce native selection haptics; desktop updates
 do not. Zoom hides in POV and review and locks during recording, pauses,
 pending mode changes or an unavailable lens. These transitions cancel an

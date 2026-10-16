@@ -21,14 +21,16 @@ The interactive prototype has three pages:
    Back, camera labels, timecode and sidebar actions sit inside safe-area padding.
    The sidebar starts with a **Camera / POV** mode selector and Set starting pose,
    followed by Motion speed, Turn response (10–100%, Smooth to Direct),
-   and Depth of field. Swipe horizontally across the camera scene to reveal a
-   circular zoom dial: a translucent dark arc, millimeter ticks, and a fixed yellow
-   pointer. Drag right to zoom in or left to zoom out, in 1 mm steps from 24–70 mm.
+   and Depth of field. Swipe across the camera scene to reveal a circular zoom dial
+   at the right edge: a translucent white arc, warm neutral millimeter ticks, and a
+   fixed orange pointer. Drag right or up to zoom in, left or down to zoom out, in
+   1 mm steps from 24–70 mm. A swipe keeps its initial horizontal or vertical axis.
    The wheel rotates beneath the pointer and shows both magnification (35 mm is 1×)
    and focal length. A small zoom badge also opens the dial; it closes after 1.2
    seconds without interaction. Keyboard focus keeps it open, and the Camera zoom
-   range supports arrow keys for precise adjustment. The badge stays available when
-   the sidebar is minimized, moving above the compact recording controls. Camera settings
+   range supports arrow keys for precise adjustment. The badge stays at the right
+   edge when the sidebar is minimized; the dial remains between the top controls
+   and compact recording controls. Camera settings
    holds exposure, focus distance, horizontal assist and the grid toggle. Lens controls
    appear only in Camera mode; horizontal assist and the grid toggle remain available
    in either mode. POV settings appear only in POV mode.
