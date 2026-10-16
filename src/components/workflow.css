@@ -58,16 +58,11 @@
 .workflow-panel .workflow-heading { flex-shrink: 0; padding: 8px 20px 12px; border: 0; }
 .workflow-panel .workflow-heading h2 { font-size: 14px; font-weight: 650; }
 .workflow-panel .workflow-heading .button { min-height: 32px; padding: 6px 12px; }
-.workflow-creation-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 0 20px 14px; }
 .workflow-record-control { display: flex; align-items: center; gap: 8px; padding: 3px 3px 3px 10px; border: 1px solid var(--line); border-radius: 14px; }
 .workflow-record-control input { width: 30px; font-size: 12px; text-align: center; }
 .workflow-record-control > span { color: var(--muted); font-size: 11px; }
-.workflow-creation-toolbar .button { min-height: 36px; padding: 8px 12px; }
-.workflow-creation-toolbar > .secondary { border: 1px solid var(--line); }
-.workflow-toolbar-hint { margin-left: auto; max-width: 280px; color: var(--muted); font-size: 10px; line-height: 1.6; }
 .workflow-panel .workflow-tools { display: none; padding: 10px 20px; border-top: 1px solid var(--line); }
 .workflow-panel.advanced-open .workflow-tools { display: flex; }
-.workflow-more-nodes { align-self: flex-end; margin: -6px 20px 8px; font-size: 10px; }
 .workflow-panel .workflow-body { border-top: 1px solid var(--line); }
 .workflow-main { position: relative; overflow: hidden; }
 .workflow-cards { max-height: 100%; overflow: auto; }
@@ -119,13 +114,17 @@
 .workflow-canvas .react-flow__controls button { width: 34px; height: 34px; border-color: var(--line); background: var(--panel); }
 .workflow-canvas .react-flow__attribution { font-size: 8px; background: var(--panel); }
 .composition-pane[data-view="workflows"] > .composition-split-corner { z-index: 3; }
-@container (max-width: 850px) { .workflow-toolbar-hint { display: none; } }
 @container (max-width: 600px) {
   .workflow-panel { padding-top: 106px; }
   .workflow-panel .workflow-heading { padding: 8px 12px; }
-  .workflow-creation-toolbar { padding: 0 12px 30px; gap: 6px; }
-  .workflow-creation-toolbar .button { font-size: 10px; padding-inline: 10px; }
-  .workflow-more-nodes { margin-right: 14px; }
   .workflow-heading span { display: none; }
 }
 @media (max-width: 700px) { .workflow-panel { inset: 0; border-radius: 0; } }
+
+.workflow-context-menu { position: absolute; z-index: 20; width: 300px; max-width: calc(100% - 16px); max-height: min(552px, calc(100% - 16px)); overflow: auto; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); box-shadow: 0 8px 28px var(--line); display: grid; gap: 12px; }
+.workflow-context-menu > header { display: flex; align-items: center; justify-content: space-between; font-size: 13px; }
+.workflow-context-menu .workflow-record-control { justify-content: space-between; }
+.workflow-node-choices { display: grid; gap: 4px; }
+.workflow-node-choices .button { justify-content: flex-start; min-height: 34px; }
+.workflow-context-menu .workflow-tools { flex-direction: column; align-items: stretch; padding: 0; border: 0; }
+.workflow-recording-status { display: flex; justify-content: space-between; align-items: center; padding: 8px 20px; font-size: 12px; }

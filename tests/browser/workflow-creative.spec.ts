@@ -1,4 +1,11 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
+
+async function openNodeMenu(panel: Locator) {
+  const canvas = panel.getByLabel('Workflow canvas', { exact: true });
+  await canvas.focus();
+  await canvas.press('Shift+F10');
+  await expect(panel.getByRole('dialog', { name: 'Add workflow node' })).toBeVisible();
+}
 
 test.afterEach(async ({ page }, info) => {
   if (info.status !== info.expectedStatus) {
@@ -16,9 +23,10 @@ test('Workflows is a pane view with inline Take, Object and Final Output control
   await expect(panel).toBeVisible();
   expect(await panel.evaluate(element => getComputedStyle(element).position)).toBe('absolute');
   await expect(page.getByRole('slider', { name: 'Timeline playhead' })).not.toBeVisible();
+  await openNodeMenu(panel);
   await panel.getByLabel('Take recording seconds').fill('3');
   await panel.getByRole('button', { name: 'Record take', exact: true }).click();
-  await expect(panel.getByRole('button', { name: 'Record take', exact: true })).toBeVisible({ timeout: 10000 });
+  await expect(panel.locator('.workflow-recording-status')).toHaveCount(0, { timeout: 10000 });
   const take = panel.locator('.workflow-type-take');
   await expect(take).toHaveCount(1);
   await expect(take.getByLabel('Take 1 prompt', { exact: true })).toBeVisible();
@@ -39,6 +47,7 @@ test('Workflows is a pane view with inline Take, Object and Final Output control
     if (video.readyState < 1) await new Promise<void>(resolve => video.addEventListener('loadedmetadata', () => resolve(), { once: true }));
     return video.duration;
   })).toBeCloseTo(3, 1);
+  await openNodeMenu(panel);
   await panel.getByRole('button', { name: 'Final Output', exact: true }).click();
   const output = panel.locator('.workflow-type-video-output');
   await output.getByLabel('Final Output file name').fill('My workflow');
@@ -51,10 +60,13 @@ test('Workflows is a pane view with inline Take, Object and Final Output control
   const download = page.waitForEvent('download');
   await output.getByRole('button', { name: 'Compile & download', exact: true }).click();
   expect((await download).suggestedFilename()).toBe('My workflow.webm');
+  await openNodeMenu(panel);
   await panel.getByRole('button', { name: 'Object', exact: true }).click();
   const object = panel.locator('.workflow-type-object');
   await expect(object.locator('.workflow-object-skeleton')).toBeVisible();
   await object.getByLabel('Object prompt', { exact: true }).fill('A ceramic mug');
+  await panel.getByRole('button', { name: 'Zoom Out', exact: true }).click();
+  await panel.getByRole('button', { name: 'Zoom Out', exact: true }).click();
   await object.getByRole('button', { name: 'Generate image', exact: true }).click();
   await expect(object.getByAltText('Object concept')).toBeVisible({ timeout: 20000 });
   await object.getByRole('button', { name: 'Generate object', exact: true }).click();
@@ -72,9 +84,11 @@ test('records independent 5s and 3s whole-composition takes and works in split v
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
   await page.getByLabel('View 1 type', { exact: true }).selectOption('workflows');
   const panel = page.getByRole('region', { name: 'Workflow editor', exact: true });
+  await openNodeMenu(panel);
   await panel.getByLabel('Take recording seconds').fill('5');
   await panel.getByRole('button', { name: 'Record take', exact: true }).click();
   await expect(panel.locator('.workflow-type-take')).toHaveCount(1, { timeout: 10000 });
+  await openNodeMenu(panel);
   await panel.getByLabel('Take recording seconds').fill('3');
   await panel.getByRole('button', { name: 'Record take', exact: true }).click();
   await expect(panel.locator('.workflow-type-take')).toHaveCount(2, { timeout: 10000 });
@@ -89,4 +103,26 @@ test('records independent 5s and 3s whole-composition takes and works in split v
   await page.getByLabel('View 2 type', { exact: true }).selectOption('editor');
   await expect(page.locator('.composition-pane[data-view="workflows"]')).toHaveCount(1);
   await expect(page.locator('.composition-pane[data-view="editor"]')).toHaveCount(1);
+});
+
+test('canvas context menu creates nodes and dismisses with Escape and outside click', async ({ page }) => {
+  await page.goto('/#editor');
+  await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
+  await page.getByLabel('View 1 type', { exact: true }).selectOption('workflows');
+  const panel = page.getByRole('region', { name: 'Workflow editor', exact: true });
+  await expect(panel.locator('.workflow-creation-toolbar, .workflow-more-nodes')).toHaveCount(0);
+  const canvas = panel.getByLabel('Workflow canvas', { exact: true });
+  await canvas.locator('.react-flow__pane').click({ button: 'right', position: { x: 180, y: 140 } });
+  const menu = panel.getByRole('dialog', { name: 'Add workflow node' });
+  await expect(menu).toBeVisible();
+  await menu.getByRole('button', { name: 'Object', exact: true }).click();
+  await expect(menu).not.toBeVisible();
+  await expect(panel.locator('.workflow-type-object')).toHaveCount(1);
+  expect(await page.evaluate(async () => { const path = '/src/core/store.ts'; const { studio } = await import(path); return studio.get().project.workflow.nodes.find((node: any) => node.type === 'object').position; })).toEqual({ x: 180, y: 140 });
+  await openNodeMenu(panel);
+  await page.keyboard.press('Escape');
+  await expect(menu).not.toBeVisible();
+  await openNodeMenu(panel);
+  await panel.getByRole('heading', { name: 'Workflows', exact: true }).click();
+  await expect(menu).not.toBeVisible();
 });

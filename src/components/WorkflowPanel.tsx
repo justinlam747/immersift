@@ -27,6 +27,21 @@ export default function WorkflowPanel({ onClose }: { onClose: () => void }) {
   const [importing, setImporting] = useState(false), [blockIds, setBlockIds] = useState<string[]>([]);
   const [seconds, setSeconds] = useState(5), [elapsed, setElapsed] = useState<number | null>(null);
   const [advanced, setAdvanced] = useState(false);
+  const [menu, setMenu] = useState<{ x: number; y: number; position: { x: number; y: number } }>();
+  const panelRef = useRef<HTMLElement>(null);
+  function openMenu(value: NonNullable<typeof menu>) {
+    const bounds = panelRef.current?.getBoundingClientRect();
+    if (bounds) setMenu({ ...value, x: Math.max(8, Math.min(value.x - bounds.x, bounds.width - 308)), y: Math.max(8, Math.min(value.y - bounds.y, bounds.height - 560)) });
+  }
+  const menuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!menu) return;
+    menuRef.current?.focus();
+    const dismiss = (event: PointerEvent) => { if (!menuRef.current?.contains(event.target as globalThis.Node)) setMenu(undefined); };
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') setMenu(undefined); };
+    document.addEventListener('pointerdown', dismiss); document.addEventListener('keydown', escape);
+    return () => { document.removeEventListener('pointerdown', dismiss); document.removeEventListener('keydown', escape); };
+  }, [menu]);
   const capture = useRef<{ project: Project; started: number; timer: ReturnType<typeof setInterval> } | null>(null);
   useEffect(() => () => { if (capture.current) { clearInterval(capture.current.timer); capture.current = null; studio.patch({ playing: false }); } }, []);
   useEffect(() => { studio.editWorkflowProject(synchronizeWorkflow, { history: false }); }, [s.project.id, s.project.cameraTakes, s.project.objects, s.project.environment, s.project.tracks, s.project.clips, s.project.duration, s.project.camera, s.project.cameras, s.project.sceneTheme, s.project.skybox]);
@@ -72,10 +87,6 @@ export default function WorkflowPanel({ onClose }: { onClose: () => void }) {
     else change(graph => deleteWorkflowNode(graph, id, true));
     setSelected(undefined);
   }
-  function addCreative(type: 'object' | 'video-output') {
-    const newNode = createWorkflowNode(type, {}, { position: { x: type === 'object' ? 920 : 1360, y: (graph?.nodes.filter(node => node.type === type).length ?? 0) * 800 + 160 } });
-    if (change(graph => addWorkflowNode(graph, newNode))) setSelected(newNode.id);
-  }
   function stopCapture() {
     const recording = capture.current;
     if (!recording) return;
@@ -99,13 +110,14 @@ export default function WorkflowPanel({ onClose }: { onClose: () => void }) {
       setElapsed(Math.min(seconds, time));
       if (time >= seconds) stopCapture();
     }, 50);
-    capture.current = { project, started, timer }; setElapsed(0);
+    capture.current = { project, started, timer }; setElapsed(0); setMenu(undefined);
     studio.patch({ time: 0, playing: true, loop: false });
   }
   const actions: CreativeNodeActions = { project: s.project, disabled: editingLocked, busy: locked, capabilities, change, run: id => void run(id), create: (id, action) => void create(id, action), download: id => void download(id), report: setError };
-  function add() {
-    const newNode = createWorkflowNode(addType, addType === 'character' ? { objectId: s.project.objects.find(object => object.kind === 'humanoid' && !object.hidden)?.id ?? 'humanoid' } : {}, { position: { x: 300 * ((graph?.nodes.length ?? 0) % 4), y: 240 * Math.floor((graph?.nodes.length ?? 0) / 4) } });
-    if (change(graph => addWorkflowNode(graph, newNode))) setSelected(newNode.id);
+  function add(type = addType) {
+    if (editingLocked) return;
+    const newNode = createWorkflowNode(type, type === 'character' ? { objectId: s.project.objects.find(object => object.kind === 'humanoid' && !object.hidden)?.id ?? 'humanoid' } : {}, { position: menu?.position ?? { x: 300 * ((graph?.nodes.length ?? 0) % 4), y: 240 * Math.floor((graph?.nodes.length ?? 0) / 4) } });
+    if (change(graph => addWorkflowNode(graph, newNode))) { setSelected(newNode.id); setMenu(undefined); }
   }
   function branch(id: string) {
     let created = '';
@@ -135,17 +147,22 @@ export default function WorkflowPanel({ onClose }: { onClose: () => void }) {
   const revision = node ? currentWorkflowRevision(node) : undefined;
   const inputConnections = node ? graph!.connections.filter(edge => edge.toNodeId === node.id) : [];
   const candidates = node ? node.inputs.flatMap(port => graph!.nodes.filter(source => source.id !== node.id).flatMap(source => source.outputs.filter(output => workflowPortsCompatible(output.type, port.type)).map(output => ({ key: `${source.id}/${output.id}/${port.id}`, label: `${source.label} → ${port.label}`, value: { fromNodeId: source.id, fromPortId: output.id, toNodeId: node.id, toPortId: port.id } })))) : [];
-  return <section className={`workflow-panel ${node ? 'has-detail' : ''} ${advanced ? 'advanced-open' : ''}`} aria-label="Workflow editor">
+  return <section ref={panelRef} className={`workflow-panel ${node ? 'has-detail' : ''} ${advanced ? 'advanced-open' : ''}`} aria-label="Workflow editor">
     <header className="workflow-heading"><div><Workflow size={17} /><h2>Workflows</h2><span>{s.project.name}</span></div><div><button className="button secondary" disabled={editingLocked} onClick={() => { void saveCurrentProject().catch(error => setError(error.message)); }}><Save size={15} />Save</button><button className="icon-button" aria-label="Close workflow" onClick={onClose}><X size={18} /></button></div></header>
-    <div className="workflow-creation-toolbar"><div className="workflow-record-control"><input type="number" aria-label="Take recording seconds" min={1} max={60} step={1} value={seconds} disabled={editingLocked} onChange={event => { const value = event.target.valueAsNumber; if (Number.isFinite(value)) setSeconds(Math.max(1, Math.min(60, value))); }} /><span>sec</span><button className={`button ${elapsed === null ? 'primary' : 'secondary'}`} disabled={elapsed === null && editingLocked} onClick={elapsed === null ? recordTake : stopCapture}>{elapsed === null ? 'Record take' : `Stop · ${elapsed.toFixed(1)}s`}</button></div><button className="button secondary" disabled={editingLocked} onClick={() => addCreative('object')}><Plus size={14} />Object</button><button className="button secondary" disabled={editingLocked} onClick={() => addCreative('video-output')}><Plus size={14} />Final Output</button><span className="workflow-toolbar-hint">Connect clips in playback order · Double-click a wire to disconnect</span></div>
-    <div className="workflow-tools"><div className="workflow-view-switch"><button className={`button secondary ${layout === 'cards' ? 'is-on' : ''}`} onClick={() => setLayout('cards')}>List</button><button className={`button secondary ${layout === 'canvas' ? 'is-on' : ''}`} onClick={() => setLayout('canvas')}>Canvas</button></div><div className="workflow-add"><CompositionDuration duration={s.project.duration} disabled={editingLocked} /><select aria-label="New workflow node" value={addType} disabled={editingLocked} onChange={event => setAddType(event.target.value as WorkflowNodeType)}>{WORKFLOW_NODE_TYPES.map(type => <option value={type} key={type}>{labels[type]}</option>)}</select><button className="button secondary" disabled={editingLocked} onClick={add}><Plus size={15} />Add node</button><button className="button secondary" disabled={editingLocked} aria-expanded={importing} onClick={() => { setImporting(!importing); setBlockIds(s.selectedClip && cameraBlocks.some(clip => clip.id === s.selectedClip) ? [s.selectedClip] : []); }}><Import size={15} />Import camera blocks</button><button className="button secondary" disabled={editingLocked} onClick={() => { try { const id = studio.saveCurrentCameraTake(); studio.editWorkflowProject(synchronizeWorkflow); const node = studio.get().project.workflow!.nodes.find(node => node.type === 'camera-take' && node.config.takeId === id); setSelected(node?.id); } catch (error) { setError((error as Error).message); } }}><Camera size={15} />Save camera take</button></div></div>
+    {elapsed !== null && <div className="workflow-recording-status" role="status"><span>Recording take</span><button className="button secondary" onClick={stopCapture}>Stop · {elapsed.toFixed(1)}s</button></div>}
+    {menu && <div ref={menuRef} className="workflow-context-menu" role="dialog" aria-label="Add workflow node" tabIndex={-1} style={{ left: menu.x, top: menu.y }}>
+      <header><strong>Add node</strong><button className="icon-button" aria-label="Close node menu" onClick={() => setMenu(undefined)}><X size={16} /></button></header>
+      <div className="workflow-record-control"><input type="number" aria-label="Take recording seconds" min={1} max={60} step={1} value={seconds} disabled={editingLocked} onChange={event => { const value = event.target.valueAsNumber; if (Number.isFinite(value)) setSeconds(Math.max(1, Math.min(60, value))); }} /><span>sec</span><button className={`button ${elapsed === null ? 'primary' : 'secondary'}`} disabled={elapsed === null && editingLocked} onClick={elapsed === null ? recordTake : stopCapture}>{elapsed === null ? 'Record take' : `Stop · ${elapsed.toFixed(1)}s`}</button></div>
+      <div className="workflow-node-choices">{(['object', 'video-output', 'reference', 'character', 'text-to-motion', 'reference-render', 'ai-generation', 'output'] as WorkflowNodeType[]).map(type => <button key={type} className="button secondary" disabled={editingLocked} onClick={() => add(type)}><Plus size={14} />{labels[type]}</button>)}</div>
+      <button className="text-link" aria-expanded={advanced} onClick={() => setAdvanced(value => !value)}>Workflow tools</button>
+      <div className="workflow-tools"><div className="workflow-view-switch"><button className={`button secondary ${layout === 'cards' ? 'is-on' : ''}`} onClick={() => setLayout('cards')}>List</button><button className={`button secondary ${layout === 'canvas' ? 'is-on' : ''}`} onClick={() => setLayout('canvas')}>Canvas</button></div><div className="workflow-add"><CompositionDuration duration={s.project.duration} disabled={editingLocked} /><select aria-label="New workflow node" value={addType} disabled={editingLocked} onChange={event => setAddType(event.target.value as WorkflowNodeType)}>{WORKFLOW_NODE_TYPES.map(type => <option value={type} key={type}>{labels[type]}</option>)}</select><button className="button secondary" disabled={editingLocked} onClick={() => add()}><Plus size={15} />Add node</button><button className="button secondary" disabled={editingLocked} aria-expanded={importing} onClick={() => { setImporting(!importing); setBlockIds(s.selectedClip && cameraBlocks.some(clip => clip.id === s.selectedClip) ? [s.selectedClip] : []); }}><Import size={15} />Import camera blocks</button><button className="button secondary" disabled={editingLocked} onClick={() => { try { const id = studio.saveCurrentCameraTake(); studio.editWorkflowProject(synchronizeWorkflow); const node = studio.get().project.workflow!.nodes.find(node => node.type === 'camera-take' && node.config.takeId === id); setSelected(node?.id); } catch (error) { setError((error as Error).message); } }}><Camera size={15} />Save camera take</button></div></div>
+    </div>}
     {importing && <section className="workflow-block-picker" aria-label="Import camera blocks"><header><div><h3>Import camera blocks</h3><p>Each block becomes a saved camera take and its own render branch. Trimmed timing, motion and lens settings are preserved.</p></div><button className="icon-button" aria-label="Close camera block import" onClick={() => setImporting(false)}><X size={18} /></button></header>{cameraBlocks.length ? <><div className="workflow-block-list">{cameraBlocks.map(clip => <label key={clip.id}><input type="checkbox" disabled={editingLocked} checked={blockIds.includes(clip.id)} onChange={event => setBlockIds(ids => event.target.checked ? [...ids, clip.id] : ids.filter(id => id !== clip.id))} /><span><strong>{clip.name}</strong><small>{sceneCameras(s.project).find(camera => camera.id === clip.objectId)?.name ?? 'Camera'} · {clip.duration.toFixed(2)}s · starts at {clip.start.toFixed(2)}s</small></span></label>)}</div><footer><button className="text-link" disabled={editingLocked} onClick={() => setBlockIds(cameraBlocks.map(clip => clip.id))}>Select all</button><button className="button primary" disabled={editingLocked || !blockIds.length} onClick={importBlocks}>Import {blockIds.length || 'selected'} block{blockIds.length === 1 ? '' : 's'}</button></footer></> : <p>No camera blocks yet. Record phone movement or add camera animation in the scene timeline first.</p>}</section>}
     {error && <p className="workflow-error inline-error" role="alert">{error}</p>}
-    <button className="workflow-more-nodes text-link" aria-expanded={advanced} onClick={() => setAdvanced(value => !value)}>{advanced ? 'Fewer controls' : 'More nodes'}</button>
     {s.phoneControl && <p className="workflow-error">Stop phone control to render the saved trajectory.</p>}
     <div className="workflow-body"><div className="workflow-main">
-      {layout === 'canvas' && !graph?.nodes.some(node => node.type !== 'scene') && <div className="workflow-canvas-empty"><Workflow size={28} /><h3>Start with a take</h3><p>Record your composition, generate clips, and connect them into a final video.</p></div>}
-      {layout === 'canvas' && graph ? <Suspense fallback={<p>Loading canvas…</p>}><WorkflowCanvas graph={graph} takes={s.project.cameraTakes} selected={selected} disabled={editingLocked} actions={actions} onDelete={remove} onDisconnect={id => change(graph => disconnectWorkflow(graph, id))} onSelect={setSelected} onConnect={value => change(graph => connectWorkflow(graph, value))} onMove={(id, position) => change(graph => ({ ...graph, nodes: graph.nodes.map(node => node.id === id ? { ...node, position } : node) }))} /></Suspense> : <div className="workflow-cards">
+      {layout === 'canvas' && !graph?.nodes.some(node => node.type !== 'scene') && <div className="workflow-canvas-empty"><Workflow size={28} /><h3>Start with a take</h3><p>Right-click the canvas to add a node or record a take.</p></div>}
+      {layout === 'canvas' && graph ? <Suspense fallback={<p>Loading canvas…</p>}><WorkflowCanvas onAddMenu={openMenu} graph={graph} takes={s.project.cameraTakes} selected={selected} disabled={editingLocked} actions={actions} onDelete={remove} onDisconnect={id => change(graph => disconnectWorkflow(graph, id))} onSelect={setSelected} onConnect={value => change(graph => connectWorkflow(graph, value))} onMove={(id, position) => change(graph => ({ ...graph, nodes: graph.nodes.map(node => node.id === id ? { ...node, position } : node) }))} /></Suspense> : <div className="workflow-cards" tabIndex={0} aria-label="Workflow list" onContextMenu={event => { if (!(event.target as HTMLElement).closest('input, textarea')) { event.preventDefault(); openMenu({ x: event.clientX, y: event.clientY, position: { x: 0, y: 0 } }); } }} onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) { event.preventDefault(); const bounds = event.currentTarget.getBoundingClientRect(); openMenu({ x: bounds.x + 20, y: bounds.y + 20, position: { x: 0, y: 0 } }); } }}>
         {!s.project.cameraTakes?.length && <div className="workflow-empty"><Camera size={30} /><h3>Start with a camera take</h3><p>Record handheld or POV movement using Phone mapping, or save your current scene camera. Create a reference branch to reuse it for different video styles.</p><button className="button secondary" onClick={onClose}>Compose and record a shot</button></div>}
     {graph?.nodes.map(value => {
           const take = value.type === 'camera-take' ? s.project.cameraTakes?.find(take => take.id === value.config.takeId) : undefined;
