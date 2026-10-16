@@ -8,10 +8,10 @@ test('single-screen waitlist shows the email form immediately on desktop and mob
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }, { width: 320, height: 640 }]) {
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 768, height: 1024 }, { width: 844, height: 390 }, { width: 390, height: 844 }, { width: 320, height: 568 }]) {
     await page.setViewportSize(viewport);
     await page.goto('/');
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Direct the scene.Shape the story.');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Bringing control to AI Video');
     await expect(page.locator('main.hero')).toHaveCount(1);
     await expect(page.locator('#tour, #explore, .workflow, .scene-image')).toHaveCount(0);
     const logo = page.getByRole('link', { name: 'Immersive home' });
@@ -22,6 +22,8 @@ test('single-screen waitlist shows the email form immediately on desktop and mob
     expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight), `Single screen at ${viewport.width}×${viewport.height}`).toBeLessThanOrEqual(2);
     await expect(page.getByLabel('Your email address')).toBeInViewport();
     await expect(page.getByRole('button', { name: 'Join waitlist' })).toBeInViewport();
+    await expect(page.getByRole('button', { name: 'Join waitlist' })).toHaveCSS('background-color', 'rgb(32, 32, 32)');
+    await expect(page.getByLabel('Your email address')).toHaveCSS('font-size', '16px');
     await expect(page.locator('.header-note, .eyebrow, .hero-description, .consent, .signup-note, .footer')).toHaveCount(0);
   }
   expect(errors).toEqual([]);

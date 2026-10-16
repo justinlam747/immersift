@@ -53,7 +53,7 @@ Browser tests use installed Edge and an isolated preview on port 4176. They inte
 ## Edit the page
 
 - Hero headline and email signup: `public/index.html`.
-- Apple-style system font, white/orange styling, and responsive single-screen layout: `public/styles.css`.
+- Apple-style system font, monochrome styling, and responsive single-screen layout: `public/styles.css`.
 - Signup confirmation and retries: `public/app.js`.
 - Signup validation and private storage: `lib/waitlist.mjs` and `api/waitlist.js`.
 - Current logo and icons: `public/branding/`.
