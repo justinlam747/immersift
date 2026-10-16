@@ -737,7 +737,8 @@ export default function Viewport({ active = true, toolsHost, workflowRequest = 0
     }
     const resize = new ResizeObserver(resizeViewport); resize.observe(container);
     const workspace = container.closest('.workspace')!;
-    const overlaySelector = '.assistant-panel, .output-sidebar, .timeline-panel';
+    // The timeline covers the scene; its height must not change render panes or camera projection.
+    const overlaySelector = '.assistant-panel, .output-sidebar';
     function resizeEditorArea() {
       const bounds = container.getBoundingClientRect();
       const overlays = [...workspace.querySelectorAll<HTMLElement>(overlaySelector)].map(element => {

@@ -103,3 +103,58 @@ for (const width of [1440, 390]) test(`camera view controls remain above the col
   await page.getByRole('button', { name: 'Minimize timeline', exact: true }).click();
   await expectAbove();
 });
+
+for (const width of [1440, 390]) test(`timeline overlays preserve scene framing when expanded, resized and hidden at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 900 });
+  await page.addInitScript(project => localStorage.setItem('take-one-scene-v1', JSON.stringify(project)), { ...makeProject(), camera: makeCamera() });
+  await page.goto('/#editor');
+  await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
+  const timeline = page.locator('.timeline-panel');
+  async function geometry() {
+    return page.evaluate(async () => {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const scene = document.querySelector('[aria-label="Scene editor"]')!;
+      const canvas = scene.querySelector('canvas')!;
+      const rect = (element: Element) => {
+        const { x, y, width, height } = element.getBoundingClientRect();
+        return { x, y, width, height };
+      };
+      return { scene: rect(scene), canvas: rect(canvas), buffer: [canvas.width, canvas.height],
+        views: rect(scene.querySelector('.composition-views')!), panes: [...scene.querySelectorAll('.composition-pane')].map(rect) };
+    });
+  }
+  async function exerciseTimeline() {
+    const before = await geometry();
+    await page.getByRole('button', { name: 'Expand timeline', exact: true }).click();
+    await expect.poll(geometry).toEqual(before);
+    const handle = page.getByRole('separator', { name: 'Resize timeline', exact: true });
+    await handle.press('End');
+    await expect.poll(geometry).toEqual(before);
+    await handle.press('Home');
+    const startHeight = (await timeline.boundingBox())!.height, grip = (await handle.boundingBox())!;
+    await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+    await page.mouse.down(); await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2 - 100, { steps: 5 }); await page.mouse.up();
+    expect((await timeline.boundingBox())!.height).toBeGreaterThan(startHeight + 80);
+    await expect.poll(geometry).toEqual(before);
+    await page.getByRole('button', { name: 'Minimize timeline', exact: true }).click();
+    await expect.poll(geometry).toEqual(before);
+    await page.getByRole('button', { name: 'Scene menu', exact: true }).click();
+    await page.getByRole('button', { name: 'Show timeline', exact: true }).click();
+    await expect(timeline).toHaveCount(0);
+    await expect.poll(geometry).toEqual(before);
+    await page.getByRole('button', { name: 'Scene menu', exact: true }).click();
+    await page.getByRole('button', { name: 'Show timeline', exact: true }).click();
+    await expect(timeline).toBeVisible();
+    await expect.poll(geometry).toEqual(before);
+    expect(before.views).toEqual(before.scene);
+  }
+  for (const view of ['editor', 'pov', `camera:${CAMERA_ID}`]) {
+    await page.getByRole('combobox', { name: 'View 1 type', exact: true }).selectOption(view);
+    await exerciseTimeline();
+  }
+  await page.getByRole('button', { name: 'Split view 1', exact: true }).focus(); await page.keyboard.press('Enter');
+  await page.getByRole('combobox', { name: 'View 1 type', exact: true }).selectOption('editor');
+  await page.getByRole('combobox', { name: 'View 2 type', exact: true }).selectOption('pov');
+  await expect(page.locator('.composition-pane')).toHaveCount(2);
+  await exerciseTimeline();
+});
