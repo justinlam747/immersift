@@ -2,7 +2,6 @@ import { test, expect } from '@playwright/test';
 
 async function fillSignup(page) {
   await page.getByLabel('Your email address').fill('creator@example.com');
-  await page.getByRole('checkbox').check();
 }
 
 test('single-screen waitlist shows the email form immediately on desktop and mobile', async ({ page }) => {
@@ -22,9 +21,8 @@ test('single-screen waitlist shows the email form immediately on desktop and mob
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight), `Single screen at ${viewport.width}×${viewport.height}`).toBeLessThanOrEqual(2);
     await expect(page.getByLabel('Your email address')).toBeInViewport();
-    await expect(page.getByRole('button', { name: 'Save my spot' })).toBeInViewport();
-    await page.locator('a[href="#privacy"]').click();
-    await expect(page.locator('#privacy')).toHaveAttribute('open', '');
+    await expect(page.getByRole('button', { name: 'Join waitlist' })).toBeInViewport();
+    await expect(page.locator('.header-note, .eyebrow, .hero-description, .consent, .signup-note, .footer')).toHaveCount(0);
   }
   expect(errors).toEqual([]);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -49,7 +47,7 @@ test('signup awaits persistence, sends consent and disables duplicate submission
     calls++; expect(route.request().postDataJSON()).toEqual({ email: 'creator@example.com', consent: true, website: '' });
     await gate; await route.fulfill({ json: { ok: true } });
   });
-  await page.goto('/'); await fillSignup(page); await page.getByRole('button', { name: 'Save my spot' }).click();
+  await page.goto('/'); await fillSignup(page); await page.getByRole('button', { name: 'Join waitlist' }).click();
   await expect(page.getByRole('button', { name: 'Saving your spot' })).toBeDisabled();
   await expect(page.getByText('You’re on the list.')).toBeHidden();
   release(); await expect(page.getByText('You’re on the list.')).toBeVisible(); expect(calls).toBe(1);
@@ -62,16 +60,16 @@ test('failed storage keeps email and supports retry; success requires a positive
     attempt++;
     return route.fulfill(attempt === 1 ? { status: 503, json: { ok: false, error: { message: 'Please try again in a moment.' } } } : attempt === 2 ? { status: 200, body: 'not json' } : { json: { ok: true } });
   });
-  await page.goto('/'); await fillSignup(page); await page.getByRole('button', { name: 'Save my spot' }).click();
+  await page.goto('/'); await fillSignup(page); await page.getByRole('button', { name: 'Join waitlist' }).click();
   await expect(page.locator('#form-status')).toContainText('Please try again'); await expect(page.getByLabel('Your email address')).toHaveValue('creator@example.com');
-  await page.getByRole('button', { name: 'Save my spot' }).click(); await expect(page.locator('#form-status')).toContainText('couldn’t save');
-  await page.getByRole('button', { name: 'Save my spot' }).click(); await expect(page.getByText('You’re on the list.')).toBeVisible();
+  await page.getByRole('button', { name: 'Join waitlist' }).click(); await expect(page.locator('#form-status')).toContainText('couldn’t save');
+  await page.getByRole('button', { name: 'Join waitlist' }).click(); await expect(page.getByText('You’re on the list.')).toBeVisible();
 });
 
-test('missing consent blocks signup; reduced motion disables smooth scrolling', async ({ page }) => {
+test('invalid email blocks signup and the page has no smooth scrolling', async ({ page }) => {
   let calls = 0; await page.route('**/api/waitlist', route => { calls++; return route.fulfill({ json: { ok: true } }); });
   await page.emulateMedia({ reducedMotion: 'reduce' }); await page.goto('/');
   expect(await page.evaluate(() => getComputedStyle(document.documentElement).scrollBehavior)).toBe('auto');
-  await page.getByLabel('Your email address').fill('creator@example.com'); await page.getByRole('button', { name: 'Save my spot' }).click();
+  await page.getByLabel('Your email address').fill('invalid-email'); await page.getByRole('button', { name: 'Join waitlist' }).click();
   expect(calls).toBe(0); await expect(page.getByText('You’re on the list.')).toBeHidden();
 });

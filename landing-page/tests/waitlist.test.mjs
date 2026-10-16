@@ -9,7 +9,7 @@ test('persists a private-ready record with normalized email and dated consent', 
   const signup = createSignup({ save: async (...args) => writes.push(args), now: () => new Date('2026-10-13T12:00:00Z') });
   assert.equal((await signup({ ...valid, email: '  Creator@Example.com  ' })).status, 200);
   assert.match(writes[0][0], /^waitlist\/[a-f0-9]{64}\.json$/);
-  assert.deepEqual(writes[0][1], { email: valid.email, createdAt: '2026-10-13T12:00:00.000Z', consentVersion: 'demo-invitations-v1', source: 'immersift-landing' });
+  assert.deepEqual(writes[0][1], { email: valid.email, createdAt: '2026-10-13T12:00:00.000Z', consentVersion: 'demo-waitlist-submit-v2', source: 'immersift-landing' });
 });
 test('retries and concurrent submissions keep only the original signup', async () => {
   const saved = new Map();

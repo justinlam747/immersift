@@ -16,7 +16,8 @@ form.addEventListener('submit', async event => {
     const response = await fetch('/api/waitlist', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: data.get('email'), consent: data.get('consent') === 'on', website: data.get('website') }),
+      // Joining the waitlist requests a demo invitation for this email.
+      body: JSON.stringify({ email: data.get('email'), consent: true, website: data.get('website') }),
       signal: AbortSignal.timeout(20000),
     });
     const result = await response.json().catch(() => null);
@@ -33,7 +34,7 @@ form.addEventListener('submit', async event => {
       : cause instanceof TypeError ? 'Please check your connection and try again.' : cause.message;
   } finally {
     submit.disabled = false;
-    submitLabel.textContent = 'Save my spot';
+    submitLabel.textContent = 'Join waitlist';
     form.removeAttribute('aria-busy');
   }
 });
@@ -43,9 +44,4 @@ document.querySelector('#another-email').addEventListener('click', () => {
   form.hidden = false;
   status.textContent = '';
   document.querySelector('#email').focus();
-});
-
-// Opening the disclosure makes the anchored privacy explanation immediately readable.
-document.querySelector('a[href="#privacy"]').addEventListener('click', () => {
-  document.querySelector('#privacy').open = true;
 });

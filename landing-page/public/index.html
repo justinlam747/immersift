@@ -20,39 +20,28 @@
   <a class="skip-link" href="#main">Skip to content</a>
   <header class="header">
     <a class="wordmark" href="/" aria-label="Immersive home"><img src="/branding/immersive-mark.png" alt="" width="36" height="36">Immersive</a>
-    <span class="header-note">A new space to create.</span>
   </header>
   <main class="hero" id="main">
     <div class="hero-content">
-      <p class="eyebrow"><span class="status-dot" aria-hidden="true"></span> Early demo access</p>
       <h1>Direct the scene.<br><span>Shape the story.</span></h1>
-      <p class="hero-description">Compose in 3D. Bring your vision to life.<br>Be first to see what’s taking shape.</p>
       <div class="signup-panel" id="waitlist">
         <form id="waitlist-form" action="/api/waitlist" method="post">
           <label class="sr-only" for="email">Your email address</label>
           <div class="email-row">
             <input id="email" name="email" type="email" placeholder="Enter your email" autocomplete="email" inputmode="email" maxlength="254" required aria-describedby="form-status">
-            <button type="submit"><span id="submit-label">Save my spot</span><span aria-hidden="true">↗</span></button>
+            <button type="submit"><span id="submit-label">Join waitlist</span><span aria-hidden="true">↗</span></button>
           </div>
           <div class="honeypot" aria-hidden="true"><label for="website">Leave this blank</label><input id="website" name="website" type="text" tabindex="-1" autocomplete="off"></div>
-          <label class="consent"><input name="consent" type="checkbox" required><span>Email me about my Immersive demo invitation.</span></label>
           <p class="form-status" id="form-status" role="status" aria-live="polite" aria-atomic="true"></p>
-          <p class="signup-note">Demo invitations only. No payment needed.</p>
           <noscript><p>Please enable JavaScript to join the waitlist.</p></noscript>
         </form>
         <div id="signup-success" class="signup-success" hidden tabindex="-1">
           <span class="success-mark" aria-hidden="true">✓</span>
           <h2>You’re on the list.</h2>
-          <p>We’ll email you when a demo is available.</p>
           <button class="text-link" id="another-email" type="button">Use another email ↗</button>
         </div>
       </div>
     </div>
   </main>
-  <footer class="footer">
-    <a class="privacy-link" href="#privacy">How we use your email</a>
-    <details id="privacy"><summary>Privacy details <span aria-hidden="true">+</span></summary><p>We store your email, signup date, and invitation consent in private storage on Vercel. We use your email for your Immersive demo invitation. Your address is not public. Reply to an invitation email to ask us to remove your signup.</p></details>
-    <span>© Immersive 2026</span>
-  </footer>
 </body>
 </html>

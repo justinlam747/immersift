@@ -17,9 +17,9 @@ No Vercel account was connected or deployed by the local build. Storage usage is
 
 ## How signups work
 
-The form posts email, explicit invitation consent, and a hidden honeypot field to `/api/waitlist`. The function validates inputs and origin, bounds input size, and creates `waitlist/<sha256-of-normalized-email>.json` in private storage. Email addresses never appear in filenames, public responses, browser storage, or server logs. Case variants and retries return the same confirmation without overwriting the original record. The success screen appears only after a successful write or a confirmed existing record. Storage failures return a retryable error.
+Submitting the “Join waitlist” form requests a demo invitation. The form posts email, this invitation request, and a hidden honeypot field to `/api/waitlist`. The function validates inputs and origin, bounds input size, and creates `waitlist/<sha256-of-normalized-email>.json` in private storage. Email addresses never appear in filenames, public responses, browser storage, or server logs. Case variants and retries return the same confirmation without overwriting the original record. The success screen appears only after a successful write or a confirmed existing record. Storage failures return a retryable error.
 
-Records contain email, signup date, consent version, and source. There is no public listing/export endpoint, no automatic invitation email, and no claimed demo date. Invite people manually after exporting. Delete a subscriber's record in the private store when they request removal; reply to demo invitation emails is the removal contact described on the page. Adjust that copy if you add a dedicated contact address.
+Records contain email, signup date, consent version, and source. New records use `demo-waitlist-submit-v2` to distinguish the Join waitlist submission from the earlier checkbox flow; existing records remain unchanged. There is no public listing/export endpoint, no automatic invitation email, and no claimed demo date. Invite people manually after exporting. Delete a subscriber's record in the private store when they request removal; honor removal requests received by reply to demo invitation emails.
 
 The honeypot and origin checks reduce simple form abuse; they do not verify email ownership or prevent determined automated signups. Before promoting the page broadly, configure Vercel Firewall rate limiting for POST `/api/waitlist` appropriate to your audience. Add email verification if you need a confirmed-address mailing list. Do not use an in-memory limiter in a serverless function as a durable limit.
 
@@ -48,14 +48,14 @@ npm run build
 npm run test:browser
 ```
 
-Browser tests use installed Edge and an isolated preview on port 4176. They intercept the signup endpoint and do not write real waitlist records. Tests cover a single-screen hero at desktop and mobile sizes, the email box and submit button staying in view, logo loading, privacy, consent, pending submissions, persistence failures, and retries. Unit tests cover record creation, deduplication, validation, and HTTP guards. A real production storage smoke test is still required after connecting your Vercel store.
+Browser tests use installed Edge and an isolated preview on port 4176. They intercept the signup endpoint and do not write real waitlist records. Tests cover a single-screen hero at desktop and mobile sizes, the email box and submit button staying in view, logo loading, the absence of supporting copy, native email validation, pending submissions, persistence failures, and retries. Unit tests cover record creation, deduplication, validation, and HTTP guards. A real production storage smoke test is still required after connecting your Vercel store.
 
 ## Edit the page
 
-- Hero headline, description, email signup, and privacy copy: `public/index.html`.
+- Hero headline and email signup: `public/index.html`.
 - Apple-style system font, white/orange styling, and responsive single-screen layout: `public/styles.css`.
-- Signup confirmation, retries, and privacy disclosure: `public/app.js`.
+- Signup confirmation and retries: `public/app.js`.
 - Signup validation and private storage: `lib/waitlist.mjs` and `api/waitlist.js`.
 - Current logo and icons: `public/branding/`.
 
-The active page has one hero with its email field and submit button directly below the headline. The privacy explanation opens only when requested. It loads no animation library, external font, video, feature tour, or project gallery. Existing showcase source assets remain available in the repository for future use.
+The active page has one hero with its email field and submit button directly below the headline. The visible page contains only the brand, headline, email box, and Join waitlist button. It loads no animation library, external font, video, feature tour, or project gallery. Existing showcase source assets remain available in the repository for future use.

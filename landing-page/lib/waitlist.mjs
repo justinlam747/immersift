@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 
 export const WAITLIST_PREFIX = 'waitlist/';
-export const CONSENT_VERSION = 'demo-invitations-v1';
+export const CONSENT_VERSION = 'demo-waitlist-submit-v2';
 
 const error = (status, code, message) => ({ status, body: { ok: false, error: { code, message } } });
 
