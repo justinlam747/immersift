@@ -207,7 +207,6 @@ test('mobile layout fits and the timeline stays usable', async ({ page }) => {
   await page.getByRole('button', { name: 'Scene menu', exact: true }).click();
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Animate', exact: true }).click(); if (await page.getByRole('button', { name: 'Expand timeline', exact: true }).isVisible()) await page.getByRole('button', { name: 'Expand timeline', exact: true }).click();
-  if (await page.getByRole('button', { name: 'Dismiss notification' }).count()) await page.getByRole('button', { name: 'Dismiss notification' }).click();
   await page.screenshot({ path: 'test-results/editor-mobile.png', fullPage: true });
 });
 

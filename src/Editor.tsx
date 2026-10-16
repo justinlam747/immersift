@@ -70,7 +70,6 @@ export default function Editor({ onHome, onOutput, onOutputClose, outputOpen = f
   const selectedObject = hasTarget(s.project, s.objectId);
   const [menu, setMenu] = useState(false);
   const [help, setHelp] = useState(false);
-  const [notice, setNotice] = useState('');
   const [dismissedPreview, setDismissedPreview] = useState<typeof s.preview>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -79,12 +78,6 @@ export default function Editor({ onHome, onOutput, onOutputClose, outputOpen = f
   const dialogOpen = help;
   function choosePanel(next: typeof panel) { setPanel(next); setMenu(false); }
 
-  useEffect(() => {
-    if (s.status.startsWith('Ready.') || s.status.startsWith('Key saved')) return;
-    setNotice(s.status);
-    const timer = setTimeout(() => setNotice(''), 3400);
-    return () => clearTimeout(timer);
-  }, [s.status]);
   useEffect(() => {
     if (!menu) return;
     function dismiss(e: PointerEvent) { if (!menuRef.current?.contains(e.target as Node)) setMenu(false); }
@@ -191,7 +184,6 @@ export default function Editor({ onHome, onOutput, onOutputClose, outputOpen = f
       <div className="stage-area" ref={setFloatingHost}><Viewport active={active} toolsHost={toolsHost} />
         {s.preview && !bodyCaptureActive && dismissedPreview !== s.preview && <div className="preview-banner">Preview · source project preserved <button className="text-link" onClick={() => studio.patch({ preview: null, playing: false })}>End preview</button><button className="icon-button" aria-label="Dismiss preview notice" onClick={() => setDismissedPreview(s.preview)}><X size={14} /></button></div>}
         {!s.phoneControl && s.selectionActive && selectedObject && !s.playing && !s.preview && <Inspector onClose={() => studio.patch({ selectionActive: false })} />}
-        {notice && <div className="notice"><Check size={15} /><span>{notice}</span><button aria-label="Dismiss notification" onClick={() => setNotice('')}><X size={14} /></button></div>}
       </div>
       {panel === 'animate' && !s.preview && <div inert={s.phoneControl || s.exporting} className="phone-timeline-lock"><TimelinePanel /></div>}
     </main>
