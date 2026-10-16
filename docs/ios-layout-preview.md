@@ -21,7 +21,9 @@ The interactive prototype has three pages:
    Back, camera labels, timecode and sidebar actions sit inside safe-area padding.
    The sidebar starts with a **Camera / POV** mode selector and Set starting pose,
    followed by Motion speed, Turn response (10–100%, Smooth to Direct),
-   a 24–70 mm Zoom slider and Depth of field. Camera settings
+   and Depth of field. A 24–70 mm Zoom slider sits directly over the camera scene,
+   above its bottom readouts. It stays available when the sidebar is minimized,
+   moving above the compact recording controls. Camera settings
    holds exposure, focus distance, horizontal assist and the grid toggle. Lens controls
    appear only in Camera mode; horizontal assist and the grid toggle remain available
    in either mode. POV settings appear only in POV mode.
@@ -34,7 +36,9 @@ The interactive prototype has three pages:
    and scroll independently of the recording footer. A red circular record button
    stays pinned at the bottom. Tap it to start; the red square stops movement capture by pausing the
    same take. Tap the circle again to resume. Finish appears only while paused
-   and completes the take before opening review. Capture settings lock during a take.
+   and completes the take before opening review. Capture settings, including the
+   scene's zoom slider, lock during a take. On iPhone, dragging zoom gives haptic
+   feedback; the HTML preview demonstrates the slider without device haptics.
 3. **Review take** — a full-height take preview sits beside a white details sidebar.
    Inspect the captured settings and active recording duration in borderless rows,
    play/scrub a simulated camera move, keep a JSON summary, or try another take.

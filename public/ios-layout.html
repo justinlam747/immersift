@@ -80,6 +80,10 @@
             <div class="viewfinder-top"><span id="mode-readout">Camera A</span><span id="take-status"><i></i> LIVE</span></div>
             <div class="viewfinder-bottom"><span id="lens-readout">35 mm</span><span>16:9 <span class="subtle">·</span> <span id="fps-readout">30 fps</span></span><span id="timecode">00:00.0</span></div>
           </div>
+          <div class="adjustment camera-zoom" id="zoom-control">
+            <label for="zoom">Zoom</label><output id="zoom-value" for="zoom">35 mm</output>
+            <input id="zoom" type="range" min="24" max="70" step="1" value="35" aria-label="Camera zoom">
+          </div>
         </div>
         <aside class="record-rail" aria-label="Camera settings and recording">
           <div class="sidebar-settings">
@@ -94,10 +98,6 @@
               <label for="turn-response">Turn response <output id="turn-response-value" for="turn-response">70%</output></label>
               <input id="turn-response" type="range" min="0.1" max="1" step="0.05" value="0.7">
               <div class="range-captions"><span>Smooth</span><span>Direct</span></div>
-            </div>
-            <div class="adjustment" id="zoom-control">
-              <label for="zoom">Zoom</label><output id="zoom-value" for="zoom">35 mm</output>
-              <input id="zoom" type="range" min="24" max="70" step="1" value="35" aria-label="Camera zoom">
             </div>
             <div class="adjustment" id="depth-control">
               <label for="aperture">Depth of field</label><output id="aperture-value" for="aperture">ƒ / 4.0</output>

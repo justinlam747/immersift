@@ -59,6 +59,12 @@ An existing secondary scene camera is presented as Camera in the phone picker.
 Controls are Motion speed (0.5–10× translation gain), Turn response (10–100%), Zoom (24–70 mm equivalent),
 Depth of field (ƒ/1.4–16), and Set starting pose. Exposure (−2–2 EV), focus
 distance (0.5–10 m), grid, and debug information live in Camera settings.
+Zoom floats over the bottom of the camera preview rather than inside the sidebar.
+It remains reachable when the sidebar is minimized, moving above the compact
+recording controls. The slider changes focal length in 1 mm steps with native
+selection haptics for user adjustments; desktop updates do not trigger feedback.
+It is hidden in POV and review, and locks during recording, pauses and pending
+mode changes. Haptics require verification on a physical iPhone.
 Zoom, aperture, exposure, and focus are saved on the selected scene camera,
 applied to desktop/phone rendering, and captured with each camera take. The
 shared optics renderer also applies them to guide export and saved thumbnails.

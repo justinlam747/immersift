@@ -37,6 +37,25 @@ async function expectPairingLayout(page: Page) {
   await expect(page.locator('.scanner-caption')).toHaveText('Scanning…');
 }
 
+async function expectCameraZoomLayout(page: Page) {
+  const camera = await bounds(page.locator('.camera-main'));
+  const zoom = await bounds(page.locator('#zoom-control'));
+  const readouts = await bounds(page.locator('.viewfinder-bottom'));
+  const safe = await metrics(page);
+  const minimized = await page.locator('.phone').evaluate(element => element.classList.contains('sidebar-minimized'));
+  expect(zoom.x).toBeGreaterThanOrEqual(camera.x + safe.leading + 11 * safe.scale);
+  expect(zoom.x + zoom.width).toBeLessThanOrEqual(camera.x + camera.width - (minimized ? safe.trailing : 0) - 11 * safe.scale);
+  expect(zoom.y).toBeGreaterThan(camera.y);
+  expect(zoom.y + zoom.height).toBeLessThan(readouts.y);
+  expect(zoom.width).toBeLessThanOrEqual(280 * safe.scale + .1);
+  if (minimized) {
+    const transport = await bounds(page.locator('.recording-controls'));
+    expect(zoom.y + zoom.height).toBeLessThanOrEqual(transport.y - 11 * safe.scale);
+  }
+  await expect(page.locator('.record-rail #zoom')).toHaveCount(0);
+  await expect(page.getByRole('slider', { name: 'Camera zoom', exact: true })).toBeVisible();
+}
+
 async function expectCameraLayout(page: Page) {
   const screen = await bounds(page.locator('#page-2'));
   const camera = await bounds(page.locator('.camera-main'));
@@ -55,7 +74,7 @@ async function expectCameraLayout(page: Page) {
   expect(label.y + label.height / 2).toBeCloseTo(back.y + back.height / 2, 1);
   const bottom = await bounds(page.locator('.viewfinder-bottom'));
   expect(screen.y + screen.height - bottom.y - bottom.height).toBeCloseTo(safe.bottom + 12 * safe.scale, 1);
-  for (const selector of ['#role', '#speed', '#turn-response', '#zoom', '#aperture', '#record']) {
+  for (const selector of ['#role', '#speed', '#turn-response', '#aperture', '#record']) {
     const control = await bounds(page.locator(selector));
     expect(control.x).toBeGreaterThanOrEqual(rail.x + 19 * safe.scale);
     expect(control.x + control.width).toBeLessThanOrEqual(screen.x + screen.width - Math.max(19 * safe.scale, safe.trailing));
@@ -67,6 +86,7 @@ async function expectCameraLayout(page: Page) {
   }
   const transport = await bounds(page.locator('.transport'));
   expect(Math.abs((transport.x - rail.x) - (screen.x + screen.width - transport.x - transport.width - Math.max(0, safe.trailing - 20 * safe.scale)))).toBeLessThanOrEqual(1.1 * safe.scale);
+  await expectCameraZoomLayout(page);
   // Aspect fill reaches every pane edge; the source and full export stay 16:9.
   await expect(page.locator('#scene svg')).toHaveAttribute('preserveAspectRatio', 'xMidYMid slice');
   const source = await page.locator('#scene svg').evaluate(element => {
@@ -137,6 +157,7 @@ test('minimizing preserves settings and leaves recording transport usable in the
   const safe = await metrics(page);
   expect(screen.x + screen.width - transport.x - transport.width).toBeCloseTo(safe.trailing + 12, 1);
   expect(screen.y + screen.height - transport.y - transport.height).toBeCloseTo(safe.bottom + 12, 1);
+  await expectCameraZoomLayout(page);
   await page.getByRole('button', { name: 'Stop take', exact: true }).click();
   await expect(page.locator('#take-status')).toBeHidden();
   await expect(page.getByText('Take paused', { exact: true })).toHaveCount(0);
@@ -161,6 +182,36 @@ test('minimizing preserves settings and leaves recording transport usable in the
   await page.getByRole('button', { name: 'Try another take' }).click();
   await expect(page.locator('#turn-response')).toHaveValue('0.35');
   expect((await bounds(page.locator('.record-rail'))).width).toBeCloseTo(railWidth, 1);
+});
+
+test('scene zoom remains accessible with the sidebar minimized and locks for the whole take', async ({ page }) => {
+  await page.goto('/ios-layout.html');
+  await pair(page);
+  const zoom = page.getByRole('slider', { name: 'Camera zoom', exact: true });
+  await zoom.focus();
+  await zoom.press('ArrowRight');
+  await expect(zoom).toHaveValue('36');
+  await expect(page.locator('#zoom-value')).toHaveText('36 mm');
+  await expect(page.locator('#lens-readout')).toHaveText('36 mm');
+  expect(await page.locator('#scene').evaluate(element => (element as HTMLElement).style.getPropertyValue('--zoom'))).toBe(String(36 / 35));
+  await zoom.blur();
+  await page.locator('.phone').screenshot({ path: 'test-results/ios-camera-zoom.png' });
+  await page.getByRole('button', { name: 'Set starting pose', exact: true }).click();
+  await page.getByRole('button', { name: 'Minimize sidebar' }).click();
+  await expectCameraZoomLayout(page);
+  await zoom.focus();
+  await zoom.press('ArrowRight');
+  await expect(zoom).toHaveValue('37');
+  await zoom.blur();
+  await page.locator('.phone').screenshot({ path: 'test-results/ios-camera-zoom-minimized.png' });
+  await page.getByRole('button', { name: 'Record take', exact: true }).click();
+  await expect(zoom).toBeDisabled();
+  await page.getByRole('button', { name: 'Stop take', exact: true }).click();
+  await expect(zoom).toBeDisabled();
+  await page.getByRole('button', { name: 'Finish take', exact: true }).click();
+  await page.getByRole('button', { name: 'Try another take' }).click();
+  await expect(zoom).toBeEnabled();
+  await expect(zoom).toHaveValue('37');
 });
 
 test('recording footer stays pinned and review fills the height with safe playback controls', async ({ page }) => {
@@ -336,6 +387,8 @@ test.describe('landscape touch browser', () => {
     await expectPairingLayout(page);
     await pair(page);
     await expectCameraLayout(page);
+    await page.getByRole('button', { name: 'Minimize sidebar' }).click();
+    await expectCameraZoomLayout(page);
     expect(await page.evaluate(() => ({ width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight }))).toEqual({ width: 956, height: 440 });
   });
 });

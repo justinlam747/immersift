@@ -348,6 +348,16 @@ private struct CameraMonitor: View {
                     .padding(.trailing, (sidebarCollapsed ? 264 : 12) + safeArea.trailing)
                     .padding(.bottom, 12 + safeArea.bottom)
                 }.foregroundStyle(.white).shadow(color: .black.opacity(0.25), radius: 2, y: 1)
+                if !controller.povMode {
+                    VStack {
+                        Spacer()
+                        CameraZoomControl(controller: controller)
+                            .frame(maxWidth: 280)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .padding(.leading, 12 + safeArea.leading).padding(.trailing, 12 + safeArea.trailing)
+                    .padding(.bottom, (sidebarCollapsed ? 96 : 44) + safeArea.bottom)
+                }
                 if sidebarCollapsed {
                     VStack {
                         Spacer()
@@ -361,6 +371,21 @@ private struct CameraMonitor: View {
                 }
             }
         }.clipped()
+    }
+}
+
+private struct CameraZoomControl: View {
+    @ObservedObject var controller: MotionController
+
+    var body: some View {
+        CameraSlider(title: "Zoom", value: Binding(get: { controller.focalLength }, set: controller.setFocalLength),
+            range: 24...70, step: 1, readout: String(format: "%g mm", controller.focalLength),
+            selectionHaptics: true, sliderLabel: "Camera zoom")
+        .disabled(!controller.connectionReady || !controller.lensAvailable || controller.recording || controller.switchingMode)
+        .padding(.horizontal, 16).padding(.vertical, 12)
+        .foregroundStyle(CameraPalette.text)
+        .background(CameraPalette.panel.opacity(0.96), in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(CameraPalette.line, lineWidth: 1))
     }
 }
 
@@ -406,8 +431,6 @@ private struct CameraSidebar: View {
                         HStack { Text("Smooth"); Spacer(); Text("Direct") }.font(CameraFont.body(10)).foregroundStyle(CameraPalette.muted)
                     }
                     if !controller.povMode {
-                        CameraSlider(title: "Zoom", value: Binding(get: { controller.focalLength }, set: controller.setFocalLength), range: 24...70, step: 1, readout: String(format: "%g mm", controller.focalLength))
-                            .disabled(!controller.lensAvailable || controller.recording)
                         CameraSlider(title: "Depth of field", value: Binding(get: { controller.aperture }, set: controller.setAperture), range: 1.4...16, step: 0.1, readout: String(format: "ƒ / %.1f", controller.aperture))
                             .disabled(!controller.lensAvailable || controller.recording)
                     }
@@ -669,6 +692,8 @@ private struct CameraSlider: View {
     let range: ClosedRange<Double>
     let step: Double
     let readout: String
+    var selectionHaptics = false
+    var sliderLabel: String? = nil
 
     var body: some View {
         VStack(spacing: 8) {
@@ -677,7 +702,8 @@ private struct CameraSlider: View {
                 Spacer()
                 Text(readout).fontWeight(.semibold).monospacedDigit()
             }.font(CameraFont.body(12))
-            CameraRangeSlider(value: $value, range: range, step: step).accessibilityLabel(title).accessibilityValue(readout)
+            CameraRangeSlider(value: $value, range: range, step: step, selectionHaptics: selectionHaptics)
+                .accessibilityLabel(sliderLabel ?? title).accessibilityValue(readout)
         }
     }
 }
@@ -687,6 +713,7 @@ private struct CameraRangeSlider: UIViewRepresentable {
     @Binding var value: Double
     let range: ClosedRange<Double>
     let step: Double
+    var selectionHaptics = false
     @Environment(\.isEnabled) private var enabled
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -708,6 +735,7 @@ private struct CameraRangeSlider: UIViewRepresentable {
         slider.setThumbImage(thumb, for: .highlighted)
         slider.setMinimumTrackImage(track, for: .normal)
         slider.setMaximumTrackImage(track, for: .normal)
+        slider.addTarget(context.coordinator, action: #selector(Coordinator.began(_:)), for: .touchDown)
         slider.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .valueChanged)
         slider.setContentHuggingPriority(.defaultLow, for: .horizontal)
         return slider
@@ -722,14 +750,30 @@ private struct CameraRangeSlider: UIViewRepresentable {
         slider.alpha = enabled ? 1 : 0.34
     }
 
-    final class Coordinator: NSObject {
+    @MainActor final class Coordinator: NSObject {
         var parent: CameraRangeSlider
-        init(_ parent: CameraRangeSlider) { self.parent = parent }
+        private let feedback: UISelectionFeedbackGenerator?
+        init(_ parent: CameraRangeSlider) {
+            self.parent = parent
+            feedback = parent.selectionHaptics ? UISelectionFeedbackGenerator() : nil
+        }
+        @objc func began(_ slider: UISlider) {
+            if slider.isEnabled { feedback?.prepare() }
+        }
         @objc func changed(_ slider: UISlider) {
+            guard slider.isEnabled else { return }
             let offset = (Double(slider.value) - parent.range.lowerBound) / parent.step
             let snapped = min(parent.range.upperBound, max(parent.range.lowerBound, parent.range.lowerBound + offset.rounded() * parent.step))
             slider.value = Float(snapped)
-            if abs(parent.value - snapped) > 0.000001 { parent.value = snapped }
+            let previous = parent.value
+            if abs(previous - snapped) > 0.000001 {
+                parent.value = snapped
+                // Only user input that actually changes a lens step produces feedback.
+                if abs(parent.value - previous) > 0.000001 {
+                    feedback?.selectionChanged()
+                    feedback?.prepare()
+                }
+            }
         }
     }
 
