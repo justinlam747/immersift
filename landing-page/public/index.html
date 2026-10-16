@@ -3,104 +3,110 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#ffffff">
+  <meta name="theme-color" content="#f7f7f7">
   <title>immersift — Direct AI video in 3D.</title>
-  <meta name="description" content="Compose a 3D scene, direct the movement, and turn your vision into AI video. Join the immersift waitlist for a demo invitation.">
+  <meta name="description" content="Your scene. Your movement. Your vision. Compose in 3D, capture a performance, and direct AI video with immersift. Join the demo waitlist.">
   <meta property="og:title" content="immersift — Direct AI video in 3D.">
-  <meta property="og:description" content="Your scene. Your movement. Your vision. Join the waitlist to see immersift in action.">
+  <meta property="og:description" content="From the first composition to the final take. A new workspace for directing AI video.">
   <meta property="og:type" content="website">
-  <meta property="og:image" content="/scene-preview.png">
+  <meta property="og:image" content="/showcase/hero-composition.png">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="preload" href="/manrope.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/showcase/hero-composition.png" as="image">
   <link rel="stylesheet" href="/styles.css">
   <script src="/vendor/gsap.min.js" defer></script>
   <script src="/vendor/ScrollTrigger.min.js" defer></script>
   <script src="/app.js" defer></script>
   <script src="/motion.js" defer></script>
-  <script type="module" src="/rig.mjs"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
-  <header class="header wrap" id="top">
-    <a class="wordmark" href="#" aria-label="immersift home">immersift<span>.</span></a>
-    <nav aria-label="Main navigation">
-      <a class="nav-link" href="#how-it-works">The workflow</a>
-      <a class="nav-link" href="#questions">FAQs</a>
-      <a class="button button-small" href="#waitlist">Join waitlist <span aria-hidden="true">↗</span></a>
-    </nav>
+  <div class="announcement">A new way to direct AI video. <a href="#waitlist">Join the demo waitlist <span aria-hidden="true">↗</span></a></div>
+  <header class="header page-width" id="top">
+    <a class="wordmark" href="#top" aria-label="immersift home">immersift</a>
+    <button class="menu-toggle" id="menu-toggle" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="site-menu"><span></span><span></span></button>
+    <nav id="site-menu" aria-label="Main navigation" hidden><a href="#explore">Explore projects</a><a href="#features">The studio</a><a href="#tour">The workflow</a><a href="#roadmap">What’s next</a><a href="#waitlist">Join waitlist ↗</a></nav>
   </header>
   <main id="main">
-    <section class="hero wrap" aria-labelledby="hero-title">
+    <section class="hero page-width" aria-labelledby="hero-title">
       <div class="hero-copy">
-        <p class="eyebrow hero-enter"><span class="status-dot" aria-hidden="true"></span> The scene is yours</p>
-        <h1 id="hero-title"><span class="headline-line"><span class="hero-enter">Direct AI video.</span></span><span class="headline-line"><span class="hero-enter accent-text">In 3D.</span></span></h1>
-        <p class="hero-description hero-enter">Place your characters. Move your camera.<br>Generate the shot you had in mind.</p>
-        <div class="hero-actions hero-enter"><a class="button" href="#waitlist">Join the demo waitlist <span aria-hidden="true">↗</span></a><a class="text-link" href="#how-it-works">See how it works <span aria-hidden="true">↓</span></a></div>
-        <p class="hero-note hero-enter">A browser-based workspace for filmmakers and creators.</p>
+        <div class="hero-categories"><span>Creative control</span><span>Real movement</span><span>Your direction</span></div>
+        <h1 id="hero-title">Direct AI video.<br>In 3D.</h1>
+        <p class="hero-description">The shot in your head.<br>Now a scene you can shape.</p>
+        <div class="hero-actions"><a class="button" href="#waitlist">Join the demo waitlist <span aria-hidden="true">↗</span></a><span>Made for your next idea.</span></div>
+        <div class="hero-specs"><div><span>01 / COMPOSE</span><p>Build your world</p></div><div><span>02 / PERFORM</span><p>Make your move</p></div><div><span>03 / GENERATE</span><p>Direct the take</p></div></div>
       </div>
-      <figure class="hero-figure iso" aria-labelledby="rig-title">
-        <div class="figure-meta"><span>FIG. 01</span><span id="rig-title">The anatomy of a camera move</span></div>
-        <div class="iso-plate" id="rig-stage" data-state="still">
-          <span class="registration registration-tl" aria-hidden="true"></span><span class="registration registration-br" aria-hidden="true"></span>
-          <!-- ANATOMY_FIGURE -->
-        </div>
-        <div class="figure-controls"><button type="button" id="rig-play" aria-label="Play camera move" aria-pressed="false"><span class="play-glyph" aria-hidden="true">▶</span><span id="rig-play-label">Play take</span></button><label class="sr-only" for="rig-position">Camera position</label><input id="rig-position" type="range" min="0" max="100" step="1" value="35" aria-describedby="rig-hint"><output id="rig-time" for="rig-position" data-readout aria-live="off">01.75 / 05.00 s</output></div>
-        <figcaption id="rig-hint">An interactive illustration. Drag the slider to direct the camera.</figcaption>
-        <span class="sr-only" id="rig-announcement" role="status" aria-live="polite"></span>
-      </figure>
+      <figure class="hero-visual"><img src="/showcase/hero-composition.png" alt="A composition scene in immersift with a posed character and a studio desk." width="1040" height="1040" fetchpriority="high"><div class="image-label"><span class="live-dot" aria-hidden="true"></span><span>Inside the composition<br><small>Built in immersift</small></span></div><figcaption>Scene study 001 <span>Composition / Camera / Motion</span></figcaption></figure>
     </section>
-    <div class="capability-strip wrap" aria-label="Core workflow"><span><i>01</i> Compose in 3D</span><span><i>02</i> Animate the take</span><span><i>03</i> Generate your video</span><a href="#how-it-works">One connected workflow <span aria-hidden="true">↙</span></a></div>
-    <section class="workflow wrap" id="how-it-works" aria-labelledby="workflow-title">
-      <div class="section-heading" data-reveal><p class="eyebrow">01 / The workflow</p><h2 id="workflow-title">Build the scene.<br>Control the shot.</h2><p>A prompt can set the mood. Your scene sets the positions, the movement, and the camera.</p></div>
-      <div class="workspace" data-reveal>
-        <div class="workspace-bar"><span class="workspace-name">immersift<span>.</span></span><span>Scene study / 001</span><span class="workspace-badge">Workflow illustration</span></div>
-        <div class="workspace-body">
-          <aside class="workspace-sidebar" aria-label="Workflow stages">
-            <button type="button" class="workflow-choice" data-workflow="compose" aria-pressed="true"><span>01</span><span>Composition</span><span aria-hidden="true">↗</span></button>
-            <button type="button" class="workflow-choice" data-workflow="animate" aria-pressed="false"><span>02</span><span>Motion</span><span aria-hidden="true">↗</span></button>
-            <button type="button" class="workflow-choice" data-workflow="generate" aria-pressed="false"><span>03</span><span>Direction</span><span aria-hidden="true">↗</span></button>
-            <div class="workspace-explanation" role="status" aria-live="polite"><h3 id="workflow-heading">Everything in its place.</h3><p id="workflow-description">Arrange characters and props in 3D. Adjust the framing until the scene matches your idea.</p></div>
-            <div class="workspace-bottom"><span>YOUR SCENE</span><span>YOUR CALL</span></div>
-          </aside>
-          <div class="workspace-viewport">
-            <img class="scene-image" src="/scene-preview.png" alt="Illustrative 3D composition: two figures, an orange architectural arch, a sphere, and a camera path on a sunlit set." width="1440" height="810" loading="lazy">
-            <span class="viewport-caption">Illustrative scene · editable composition</span>
-            <div class="direction-overlay" hidden id="direction-preview"><span>Creative direction</span><p>A slow camera move.<br>Warm afternoon light.<br>A moment worth holding.</p><span>Motion guide + appearance references</span></div>
-          </div>
-        </div>
-        <div class="workspace-timeline"><span>05.00 s</span><div class="timeline-tracks" aria-hidden="true"><div class="timeline-ruler"><span>0s</span><span>1s</span><span>2s</span><span>3s</span><span>4s</span><span>5s</span></div><div class="timeline-row"><span>Camera</span><i>Camera move</i></div><div class="timeline-row"><span>Character</span><i>Performance</i></div><div class="timeline-cursor"></div></div><span class="timeline-caption">Editable motion</span></div>
+
+    <section class="explore page-width" id="explore" aria-labelledby="explore-title">
+      <div class="section-topline"><h2 id="explore-title">Explore projects</h2><span>One idea. A complete workflow.</span></div>
+      <div class="project-grid">
+        <button class="project-card" type="button" data-project="compose" aria-haspopup="dialog"><span class="card-tag">01 <span>Scene → Take → Video</span></span><img src="/showcase/scene-editor.png" alt="Composition editor with scene and camera views." width="1800" height="1160" loading="lazy"><span class="project-caption">Start with a scene <span aria-hidden="true">↗</span></span></button>
+        <button class="project-card" type="button" data-project="performance" aria-haspopup="dialog"><span class="card-tag">02 <span>Performance → Motion</span></span><img src="/showcase/timeline.png" alt="Animation tracks and editable character movement in immersift." width="1800" height="1160" loading="lazy"><span class="project-caption">Make it move <span aria-hidden="true">↗</span></span></button>
+        <button class="project-card" type="button" data-project="camera" aria-haspopup="dialog"><span class="card-tag">03 <span>Camera → Your shot</span></span><img src="/showcase/phone-camera.png" alt="Phone camera controls paired with the composition workspace." width="1800" height="1160" loading="lazy"><span class="project-caption">Find your angle <span aria-hidden="true">↗</span></span></button>
       </div>
-      <div class="workflow-notes" data-reveal><article><span>01 / COMPOSE</span><h3>A scene you can shape.</h3><p>Place characters, props, and cameras in a shared 3D space.</p></article><article><span>02 / ANIMATE</span><h3>Timing you can change.</h3><p>Refine movement with editable animation tracks and keyframes.</p></article><article><span>03 / GENERATE</span><h3>Direction you can see.</h3><p>Send the motion guide and your references into AI video generation.</p></article></div>
+      <p class="section-footnote">Explore a sample project to see how the pieces connect.</p>
     </section>
-    <section class="manifesto wrap" aria-labelledby="manifesto-title" data-reveal><p class="eyebrow">02 / Creative control</p><h2 id="manifesto-title">The distance between<br>“I can picture it” and<br><span>“that’s the shot.”</span></h2><div class="manifesto-footer"><span class="construction-mark" aria-hidden="true">+</span><p>immersift gives your idea a place to take shape.<br>Explore the composition before you generate the video.</p><a class="text-link" href="#waitlist">See it in a demo <span aria-hidden="true">↗</span></a></div></section>
-    <section class="invitation wrap" id="waitlist" aria-labelledby="waitlist-title">
-      <div class="invitation-copy" data-reveal><p class="eyebrow"><span class="status-dot" aria-hidden="true"></span> 03 / Get an early look</p><h2 id="waitlist-title">Be part of<br>the next take<span>.</span></h2><p>Join the demo waitlist.<br>We’ll email you when a demo is available.</p></div>
-      <div class="signup-panel" data-reveal>
-        <form id="waitlist-form" action="/api/waitlist" method="post">
-          <label class="field-label" for="email">Your email address</label>
-          <input id="email" name="email" type="email" placeholder="you@example.com" autocomplete="email" inputmode="email" maxlength="254" required aria-describedby="form-status">
-          <div class="honeypot" aria-hidden="true"><label for="website">Leave this blank</label><input id="website" name="website" type="text" tabindex="-1" autocomplete="off"></div>
-          <label class="consent"><input name="consent" type="checkbox" required><span>I agree to receive emails about my immersift demo invitation.</span></label>
-          <button class="button signup-button" type="submit"><span id="submit-label">Save my spot</span><span aria-hidden="true">↗</span></button>
-          <p class="form-status" id="form-status" role="status" aria-live="polite" aria-atomic="true"></p>
-          <p class="signup-note">Demo invitations only. No payment needed.<br>See <a href="#privacy">how we use your email</a>.</p>
-          <noscript><p class="form-status">Please enable JavaScript to submit your signup.</p></noscript>
-        </form>
-        <div id="signup-success" class="signup-success" hidden tabindex="-1"><span class="success-mark" aria-hidden="true">✓</span><h3>You’re on the list.</h3><p>We’ll email you when a demo is available. We’re looking forward to seeing what you create.</p><button class="text-link" id="another-email" type="button">Use another email <span aria-hidden="true">↗</span></button></div>
+
+    <section class="cinematic" aria-labelledby="vision-title">
+      <img src="/showcase/cinematic-scene.png" alt="A character on an architectural set with blue walls and warm studio lighting, composed in immersift." width="1752" height="960" loading="lazy">
+      <div class="cinematic-shade"></div><div class="cinematic-copy"><p class="eyebrow">The idea comes first.</p><h2 id="vision-title">This is where your vision<br>begins. A place to compose,<br>perform, and turn a moment<br>into something moving.</h2></div><span class="cinematic-caption">A scene built in immersift. Before AI generation.</span>
+    </section>
+
+    <section class="studio" id="features" aria-labelledby="studio-title">
+      <div class="studio-intro page-width"><p class="eyebrow">Built for the way ideas happen.</p><div><h2 id="studio-title">A complete creative studio.<br>From the first frame.</h2><p>Compose your scene in 3D. Bring movement into the picture. Keep your camera, performance, and creative direction connected.</p><div class="arrow-controls"><button id="feature-prev" class="arrow-button" type="button" aria-label="Previous feature">←</button><button id="feature-next" class="arrow-button" type="button" aria-label="Next feature">→</button><span>Explore the studio</span></div></div></div>
+      <div class="feature-track" id="feature-track" tabindex="0" role="region" aria-label="Studio features">
+        <article class="feature-card"><div class="feature-copy"><span class="eyebrow">01 / Composition</span><h3>Everything in its place.</h3><p>Characters, props, lighting, and cameras. A real 3D space for the image you have in mind.</p></div><img src="/showcase/scene-editor.png" alt="The 3D editor with a character and scene objects." width="1800" height="1160" loading="lazy"></article>
+        <article class="feature-card"><div class="feature-copy"><span class="eyebrow">02 / Animation</span><h3>Timing is everything.</h3><p>Pose joints, shape keyframes, and refine the pace with animation tracks and easing curves.</p></div><img src="/showcase/timeline.png" alt="Animation timeline and pose editing tools." width="1800" height="1160" loading="lazy"></article>
+        <article class="feature-card"><div class="feature-copy"><span class="eyebrow">03 / Camera capture</span><h3>Your camera. Your move.</h3><p>Capture a handheld camera take with your iPhone. Preview it, scale it, and make it part of the scene.</p></div><img src="/showcase/phone-camera.png" alt="Phone movement and camera take controls." width="1800" height="1160" loading="lazy"></article>
+        <article class="feature-card"><div class="feature-copy"><span class="eyebrow">04 / Workflow <span class="status-tag">Preview · In development</span></span><h3>More room to explore.</h3><p>Save takes, create generation branches, compare revisions, and assemble the moments that work.</p></div><img src="/showcase/project-workflow.png" alt="Connected takes and generation steps on the workflow canvas." width="1800" height="1160" loading="lazy"></article>
+        <article class="feature-card"><div class="feature-copy"><span class="eyebrow">05 / Interactions <span class="status-tag">Experimental</span></span><h3>A little more hands-on.</h3><p>We’re exploring character contact, deformable objects, and grabbing. Early prototypes, still in development.</p></div><img src="/showcase/interactions.png" alt="An experimental character and object interaction prototype." width="1800" height="1160" loading="lazy"></article>
+        <article class="feature-card"><div class="feature-copy"><span class="eyebrow">06 / Director</span><h3>Think out loud.</h3><p>Shape the scene through conversation. Let the Director help you place, move, and refine. Optional voice makes it even more immediate.</p></div><img src="/showcase/director.png" alt="The conversational Director alongside the composition scene." width="1800" height="1160" loading="lazy"></article>
+        <article class="feature-card"><div class="feature-copy"><span class="eyebrow">07 / Projects</span><h3>Pick up where you left off.</h3><p>Browse saved scenes, find the right project, and open your next idea. Recovery drafts and portable packages keep the work moving.</p></div><img src="/showcase/projects.png" alt="Saved project cards and search in the Projects workspace." width="1800" height="1160" loading="lazy"></article>
       </div>
     </section>
 
-    <section class="questions wrap" id="questions" aria-labelledby="questions-title">
-      <div data-reveal><p class="eyebrow">04 / A few details</p><h2 id="questions-title">Good questions.<br>Clear answers.</h2></div>
-      <div class="faq-list">
-        <details><summary>What is immersift?<span aria-hidden="true">+</span></summary><p>immersift is a browser-based composition editor. Build a 3D scene, animate characters and cameras, then use that scene as a motion guide for AI video generation.</p></details>
-        <details><summary>Who is the demo for?<span aria-hidden="true">+</span></summary><p>Filmmakers, creators, and anyone who wants more control over the composition and movement of their AI videos. If you have a shot in mind, we’d love to show you the workflow.</p></details>
-        <details><summary>What happens after I sign up?<span aria-hidden="true">+</span></summary><p>Your email goes on the demo waitlist. We’ll contact you when a demo is available. Signing up doesn’t create an app account or guarantee an invitation date.</p></details>
-        <details><summary>Does joining the waitlist cost anything?<span aria-hidden="true">+</span></summary><p>No. Joining the waitlist is free, and we don’t ask for payment details. AI generation in the app uses external providers; any applicable costs can be discussed during the demo.</p></details>
-        <details id="privacy"><summary>How will you use my email?<span aria-hidden="true">+</span></summary><p>We store your email, signup date, and invitation consent in private storage on Vercel. We use your email to contact you about the immersift demo, not for unrelated marketing. Reply to an invitation email to ask us to remove your signup. Your address is not displayed publicly.</p></details>
+    <section class="details-section dark" aria-labelledby="details-title"><div class="page-width details-layout"><div class="details-heading"><h2 id="details-title">What immersift<br>puts in your hands.</h2><a class="button" href="#waitlist">See it in a demo ↗</a></div><p class="details-aside">All the details.<br>One connected workspace.</p><div class="capability-list">
+      <article><span>01</span><div><h3>A world you can shape</h3><p>Import Gaussian splats and GLB environments. Arrange characters and props, then tune lighting and appearance.</p></div></article>
+      <article><span>02</span><div><h3>Every angle, together</h3><p>Work across scene, camera, and POV views. Follow a character, orbit the action, or frame the shot by hand.</p></div></article>
+      <article><span>03</span><div><h3>Movement that starts with you</h3><p>Record iPhone camera takes and body performances. Refine them with poses, animation clips, and keyframes.</p></div></article>
+      <article><span>04</span><div><h3>Creative direction, connected</h3><p>Bring motion guides, appearance references, and your prompt into AI video generation. Compare branches before you choose.</p></div></article>
+      <article><span>05</span><div><h3>A helping hand in the studio</h3><p>Direct through conversation. Explore optional voice direction, image-to-3D props, and generated rigged characters.</p></div></article>
+      <article><span>06</span><div><h3>Made to pick up again</h3><p>Save and reopen projects, search your scenes, recover drafts, and share portable .immersift project packages.</p></div></article>
+      <article><span>07</span><div><h3>Your take, ready for what’s next</h3><p>Export reference video, download generated results, and assemble your selected takes into a final sequence.</p></div></article>
+    </div></div></section>
+
+    <section class="tour page-width" id="tour" aria-labelledby="tour-heading" data-step="0">
+      <div class="tour-shell">
+        <div class="tour-picture"><img id="tour-image" src="/showcase/scene-editor.png" alt="Build the composition in the 3D scene editor." width="1800" height="1160" loading="lazy"><div class="tour-picture-label"><span class="live-dot" aria-hidden="true"></span><span id="tour-image-label">Composition</span></div></div>
+        <div class="tour-copy"><p class="eyebrow" id="tour-heading">From a scene to your next take.</p><div class="tour-text" aria-live="polite" aria-atomic="true"><span class="tour-number" id="tour-count">01 / 05</span><h2 id="tour-title">Set the scene.</h2><p id="tour-description">Start with a world. Place your characters, arrange the props, and find a composition that feels right.</p></div><a class="button" href="#waitlist">Make something with it ↗</a><div class="tour-navigation"><button class="arrow-button" id="tour-prev" type="button" aria-label="Previous workflow step" disabled>←</button><button class="arrow-button" id="tour-next" type="button" aria-label="Next workflow step">→</button><span>Scroll to explore <span aria-hidden="true">↓</span></span></div></div>
       </div>
     </section>
+    <div id="tour-end" aria-hidden="true"></div>
+
+    <section class="roadmap page-width" id="roadmap" aria-labelledby="roadmap-title"><div class="roadmap-heading"><p class="eyebrow">Always taking shape.</p><h2 id="roadmap-title">The next frames<br>of immersift.</h2><span>Built. Building. Exploring.</span></div><div class="roadmap-track">
+      <article><span>01 / Foundation</span><h3>A place to compose</h3><p>Scenes, characters, props, and multiple views.</p><span class="roadmap-status">In the studio</span></article>
+      <article><span>02 / Movement</span><h3>A way to perform</h3><p>Camera capture, body performance, and editable animation.</p><span class="roadmap-status">In the studio</span></article>
+      <article><span>03 / Direction</span><h3>A connected workflow</h3><p>Takes, reference renders, generation, and final assembly.</p><span class="roadmap-status">In the studio</span></article>
+      <article class="roadmap-current"><span>04 / In development</span><h3>More creative freedom</h3><p>New Take, Generated, and Object workflows. More ways to create.</p><span class="roadmap-status">Building now ↗</span></article>
+      <article><span>05 / Experiments</span><h3>Closer to the action</h3><p>Contact, grabbing, and objects that respond to a performance.</p><span class="roadmap-status">Experimental</span></article>
+    </div></section>
+
+    <section class="spotlight dark" aria-labelledby="spotlight-title"><div class="page-width"><div class="spotlight-heading"><p class="eyebrow">A closer look.</p><h2 id="spotlight-title">Inside the workflow.</h2></div><div class="spotlight-grid"><div class="spotlight-image"><video controls playsinline preload="none" poster="/showcase/cinematic-scene.png" aria-label="A four-second reference video rendered from the immersift sample composition"><source src="/showcase/composition-reference.mp4" type="video/mp4">Your browser cannot play this video.</video><span class="spotlight-overlay">From one idea<br>to a take worth keeping.<small>Reference render · Built in immersift</small></span></div><div class="spotlight-links"><button type="button" data-project="compose" aria-haspopup="dialog"><span>01 / Start with a composition</span><strong>Give your idea a place to happen.</strong><span aria-hidden="true">↗</span></button><button type="button" data-project="performance" aria-haspopup="dialog"><span>02 / Shape the performance</span><strong>A little movement changes everything.</strong><span aria-hidden="true">↗</span></button><button type="button" data-project="camera" aria-haspopup="dialog"><span>03 / Choose your perspective</span><strong>Find the shot only you would make.</strong><span aria-hidden="true">↗</span></button></div></div><div class="studio-tools"><p>One studio. All the right pieces.</p><div><span>3D Composition</span><span>Camera Capture</span><span>Body Performance</span><span>Animation</span><span>AI Direction</span><span>Video Workflow</span><span>Object Library</span><span>Project Packages</span></div></div></div></section>
+
+    <section class="questions" id="questions" aria-labelledby="questions-title"><h2 id="questions-title">Frequently Asked Questions</h2><div class="faq-list">
+      <details><summary>What is immersift?<span aria-hidden="true">+</span></summary><p>immersift is a browser-based creative studio for directing AI video. Build a 3D scene, animate characters and cameras, and use a reference render with your creative direction to generate a video.</p></details>
+      <details><summary>Who is the demo for?<span aria-hidden="true">+</span></summary><p>Filmmakers, creators, and anyone who wants more control over the composition and movement of their AI videos. Bring an idea, and we’ll walk through the workflow.</p></details>
+      <details><summary>Can I use my iPhone as a camera?<span aria-hidden="true">+</span></summary><p>Yes. The iPhone companion captures ARKit camera movement for your scene. You can preview the take, pause and resume recording, scale the movement, and use it alongside the desktop camera controls.</p></details>
+      <details><summary>Are the interactions available now?<span aria-hidden="true">+</span></summary><p>Contact, deformable objects, and grabbing are experimental prototypes. They are still in development and are labeled separately from the studio’s current composition, animation, capture, and generation tools.</p></details>
+      <details><summary>What happens after I sign up?<span aria-hidden="true">+</span></summary><p>Your email goes on the demo waitlist. We’ll contact you when a demo is available. Signing up doesn’t create an app account or guarantee an invitation date.</p></details>
+      <details><summary>Does joining the waitlist cost anything?<span aria-hidden="true">+</span></summary><p>No. The waitlist is free and we don’t ask for payment details. The app uses external AI providers; any applicable generation costs can be discussed during the demo.</p></details>
+      <details id="privacy"><summary>How will you use my email?<span aria-hidden="true">+</span></summary><p>We store your email, signup date, and invitation consent in private storage on Vercel. We use your email to contact you about the immersift demo, not for unrelated marketing. Reply to an invitation email to ask us to remove your signup. Your address is not displayed publicly.</p></details>
+    </div><a class="button button-dark" href="#waitlist">Join the waitlist ↗</a></section>
+
+    <section class="invitation" id="demo-invitation" aria-labelledby="waitlist-title"><div class="invitation-scene"><img src="/showcase/cinematic-scene.png" alt="The composition scene, ready for its next take." width="1752" height="960" loading="lazy"><div class="invitation-glass"><span class="eyebrow">Made for your next idea.</span><h2>Your scene.<br>Your movement.<br>Your vision.</h2><p>Compose with intention.<br>Perform in your own way.<br>See where the next take leads.</p></div></div><div class="invitation-right"><img class="invitation-product" src="/showcase/scene-editor.png" alt="immersift’s composition workspace." width="1800" height="1160" loading="lazy"><div class="signup-panel" id="waitlist"><p class="eyebrow">An invitation to create.</p><h2 id="waitlist-title">Your next take starts here.</h2><p class="signup-description">Join the waitlist. We’ll email you when a demo is available.</p><form id="waitlist-form" action="/api/waitlist" method="post"><label class="field-label" for="email">Your email address</label><input id="email" name="email" type="email" placeholder="you@example.com" autocomplete="email" inputmode="email" maxlength="254" required aria-describedby="form-status"><div class="honeypot" aria-hidden="true"><label for="website">Leave this blank</label><input id="website" name="website" type="text" tabindex="-1" autocomplete="off"></div><label class="consent"><input name="consent" type="checkbox" required><span>I agree to receive emails about my immersift demo invitation.</span></label><button class="button signup-button" type="submit"><span id="submit-label">Save my spot</span><span aria-hidden="true">↗</span></button><p class="form-status" id="form-status" role="status" aria-live="polite" aria-atomic="true"></p><p class="signup-note">Demo invitations only. No payment needed. <a href="#privacy">how we use your email</a>.</p><noscript><p>Please enable JavaScript to submit your signup.</p></noscript></form><div id="signup-success" class="signup-success" hidden tabindex="-1"><span class="success-mark" aria-hidden="true">✓</span><h3>You’re on the list.</h3><p>We’ll email you when a demo is available. We’re looking forward to seeing what you create.</p><button class="text-link" id="another-email" type="button">Use another email ↗</button></div></div></div></section>
   </main>
-  <footer class="footer wrap"><a class="wordmark" href="#top" aria-label="Back to top">immersift<span>.</span></a><span>Your scene. Your movement. Your vision.</span><a href="#waitlist">Join the waitlist <span aria-hidden="true">↗</span></a></footer>
+  <footer class="footer dark"><div class="page-width"><div class="footer-top"><a class="wordmark" href="#top" aria-label="Back to top">immersift</a><p>From the first composition<br>to the final take.</p><nav aria-label="Footer navigation"><a href="#explore">Explore projects ↗</a><a href="#features">The studio ↗</a><a href="#roadmap">What’s next ↗</a></nav></div><div class="footer-bottom"><div><span class="live-dot" aria-hidden="true"></span><p>Direct AI video.<br>In 3D.</p></div><span>© immersift 2026</span><a href="#waitlist">Join the demo waitlist ↗</a></div></div></footer>
+  <dialog id="project-dialog" aria-labelledby="project-title"><div class="dialog-top"><span class="eyebrow">Explore a sample project</span><button class="arrow-button" id="close-project" type="button" aria-label="Close project">×</button></div><img id="project-image" src="/showcase/project-workflow.png" alt="Sample project workflow with connected takes and generation branches." width="1800" height="1160"><div class="dialog-copy"><h2 id="project-title">Start with a scene.</h2><p id="project-description"></p><ol id="project-steps"></ol><a class="button" href="#waitlist" id="project-cta">See it in a demo ↗</a></div></dialog>
 </body>
 </html>

@@ -48,7 +48,7 @@ npm run build
 npm run test:browser
 ```
 
-Browser tests use installed Edge and an isolated preview on port 4176. They intercept the signup endpoint and do not write real waitlist records. Tests cover mobile overflow, image/font loading, navigation, consent, request payload, pending/duplicate clicks, success, storage failures, retries, and reduced motion. Unit tests cover record creation, deduplication, validation, and HTTP guards. A real production storage smoke test is still required after connecting your Vercel store.
+Browser tests use installed Edge and an isolated preview on port 4176. They intercept the signup endpoint and do not write real waitlist records. Tests cover mobile overflow, scene loading, menu and modal keyboard controls, feature navigation, forward/reverse pinned scrolling, reduced motion, consent, pending submissions, persistence failures, and retries. Unit tests cover record creation, deduplication, validation, and HTTP guards. A real production storage smoke test is still required after connecting your Vercel store.
 
 ## Edit the page
 
@@ -56,12 +56,14 @@ Browser tests use installed Edge and an isolated preview on port 4176. They inte
 - Visual design and responsive layouts: `public/styles.css`.
 - Form behavior: `public/app.js`.
 - Signup validation/storage contract: `lib/waitlist.mjs` and `api/waitlist.js`.
-- Hero geometry: `scripts/scene-figure.mjs`, built with the vendored MIT [Anatomy kit](https://github.com/wheresryan22/anatomy) in `scripts/anatomy/`.
-- Camera interaction/model: `public/rig.mjs` and `public/rig-model.mjs`. The slider, five-second time readout and camera position share one model. Native keyboard and touch controls work with reduced motion. Playback stops offscreen and in background tabs.
-- Page motion: `public/motion.js`. GSAP and ScrollTrigger ship locally from installed dependencies. Text/section reveals respect reduced motion; a missing motion script never hides content or blocks the signup form.
+- App screenshots: `public/showcase/`, captured from the actual editor with sample data using `scripts/capture-showcase.mjs`. This repository-only capture tool needs the main app dependencies and installed Edge; the deployed page needs neither. No provider requests or customer projects are used.
+- Spotlight video: `public/showcase/composition-reference.mp4`, a silent four-second reference render from the sample composition. It plays on request using native video controls; it is not an AI-generated result.
+- Page interactions: `public/motion.js`. Project cards open keyboard-accessible walkthroughs, and the studio cards support native touch scrolling and arrow controls.
+- Scroll tour: the five `steps` in `public/motion.js` share their image, description, readout, and buttons. GSAP ScrollTrigger pins the tour while native scrolling moves through those steps, then releases the page after the final frame. Reverse scroll retraces the steps. The buttons move to the corresponding scroll position. Reduced motion and viewports shorter than 600px use manual step buttons without pinning. Without GSAP, the same buttons work as a static image tour.
+- Motion libraries ship locally from installed dependencies. All content and the signup form remain visible if the motion library fails to load.
 
-The visual direction uses fine isometric outlines, a restrained white/orange palette, and an interactive 59-part cinema dolly figure. It draws on Anatomy’s object-first illustration workflow and a review of product-led startup sites, including [Absurd](https://absurd.com), [Cardboard](https://www.cardboard.ai), and [Magic Patterns](https://www.magicpatterns.com). It does not imply YC affiliation or claim customers, testimonials, or generated-video results.
+The layout follows the supplied FLITE product-page reference: split composition hero, three project cards, a cinematic scene, horizontal studio cards, a dark capability list, a pinned image tour, roadmap, workflow spotlight, centered FAQs, split signup, and dark footer. Typography uses the device’s Apple-inspired system font stack; no external font requests are required. The white, graphite, and orange palette stays consistent with immersift.
 
-`scene-preview.png` is an illustrative scene rendered with the app's actual CC0 humanoid, not a screenshot or an example of generated video. To regenerate it from this repository checkout, run `node scripts/render-scene.mjs` (requires the main app's installed Three.js and local Edge). Scene motion guides and AI video generation described on the page reflect the app's existing workflow.
+Images are editor captures, not examples of generated AI video. The composition, animation, camera capture, body performance, director, object library, and saved-project descriptions reflect existing app capabilities. New Take/Generated/Object workflow UI is labeled **in development**, and contact/grabbing/deformation is labeled **experimental**. The page makes no launch-date, customer, testimonial, or YC-affiliation claims.
 
-Manrope is bundled locally under the SIL Open Font License in `public/FONT-LICENSE.txt`. The scene uses the [Quaternius Universal Animation Library](https://quaternius.com/packs/universalanimationlibrary.html) CC0 model documented in the main project's `public/models/SOURCE.md`.
+The sample scenes use the [Quaternius Universal Animation Library](https://quaternius.com/packs/universalanimationlibrary.html) CC0 model documented in the main project's `public/models/SOURCE.md`.

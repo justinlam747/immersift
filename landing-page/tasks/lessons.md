@@ -10,3 +10,15 @@
   motion, controls, and accessible descriptions cannot drift apart.
 - Bring the mechanism into view before asserting playback in browser tests;
   native keyboard focus can scroll its controls separately from the figure.
+- A pinned image tour must keep button selection and native scroll on the same
+  step. Move the document to the selected step so reverse scrolling does not jump
+  back; verify the page releases after the final image and offer an unpinned
+  fallback for reduced motion and short viewports.
+- Anchor signup links to the form panel itself. On mobile, an image stacked above
+  the form can leave the inputs far below the viewport when linking to the outer
+  section; check the destination at the smallest supported screen size.
+- Use `object-fit: contain` for app screenshots whose controls explain a feature.
+  A full-bleed crop can hide the very camera or timeline controls being described.
+- Capture real app UI with isolated, deterministic fixtures, and label screenshots
+  of unfinished tools as development previews. This keeps showcase assets honest
+  without depending on private projects or paid generation services.
