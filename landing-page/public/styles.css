@@ -38,15 +38,15 @@ h1 { font-size: clamp(40px, 6.7vw, 88px); font-weight: 500; letter-spacing: -.05
 .join-icon { width: 18px; height: 18px; flex-shrink: 0; stroke: currentColor; stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; }
 .form-status { color: #555; font-size: 12px; line-height: 1.5; margin-top: 14px; }
 .form-status:empty { margin: 0; }
-.signup-consent { display: flex; gap: 7px; align-items: center; justify-content: center; max-width: 370px; margin: 17px auto 0; text-align: center; color: #555; font-size: 11px; line-height: 1.65; cursor: pointer; }
-.consent-control { position: relative; display: grid; place-items: center; flex: 0 0 28px; height: 32px; }
+.signup-consent { display: flex; flex-direction: column; gap: 6px; align-items: center; justify-content: center; width: 100%; margin: 17px auto 0; text-align: center; color: #555; font-size: 11px; line-height: 1.65; cursor: pointer; }
+.consent-control { position: relative; display: grid; place-items: center; width: 32px; height: 32px; }
 .consent-control input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; z-index: 1; }
-.consent-box { display: grid; place-items: center; width: 17px; height: 17px; border: 1px solid #b8b8bc; border-radius: 6px; background: linear-gradient(145deg, #fff, #f3f3f5); box-shadow: inset 0 1px 0 #fff, 0 2px 5px #20202008; }
+.consent-box { display: grid; place-items: center; width: 17px; height: 17px; border: 1px solid #b8b8bc; border-radius: 4px; background: #fff; }
 .consent-box svg { width: 14px; height: 14px; opacity: 0; stroke: #fff; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.consent-control input:checked + .consent-box { background: linear-gradient(145deg, #555, #202020); border-color: #333; }
+.consent-control input:checked + .consent-box { background: #202020; border-color: #202020; }
 .consent-control input:checked + .consent-box svg { opacity: 1; }
 .consent-control input:focus-visible + .consent-box { outline: 2px solid var(--accent); outline-offset: 4px; }
-.privacy-note { max-width: 340px; margin: 10px auto 0; color: #666; text-align: center; font-size: 10px; line-height: 1.65; text-wrap: pretty; }
+.privacy-note { width: 100%; margin: 10px auto 0; color: #666; text-align: center; font-size: 10px; line-height: 1.65; text-wrap: pretty; }
 @media (forced-colors: active) {
   .consent-control input { opacity: 1; appearance: auto; width: 18px; height: 18px; inset: auto; }
   .consent-box { display: none; }
