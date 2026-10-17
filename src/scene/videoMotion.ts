@@ -112,9 +112,9 @@ export async function extractVideoMotion(project: Project, nodeId: string, video
       if (Math.abs(video.currentTime - sourceTime) > .0001) await videoEvent(video, 'seeked', signal, () => { video.currentTime = sourceTime; });
       const observation = await reader.frame(video, time);
       check(signal);
-      for (const [id, rotation] of Object.entries(baseline)) model.setJointPose(id, rotation);
-      const joints = observation && model.retargetBody(observation);
-      if (joints && Object.keys(joints).length >= 12) {
+      for (const [id, rotation] of Object.entries(last)) model.setJointPose(id, rotation);
+      const joints = observation && model.retargetBody(observation, { allowUpperBody: true });
+      if (joints && ['neck', 'head', 'arm.L', 'arm.R', 'forearm.L', 'forearm.R', 'thigh.L', 'thigh.R'].some(id => id in joints)) {
         longestGap = Math.max(longestGap, lastDetection === -Infinity ? time : time - lastDetection);
         lastDetection = time; detected++;
         last = { ...last };
@@ -128,7 +128,7 @@ export async function extractVideoMotion(project: Project, nodeId: string, video
       samples.push({ time, joints: { ...last } });
       studio.patch({ status: `Extracting body motion · ${Math.round(frame / frames * 100)}%` });
     }
-    if (detected / samples.length < .65 || Math.max(longestGap, duration - lastDetection) > .6) throw new Error('The body was hidden for too much of this clip. Use one fully visible person and a stationary camera.');
+    if (detected / samples.length < .65 || Math.max(longestGap, duration - lastDetection) > .6) throw new Error('The body was hidden for too much of this clip. Keep one person’s shoulders and moving head or arms visible, with a stationary camera.');
     const animation = bodyPoseTake(samples, HUMANOID_ID, duration);
     check(signal);
     return { ...animation, name: 'Reference video motion' };

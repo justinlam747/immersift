@@ -5,18 +5,22 @@ import ffmpeg from 'ffmpeg-static';
 import { bodyPoseFixture } from '../fixtures/bodyPose';
 import { addWorkflowNode } from './workflowUi';
 import type { Project } from '../../src/core/project';
+import { sampleHumanoidPose, toQuaternion } from '../../src/core/project';
 
 let clip: Buffer;
 test.beforeAll(async () => {
   const result = await promisify(execFile)(ffmpeg!, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=160x120:rate=24', '-t', '2', '-an', '-c:v', 'libx264', '-movflags', 'frag_keyframe+empty_moov', '-f', 'mp4', 'pipe:1'], { encoding: 'buffer', maxBuffer: 4_000_000, windowsHide: true });
   clip = result.stdout;
 });
-async function motionNode(page: Page, mocked = true, delay = 0) {
+async function motionNode(page: Page, mocked = true, delay = 0, coverage: 'full' | 'upper' | 'transition' = 'full') {
   if (mocked) {
     const raised = bodyPoseFixture(), lowered = bodyPoseFixture();
     for (const index of [13, 15, 17, 19, 21]) {
       lowered.worldLandmarks[index] = { x: .24, y: index === 13 ? -.23 : .07, z: 0, visibility: .95 };
       lowered.landmarks[index] = { x: .572, y: .4, z: 0, visibility: .95 };
+    }
+    for (const pose of coverage === 'upper' ? [raised, lowered] : coverage === 'transition' ? [lowered] : []) {
+      for (let index = 23; index < 33; index++) { pose.landmarks[index].y = 1.2; pose.landmarks[index].visibility = .1; }
     }
     await page.route('**/forearmTracking.worker.ts*', route => route.fulfill({ contentType: 'application/javascript', body: `
       self.postMessage({type:'ready',delegate:'CPU'});
@@ -81,6 +85,23 @@ test('cancelling extraction discards unfinished motion and releases the workflow
   await expect(panel.locator('.workflow-error')).toContainText('cancelled');
   await expect(node.getByRole('button', { name: 'Extract motion', exact: true })).toBeEnabled();
   expect((await project(page)).clips).toEqual(before.clips);
+});
+
+for (const coverage of ['upper', 'transition'] as const) test(`${coverage} body footage saves moving arms and holds hidden legs`, async ({ page }) => {
+  const { node } = await motionNode(page, true, 0, coverage), original = await project(page);
+  await node.getByRole('button', { name: 'Extract motion', exact: true }).click();
+  await expect(node.getByRole('button', { name: 'Add to timeline', exact: true })).toBeEnabled({ timeout: 40000 });
+  const converted = await project(page), output = converted.workflow!.nodes.find(value => value.type === 'video-to-motion')!.revisions[0].outputs[0];
+  if (output.type !== 'motion') throw new Error('Expected saved motion');
+  const arm = output.animation.tracks.find(track => track.target === 'arm.L')!;
+  expect(toQuaternion(arm.keys[0].value).angleTo(toQuaternion(arm.keys.at(-1)!.value))).toBeGreaterThan(.1);
+  const baseline = sampleHumanoidPose(original, 0);
+  for (const id of ['hips', 'thigh.L', 'shin.L', 'foot.L', 'thigh.R', 'shin.R', 'foot.R']) {
+    const keys = output.animation.tracks.find(track => track.target === id)!.keys;
+    const held = coverage === 'upper' ? baseline[id] : keys.find(key => key.time >= .9)!.value;
+    for (const key of keys.filter(key => coverage === 'upper' || key.time >= 1)) expect(toQuaternion(key.value).angleTo(toQuaternion(held))).toBeLessThan(1e-6);
+  }
+  expect(converted.clips).toEqual(original.clips);
 });
 
 test('the real local MediaPipe model rejects footage without a person', async ({ page }) => {

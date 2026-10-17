@@ -55,23 +55,30 @@ export function createBodyRetargeter(root: Object3D, bones: ReadonlyMap<string, 
   const neutralHeading = neutralHipSide ? Math.atan2(-neutralHipSide.z, neutralHipSide.x) : 0;
 
   return {
-    apply(observation: BodyPoseObservation): string[] | undefined {
+    apply(observation: BodyPoseObservation, options: { allowUpperBody?: boolean } = {}): string[] | undefined {
       if (!validBodyPoseObservation(observation) || !pelvisBasis || !chestBasis
-        || ![11, 12, 23, 24].every(index => visibleBodyLandmark(observation, index))) return;
+        || ![11, 12].every(index => visibleBodyLandmark(observation, index))) return;
+      const observed = (...indices: number[]) => indices.every(index => visibleBodyLandmark(observation, index));
       // MediaPipe uses right/down with negative z toward the camera; the scene uses up and +z forward.
       const points = observation.worldLandmarks.map(point => new Vector3(point.x, -point.y, -point.z));
       const midpoint = (a: number, b: number) => points[a].clone().add(points[b]).multiplyScalar(.5);
-      const torsoUp = midpoint(11, 12).sub(midpoint(23, 24));
-      const hipSide = points[23].clone().sub(points[24]);
       const shoulderSide = points[11].clone().sub(points[12]);
-      const pelvis = bodyFrame(hipSide, torsoUp), chest = bodyFrame(shoulderSide, torsoUp);
-      if (!pelvis || !chest || hipSide.x * hipSide.x + hipSide.z * hipSide.z < MIN_DIRECTION_LENGTH ** 2) return;
-      const pelvisDelta = pelvis.multiply(pelvisBasis.clone().invert());
+      let chest: Quaternion | undefined, hipsDelta: Quaternion | undefined;
+      if (observed(23, 24)) {
+        const torsoUp = midpoint(11, 12).sub(midpoint(23, 24)), hipSide = points[23].clone().sub(points[24]);
+        const pelvis = bodyFrame(hipSide, torsoUp); chest = bodyFrame(shoulderSide, torsoUp);
+        if (!pelvis || !chest || hipSide.x * hipSide.x + hipSide.z * hipSide.z < MIN_DIRECTION_LENGTH ** 2) return;
+        const pelvisDelta = pelvis.multiply(pelvisBasis.clone().invert());
+        const yaw = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.atan2(-hipSide.z, hipSide.x) - neutralHeading);
+        // Pelvis follows the observed heading; distribute torso lean between the pelvis and chest.
+        const lean = pelvisDelta.clone().multiply(yaw.clone().invert());
+        hipsDelta = new Quaternion().slerp(lean, .4).multiply(yaw);
+      } else if (options.allowUpperBody) {
+        // Cropped hips cannot supply lean or leg geometry. Use upright shoulder heading only.
+        chest = bodyFrame(shoulderSide, neutralUp!);
+      }
+      if (!chest) return;
       const chestDelta = chest.multiply(chestBasis.clone().invert());
-      const yaw = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.atan2(-hipSide.z, hipSide.x) - neutralHeading);
-      // Pelvis follows the observed heading; distribute torso lean between the pelvis and chest.
-      const lean = pelvisDelta.clone().multiply(yaw.clone().invert());
-      const hipsDelta = new Quaternion().slerp(lean, .4).multiply(yaw);
       const changed: string[] = [];
       const orient = (id: string, orientation: Quaternion) => {
         const frame = frames.get(id);
@@ -86,8 +93,7 @@ export function createBodyRetargeter(root: Object3D, bones: ReadonlyMap<string, 
         const swing = new Quaternion().setFromUnitVectors(neutral, desired);
         orient(id, swing.multiply(delta).multiply(frame.orientation));
       };
-      const observed = (...indices: number[]) => indices.every(index => visibleBodyLandmark(observation, index));
-      orient('hips', hipsDelta.clone().multiply(frames.get('hips')!.orientation));
+      if (hipsDelta) orient('hips', hipsDelta.clone().multiply(frames.get('hips')!.orientation));
       orient('chest', chestDelta.clone().multiply(frames.get('chest')!.orientation));
       if (observed(7, 8)) aim('neck', midpoint(11, 12), midpoint(7, 8), chestDelta);
       if (observed(2, 5, 7, 8, 9, 10)) {
@@ -101,9 +107,9 @@ export function createBodyRetargeter(root: Object3D, bones: ReadonlyMap<string, 
         if (observed(shoulder, elbow)) aim(`arm.${side}`, points[shoulder], points[elbow], chestDelta);
         if (observed(elbow, wrist)) aim(`forearm.${side}`, points[elbow], points[wrist], chestDelta);
         if (observed(wrist, pinky, index)) aim(`hand.${side}`, points[wrist], midpoint(pinky, index), chestDelta);
-        if (observed(hip, knee)) aim(`thigh.${side}`, points[hip], points[knee], hipsDelta);
-        if (observed(knee, ankle)) aim(`shin.${side}`, points[knee], points[ankle], hipsDelta);
-        if (observed(ankle, toe)) aim(`foot.${side}`, points[ankle], points[toe], hipsDelta);
+        if (hipsDelta && observed(hip, knee)) aim(`thigh.${side}`, points[hip], points[knee], hipsDelta);
+        if (hipsDelta && observed(knee, ankle)) aim(`shin.${side}`, points[knee], points[ankle], hipsDelta);
+        if (hipsDelta && observed(ankle, toe)) aim(`foot.${side}`, points[ankle], points[toe], hipsDelta);
       }
       root.updateMatrixWorld(true);
       return changed;
