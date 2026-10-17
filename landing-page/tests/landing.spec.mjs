@@ -6,9 +6,10 @@ async function fillSignup(page) {
 
 test('single-screen waitlist shows the email form immediately on desktop and mobile', async ({ page }) => {
   const errors = [];
+  let breakpointFont;
   page.on('pageerror', error => errors.push(error.message));
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  for (const viewport of [{ width: 1440, height: 900 }, { width: 768, height: 1024 }, { width: 844, height: 390 }, { width: 390, height: 844 }, { width: 320, height: 568 }]) {
+  for (const viewport of [{ width: 1920, height: 1080 }, { width: 1440, height: 900 }, { width: 1024, height: 768 }, { width: 768, height: 1024 }, { width: 600, height: 800 }, { width: 601, height: 800 }, { width: 844, height: 390 }, { width: 667, height: 320 }, { width: 390, height: 844 }, { width: 320, height: 568 }, { width: 280, height: 653 }]) {
     await page.setViewportSize(viewport);
     await page.goto('/');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Bringing control to AI Video');
@@ -23,6 +24,17 @@ test('single-screen waitlist shows the email form immediately on desktop and mob
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight), `Hero fits at ${viewport.width}×${viewport.height}`).toBeLessThanOrEqual(2);
     await expect(page.getByLabel('Your email address')).toBeInViewport();
+    const header = await page.locator('.header').boundingBox();
+    const heading = await page.locator('h1').boundingBox();
+    expect(heading.y).toBeGreaterThanOrEqual(header.y + header.height);
+    if (viewport.width === 600) breakpointFont = await page.locator('h1').evaluate(element => parseFloat(getComputedStyle(element).fontSize));
+    if (viewport.width === 601) expect(Math.abs(await page.locator('h1').evaluate(element => parseFloat(getComputedStyle(element).fontSize)) - breakpointFont)).toBeLessThan(1);
+    expect(await page.locator('#email').evaluate(input => {
+      const style = getComputedStyle(input);
+      const context = document.createElement('canvas').getContext('2d');
+      context.font = style.font;
+      return context.measureText(input.placeholder).width <= input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    })).toBe(true);
     await expect(page.getByRole('button', { name: 'Join waitlist' })).toBeInViewport();
     await expect(page.getByRole('button', { name: 'Join waitlist' })).toHaveCSS('border-radius', '9px');
     await expect(page.getByLabel('Your email address')).toHaveCSS('font-size', '16px');
@@ -52,7 +64,7 @@ test('signup awaits persistence, sends consent and disables duplicate submission
     await gate; await route.fulfill({ json: { ok: true } });
   });
   await page.goto('/'); await fillSignup(page); await page.getByRole('button', { name: 'Join waitlist' }).click();
-  await expect(page.getByRole('button', { name: 'Saving your spot' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Joining' })).toBeDisabled();
   await expect(page.getByText('You’re on the list.')).toBeHidden();
   await expect(page.locator('.signup-confirmation')).toBeHidden();
   release(); await expect(page.getByText('You’re on the list.')).toBeVisible(); expect(calls).toBe(1);
@@ -60,12 +72,57 @@ test('signup awaits persistence, sends consent and disables duplicate submission
   await page.getByRole('button', { name: 'Use another email' }).click(); await expect(page.getByLabel('Your email address')).toBeFocused();
 });
 
+test('narrow and short screens keep controls inline through pending, error and success', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  let attempts = 0;
+  let pendingResponse;
+  await page.route('**/api/waitlist', async route => {
+    attempts++;
+    if (attempts % 2 === 1) {
+      await pendingResponse;
+      await route.fulfill({ status: 503, json: { ok: false } });
+    } else {
+      await route.fulfill({ json: { ok: true } });
+    }
+  });
+  for (const viewport of [{ width: 280, height: 653 }, { width: 320, height: 260 }]) {
+    let release;
+    pendingResponse = new Promise(resolve => { release = resolve; });
+    await page.setViewportSize(viewport);
+    await page.goto('/');
+    await expect(page.locator('html')).not.toHaveClass(/is-loading/);
+    const header = await page.locator('.header').boundingBox();
+    const heading = await page.locator('h1').boundingBox();
+    expect(heading.y).toBeGreaterThanOrEqual(header.y + header.height);
+    const email = page.getByLabel('Your email address');
+    const submit = page.locator('#waitlist-form button[type="submit"]');
+    await email.fill('a.long.email.address.for.a.small.screen@example.com');
+    const emailBefore = await email.boundingBox();
+    const submitBefore = await submit.boundingBox();
+    expect(emailBefore.y).toBeGreaterThanOrEqual(submitBefore.y);
+    expect(emailBefore.y).toBeLessThan(submitBefore.y + submitBefore.height);
+    await submit.click();
+    await expect(page.getByRole('button', { name: 'Joining' })).toBeDisabled();
+    expect((await email.boundingBox()).width).toBe(emailBefore.width);
+    expect((await submit.boundingBox()).width).toBe(submitBefore.width);
+    release();
+    await expect(page.locator('#form-status')).toHaveText('Please try again.');
+    await expect(email).toHaveValue('a.long.email.address.for.a.small.screen@example.com');
+    await submit.click();
+    await expect(page.locator('#signup-success')).toBeVisible();
+    await page.getByRole('button', { name: 'Use another email' }).click();
+    await expect(email).toBeFocused();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: `test-results/responsive-${viewport.width}x${viewport.height}.png`, fullPage: true });
+  }
+});
+
 test('success keeps the form size and headline position without focus rings or arrows', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.route('**/api/waitlist', route => route.fulfill({ json: { ok: true } }));
   const success = page.locator('#signup-success');
   const another = page.getByRole('button', { name: 'Use another email', exact: true });
-  for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }, { width: 320, height: 568 }, { width: 844, height: 390 }]) {
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }, { width: 320, height: 568 }, { width: 280, height: 653 }, { width: 844, height: 390 }, { width: 667, height: 320 }]) {
     await page.setViewportSize(viewport);
     await page.goto('/');
     await fillSignup(page);

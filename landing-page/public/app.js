@@ -60,7 +60,7 @@ form.addEventListener('submit', async event => {
     return;
   }
   submit.disabled = true;
-  submitLabel.textContent = 'Saving your spot…';
+  submitLabel.textContent = 'Joining…';
   form.setAttribute('aria-busy', 'true');
   clearError();
   const data = new FormData(form);
