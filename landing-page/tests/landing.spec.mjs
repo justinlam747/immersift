@@ -68,9 +68,14 @@ test('consent requires an explicit choice and explains waitlist deletion', async
   await expect(consent).toHaveAttribute('required', '');
   await expect(page.locator('.privacy-note')).toContainText('not an account');
   await expect(page.locator('.privacy-note')).toContainText('request deletion');
+  await expect(page.locator('.privacy-note')).toBeHidden();
   await page.getByLabel('Your email address').fill('creator@example.com');
   await page.getByRole('button', { name: 'Join waitlist' }).click();
   expect(calls).toBe(0);
+  await consent.check();
+  await expect(page.locator('.privacy-note')).toBeVisible();
+  await consent.uncheck();
+  await expect(page.locator('.privacy-note')).toBeHidden();
   await consent.check();
   await page.getByRole('button', { name: 'Join waitlist' }).click();
   await expect(page.getByText('You’re on the list.')).toBeVisible();
@@ -111,7 +116,7 @@ test('custom checkbox supports keyboard input, reduced motion and a missing anim
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect(page.locator('.consent-box')).toHaveCSS('transform', 'none');
   await expect(page.locator('.signup-consent')).toHaveCSS('opacity', '1');
-  await expect(page.locator('.privacy-note')).toHaveCSS('text-align', 'center');
+  await expect(page.locator('.privacy-note')).toHaveCSS('text-align', 'left');
   await page.route('**/vendor/gsap.min.js', route => route.abort());
   await page.reload();
   await expect(checkbox).not.toBeChecked();
