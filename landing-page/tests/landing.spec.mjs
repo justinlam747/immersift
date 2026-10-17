@@ -108,7 +108,7 @@ test('failed storage keeps email and supports retry; success requires a positive
   await page.getByRole('button', { name: 'Join waitlist' }).click(); await expect(page.getByText('You’re on the list.')).toBeVisible();
 });
 
-test('autofilled email never paints through the centered error and remains available for retry', async ({ page }) => {
+test('autofilled email never paints through the error and remains available for retry', async ({ page }) => {
   let attempts = 0;
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.route('**/api/waitlist', route => {
@@ -132,7 +132,7 @@ test('autofilled email never paints through the centered error and remains avail
     return { color: style.color, textFillColor: style.webkitTextFillColor, opacity: style.opacity };
   });
   expect(paint, JSON.stringify(paint)).toMatchObject({ opacity: '0' });
-  await expect(page.locator('#form-status')).toHaveCSS('text-align', 'center');
+  await expect(page.locator('#form-status')).toHaveCSS('text-align', 'left');
   await expect(email).toHaveValue('creator@example.com');
   await page.screenshot({ path: 'test-results/autofill-error.png' });
   await email.click();
