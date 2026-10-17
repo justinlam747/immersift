@@ -179,7 +179,6 @@ export default function WorkflowPanel({ onClose, onReferenceCreated }: { onClose
   const inputConnections = node ? graph!.connections.filter(edge => edge.toNodeId === node.id) : [];
   const candidates = node ? node.inputs.flatMap(port => graph!.nodes.filter(source => source.id !== node.id).flatMap(source => source.outputs.filter(output => workflowPortsCompatible(output.type, port.type)).map(output => ({ key: `${source.id}/${output.id}/${port.id}`, label: `${source.label} → ${port.label}`, value: { fromNodeId: source.id, fromPortId: output.id, toNodeId: node.id, toPortId: port.id } })))) : [];
   return <section ref={panelRef} className={`workflow-panel ${node ? 'has-detail' : ''} ${advanced ? 'advanced-open' : ''}`} aria-label="Workflow editor">
-    <div className="workflow-floating-actions"><button className="icon-button" aria-label="Close workflow" onClick={onClose}><X size={18} /></button></div>
     {elapsed !== null && <div className="workflow-recording-status" role="status"><span>Recording take</span><button className="button secondary" onClick={stopCapture}>Stop · {elapsed.toFixed(1)}s</button></div>}
     {menu && <div ref={menuRef} className="workflow-context-menu" role="dialog" aria-label="Add workflow node" tabIndex={-1} style={{ left: menu.x, top: menu.y }}>
       <header><strong>Add node</strong><button className="icon-button" aria-label="Close node menu" onClick={() => setMenu(undefined)}><X size={16} /></button></header>
