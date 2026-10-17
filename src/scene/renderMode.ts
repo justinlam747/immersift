@@ -1,4 +1,5 @@
 import { Color, DoubleSide, MeshBasicMaterial, MeshStandardMaterial, type Material, type Mesh, type Scene } from 'three';
+import { NEUTRAL_CLAY_COLOR, NEUTRAL_CLAY_ROUGHNESS } from '../core/humanoidAppearance';
 
 export type RenderMode = 'solid' | 'wireframe' | 'rendered';
 
@@ -27,7 +28,7 @@ export function createViewportShading() {
     let material = entry[mode];
     if (!material) {
       material = mode === 'solid'
-        ? new MeshStandardMaterial({ color: '#c7c5bf', roughness: .85, metalness: 0, side: DoubleSide })
+        ? new MeshStandardMaterial({ color: NEUTRAL_CLAY_COLOR, roughness: NEUTRAL_CLAY_ROUGHNESS, metalness: 0, side: DoubleSide })
         : new MeshBasicMaterial({ color: '#444b52', wireframe: true, side: DoubleSide });
       // The existing joint shader only adds a tint from a geometry attribute;
       // retaining it keeps joint selection visible without retaining textures.

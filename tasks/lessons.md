@@ -562,3 +562,7 @@ The one-hand capture path now uses ARKit camera pose for world placement; the ea
 ## Landing page entrance motion - 2026-10-17
 
 - Start entrance animations when the loading veil clears so delayed fonts cannot consume the motion while content is hidden. Register delayed GSAP callbacks with the reduced-motion context so changing that preference restores visible text even during an animation. Verify delayed loading, preference changes and unchanged layout through the browser. See [loading readiness](../landing-page/public/loading.js), [text motion](../landing-page/public/app.js) and [browser checks](../landing-page/tests/landing.spec.mjs).
+
+## Default humanoid clay material - 2026-10-17
+
+- Apply built-in character defaults through the shared appearance pipeline when constructing the model so previews and exports agree before any editor update. Share neutral clay constants with Solid shading, while preserving imported authored materials and explicit appearance choices. Verify body and joints in both render modes, plus imported-material restoration after an override. See [appearance defaults](../src/core/humanoidAppearance.ts), [material application](../src/scene/humanoidAppearance.ts) and [appearance checks](../tests/humanoid-appearance.test.ts).

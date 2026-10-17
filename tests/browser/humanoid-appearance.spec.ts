@@ -15,6 +15,32 @@ async function applyTexture(page: Page) {
   await page.evaluate(async id => { const path = '/src/core/store.ts'; const { studio } = await import(path); studio.object({ appearance: { preset: 'graphite', bodyColor: '#ffffff', accentColor: '#33bb77', textureAssetId: id } }); }, asset.id);
 }
 
+test('the default humanoid is neutral clay in both rendered and solid views', async ({ page }, info) => {
+  const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
+  await page.goto('/#editor');
+  const viewport = page.getByRole('region', { name: 'Scene editor', exact: true });
+  await expect(viewport).toHaveAttribute('aria-busy', 'false');
+  const original = await project(page);
+  for (const mode of ['Rendered', 'Solid']) {
+    await page.getByRole('button', { name: mode, exact: true }).click();
+    await expect(viewport).toHaveAttribute('data-render-mode', mode.toLowerCase());
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    const screenshot = await page.getByLabel('Interactive 3D character viewport', { exact: true }).screenshot({ path: info.outputPath(`default-clay-${mode.toLowerCase()}.png`) });
+    const blue = await page.evaluate(async source => {
+      const image = new Image(); image.src = source; await image.decode();
+      const canvas = document.createElement('canvas'); canvas.width = image.width; canvas.height = image.height;
+      const context = canvas.getContext('2d')!; context.drawImage(image, 0, 0);
+      // Inspect the centered model, excluding overlaid toolbar text/icons.
+      const pixels = context.getImageData(Math.floor(canvas.width * .25), Math.floor(canvas.height * .12), Math.floor(canvas.width * .5), Math.floor(canvas.height * .72)).data;
+      let count = 0;
+      for (let index = 0; index < pixels.length; index += 4) if (pixels[index + 2] > 80 && pixels[index + 2] > pixels[index] * 1.2 && pixels[index + 2] > pixels[index + 1] * 1.05 && pixels[index + 2] - pixels[index] > 20) count++;
+      return count;
+    }, `data:image/png;base64,${screenshot.toString('base64')}`);
+    expect(blue).toBeLessThan(10);
+  }
+  expect(await project(page)).toEqual(original); expect(errors).toEqual([]);
+});
+
 test('Objects panel edits humanoid colors while preserving its texture', async ({ page }) => {
   await open(page);
   await applyTexture(page);

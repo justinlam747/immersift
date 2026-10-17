@@ -14,8 +14,10 @@ function normalizeLegacyAppearance(value: unknown) {
 export const humanoidAppearanceSchema = z.preprocess(normalizeLegacyAppearance, humanoidSkinSchema);
 export type HumanoidSkin = z.infer<typeof humanoidSkinSchema>;
 export type HumanoidAppearance = z.infer<typeof humanoidAppearanceSchema>;
+export const NEUTRAL_CLAY_COLOR = '#c7c5bf';
+export const NEUTRAL_CLAY_ROUGHNESS = .85;
 export const HUMANOID_PRESETS = [
-  { id: 'mannequin', name: 'Mannequin', body: '#d8dce2', accent: '#526f9b' },
+  { id: 'mannequin', name: 'Mannequin', body: NEUTRAL_CLAY_COLOR, accent: NEUTRAL_CLAY_COLOR },
   { id: 'graphite', name: 'Graphite', body: '#444c56', accent: '#a3b8c2' },
   { id: 'clay', name: 'Clay', body: '#cb987e', accent: '#785442' },
 ] as const;

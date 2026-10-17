@@ -3,12 +3,13 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import request from 'supertest';
-import { MeshStandardMaterial, Texture } from 'three';
+import { BoxGeometry, MeshStandardMaterial, SkinnedMesh, Texture, Scene } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { makeObject, makeProject, parseProject, validateProject } from '../src/core/project';
 import { objectFromSpec, objectSpecSchema, sceneSignature } from '../src/core/proposals';
 import { projectPreview } from '../src/core/projectPreview';
-import { skinSettings } from '../src/core/humanoidAppearance';
+import { NEUTRAL_CLAY_COLOR, NEUTRAL_CLAY_ROUGHNESS, skinSettings } from '../src/core/humanoidAppearance';
+import { createViewportShading } from '../src/scene/renderMode';
 import { studio } from '../src/core/store';
 import { buildMannequin } from '../src/scene/mannequin';
 import { createHumanoidAppearance } from '../src/scene/humanoidAppearance';
@@ -21,6 +22,33 @@ async function mannequin() {
   return buildMannequin((await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '')).scene);
 }
 describe('humanoid appearance', () => {
+  it('defaults body and joints to the same neutral clay material in rendered and solid views', async () => {
+    const model = await mannequin(), shading = createViewportShading(), scene = new Scene();
+    scene.add(model.root);
+    try {
+      const colors = model.meshes.map(mesh => (mesh.material as MeshStandardMaterial).color.getHexString());
+      expect(new Set(colors)).toEqual(new Set([NEUTRAL_CLAY_COLOR.slice(1)]));
+      for (const mesh of model.meshes) {
+        const material = mesh.material as MeshStandardMaterial;
+        expect(material.roughness).toBe(NEUTRAL_CLAY_ROUGHNESS); expect(material.metalness).toBe(0);
+        expect(material.map).toBeNull(); expect(material.vertexColors).toBe(false);
+      }
+      for (const mode of ['rendered', 'solid'] as const) shading.render(mode, scene, model.meshes, () => {
+        expect(new Set(model.meshes.map(mesh => (mesh.material as MeshStandardMaterial).color.getHexString()))).toEqual(new Set(colors));
+      });
+    } finally { shading.dispose(); model.dispose(); }
+  });
+  it('keeps imported character materials and explicit color choices intact', () => {
+    const texture = new Texture(), material = new MeshStandardMaterial({ color: '#123456', map: texture, roughness: .3, metalness: .4, vertexColors: true });
+    const geometry = new BoxGeometry(), mesh = new SkinnedMesh(geometry, material);
+    const appearance = createHumanoidAppearance([mesh], undefined, true);
+    try {
+      appearance.update(); expect(material.color.getHexString()).toBe('123456'); expect(material.map).toBe(texture);
+      expect(material.roughness).toBe(.3); expect(material.metalness).toBe(.4); expect(material.vertexColors).toBe(true);
+      appearance.update({ preset: 'mannequin', bodyColor: '#abcdef' }); expect(material.color.getHexString()).toBe('abcdef');
+      appearance.update(); expect(material.color.getHexString()).toBe('123456');
+    } finally { appearance.dispose(); texture.dispose(); material.dispose(); geometry.dispose(); }
+  });
   it('converts retired character presets into ordinary editable colors', () => {
     for (const appearance of ['spider', { preset: 'spider' }, { preset: 'spider', bodyColor: '#abcdef' }]) {
       const project = makeProject();
