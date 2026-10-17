@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import handler from '../api/waitlist.js';
 
 const root = resolve(fileURLToPath(new URL('../dist/', import.meta.url)));
-const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png', '.mp4': 'video/mp4' };
+const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.mp4': 'video/mp4' };
 const port = Number(process.env.PORT || 4175);
 const config = JSON.parse(await readFile(new URL('../vercel.json', import.meta.url), 'utf8'));
 createServer(async (req, res) => {

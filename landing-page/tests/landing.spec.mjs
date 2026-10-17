@@ -115,3 +115,42 @@ test('custom checkbox supports keyboard input, reduced motion and a missing anim
   await expect(checkbox).toBeChecked();
   await expect(page.getByRole('button', { name: 'Join waitlist' })).toBeVisible();
 });
+
+test('DitherVeil mounts locally, responds to the pointer and unmounts for reduced motion', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto('/');
+  const veil = page.locator('.dither-veil');
+  await expect(veil).toHaveAttribute('data-ready', 'true');
+  await expect(veil.locator('canvas')).toBeVisible();
+  await expect.poll(() => veil.locator('canvas').evaluate(canvas => canvas.width > 1 && canvas.height > 1)).toBe(true);
+  // Let the component's 1100ms intro finish before comparing pointer output.
+  await page.waitForTimeout(1200);
+  const before = await veil.screenshot();
+  await page.mouse.move(80, 200);
+  await page.mouse.click(100, 220);
+  await expect.poll(async () => (await veil.screenshot()).equals(before)).toBe(false);
+  await page.screenshot({ path: 'test-results/dither-hero-desktop.png', fullPage: true });
+  await fillSignup(page);
+  await expect(page.getByRole('checkbox')).toBeChecked();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(page.locator('#dither-hero canvas')).toHaveCount(0);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expect(page.locator('.dither-veil')).toHaveAttribute('data-ready', 'true');
+  expect(errors).toEqual([]);
+});
+
+test('waitlist remains usable when WebGL is unavailable', async ({ page }) => {
+  await page.addInitScript(() => {
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function(type, ...args) {
+      return type === 'webgl2' || type === 'webgl' || type === 'experimental-webgl' ? null : getContext.call(this, type, ...args);
+    };
+  });
+  await page.goto('/');
+  await expect(page.locator('#dither-hero canvas')).toHaveCount(0);
+  await fillSignup(page);
+  await expect(page.getByRole('checkbox')).toBeChecked();
+  await expect(page.getByRole('button', { name: 'Join waitlist' })).toBeEnabled();
+});

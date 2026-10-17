@@ -34,3 +34,6 @@
 - Register GSAP event animations through the match-media context and remove
   listeners in its cleanup. This lets a live reduced-motion change revert active
   tweens as well as entrance animations; keep the form usable without GSAP.
+- Mount decorative WebGL as an optional layer over independent static content.
+  Keep the form usable when graphics fail, unmount on live reduced-motion changes,
+  and stop animation frames when offscreen, hidden, or the context is lost.

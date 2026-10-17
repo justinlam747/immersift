@@ -50,6 +50,10 @@ Unit tests exercise signup validation, the Supabase request contract, failure ha
 
 ## Edit the page
 
+The home hero mounts React Bits' JavaScript/CSS `DitherVeil` as an isolated React layer behind the static signup. Its source and license are in `components/`; `components/hero.jsx` sets the Bayer pattern, 2px cells, white/gray palette and reveal settings. The example Unsplash image is served locally as `public/dither-veil.jpg`, so visitors do not contact an image provider. `npm run build` bundles only the browser entry with esbuild and publishes its CSS and license. React and OGL are pinned in this folder's lockfile.
+
+The veil tracks pointer events on the hero without preventing form interactions. It pauses offscreen and when the tab is hidden, releases GPU resources on unmount, and uses the static background if WebGL 2 is unavailable or its context is lost. Reduced motion disables the canvas and uses a grayscale still. A white center veil keeps signup text readable. Source: [React Bits DitherVeil](https://github.com/DavidHDev/react-bits/tree/main/src/content/Animations/DitherVeil).
+
 
 The second page, `/features.html`, recreates a sticky feature rail with unnumbered labels and scrolling product images. Open it directly; the home header only shows the brand. `public/features.css` defines the layout; `public/features.js` uses the installed GSAP and ScrollTrigger packages for the active marker and image reveals. Keyboard links, direct section anchors and reduced motion are supported. The build serves both libraries locally from `/vendor/`.
 

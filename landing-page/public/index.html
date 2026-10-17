@@ -14,6 +14,8 @@
   <link rel="icon" href="/branding/immersive-favicon.png" type="image/png" sizes="32x32">
   <link rel="apple-touch-icon" href="/branding/immersive-touch-icon.png" sizes="180x180">
   <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/dither-hero.css">
+  <script src="/dither-hero.js" type="module"></script>
   <script src="/vendor/gsap.min.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
@@ -23,6 +25,7 @@
     <a class="wordmark" href="/" aria-label="Immersive home"><img src="/branding/immersive-mark.png" alt="" width="36" height="36">Immersive</a>
   </header>
   <main class="hero" id="main">
+    <div id="dither-hero" class="dither-hero" aria-hidden="true"></div>
     <div class="hero-content">
       <h1>Bringing control to AI Video</h1>
       <div class="signup-panel" id="waitlist">
