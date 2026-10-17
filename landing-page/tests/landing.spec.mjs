@@ -125,6 +125,8 @@ test('autofilled email never paints through the error and remains available for 
   const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: '#email' });
   await cdp.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: ['autofill'] });
   expect(await email.evaluate(input => input.matches(':autofill'))).toBe(true);
+  await expect(email).toHaveCSS('box-shadow', 'rgb(255, 255, 255) 0px 0px 0px 100px inset');
+  await expect(email).toHaveCSS('-webkit-text-fill-color', 'rgb(32, 32, 32)');
   await page.getByRole('button', { name: 'Join waitlist' }).click();
   await expect(page.locator('#form-status')).toHaveText('Please try again.');
   const paint = await email.evaluate(input => {
@@ -138,6 +140,7 @@ test('autofilled email never paints through the error and remains available for 
   await email.click();
   await expect(page.locator('#form-status')).toBeEmpty();
   await expect(email).toHaveCSS('opacity', '1');
+  await expect(email).toHaveCSS('box-shadow', 'rgb(255, 255, 255) 0px 0px 0px 100px inset');
   await expect(email).toHaveValue('creator@example.com');
   await page.getByRole('button', { name: 'Join waitlist' }).click();
   await expect(page.getByText('You’re on the list.')).toBeVisible();
