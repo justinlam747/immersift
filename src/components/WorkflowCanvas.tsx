@@ -25,7 +25,14 @@ export default function WorkflowCanvas({ graph, takes, selected, disabled, onSel
   function openMenu(x: number, y: number) { if (flow) onAddMenu({ x, y, position: flow.screenToFlowPosition({ x, y }) }); }
   const savedNodes = useMemo<CardNode[]>(() => graph.nodes.filter(node => node.type !== 'scene' || graph.connections.some(edge => edge.fromNodeId === node.id)).map((node, index) => ({ id: node.id, type: 'creative', data: { node, takes, actions, onDelete }, selected: selected === node.id, dragHandle: '.workflow-canvas-node-heading', position: node.position ?? { x: (index % 4) * 480, y: Math.floor(index / 4) * 860 } })), [graph.nodes, graph.connections, takes, selected, actions, onDelete]);
   const [nodes, setNodes, onNodesChange] = useNodesState(savedNodes);
-  useEffect(() => { setNodes(savedNodes); }, [savedNodes, setNodes]);
+  useEffect(() => {
+    setNodes(current => {
+      const measured = new Map(current.map(node => [node.id, node.measured]));
+      // Dropping measurements hides each node until React Flow measures it again,
+      // stealing focus and pointer-up events when a prompt saves on blur.
+      return savedNodes.map(node => ({ ...node, measured: measured.get(node.id) }));
+    });
+  }, [savedNodes, setNodes]);
   const edges = useMemo(() => graph.connections.map(edge => ({ id: edge.id, source: edge.fromNodeId, sourceHandle: edge.fromPortId, target: edge.toNodeId, targetHandle: edge.toPortId, label: graph.nodes.find(node => node.id === edge.fromNodeId)!.outputs.find(port => port.id === edge.fromPortId)?.label })), [graph]);
   return <div className="workflow-canvas" aria-label="Workflow canvas" tabIndex={0} onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) { event.preventDefault(); const bounds = event.currentTarget.getBoundingClientRect(); openMenu(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2); } }}><ReactFlow onInit={setFlow} onPaneContextMenu={event => { event.preventDefault(); if ('clientX' in event) openMenu(event.clientX, event.clientY); }} nodes={nodes} onNodesChange={onNodesChange} edges={edges} nodeTypes={nodeTypes} autoPanOnNodeFocus={false} minZoom={.25} maxZoom={1.5} deleteKeyCode={null} nodesDraggable={!disabled} nodesConnectable={!disabled} onEdgeDoubleClick={(_, edge) => { if (!disabled) onDisconnect(edge.id); }} onNodeClick={(_, node) => onSelect(node.id)} onNodeDragStop={(_, node) => onMove(node.id, node.position)} onConnect={connection => { if (connection.source && connection.target && connection.sourceHandle && connection.targetHandle) onConnect({ fromNodeId: connection.source, fromPortId: connection.sourceHandle, toNodeId: connection.target, toPortId: connection.targetHandle }); }}><Background gap={24} size={1} /><Controls showInteractive={false} /></ReactFlow></div>;
 }

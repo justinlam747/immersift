@@ -570,3 +570,7 @@ The one-hand capture path now uses ARKit camera pose for world placement; the ea
 ## Workflow settings media lifetime - 2026-10-17
 
 - A closed native disclosure hides its children but still mounts media and preview work. Conditionally mount secondary workflow content only while Settings is open, retaining editable values in the owning node state. Exercise disclosure controls through the same helper in browser tests so hidden options remain reachable without restoring duplicate inspector forms. See [settings disclosure](../src/components/WorkflowNodePrimitives.tsx), [workflow test helpers](../tests/browser/workflowUi.ts) and [node checks](../tests/browser/workflow-creative.spec.ts).
+
+## Workflow text editing and node measurements - 2026-10-17
+
+- Preserve React Flow's measured dimensions when synchronizing controlled nodes; replacing them with unmeasured graph nodes can temporarily hide cards and lose focus or the click following a blur save. Keep prompt drafts local, debounce graph commits, preserve IME composition and distinguish delayed save acknowledgments from external edits. Bind pending commits to their owning project and node, and verify rapid editing plus the first action click after typing. See [canvas synchronization](../src/components/WorkflowCanvas.tsx), [prompt drafts](../src/components/WorkflowPromptInput.tsx) and [input browser checks](../tests/browser/workflow-inputs.spec.ts).

@@ -11,6 +11,7 @@ import { IMAGE_PROVIDERS } from '../core/imageProviders';
 import { studio } from '../core/store';
 import { compositionTakeSource } from '../core/workflowSession';
 import { WorkflowEmptyPreview, WorkflowNodeSettingsDisclosure } from './WorkflowNodePrimitives';
+import WorkflowPromptInput from './WorkflowPromptInput';
 
 export interface CreativeNodeActions {
   project: Project; disabled: boolean; busy: boolean; capabilities?: Capabilities;
@@ -26,12 +27,16 @@ export default function WorkflowCreativeNode({ node, actions }: { node: Workflow
   const promptId = useId();
   const { project, disabled, capabilities, change } = actions;
   const imageReady = (node.type === 'take' || node.type === 'object') && (node.config.imageProvider === 'flux' ? capabilities?.fal : capabilities?.gemini);
-  const update = (config: Record<string, unknown>) => change(graph => updateWorkflowNode(graph, node.id, config));
+  const update = (config: Record<string, unknown>) => {
+    if (studio.get().project.id === project.id) change(graph => graph.nodes.some(value => value.id === node.id) ? updateWorkflowNode(graph, node.id, config) : graph);
+  };
   const provider = node.type === 'take' || node.type === 'object' ? <label className="field-label">Image provider<select aria-label={`${node.label} image provider`} value={node.config.imageProvider} disabled={disabled} onChange={event => update({ imageProvider: event.target.value })}>{IMAGE_PROVIDERS.map(provider => <option value={provider.id} key={provider.id}>{provider.name}</option>)}</select></label> : null;
   const hasVideo = currentWorkflowRevision(node)?.outputs.some(output => output.type === 'reference-video' || output.type === 'generated-video');
   async function optimize() {
     if (node.type !== 'take' && node.type !== 'object') return;
-    const original = node.config.prompt, projectId = project.id, revision = node.configRevision;
+    const current = studio.get().project.workflow?.nodes.find(value => value.id === node.id);
+    if (!current || (current.type !== 'take' && current.type !== 'object')) return;
+    const original = current.config.prompt, projectId = project.id, revision = current.configRevision;
     setOptimizing(true);
     try {
       const take = node.type === 'take' ? project.cameraTakes?.find(take => take.id === node.config.takeId) : undefined;
@@ -47,7 +52,7 @@ export default function WorkflowCreativeNode({ node, actions }: { node: Workflow
   }
   const prompt = node.type === 'take' || node.type === 'object' ? <div className="workflow-node-prompt">
     <div className="workflow-node-prompt-heading"><label className="field-label" htmlFor={promptId}>Prompt</label><button className="text-link" disabled={disabled || optimizing || !node.config.prompt.trim() || !capabilities?.gemini} onClick={() => void optimize()}><Sparkles size={12} />{optimizing ? 'Optimizing…' : 'Optimize'}</button></div>
-    <textarea id={promptId} aria-label={`${node.label} prompt`} maxLength={4000} value={node.config.prompt} disabled={disabled || optimizing} placeholder={node.type === 'take' ? 'Describe the scene, look and motion…' : 'Describe the object, materials and details…'} onChange={event => update({ prompt: event.target.value })} />
+    <WorkflowPromptInput key={`${project.id}:${node.id}`} id={promptId} aria-label={`${node.label} prompt`} maxLength={4000} value={node.config.prompt} disabled={disabled || optimizing} placeholder={node.type === 'take' ? 'Describe the scene, look and motion…' : 'Describe the object, materials and details…'} onCommit={prompt => update({ prompt })} />
   </div> : null;
   const recovery = node.execution && <button className="button primary" disabled={actions.busy} onClick={() => actions.create(node.id, 'resume')}>Resume saved request</button>;
 

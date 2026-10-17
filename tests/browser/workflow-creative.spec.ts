@@ -162,7 +162,7 @@ test('Object node generates from a prompt with one action and keeps scrolling in
   await page.screenshot({ path: info.outputPath('object-node.png'), fullPage: true });
 });
 
-test('nodes share borderless typography and canvas shadows with image, prompt and actions first', async ({ page }, info) => {
+test('nodes share visible borders, typography and canvas shadows with image, prompt and actions first', async ({ page }, info) => {
   await page.goto('/#editor');
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
   await page.getByLabel('View 1 type', { exact: true }).selectOption('workflows');
@@ -188,7 +188,7 @@ test('nodes share borderless typography and canvas shadows with image, prompt an
   }));
   for (const style of styles) {
     expect(style.width).toBe('420px');
-    expect(style.borders).toEqual(['0px', '0px', '0px', '0px']);
+    expect(style.borders).toEqual(['1px', '1px', '1px', '1px']);
     expect(style.shadow).not.toBe('none');
     expect(style.shadow).not.toContain('inset');
     expect(style.font).toContain('Manrope');
@@ -230,8 +230,8 @@ test('nodes share borderless typography and canvas shadows with image, prompt an
   expect(await object.evaluate(element => {
     const style = getComputedStyle(element);
     return { border: style.borderTopWidth, outline: style.outlineWidth, shadow: style.boxShadow };
-  })).toMatchObject({ border: '0px', outline: '0px', shadow: expect.not.stringContaining('inset') });
-  await page.screenshot({ path: info.outputPath('borderless-object-node.png'), fullPage: true });
+  })).toMatchObject({ border: '1px', outline: '0px', shadow: expect.not.stringContaining('inset') });
+  await page.screenshot({ path: info.outputPath('bordered-object-node.png'), fullPage: true });
 });
 
 test('saved generations keep recovery enabled while fields are locked and closed Settings unmounted', async ({ page }) => {

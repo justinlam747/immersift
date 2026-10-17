@@ -77,7 +77,7 @@ describe('photo reference scene session', () => {
     const create = vi.spyOn(api, 'createReferenceScene').mockResolvedValue(plan());
     expect(await sceneKnowledgeSession.createReferenceScene('city-photo')).toBe(true);
     const changed = studio.get().project;
-    expect(create).toHaveBeenCalledExactlyOnceWith('city-image');
+    expect(create).toHaveBeenCalledExactlyOnceWith('city-image', '');
     expect(changed.objects.slice(0, initial.objects.length)).toEqual(initial.objects);
     expect(changed.objects.slice(initial.objects.length)).toMatchObject([
       { name: 'Office building', referenceAssetIds: ['city-image'], geometry: { lowPoly: true } },
@@ -179,7 +179,7 @@ describe('workflow reference images', () => {
     expect(initial.sceneKnowledge).toBeUndefined();
     expect(await sceneKnowledgeSession.createReferenceScene('workflow-city-image', 'city-reference')).toBe(true);
     const changed = studio.get().project;
-    expect(create).toHaveBeenCalledExactlyOnceWith('workflow-city-image');
+    expect(create).toHaveBeenCalledExactlyOnceWith('workflow-city-image', 'City scene');
     expect(changed.objects.slice(initial.objects.length)).toMatchObject([
       { name: 'Office building', referenceAssetIds: ['workflow-city-image'] },
       { name: 'Street tree', referenceAssetIds: ['workflow-city-image'] },
@@ -208,6 +208,18 @@ describe('workflow reference images', () => {
     expect(studio.get().project.sceneKnowledge).toBeUndefined();
     expect(studio.get().undoCount).toBe(0);
     expect(api.saveProject).toHaveBeenCalledTimes(1);
+  });
+
+  it('discards a late plan when its 3D scene description changes', async () => {
+    studio.openProject(workflowProject());
+    const request = pendingPlan(), result = sceneKnowledgeSession.createReferenceScene('workflow-city-image', 'city-reference');
+    await request.started;
+    studio.editWorkflowProject(project => ({ ...project, workflow: updateWorkflowNode(project.workflow!, 'city-reference', { description: 'A cafe instead' }) }));
+    const edited = studio.get().project;
+    request.resolve(plan());
+    expect(await result).toBe(false);
+    expect(studio.get().project).toEqual(edited);
+    expect(sceneKnowledgeSession.get().error).toContain('description changed');
   });
 
   it.each(['image', 'node'] as const)('rejects a workflow %s that is not attached before calling the API', async absent => {

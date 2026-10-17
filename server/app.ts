@@ -118,9 +118,9 @@ export async function createApp(options: { dataDir?: string; providers?: (store:
     res.json(await (options.sceneAnalyzer ?? analyzeSceneKnowledge)(store, input.knowledge));
   });
   app.post('/api/scene-references', async (req, res) => {
-    const input = z.object({ assetId: z.string().refine(validId) }).strict().parse(req.body);
+    const input = z.object({ assetId: z.string().refine(validId), description: z.string().max(1000).default('') }).strict().parse(req.body);
     validateReferenceImages([await store.requireAsset(input.assetId, 'reference')]);
-    const plan = referenceScenePlanSchema.safeParse(await (options.referenceScenePlanner ?? planReferenceScene)(store, input.assetId));
+    const plan = referenceScenePlanSchema.safeParse(await (options.referenceScenePlanner ?? planReferenceScene)(store, input.assetId, input.description));
     if (!plan.success) throw new AppError(502, 'INVALID_REFERENCE_SCENE', 'The scene reference was incomplete. Your scene has not changed; retry the request.');
     res.json(plan.data);
   });

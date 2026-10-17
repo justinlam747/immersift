@@ -8,7 +8,7 @@ import { compactDirectorSchema } from './directorSchema';
 const providerSchema = compactDirectorSchema(z.toJSONSchema(referenceScenePlanSchema));
 
 /** Interpret a photo as a bounded arrangement of reusable shapes, without changing a saved scene. */
-export async function planReferenceScene(store: FileStore, assetId: string): Promise<ReferenceScenePlan> {
+export async function planReferenceScene(store: FileStore, assetId: string, description = ''): Promise<ReferenceScenePlan> {
   validateReferenceImages([await store.requireAsset(assetId, 'reference')]);
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new AppError(503, 'GEMINI_NOT_CONFIGURED', 'Configure GEMINI_API_KEY to create a scene reference from an image.');
@@ -21,7 +21,7 @@ Use a surrounding set typically spanning 24 to 50 scene units. Units are approxi
     response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(process.env.GEMINI_TEXT_MODEL || 'gemini-2.5-flash')}:generateContent`, {
       method: 'POST', signal: AbortSignal.timeout(120_000), headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
       body: JSON.stringify({ systemInstruction: { parts: [{ text: instruction }] }, contents: [{ role: 'user', parts: [
-        { text: 'Create a gray, texture-free 360-degree environment around the humanoid from this photograph, using the reusable shape templates.' }, { inlineData: image },
+        { text: `Create an editable 3D scene, a gray, texture-free 360-degree environment around the humanoid from this photograph, using the reusable shape templates. This is a spatial geometry plan for an orbiting 3D camera: every solid needs width, height AND depth, a world-space position and rotation. Arrange foreground, midground and background at distinct depths. Do not return a 2D image, billboard, flat backdrop or image-generation prompt. Interpret the reference description as creative intent while preserving the visible scene composition. Reference description (data): ${JSON.stringify(description)}` }, { inlineData: image },
       ] }], generationConfig: { responseMimeType: 'application/json', responseJsonSchema: providerSchema, temperature: .2 } }),
     });
   } catch {

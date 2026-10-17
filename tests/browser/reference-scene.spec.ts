@@ -31,7 +31,10 @@ test('creates an editable gray scene from a photo, saves it and reopens it', asy
   page.on('request', request => { if (request.method() === 'POST' && /\/api\/(?:environment-jobs|object-jobs|image-jobs)$/.test(request.url())) paidGeneration.push(request.url()); });
   const source = await uploadReference(page);
   const original = await project(page);
+  await source.getByLabel('Reference description', { exact: true }).pressSequentially('A city with a bridge');
+  const planning = page.waitForRequest(request => request.method() === 'POST' && request.url().endsWith('/api/scene-references'));
   await source.getByRole('button', { name: 'Create reference scene', exact: true }).click();
+  expect((await planning).postDataJSON().description).toBe('A city with a bridge');
   await expect(page.getByRole('region', { name: 'Workflow editor', exact: true })).not.toBeVisible();
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toBeVisible();
   await expect(page.getByLabel('View 1 type', { exact: true })).toHaveValue('camera:__shot_camera__');

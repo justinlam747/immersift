@@ -9,6 +9,7 @@ import { attachWorkflowReferenceImage, updateWorkflowNode, type WorkflowGraph, t
 import { studio } from '../core/store';
 import WorkflowReferencePreview from './WorkflowReferencePreview';
 import { WorkflowEmptyPreview, WorkflowNodeSettingsDisclosure } from './WorkflowNodePrimitives';
+import WorkflowPromptInput from './WorkflowPromptInput';
 
 interface Props {
   node: WorkflowNode;
@@ -24,7 +25,9 @@ export default function WorkflowNodeSettings({ node, project, disabled, change, 
   const mounted = useRef(true);
   const controlsDisabled = disabled || uploading || creatingReference;
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  const update = (config: Record<string, unknown>) => change(graph => updateWorkflowNode(graph, node.id, config));
+  const update = (config: Record<string, unknown>) => {
+    if (studio.get().project.id === project.id) change(graph => graph.nodes.some(value => value.id === node.id) ? updateWorkflowNode(graph, node.id, config) : graph);
+  };
   const number = (label: string, value: number, field: string, min: number, max: number, step = 1) => <label className="field-label">{label}<input disabled={controlsDisabled} aria-label={label} type="number" key={`${node.id}-${value}`} defaultValue={value} min={min} max={max} step={step} onBlur={event => { const value = event.target.valueAsNumber; if (Number.isFinite(value) && value >= min && value <= max) update({ [field]: value }); }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }} /></label>;
   const action = primaryAction?.(uploading || creatingReference);
   const settings = (children: ReactNode) => <>{action}<WorkflowNodeSettingsDisclosure>{children}</WorkflowNodeSettingsDisclosure></>;
@@ -54,7 +57,7 @@ export default function WorkflowNodeSettings({ node, project, disabled, change, 
     {node.type === 'reference' && <>
       {images(node.config.assetIds, 'Reference image', 'assetIds')}
       {!node.config.assetIds.length && <div className="workflow-node-preview"><WorkflowEmptyPreview icon={<ImagePlus size={24} />}>Add an image to build your reference</WorkflowEmptyPreview></div>}
-      <label className="field-label workflow-node-prompt">Describe this reference<textarea disabled={controlsDisabled} aria-label="Reference description" maxLength={1000} value={node.config.description} onChange={event => update({ description: event.target.value })} placeholder="Describe the forms, features and scene layout to preserve." /></label>
+      <label className="field-label workflow-node-prompt">Describe this reference<WorkflowPromptInput key={`${project.id}:${node.id}`} disabled={controlsDisabled} aria-label="Reference description" maxLength={1000} value={node.config.description} onCommit={description => update({ description })} placeholder="Describe the forms, features and 3D scene layout to preserve." /></label>
       <div className="workflow-reference-scene-actions workflow-node-actions">{uploadControl(node.config.assetIds.length ? 'Add reference image' : 'Upload reference image', 'Workflow reference image', node.config.assetIds.length >= 9)}{onCreateReferenceScene && node.config.assetIds.map((id, index) => <button type="button" disabled={controlsDisabled} key={id} className="button primary" onClick={() => void createReference(id)}><Box size={16} />{creatingReference ? 'Creating reference scene…' : `Create reference scene${node.config.assetIds.length > 1 ? ` · Image ${index + 1}` : ''}`}</button>)}</div>
       {settings(<>{connectedReferences}<p className="workflow-node-note">Connect references to pass their images and description to the next node. Reference scenes surround your humanoid with an editable gray 3D set; unseen sides are approximated.</p></>)}
     </>}
@@ -69,7 +72,7 @@ export default function WorkflowNodeSettings({ node, project, disabled, change, 
     </>}
     {node.type === 'text-to-motion' && <>
       <label className="field-label">Motion source<select disabled={controlsDisabled} aria-label="Motion source" value={node.config.model} onChange={event => update({ model: event.target.value })}><option value="prepared-clips">Existing animation clip · no provider needed</option><option value="fal-ai/hunyuan-motion">Hunyuan Motion · fal</option></select></label>
-      {node.config.model === 'prepared-clips' ? <label className="field-label">Existing clip<select disabled={controlsDisabled} aria-label="Existing clip" value={node.config.fallbackClipId ?? 'idle'} onChange={event => update({ fallbackClipId: event.target.value })}>{PREPARED_MOTIONS.map(clip => <option key={clip} value={clip}>{clip}</option>)}</select></label> : <label className="field-label workflow-node-prompt">Motion prompt<textarea disabled={controlsDisabled} aria-label="Motion prompt" value={node.config.prompt} onChange={event => update({ prompt: event.target.value })} placeholder="A person walks forward, stops and waves." /></label>}
+      {node.config.model === 'prepared-clips' ? <label className="field-label">Existing clip<select disabled={controlsDisabled} aria-label="Existing clip" value={node.config.fallbackClipId ?? 'idle'} onChange={event => update({ fallbackClipId: event.target.value })}>{PREPARED_MOTIONS.map(clip => <option key={clip} value={clip}>{clip}</option>)}</select></label> : <label className="field-label workflow-node-prompt">Motion prompt<WorkflowPromptInput key={`${project.id}:${node.id}`} disabled={controlsDisabled} aria-label="Motion prompt" maxLength={4000} value={node.config.prompt} onCommit={prompt => update({ prompt })} placeholder="A person walks forward, stops and waves." /></label>}
       {settings(number('Motion duration', node.config.duration, 'duration', .5, 10, .5))}
     </>}
     {node.type === 'reference-render' && settings(<>
@@ -79,7 +82,7 @@ export default function WorkflowNodeSettings({ node, project, disabled, change, 
       {!videoDurationValid(DEFAULT_VIDEO_MODEL, node.config.duration) && <p className="workflow-node-note">AI video generation needs a reference lasting a whole 4–10 seconds. This shot can still be rendered and downloaded.</p>}
     </>)}
     {node.type === 'ai-generation' && <>
-      <label className="field-label workflow-node-prompt">Video prompt<textarea disabled={controlsDisabled} aria-label="Workflow video prompt" value={node.config.prompt} onChange={event => update({ prompt: event.target.value })} placeholder="Describe the appearance and style of the video." /></label>
+      <label className="field-label workflow-node-prompt">Video prompt<WorkflowPromptInput key={`${project.id}:${node.id}`} disabled={controlsDisabled} aria-label="Workflow video prompt" maxLength={4000} value={node.config.prompt} onCommit={prompt => update({ prompt })} placeholder="Describe the appearance and style of the video." /></label>
       <p className="workflow-node-note">Estimated cost: {formatVideoCost(estimateVideoCost(node.config.model as typeof VIDEO_MODELS[number]['id'], node.config.resolution, node.config.duration))}.</p>
       {settings(<>
         <div className="workflow-setting-row"><label className="field-label">Model<select disabled={controlsDisabled} aria-label="Workflow video model" value={node.config.model} onChange={event => update({ model: event.target.value })}>{VIDEO_MODELS.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}</select></label><label className="field-label">Resolution<select disabled={controlsDisabled} aria-label="Workflow video resolution" value={node.config.resolution} onChange={event => update({ resolution: event.target.value })}><option value="480p">480p</option><option value="720p">720p</option></select></label></div>

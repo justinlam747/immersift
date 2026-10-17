@@ -12,8 +12,8 @@
 .workflow-panel .workflow-tools { display: none; }
 .workflow-panel.advanced-open .workflow-tools { display: flex; }
 .workflow-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr)); gap: 32px; padding: 32px; max-height: 100%; overflow: auto; align-items: start; }
-.workflow-card, .workflow-canvas-card { min-width: 0; padding: 20px; border: 0; outline: 0; border-radius: 20px; background: var(--panel); box-shadow: var(--workflow-shadow); }
-.workflow-card.selected, .workflow-canvas-card.selected { box-shadow: var(--workflow-selected-shadow); }
+.workflow-card, .workflow-canvas-card { min-width: 0; padding: 20px; border: 1px solid var(--line); outline: 0; border-radius: 20px; background: var(--panel); box-shadow: var(--workflow-shadow); }
+.workflow-card.selected, .workflow-canvas-card.selected { border-color: var(--accent); box-shadow: var(--workflow-selected-shadow); }
 .workflow-canvas .react-flow__node:focus-visible .workflow-canvas-card { box-shadow: var(--workflow-selected-shadow); }
 .workflow-canvas-card { width: 420px; }
 .workflow-canvas-node-heading, .workflow-card-heading-row { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; min-height: 28px; }
