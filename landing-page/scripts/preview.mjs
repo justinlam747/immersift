@@ -2,7 +2,12 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { loadPreviewEnv } from './preview-env.mjs';
 import handler from '../api/waitlist.js';
+
+if (!loadPreviewEnv()) {
+  console.warn('Waitlist storage is not configured. Add SUPABASE_URL and SUPABASE_SECRET_KEY to landing-page/.env.local and restart the preview.');
+}
 
 const root = resolve(fileURLToPath(new URL('../dist/', import.meta.url)));
 const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.mp4': 'video/mp4' };

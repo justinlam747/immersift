@@ -42,7 +42,7 @@ npm ci
 npm run dev
 ```
 
-Open `http://127.0.0.1:4175`. Rebuild after source changes. For local storage writes, run `npm run build`, then `node --env-file=.env.local scripts/preview.mjs`. Missing configuration deliberately produces a retryable storage error rather than a false success.
+Open `http://127.0.0.1:4175`. Rebuild after source changes. `npm run dev` and `node scripts/preview.mjs` load this folder’s ignored `.env.local` automatically. Enter the project URL and server secret there, then restart the preview after changes. Missing configuration produces a startup warning and a retryable storage error rather than a false success. The success message appears only after the API confirms the signup; it confirms receipt of the request and does not send a confirmation email.
 
 ```powershell
 npm test

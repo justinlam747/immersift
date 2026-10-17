@@ -52,3 +52,6 @@
 - Browser autofill can override transparent text colors. Hide the input's paint
   with opacity during an overlaid error, preserving its value and pointer target;
   cover autofill explicitly in browser regression tests.
+- An existing database schema does not prove that a running signup endpoint can
+  persist entries. Load local credentials explicitly at preview startup, warn
+  when they are missing, and show success only after the API confirms storage.

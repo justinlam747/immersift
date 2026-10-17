@@ -54,7 +54,9 @@ test('signup awaits persistence, sends consent and disables duplicate submission
   await page.goto('/'); await fillSignup(page); await page.getByRole('button', { name: 'Join waitlist' }).click();
   await expect(page.getByRole('button', { name: 'Saving your spot' })).toBeDisabled();
   await expect(page.getByText('You’re on the list.')).toBeHidden();
+  await expect(page.locator('.signup-confirmation')).toBeHidden();
   release(); await expect(page.getByText('You’re on the list.')).toBeVisible(); expect(calls).toBe(1);
+  await expect(page.locator('.signup-confirmation')).toHaveText('Your request was received successfully. We’ll email you when a demo is available.');
   await page.getByRole('button', { name: 'Use another email' }).click(); await expect(page.getByLabel('Your email address')).toBeFocused();
 });
 
