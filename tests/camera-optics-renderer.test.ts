@@ -1,12 +1,33 @@
-import { describe, expect, it } from 'vitest';
-import { PerspectiveCamera, Scene } from 'three';
+import { describe, expect, it, vi } from 'vitest';
+import { PerspectiveCamera, Scene, Vector4, type WebGLRenderTarget, type WebGLRenderer } from 'three';
 import { defaultCameraLens } from '../src/core/cameraOptics';
 import { makeCamera, makeProject } from '../src/core/project';
-import { applyCameraLens, lensBlurScale, splatLensSettings } from '../src/scene/cameraOptics';
+import { applyCameraLens, createCameraOpticsRenderer, lensBlurScale, splatLensSettings } from '../src/scene/cameraOptics';
 import { createShotCamera } from '../src/scene/shotCamera';
 import { sampleGuideScene } from '../src/scene/guideScene';
 
 describe('film camera optics', () => {
+  it('releases closed camera buffers, reuses visible ones and frees effects when disabled', () => {
+    let target: WebGLRenderTarget | null = null;
+    const renderer = {
+      toneMappingExposure: 1.1, autoClear: true, getRenderTarget: () => target,
+      getViewport: (out: Vector4) => out.set(0, 0, 1920, 1080), getScissor: (out: Vector4) => out.set(0, 0, 1920, 1080),
+      getScissorTest: () => false, getPixelRatio: () => 1,
+      setRenderTarget: (next: WebGLRenderTarget | null) => { target = next; },
+      setScissorTest() {}, setViewport() {}, setScissor() {}, render() {},
+    } as unknown as WebGLRenderer;
+    const optics = createCameraOpticsRenderer(renderer), a = new PerspectiveCamera(), b = new PerspectiveCamera();
+    let first!: WebGLRenderTarget, second!: WebGLRenderTarget;
+    optics.render(a, defaultCameraLens, () => { first = target!; });
+    optics.render(b, defaultCameraLens, () => { second = target!; });
+    const disposeA = vi.fn(), disposeB = vi.fn();
+    first.addEventListener('dispose', disposeA); second.addEventListener('dispose', disposeB);
+    optics.retain(new Set([a])); expect(disposeB).toHaveBeenCalledTimes(1); expect(disposeA).not.toHaveBeenCalled();
+    optics.render(a, defaultCameraLens, () => expect(target).toBe(first));
+    optics.render(a, undefined, () => expect(target).toBeNull()); expect(disposeA).toHaveBeenCalledTimes(1);
+    optics.dispose(); expect(disposeA).toHaveBeenCalledTimes(1); expect(disposeB).toHaveBeenCalledTimes(1);
+    expect(renderer.toneMappingExposure).toBe(1.1);
+  });
   it('changes the real projection while preserving legacy cameras without lens metadata', () => {
     const camera = new PerspectiveCamera(38, 16 / 9, .05, 60);
     const original = camera.projectionMatrix.clone();

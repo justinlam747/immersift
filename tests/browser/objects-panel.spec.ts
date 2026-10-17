@@ -40,8 +40,8 @@ for (const mobile of [false, true]) test(`objects sidebar previews, edits, saves
   await page.evaluate(async () => { const path = '/src/core/store.ts'; (await import(path)).studio.undo(); });
   expect(await project(page)).toEqual(before);
   await panel.getByLabel('Selected object', { exact: true }).selectOption({ label: 'Gallery plinth' });
-  await expect(preview.locator('canvas')).toHaveCount(1);
   await preview.scrollIntoViewIfNeeded();
+  await expect(preview.locator('canvas')).toHaveCount(1);
   await page.screenshot({ path: `test-results/objects-sidebar-${mobile ? 'mobile' : 'desktop'}.png` });
   const box = await panel.boundingBox();
   expect(box!.x).toBeGreaterThanOrEqual(0);

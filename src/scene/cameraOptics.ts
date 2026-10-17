@@ -78,7 +78,13 @@ export function createCameraOpticsRenderer(renderer: THREE.WebGLRenderer) {
   const scene = new THREE.Scene(), screen = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
   scene.add(screen);
   const screenCamera = new THREE.Camera();
-  function release(camera: THREE.Camera) { images.get(camera)?.dispose(); images.delete(camera); }
+  function release(camera: THREE.Camera) {
+    const image = images.get(camera);
+    if (image && material.uniforms.colorImage.value === image.texture) {
+      material.uniforms.colorImage.value = null; material.uniforms.depthImage.value = null;
+    }
+    image?.dispose(); images.delete(camera);
+  }
   return {
     // Gaussian environments use the same linear composite even at strength 0:
     // Spark writes baked sRGB directly to a canvas but linear colors to a
@@ -86,7 +92,7 @@ export function createCameraOpticsRenderer(renderer: THREE.WebGLRenderer) {
     render(camera: THREE.PerspectiveCamera, lens: CameraLens | undefined, draw: () => void, theme?: SceneTheme, forceComposite = false) {
       const exposure = renderer.toneMappingExposure;
       renderer.toneMappingExposure = BASE_CAMERA_EXPOSURE * 2 ** ((lens?.exposure ?? 0) + (theme?.exposure ?? 0) * (theme?.strength ?? 0));
-      if (!lens && !hasSceneTheme(theme) && !forceComposite) { try { draw(); } finally { renderer.toneMappingExposure = exposure; } return; }
+      if (!lens && !hasSceneTheme(theme) && !forceComposite) { release(camera); try { draw(); } finally { renderer.toneMappingExposure = exposure; } return; }
       const target = renderer.getRenderTarget(), viewport = renderer.getViewport(new THREE.Vector4());
       const scissor = renderer.getScissor(new THREE.Vector4()), scissorTest = renderer.getScissorTest(), autoClear = renderer.autoClear;
       const ratio = target ? 1 : renderer.getPixelRatio();
@@ -114,6 +120,7 @@ export function createCameraOpticsRenderer(renderer: THREE.WebGLRenderer) {
       }
     },
     release,
-    dispose() { images.forEach(image => image.dispose()); images.clear(); screen.geometry.dispose(); material.dispose(); },
+    retain(cameras: ReadonlySet<THREE.Camera>) { for (const camera of images.keys()) if (!cameras.has(camera)) release(camera); },
+    dispose() { for (const camera of images.keys()) release(camera); screen.geometry.dispose(); material.dispose(); },
   };
 }

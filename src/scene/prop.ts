@@ -1,16 +1,18 @@
-import { Box3, BoxGeometry, Color, ConeGeometry, CylinderGeometry, Group, Matrix4, Mesh, MeshStandardMaterial, SphereGeometry, Vector3 } from 'three';
+import { Box3, Color, Group, Matrix4, Mesh, MeshStandardMaterial, Vector3 } from 'three';
 import { toQuaternion, type SceneObject, type Vec3 } from '../core/project';
 import type { PropGeometry } from '../core/propGeometry';
 import type { SquishPose } from '../core/squishyBall';
 import { disposeModel, loadModel } from './modelAsset';
 import { createSquishLattice } from './squishLattice';
+import { createPrimitiveGeometryPool } from './primitiveGeometry';
 
 type PropObject = Pick<SceneObject, 'id' | 'geometry' | 'dimensions' | 'modelAssetId' | 'squishy'>;
 export const propSignature = (object: PropObject) => JSON.stringify([object.geometry, object.modelAssetId, object.squishy]);
-export function createProp(object: PropObject) {
+export function createProp(object: PropObject, geometryPool = createPrimitiveGeometryPool()) {
   const root = new Group(), normalized = new Group(); root.add(normalized);
   const meshes: Mesh[] = [], colors = new Map<MeshStandardMaterial, Color>();
   const deformations: ReturnType<typeof createSquishLattice>[] = [];
+  const primitiveResources: (() => void)[] = [];
   let shape = new Group(), size = new Vector3(1, 1, 1), dimensions = object.dimensions;
   let disposed = false, loaded = false, error = '';
   const resize = (value: Vec3) => { dimensions = value; normalized.scale.set(value[0] / size.x, value[1] / size.y, value[2] / size.z); };
@@ -43,13 +45,15 @@ export function createProp(object: PropObject) {
     const materials = new Map<string, MeshStandardMaterial>();
     const parts: PropGeometry['parts'] = object.geometry?.parts ?? [{ shape: 'box', position: [0, .5, 0], size: [1, 1, 1], rotation: [0, 0, 0], color: '#cdc7bc' }];
     for (const part of parts) {
-      const geometry = part.shape === 'box' ? new BoxGeometry(1, 1, 1)
-        : part.shape === 'sphere' ? new SphereGeometry(.5, object.squishy ? 32 : lowPoly ? 6 : 24, object.squishy ? 24 : lowPoly ? 4 : 16)
-        : part.shape === 'cone' ? new ConeGeometry(.5, 1, lowPoly ? 8 : 24)
-        : new CylinderGeometry(.5, .5, 1, lowPoly ? 8 : 24);
+      const geometry = geometryPool.acquire(part.shape, lowPoly, !!object.squishy);
+      primitiveResources.push(geometry.release);
       let material = materials.get(part.color);
-      if (!material) { material = new MeshStandardMaterial({ color: part.color, roughness: .7, flatShading: lowPoly, fog: !lowPoly }); materials.set(part.color, material); }
-      const mesh = new Mesh(geometry, material);
+      // Materials remain local: highlighting one prop must not tint another.
+      if (!material) {
+        material = new MeshStandardMaterial({ color: part.color, roughness: .7, flatShading: lowPoly, fog: !lowPoly }); materials.set(part.color, material);
+        const owned = material; primitiveResources.push(() => owned.dispose());
+      }
+      const mesh = new Mesh(geometry.geometry, material);
       mesh.position.fromArray(part.position); mesh.scale.fromArray(part.size); mesh.quaternion.copy(toQuaternion(part.rotation)); group.add(mesh);
     }
     install(group);
@@ -63,6 +67,12 @@ export function createProp(object: PropObject) {
     get loaded() { return loaded; }, get error() { return error; },
     get naturalSize(): Vec3 { return size.toArray() as Vec3; },
     highlight(selected: boolean) { colors.forEach((color, material) => { material.emissive.copy(color); if (selected) material.emissive.add(highlightColor); }); },
-    dispose() { disposed = true; if (loaded) disposeModel(shape); deformations.length = 0; root.clear(); },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      if (loaded && object.modelAssetId) disposeModel(shape);
+      primitiveResources.forEach(release => release()); primitiveResources.length = 0;
+      deformations.length = 0; root.clear();
+    },
   };
 }

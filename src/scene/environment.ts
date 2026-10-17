@@ -181,6 +181,10 @@ export function createEnvironmentController(scene: THREE.Scene, ground: THREE.Ob
       renderer.render(scene, camera);
     },
     release, releaseView,
+    retainViews(renderer: THREE.WebGLRenderer, cameras: ReadonlySet<THREE.Camera>) {
+      const views = renderers.get(renderer);
+      if (views) for (const camera of views.keys()) if (!cameras.has(camera)) void releaseView(renderer, camera);
+    },
     placement(ray: THREE.Raycaster) {
       root.updateMatrixWorld(true);
       const surface = collider ?? visualMesh;

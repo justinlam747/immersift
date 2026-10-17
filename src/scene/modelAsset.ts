@@ -4,9 +4,14 @@ import { assetUrl } from '../core/api';
 import { inspectModel, MAX_MODEL_BYTES } from '../core/modelAsset';
 import { inspectCharacter } from '../core/characterAsset';
 
+export const MODEL_CACHE_BYTES = 16 * 1024 * 1024;
 const downloads = new Map<string, Promise<ArrayBuffer>>();
+const cached = new Map<string, ArrayBuffer>();
+let cachedBytes = 0;
 async function modelBytes(id: string, character: boolean, maxBytes: number) {
   const key = `${character ? 'character' : 'prop'}:${maxBytes}:${id}`;
+  const hit = cached.get(key);
+  if (hit) { cached.delete(key); cached.set(key, hit); return hit; }
   let pending = downloads.get(key);
   if (!pending) {
     pending = (async () => {
@@ -25,11 +30,18 @@ async function modelBytes(id: string, character: boolean, maxBytes: number) {
       return bytes.buffer;
     })();
     downloads.set(key, pending);
-    // Retain ordinary downloads only. Large environment meshes share in-flight
-    // requests, then release encoded bytes while instances own decoded resources.
-    if (downloads.size > 2) downloads.delete(downloads.keys().next().value!);
     const remove = () => { if (downloads.get(key) === pending) downloads.delete(key); };
-    void pending.then(() => { if (maxBytes > MAX_MODEL_BYTES) remove(); }, remove);
+    void pending.then(bytes => {
+      remove();
+      // Share all in-flight loads, but retain at most two small ordinary models.
+      // Large world meshes and large GLBs release their encoded copy after use.
+      if (maxBytes > MAX_MODEL_BYTES || bytes.byteLength > MODEL_CACHE_BYTES) return;
+      cached.set(key, bytes); cachedBytes += bytes.byteLength;
+      while (cached.size > 2 || cachedBytes > MODEL_CACHE_BYTES) {
+        const oldest = cached.keys().next().value!;
+        cachedBytes -= cached.get(oldest)!.byteLength; cached.delete(oldest);
+      }
+    }, remove);
   }
   return pending;
 }

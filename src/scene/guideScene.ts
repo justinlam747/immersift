@@ -6,6 +6,7 @@ import { createEnvironmentController } from './environment';
 import { createSkyboxController } from './skybox';
 import { createMannequin, type Mannequin } from './mannequin';
 import { createProp } from './prop';
+import { createPrimitiveGeometryPool } from './primitiveGeometry';
 import { SHOT_ASPECT, SHOT_FOV } from './shotCamera';
 import { createGuideEncoder } from './guideEncoder';
 import { renderGuideFrames } from './guideFrames';
@@ -82,6 +83,7 @@ export async function renderGuideSnapshot(source: Project, fallbackCamera: THREE
   ground.rotation.x = -Math.PI / 2; ground.position.y = -.015; ground.receiveShadow = true; scene.add(ground);
   const skybox = createSkyboxController(scene, ground), environment = createEnvironmentController(scene, ground);
   const models = new Map<string, Mannequin>(), props = new Map<string, ReturnType<typeof createProp>>();
+  const propGeometry = createPrimitiveGeometryPool();
   let disposed = false;
   const objects = project.objects.filter(object => !object.hidden);
   const total = Math.max(1, objects.length + Number(!!project.skybox && !project.environment) + Number(!!project.environment));
@@ -97,7 +99,7 @@ export async function renderGuideSnapshot(source: Project, fallbackCamera: THREE
         model.helper.visible = false; model.markers.forEach(marker => { marker.visible = false; });
         await model.appearance.ready(object.appearance);
       } else {
-        const prop = createProp(object); props.set(object.id, prop); scene.add(prop.root); await prop.ready;
+        const prop = createProp(object, propGeometry); props.set(object.id, prop); scene.add(prop.root); await prop.ready;
       }
       loaded();
     });

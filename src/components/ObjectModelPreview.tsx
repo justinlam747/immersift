@@ -5,6 +5,7 @@ import { createProp } from '../scene/prop';
 import { HUMANOID_DIMENSIONS, type SceneObject, type Vec3 } from '../core/project';
 import { createMannequin, type Mannequin } from '../scene/mannequin';
 import ProgressStatus from './ProgressStatus';
+import { editorPixelRatio } from '../scene/editorResolution';
 
 type PreviewModel = Pick<SceneObject, 'kind' | 'modelAssetId' | 'geometry' | 'appearance'> & { dimensions?: Vec3 };
 const ignoreSize = () => {};
@@ -29,12 +30,21 @@ export default function ObjectModelPreview({ model, onSize = ignoreSize, tone = 
   const source = JSON.stringify({ kind, modelAssetId, geometry, appearance });
   const host = useRef<HTMLDivElement>(null), [status, setStatus] = useState('Loading model...');
   const frame = useRef<(() => void) | null>(null), latestDimensions = useRef(dimensions); latestDimensions.current = dimensions;
+  const [visible, setVisible] = useState(false);
   useEffect(() => {
+    let intersecting = false;
+    const update = () => setVisible(intersecting && !document.hidden);
+    const observer = new IntersectionObserver(entries => { intersecting = entries[0].isIntersecting; update(); });
+    observer.observe(host.current!); document.addEventListener('visibilitychange', update);
+    return () => { observer.disconnect(); document.removeEventListener('visibilitychange', update); };
+  }, []);
+  useEffect(() => {
+    if (!visible) return;
     const { kind, modelAssetId, geometry, appearance } = JSON.parse(source) as PreviewModel;
     onSize(null); setStatus('Loading model...');
     let renderer: WebGLRenderer;
     try { renderer = new WebGLRenderer({ antialias: true }); } catch { setStatus('This browser could not start the 3D preview.'); return; }
-    const container = host.current!; renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); container.appendChild(renderer.domElement);
+    const container = host.current!; container.appendChild(renderer.domElement);
     renderer.domElement.setAttribute('aria-label', kind === 'humanoid' ? 'Character 3D preview' : 'Object 3D preview');
     const scene = new Scene(); scene.background = new Color().setScalar(tone === 'dark' ? .012 : 1);
     scene.add(new HemisphereLight('#ffffff', '#b5b2a9', 3));
@@ -61,6 +71,7 @@ export default function ObjectModelPreview({ model, onSize = ignoreSize, tone = 
     const resize = new ResizeObserver(() => {
       const width = container.clientWidth, height = container.clientHeight;
       if (!width || !height) return;
+      renderer.setPixelRatio(editorPixelRatio(width, height, devicePixelRatio));
       renderer.setSize(width, height); camera.aspect = width / height; camera.updateProjectionMatrix(); fit(); render();
     }); resize.observe(container);
     void prop.ready.then(() => {
@@ -68,7 +79,7 @@ export default function ObjectModelPreview({ model, onSize = ignoreSize, tone = 
       loaded = true; fit(); onSize(prop.naturalSize); setStatus('');
     }).catch(error => { if (!disposed) setStatus(error.message); });
     return () => { disposed = true; frame.current = null; resize.disconnect(); controls.removeEventListener('change', render); controls.dispose(); prop.dispose(); renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove(); };
-  }, [source, onSize, tone]);
+  }, [source, onSize, tone, visible]);
   useEffect(() => { frame.current?.(); }, [dimensions?.[0], dimensions?.[1], dimensions?.[2]]);
   return <div className="object-model-preview"><div ref={host} />{status && (status === 'Loading model...' ? <section className="model-preview-progress"><ProgressStatus key={source} label={status} /></section> : <p role="alert">{status}</p>)}</div>;
 }

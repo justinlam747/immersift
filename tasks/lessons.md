@@ -553,3 +553,7 @@ The one-hand capture path now uses ARKit camera pose for world placement; the ea
 
 - Ask image analysis for bounded template parameters, then build canonical editable geometry locally. Reuse the provider schema adapter for numeric tuples, retain source provenance, and recheck project/source ownership before applying a late response. See [reference plans](../src/core/referenceScene.ts), [provider analysis](../server/referenceScene.ts) and [session checks](../tests/reference-scene-session.test.ts).
 - Keep applied geometry separate from final-save success: retry persistence without paying for another plan or appending duplicates. Clear asynchronous retry markers only by identity so an earlier project save cannot clear a newer project result. Verify the rendered overview as well as state; distance fog can hide correctly framed reference meshes.
+
+## Renderer resource ownership - 2026-10-16
+
+- Scope shared rigid geometry to one renderer or owned scene and release it after its final prop closes. A global pool can retain disposal listeners from temporary preview and export renderers for as long as an editor prop survives. Keep deformable vertex data and selection materials private; verify that closing a preview disposes its geometry while editor geometry remains usable. See [geometry leases](../src/scene/primitiveGeometry.ts) and [ownership checks](../tests/prop-geometry.test.ts).

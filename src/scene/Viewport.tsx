@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties }
 import DismissibleNotice from '../components/DismissibleNotice';
 import { createPortal } from 'react-dom';
 import { createProp, propSignature } from './prop';
+import { createPrimitiveGeometryPool } from './primitiveGeometry';
 import { registerDirectorCapture, registerDirectorSurfaceProbes } from './directorCapture';
 import { captureSurfaceProbes } from './surfaceProbes';
 import { sceneSignature } from '../core/proposals';
@@ -23,6 +24,7 @@ import { phoneMappings, registerPhonePovAnchor, registerPhoneHandPose, registerP
 import { createEnvironmentController } from './environment';
 import { createSkyboxController } from './skybox';
 import { createFrameScheduler } from './frameScheduler';
+import { editorPixelRatio } from './editorResolution';
 import { createLiveCameraSmoothing } from './liveCameraSmoothing';
 import { createLiveHandObjects, createLivePovSmoothing, readPovHandFrame } from './livePovSmoothing';
 import { createSceneSampler } from '../core/sceneSampler';
@@ -139,10 +141,12 @@ export default function Viewport({ active = true, toolsHost, workflowRequest = 0
     let renderer: THREE.WebGLRenderer;
     try { renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true }); }
     catch { setError('This browser could not start WebGL. Enable hardware acceleration and reload.'); return; }
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    const initialSize = container.getBoundingClientRect();
+    renderer.setPixelRatio(editorPixelRatio(initialSize.width, initialSize.height, devicePixelRatio));
     renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.1;
     const optics = createCameraOpticsRenderer(renderer);
+    const propGeometry = createPrimitiveGeometryPool();
     const shading = createViewportShading();
     renderer.domElement.setAttribute('aria-label', 'Interactive 3D character viewport');
     renderer.domElement.tabIndex = 0; container.appendChild(renderer.domElement);
@@ -315,7 +319,7 @@ export default function Viewport({ active = true, toolsHost, workflowRequest = 0
             let prop = props.get(object.id);
             if (!prop || prop.signature !== propSignature(object)) {
               if (prop) { content.remove(prop.root); prop.dispose(); }
-              prop = createProp(object); content.add(prop.root); props.set(object.id, prop);
+              prop = createProp(object, propGeometry); content.add(prop.root); props.set(object.id, prop);
               void prop.ready.then(() => { if (!disposed && props.get(object.id) === prop) { lastProject = null; lastSelection = ''; sizedSelection = ''; invalidate(); } }).catch(() => { if (!disposed) { lastProject = null; invalidate(); } });
               lastSelection = ''; sizedSelection = '';
             }
@@ -732,7 +736,8 @@ export default function Viewport({ active = true, toolsHost, workflowRequest = 0
     function resizeViewport() {
       const { width, height } = container.getBoundingClientRect();
       if (!width || !height) return;
-      camera.aspect = width / height; camera.updateProjectionMatrix(); renderer.setSize(width, height);
+      camera.aspect = width / height; camera.updateProjectionMatrix();
+      renderer.setPixelRatio(editorPixelRatio(width, height, devicePixelRatio, environment.usesSplats(renderModeRef.current))); renderer.setSize(width, height);
       resizeEditorArea();
     }
     const resize = new ResizeObserver(resizeViewport); resize.observe(container);
@@ -803,7 +808,8 @@ export default function Viewport({ active = true, toolsHost, workflowRequest = 0
       environment.update(project.environment);
       // Only active splat draws need continuous sorting and CSS resolution.
       const hasSplats = environment.usesSplats(mode);
-      const pixelRatio = Math.min(devicePixelRatio, hasSplats ? 1 : 2);
+      const width = container.clientWidth, height = container.clientHeight;
+      const pixelRatio = editorPixelRatio(width, height, devicePixelRatio, hasSplats);
       if (renderer.getPixelRatio() !== pixelRatio) renderer.setPixelRatio(pixelRatio);
       grid.visible = s.showGrid && !project.environment && (!project.skybox || project.skybox.showFloor);
       const controls = phoneMappings.get().filter(mapping => mapping.controller.get().aligned);
@@ -963,13 +969,17 @@ export default function Viewport({ active = true, toolsHost, workflowRequest = 0
         moveCamera(selectedCamera().camera, dt);
         savePilot();
       }
-      const width = container.clientWidth, height = container.clientHeight;
       const shadingMeshes = mode === 'rendered' ? [] : [
         ...[...models.values()].flatMap(model => model.renderMeshes),
         ...[...props.values()].flatMap(prop => prop.meshes),
         ...(mode === 'solid' ? [ground] : []),
       ];
+      const renderedCameras = new Set<THREE.Camera>();
+      function phoneView(mapping: PhoneMapping) {
+        return mapping.controller.pov() ? povCameras.get(mapping.id) : shots.get(mapping.controller.get().targetId ?? CAMERA_ID)?.camera;
+      }
       function drawView(view: THREE.PerspectiveCamera, lens?: Parameters<typeof environment.render>[2]) {
+        renderedCameras.add(view);
         const shadows = renderer.shadowMap.enabled;
         if (mode === 'wireframe') renderer.shadowMap.enabled = false;
         try { shading.render(mode, scene, shadingMeshes, () => environment.render(renderer, view, lens, mode)); }
@@ -1101,7 +1111,7 @@ export default function Viewport({ active = true, toolsHost, workflowRequest = 0
         if (controls.length) {
           hideCameras();
           for (const mapping of controls) if (mapping.controller.previewDue()) {
-            const performance = mapping.controller.pov(), view = performance ? povCameras.get(mapping.id) : shots.get(mapping.controller.get().targetId ?? CAMERA_ID)?.camera;
+            const performance = mapping.controller.pov(), view = phoneView(mapping);
             if (!view) continue;
             const frame = performance ? phonePovFrameInPane({ x: 0, y: 0, width, height }, view.aspect) : cameraFrame(width, height); renderFrame(view, frame, performance?.objectId);
             if (skybox.isReady() && environment.isReady()) mapping.controller.preview(renderer.domElement, frame, width);
@@ -1129,7 +1139,6 @@ export default function Viewport({ active = true, toolsHost, workflowRequest = 0
         animatedFeeds.clear(); feedPanes = [];
         hideCameras();
         const frame = cameraFrame(width, height);
-        const phoneView = (mapping: typeof primary) => mapping.controller.pov() ? povCameras.get(mapping.id) : shots.get(mapping.controller.get().targetId ?? CAMERA_ID)?.camera;
         for (const mapping of controls) {
           const view = phoneView(mapping);
           if (!view || (!splitDesktopView && mapping === primary) || !mapping.controller.previewDue()) continue;
@@ -1165,6 +1174,16 @@ export default function Viewport({ active = true, toolsHost, workflowRequest = 0
         camera.aspect = width / height; camera.updateProjectionMatrix();
         optics.render(camera, undefined, () => drawView(camera), theme, forceComposite);
       }
+      // Phone previews are throttled independently of desktop frames. Retain
+      // their buffers between deliveries, but release closed desktop views now.
+      for (const mapping of phoneMappings.get()) {
+        const review = mapping.controller.reviewing();
+        const view = review ? review.mode === 'pov' ? povCameras.get(mapping.id) : reviewCameras.get(mapping.id)
+          : controls.includes(mapping) ? phoneView(mapping) : undefined;
+        if (view) renderedCameras.add(view);
+      }
+      optics.retain(renderedCameras);
+      environment.retainViews(renderer, hasSplats ? renderedCameras : new Set());
       // Phone preview delivery and splat internals currently need continuous
       // frames. Ordinary scenes settle after OrbitControls finishes damping.
       const connectedPreview = phoneMappings.get().some(mapping => mapping.controller.get().connected && (inShot || mapping.controller.reviewing()));

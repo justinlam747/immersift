@@ -36,13 +36,13 @@ it('keeps splat sorting separate for POV and film cameras and releases every vie
   expect(first.visible).toBe(true);
   expect(states[1].visible).toBe(false);
   expect(scene.children.filter(child => child instanceof SparkRenderer)).toHaveLength(2);
-  await controller.releaseView(renderer, pov);
+  controller.retainViews(renderer, new Set([film]));
   expect((first as unknown as { disposed: boolean }).disposed).toBe(true);
   expect((states[1] as unknown as { disposed: boolean }).disposed).toBe(false);
   expect(scene.children.filter(child => child instanceof SparkRenderer)).toHaveLength(1);
   controller.render(renderer, film);
   expect(states[1].visible).toBe(true);
-  await controller.release(renderer);
+  controller.retainViews(renderer, new Set());
   expect(states.every(state => (state as unknown as { disposed: boolean }).disposed)).toBe(true);
   expect(scene.children.some(child => child instanceof SparkRenderer)).toBe(false);
   await controller.dispose();

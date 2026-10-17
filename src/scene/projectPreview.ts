@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createProp } from './prop';
+import { createPrimitiveGeometryPool } from './primitiveGeometry';
 import type { ProjectPreview } from '../core/projectPreview';
 import { HUMANOID_DIMENSIONS, toQuaternion } from '../core/project';
 import { createMannequin, type Mannequin } from './mannequin';
@@ -18,6 +19,7 @@ function createPreviewRenderer() {
   const content = new THREE.Group(); scene.add(content);
   const camera = new THREE.PerspectiveCamera(SHOT_FOV, SHOT_ASPECT, .05, 500);
   const optics = createCameraOpticsRenderer(renderer);
+  const propGeometry = createPrimitiveGeometryPool();
   const ambient = new THREE.HemisphereLight('#ffffff', '#b5b2a9', 2.1); scene.add(ambient);
   const light = new THREE.DirectionalLight('#fff2db', 3.4); light.position.set(3, 6, 4); light.castShadow = true;
   light.shadow.mapSize.set(1024, 1024); light.shadow.camera.left = light.shadow.camera.bottom = -12;
@@ -46,7 +48,7 @@ function createPreviewRenderer() {
         await mannequin.appearance.ready(object.appearance);
       }));
       for (const object of preview.objects) {
-        const prop = object.kind === 'box' ? createProp(object) : undefined;
+        const prop = object.kind === 'box' ? createProp(object, propGeometry) : undefined;
         const mannequin = object.kind === 'humanoid' ? mannequins.get(object.id)! : undefined;
         const root = prop ? prop.root : mannequin!.root;
         if (object.kind === 'box') {
