@@ -38,7 +38,7 @@ h1 { font-size: clamp(40px, 6.7vw, 88px); font-weight: 500; letter-spacing: -.05
 .join-icon { width: 18px; height: 18px; flex-shrink: 0; stroke: currentColor; stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; }
 .field-error { position: absolute; left: 14px; right: 14px; top: 50%; transform: translateY(-50%); color: #8993a2; font-size: 16px; line-height: 1.5; text-align: center; pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .field-error:empty { display: none; }
-#email[aria-invalid='true'], #email[aria-invalid='true']::placeholder { color: transparent; caret-color: transparent; }
+#email[aria-invalid='true'] { opacity: 0; }
 .signup-notice { margin-top: 15px; color: #555; text-align: center; font-size: 11px; line-height: 1.65; }
 .policy-note { margin-top: 7px; color: #666; text-align: center; font-size: 10px; line-height: 1.65; }
 .policy-note a { text-decoration: underline; text-underline-offset: 2px; }

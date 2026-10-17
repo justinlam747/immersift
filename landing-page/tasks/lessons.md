@@ -49,3 +49,6 @@
 - When presenting signup errors inside the email field, preserve its value for
   retry and use an accessible overlay rather than replacing user input. Clear the
   overlay on editing, keep failures generic, and avoid moving consent text.
+- Browser autofill can override transparent text colors. Hide the input's paint
+  with opacity during an overlaid error, preserving its value and pointer target;
+  cover autofill explicitly in browser regression tests.

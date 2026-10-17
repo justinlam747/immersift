@@ -108,6 +108,42 @@ test('failed storage keeps email and supports retry; success requires a positive
   await page.getByRole('button', { name: 'Join waitlist' }).click(); await expect(page.getByText('You’re on the list.')).toBeVisible();
 });
 
+test('autofilled email never paints through the centered error and remains available for retry', async ({ page }) => {
+  let attempts = 0;
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.route('**/api/waitlist', route => {
+    attempts++;
+    return route.fulfill(attempts === 1 ? { status: 503, json: { ok: false } } : { json: { ok: true } });
+  });
+  await page.goto('/');
+  await fillSignup(page);
+  const email = page.getByLabel('Your email address');
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('DOM.enable');
+  await cdp.send('CSS.enable');
+  const { root } = await cdp.send('DOM.getDocument');
+  const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: '#email' });
+  await cdp.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: ['autofill'] });
+  expect(await email.evaluate(input => input.matches(':autofill'))).toBe(true);
+  await page.getByRole('button', { name: 'Join waitlist' }).click();
+  await expect(page.locator('#form-status')).toHaveText('Please try again.');
+  const paint = await email.evaluate(input => {
+    const style = getComputedStyle(input);
+    return { color: style.color, textFillColor: style.webkitTextFillColor, opacity: style.opacity };
+  });
+  expect(paint, JSON.stringify(paint)).toMatchObject({ opacity: '0' });
+  await expect(page.locator('#form-status')).toHaveCSS('text-align', 'center');
+  await expect(email).toHaveValue('creator@example.com');
+  await page.screenshot({ path: 'test-results/autofill-error.png' });
+  await email.click();
+  await expect(page.locator('#form-status')).toBeEmpty();
+  await expect(email).toHaveCSS('opacity', '1');
+  await expect(email).toHaveValue('creator@example.com');
+  await page.getByRole('button', { name: 'Join waitlist' }).click();
+  await expect(page.getByText('You’re on the list.')).toBeVisible();
+  await cdp.detach();
+});
+
 test('invalid email blocks signup and the page has no smooth scrolling', async ({ page }) => {
   let calls = 0; await page.route('**/api/waitlist', route => { calls++; return route.fulfill({ json: { ok: true } }); });
   await page.emulateMedia({ reducedMotion: 'reduce' }); await page.goto('/');
