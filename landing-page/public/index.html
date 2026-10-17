@@ -14,6 +14,7 @@
   <link rel="icon" href="/branding/immersive-favicon.png" type="image/png" sizes="32x32">
   <link rel="apple-touch-icon" href="/branding/immersive-touch-icon.png" sizes="180x180">
   <link rel="stylesheet" href="/styles.css">
+  <script src="/vendor/gsap.min.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body class="home-page">
@@ -32,7 +33,7 @@
             <button type="submit"><span id="submit-label">Join waitlist</span></button>
           </div>
           <label class="signup-consent" for="consent">
-            <input id="consent" name="consent" type="checkbox" required>
+            <span class="consent-control"><input id="consent" name="consent" type="checkbox" required><span class="consent-box" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none"><path d="m4 8 2.5 2.5L12 5" /></svg></span></span>
             <span>I agree that Immersive may store my email and email me a demo invitation. This does not subscribe me to other marketing.</span>
           </label>
           <p class="privacy-note">Joining creates a waitlist entry, not an account. You can withdraw consent and request deletion of your waitlist entry and associated personal data.</p>

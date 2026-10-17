@@ -28,3 +28,9 @@
 - Keep deletion promises scoped to the data actually collected and the process
   available. A waitlist entry is not a product account; deleting its database row
   does not establish deletion from exports, mailing tools, or backups.
+- Style custom checkboxes around a real native input so required validation,
+  keyboard toggling, and label activation remain intact. Mirror focus visibly and
+  restore the native control in forced-colors mode.
+- Register GSAP event animations through the match-media context and remove
+  listeners in its cleanup. This lets a live reduced-motion change revert active
+  tweens as well as entrance animations; keep the form usable without GSAP.

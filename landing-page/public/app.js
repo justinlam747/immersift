@@ -3,6 +3,19 @@ const status = document.querySelector('#form-status');
 const submit = form.querySelector('button[type=submit]');
 const submitLabel = document.querySelector('#submit-label');
 const success = document.querySelector('#signup-success');
+const motion = window.gsap?.matchMedia();
+motion?.add('(prefers-reduced-motion: no-preference)', context => {
+  const gsap = window.gsap;
+  gsap.from(['.email-row', '.signup-consent', '.privacy-note'], {
+    y: 10, opacity: 0, duration: .6, stagger: .08, ease: 'power3.out', clearProps: 'all',
+  });
+  const checkbox = document.querySelector('#consent');
+  const box = document.querySelector('.consent-box');
+  context.add('animateCheck', () => gsap.fromTo(box, { scale: .86 }, { scale: 1, duration: .35, ease: 'back.out(2)', overwrite: true, clearProps: 'transform' }));
+  const animateCheck = context.animateCheck;
+  checkbox.addEventListener('change', animateCheck);
+  return () => checkbox.removeEventListener('change', animateCheck);
+});
 
 form.addEventListener('submit', async event => {
   event.preventDefault();

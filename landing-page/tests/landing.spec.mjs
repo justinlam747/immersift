@@ -25,7 +25,7 @@ test('single-screen waitlist shows the email form immediately on desktop and mob
     expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight), `Hero fits at ${viewport.width}×${viewport.height}`).toBeLessThanOrEqual(2);
     await expect(page.getByLabel('Your email address')).toBeInViewport();
     await expect(page.getByRole('button', { name: 'Join waitlist' })).toBeInViewport();
-    await expect(page.getByRole('button', { name: 'Join waitlist' })).toHaveCSS('background-color', 'rgb(32, 32, 32)');
+    await expect(page.getByRole('button', { name: 'Join waitlist' })).toHaveCSS('border-radius', '13px');
     await expect(page.getByLabel('Your email address')).toHaveCSS('font-size', '16px');
     await expect(page.locator('.header-note, .eyebrow, .hero-description, .consent, .signup-note, .footer')).toHaveCount(0);
   }
@@ -96,4 +96,22 @@ test('invalid email blocks signup and the page has no smooth scrolling', async (
   expect(await page.evaluate(() => getComputedStyle(document.documentElement).scrollBehavior)).toBe('auto');
   await page.getByLabel('Your email address').fill('invalid-email'); await page.getByRole('button', { name: 'Join waitlist' }).click();
   expect(calls).toBe(0); await expect(page.getByText('You’re on the list.')).toBeHidden();
+});
+
+test('custom checkbox supports keyboard input, reduced motion and a missing animation library', async ({ page }) => {
+  await page.goto('/');
+  const checkbox = page.getByRole('checkbox');
+  await checkbox.focus();
+  await page.keyboard.press('Space');
+  await expect(checkbox).toBeChecked();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(page.locator('.consent-box')).toHaveCSS('transform', 'none');
+  await expect(page.locator('.signup-consent')).toHaveCSS('opacity', '1');
+  await expect(page.locator('.privacy-note')).toHaveCSS('text-align', 'center');
+  await page.route('**/vendor/gsap.min.js', route => route.abort());
+  await page.reload();
+  await expect(checkbox).not.toBeChecked();
+  await checkbox.check();
+  await expect(checkbox).toBeChecked();
+  await expect(page.getByRole('button', { name: 'Join waitlist' })).toBeVisible();
 });
