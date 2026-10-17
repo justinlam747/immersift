@@ -77,7 +77,7 @@ h1 { font-size: clamp(40px, 6.7vw, 88px); font-weight: 500; letter-spacing: -.05
 .header-link { font-size: 13px; }
 .home-page .header { position: absolute; top: 0; left: 0; right: 0; }
 .home-page .hero { position: relative; isolation: isolate; min-height: 100svh; padding: 24px; }
-.dither-hero { position: absolute; inset: 0; z-index: -1; overflow: hidden; background: #fff url('/dither-veil.jpg') center / cover; opacity: .38; }
+.dither-hero { position: absolute; inset: 0; z-index: -1; overflow: hidden; background: #fff url('/dither-veil.png') center / contain no-repeat; opacity: .38; }
 .dither-hero::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, #fff 0%, #fffffff5 28%, #ffffff70 70%, #ffffff35); }
 .dither-hero .dither-veil { position: absolute; inset: 0; }
 .dither-hero canvas { opacity: 0; }

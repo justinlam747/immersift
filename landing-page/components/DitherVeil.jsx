@@ -342,7 +342,8 @@ void main() {
   if (uPattern == 3) {
     level = texelFetch(tDiffused, ivec2(cell), 0).rgb;
   } else {
-    vec3 c = mix(uMatte, textureLod(tImage, sampleUv, uLod).rgb, framed);
+    vec4 sampled = textureLod(tImage, sampleUv, uLod);
+    vec3 c = mix(uMatte, sampled.rgb, framed * sampled.a);
     float t = uPattern == 1 ? blueNoise(cell) : (uPattern == 2 ? engraving(cell) : bayer(cell));
     level = quantize(toned(c), t);
   }
@@ -350,7 +351,8 @@ void main() {
   vec3 color = mix(uInk, mix(uInk, uPaper, level), max(framed, uKey));
   vec3 backdrop = mix(uInk, uPaper, toned(uMatte));
   vec2 photoUv = imageUv(vUv);
-  vec3 raw = texture(tImage, photoUv).rgb;
+  vec4 sampledPhoto = texture(tImage, photoUv);
+  vec3 raw = mix(uInk, sampledPhoto.rgb, sampledPhoto.a);
   float plain = uKey * (1.0 - smoothstep(0.05, 0.22, distance(raw, uMatte)));
   vec3 photo = mix(mix(uInk, backdrop, uKey), mix(raw, backdrop, plain), within(photoUv));
 
