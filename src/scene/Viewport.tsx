@@ -122,12 +122,17 @@ export default function Viewport({ active = true, toolsHost, workflowRequest = 0
   }, [workflowRequest]);
   const allWorkflow = visibleFeeds.every(id => id === 'workflows');
   useEffect(() => { onWorkflowView?.(allWorkflow); }, [allWorkflow, onWorkflowView]);
-  const switchMainView = (view: 'orbit' | 'shot') => {
-    if (!feedIds) { void changeCameraView(view); return; }
-    const layout = viewLayout ?? layoutFromFeeds(visibleFeeds), pane = layoutGeometry(layout).panes[0];
+  const switchMainView = (view: 'orbit' | 'shot', paneKey?: string) => {
+    if (!feedIds && !paneKey) { void changeCameraView(view); return; }
+    const layout = viewLayout ?? layoutFromFeeds(visibleFeeds), pane = layoutGeometry(layout).panes.find(pane => !paneKey || pane.key === paneKey);
+    if (!pane) return;
     if (view === 'shot' && !desktopCameras.length) studio.addCamera();
-    const id: ViewportFeedId = view === 'orbit' ? 'editor' : `camera:${selectedSceneCamera?.id ?? CAMERA_ID}`;
-    changeLayout(updateLayout(layout, pane.key, node => node.kind === 'view' ? { ...node, view: id } : node));
+    changeLayout(updateLayout(layout, pane.key, node => {
+      if (node.kind !== 'view') return node;
+      const cameraId = node.view.startsWith('camera:') ? node.view.slice(7) : node.cameraId;
+      const target = desktopCameras.find(camera => camera.id === cameraId)?.id ?? selectedSceneCamera?.id ?? CAMERA_ID;
+      return { ...node, cameraId: view === 'shot' ? target : cameraId, view: view === 'orbit' ? 'editor' : `camera:${target}` };
+    }));
   };
   useEffect(() => { wakeViewport.current(); }, [active]);
   useEffect(() => { wakeViewport.current(); }, [feedIds, viewLayout, povTargetId]);
@@ -1304,7 +1309,7 @@ export default function Viewport({ active = true, toolsHost, workflowRequest = 0
   return <section className={`viewport${(desktopCamera || state.camera === 'shot') && !showingPov ? ' shot-active' : ''}${inPov ? ' pov-active' : ''}${desktopCamera ? ' split-active' : ''}`} style={{ '--pov-width': `${splitRatio * 100}%` } as CSSProperties} aria-label="Scene editor" aria-busy={loading && !error} data-render-mode={renderMode}>
     {renderMode !== 'rendered' && state.project.environment && !state.project.environment.colliderAssetId && state.project.environment.renderMode !== 'mesh' && <p className="viewport-shading-note">Environment has no mesh; its background stays rendered.</p>}
     <div ref={host} className="canvas-host"><div className="shot-frame" hidden={!!feedIds || (!desktopCamera && state.camera !== 'shot') || showingPov} aria-label="Camera frame"><span>{desktopCamera?.name ?? getSceneCamera(state.project, state.objectId)?.name ?? 'Camera'} · 16:9 · {Math.round(frameScale * 100)}%</span></div></div>
-    {(!state.preview || bodyCaptureActive) && (!state.exporting || visibleFeeds.includes('workflows')) && <ViewportFeedPanel toolsHost={toolsHost} phoneController={sensorMapping?.controller} layout={viewLayout ?? layoutFromFeeds(visibleFeeds)} onLayout={changeLayout} cameras={desktopCameras} characters={characters} targetId={(phonePov ? phone?.targetId : povTarget?.id) ?? ''} povTargetLocked={!!phonePov} disabled={loading || !!error || state.exporting}
+    {(!state.preview || bodyCaptureActive) && (!state.exporting || visibleFeeds.includes('workflows')) && <ViewportFeedPanel toolsHost={toolsHost} phoneController={sensorMapping?.controller} layout={viewLayout ?? layoutFromFeeds(visibleFeeds)} onLayout={changeLayout} onEditorView={feedIds ? switchMainView : undefined} navigationDisabled={state.phoneControl || !!state.preview} cameras={desktopCameras} characters={characters} targetId={(phonePov ? phone?.targetId : povTarget?.id) ?? ''} povTargetLocked={!!phonePov} disabled={loading || !!error || state.exporting}
       onPovTarget={id => { setPovTargetId(id); requestAnimationFrame(() => focusPovInput.current()); }} />}
     {!!feedIds?.includes('pov') && !phonePov && <p className="desktop-pov-hint">Click POV · WASD walk · drag or arrows to look · Shift run</p>}
     {!feedIds && monitors.map((monitor, index) => <div key={monitor.id} className="pov-film-label" style={{ right: `calc(16px + ${index} * (min(25%, 220px) + 8px))` }}>{monitor.id === CAMERA_ID ? 'Film camera' : monitor.name} · 16:9</div>)}
@@ -1338,7 +1343,7 @@ export default function Viewport({ active = true, toolsHost, workflowRequest = 0
       {inPov && <label className="desktop-camera-picker">Desktop camera<select aria-label="Desktop camera" value={desktopCamera?.id ?? ''} disabled={loading || !!error} onChange={event => event.target.value ? changeCameraView('shot', event.target.value) : changeCameraView('orbit')}>
         <option value="">Phone POV</option>{desktopCameras.map(view => <option key={view.id} value={view.id}>{view.name}{liveMappings.some(mapping => mapping.controller.get().targetId === view.id) ? ' · Phone' : ''}</option>)}
       </select></label>}
-      <div className="camera-switch"><button title={inPov ? 'Show the phone’s character view' : 'Drag to orbit; scroll to zoom'} className={(feedIds ? visibleFeeds[0] === 'editor' : showingPov || (!state.phoneControl && state.camera === 'orbit')) ? 'selected' : ''} onClick={() => switchMainView('orbit')}><MousePointer2 size={15} />{inPov ? 'Phone POV' : 'Orbit'}</button><button title="Drag to aim; WASD to move; Q/E up and down. During playback, adjust live framing and save it when paused. Middle-drag moves the preview; scroll resizes it." className={(feedIds ? visibleFeeds[0]?.startsWith('camera:') : desktopCamera || (!state.phoneControl && state.camera === 'shot')) ? 'selected' : ''} disabled={loading || !!error || !!state.preview || (inPov && recording && !desktopCameras.length)} onClick={() => switchMainView('shot')}><Camera size={15} /> Camera view</button></div>
+      {!feedIds && <div className="camera-switch"><button title={inPov ? 'Show the phone’s character view' : 'Drag to orbit; scroll to zoom'} className={(showingPov || (!state.phoneControl && state.camera === 'orbit')) ? 'selected' : ''} onClick={() => switchMainView('orbit')}><MousePointer2 size={15} />{inPov ? 'Phone POV' : 'Orbit'}</button><button title="Drag to aim; WASD to move; Q/E up and down. During playback, adjust live framing and save it when paused. Middle-drag moves the preview; scroll resizes it." className={(desktopCamera || (!state.phoneControl && state.camera === 'shot')) ? 'selected' : ''} disabled={loading || !!error || !!state.preview || (inPov && recording && !desktopCameras.length)} onClick={() => switchMainView('shot')}><Camera size={15} /> Camera view</button></div>}
     </div>}
   </section>;
 }

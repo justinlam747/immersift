@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { X } from 'lucide-react';
+import { Camera, MousePointer2, X } from 'lucide-react';
 import { studio } from '../core/store';
 import { CAMERA_ID } from '../core/project';
 import type { ViewportFeedId } from './viewportFeeds';
@@ -9,7 +9,9 @@ import WorkflowPanel from '../components/WorkflowPanel';
 import { closeLayout, layoutGeometry, splitLayout, updateLayout, type ViewLayout, type LayoutDivider } from './viewportLayout';
 import './viewportLayout.css';
 
-export default function ViewportFeeds({ layout, cameras, onLayout, disabled, onPovTarget, characters, targetId, povTargetLocked = false, toolsHost, phoneController }: {
+export default function ViewportFeeds({ layout, cameras, onLayout, disabled, onPovTarget, characters, targetId, povTargetLocked = false, toolsHost, phoneController, onEditorView, navigationDisabled = false }: {
+  onEditorView?: (view: 'orbit' | 'shot', paneKey: string) => void;
+  navigationDisabled?: boolean;
   phoneController?: PhoneCameraController;
   toolsHost: HTMLDivElement | null;
   layout: ViewLayout; cameras: { id: string; name: string }[]; onLayout: (layout: ViewLayout) => void;
@@ -35,7 +37,8 @@ export default function ViewportFeeds({ layout, cameras, onLayout, disabled, onP
   const choices = [{ id: 'editor', name: 'Editor' }, { id: 'pov', name: 'POV' }, ...(cameras.length ? cameras.map(camera => ({ id: `camera:${camera.id}`, name: camera.name })) : [{ id: 'new-camera', name: 'Camera' }]), { id: 'phone', name: 'Phone feed' }, { id: 'video', name: 'Video' }, { id: 'workflows', name: 'Workflows' }];
   function selectView(key: string, value: string) {
     if (value === 'new-camera') { studio.addCamera(); value = `camera:${CAMERA_ID}`; }
-    onLayout(updateLayout(layout, key, node => node.kind === 'view' ? { ...node, view: value as ViewportFeedId } : node));
+    onLayout(updateLayout(layout, key, node => node.kind === 'view' ? { ...node, view: value as ViewportFeedId,
+      cameraId: value.startsWith('camera:') ? value.slice(7) : node.cameraId } : node));
   }
   function move(event: React.PointerEvent) {
     const start = drag.current, bounds = host.current?.getBoundingClientRect(); if (!start || !bounds) return;
@@ -78,6 +81,11 @@ export default function ViewportFeeds({ layout, cameras, onLayout, disabled, onP
         {pane.id === 'pov' && <select aria-label={`View ${index + 1} POV character`} value={targetId} disabled={disabled || povTargetLocked} onChange={event => onPovTarget(event.target.value)}>{characters.map(character => <option key={character.id} value={character.id}>{character.name}</option>)}</select>}
         {panes.length > 1 && <button type="button" aria-label={`Close view ${index + 1}`} disabled={disabled} onClick={() => onLayout(closeLayout(layout, pane.key))}><X size={13} /></button>}
       </div>
+      {onEditorView && (pane.id === 'editor' || pane.id.startsWith('camera:')) && <div className="camera-switch composition-camera-switch" role="group" aria-label={`View ${index + 1} navigation`}
+        style={{ bottom: pane.y + pane.height >= .999 ? 'calc(var(--timeline-overlay-height, 0px) + var(--timeline-tools-gap))' : '12px' }}>
+        <button type="button" title="Drag to orbit; scroll to zoom" className={pane.id === 'editor' ? 'selected' : ''} aria-pressed={pane.id === 'editor'} disabled={disabled || navigationDisabled} onClick={() => onEditorView('orbit', pane.key)}><MousePointer2 size={15} />Orbit</button>
+        <button type="button" title="Drag to aim; WASD to move; Q/E up/down" className={pane.id.startsWith('camera:') ? 'selected' : ''} aria-pressed={pane.id.startsWith('camera:')} disabled={disabled || navigationDisabled} onClick={() => onEditorView('shot', pane.key)}><Camera size={15} />Camera view</button>
+      </div>}
       <button className="composition-split-corner" aria-label={`Split view ${index + 1}`} title="Drag inward to split; Enter splits evenly" disabled={disabled || panes.length >= 8}
         onPointerDown={event => start(event, pane.key, 'corner', pane)} onPointerMove={move} onPointerUp={end} onPointerCancel={cancel} onLostPointerCapture={cancel}
         onClick={event => { if (event.detail === 0) onLayout(splitLayout(layout, pane.key, 'x', .5, `${pane.key}/${crypto.randomUUID()}`)); }} />
