@@ -15,6 +15,7 @@ async function uploadReference(page: Page) {
   await page.getByLabel('View 1 type', { exact: true }).selectOption('workflows');
   const canvas = page.getByLabel('Workflow canvas', { exact: true });
   await canvas.focus(); await canvas.press('Shift+F10');
+  await page.getByRole('dialog', { name: 'Add workflow node' }).getByRole('button', { name: 'Scene', exact: true }).click();
   await page.getByRole('dialog', { name: 'Add workflow node' }).getByRole('button', { name: 'Reference', exact: true }).click();
   await page.getByLabel('Workflow reference image', { exact: true }).setInputFiles({ name: 'city.png', mimeType: 'image/png', buffer: panoramaPng(96, 64) });
   const source = page.locator('.workflow-type-reference');

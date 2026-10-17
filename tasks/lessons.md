@@ -585,3 +585,7 @@ The one-hand capture path now uses ARKit camera pose for world placement; the ea
 ## Reference scene provider bounds - 2026-10-17
 
 - Preserve supported numeric and collection limits when adapting a bounded geometry schema for a provider; a shared compaction policy can silently remove the very constraints needed for valid output. Assert the submitted schema as well as response validation. Distinguish completed but invalid geometry from truncated or unreadable responses, and show failures beside the initiating prompt. See [schema adaptation](../server/directorSchema.ts), [reference planning](../server/referenceScene.ts) and [provider checks](../tests/reference-scene-server.test.ts).
+
+## Workflow category flyouts - 2026-10-17
+
+- Keep a flyout inside its popup's DOM ownership while portaling it outside the inner scrolling container; this avoids clipping and preserves outside-click dismissal. Resolve the host from the mounted element when handling the first hover rather than relying on a ref captured before mount. Verify pointer transfer into the submenu, one-level keyboard dismissal, edge flipping and a tap-and-Back fallback when neither side has room. See [node categories](../src/components/WorkflowNodeCategories.tsx), [popup layout](../src/components/workflow.css) and [flyout browser checks](../tests/browser/workflow-menu-groups.spec.ts).

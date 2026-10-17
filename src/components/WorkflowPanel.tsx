@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Camera, Copy, GitBranch, Import, MoreHorizontal, Play, Plus, Trash2, Workflow, X } from 'lucide-react';
 import { api, assetUrl, type Capabilities } from '../core/api';
 import { studio, useStudioFields } from '../core/store';
@@ -9,6 +9,7 @@ import { isSceneCamera, sceneCameras } from '../core/project';
 import { addWorkflowNode, branchWorkflowNode, connectWorkflow, createWorkflowNode, currentWorkflowRevision, deleteWorkflowNode, disconnectWorkflow, renameWorkflowNode, updateWorkflowNode, workflowPortsCompatible, WORKFLOW_NODE_LABELS as labels, WORKFLOW_NODE_TYPES, type WorkflowGraph, type WorkflowNodeType } from '../core/workflow';
 import WorkflowAdvancedNode from './WorkflowAdvancedNode';
 import WorkflowNodeIdentity from './WorkflowNodeIdentity';
+import WorkflowNodeCategories from './WorkflowNodeCategories';
 import WorkflowVideo from './WorkflowVideo';
 import CompositionDuration from './CompositionDuration';
 import { createWorkflowMedia, downloadWorkflowOutput, type CreationAction } from '../core/workflowCreation';
@@ -19,13 +20,6 @@ import { sceneKnowledgeSession } from '../core/sceneKnowledgeSession';
 import './workflow.css';
 
 const WorkflowCanvas = lazy(() => import('./WorkflowCanvas'));
-const nodeMenuGroups = [
-  { label: 'Scene', types: ['reference', 'object', 'character'] },
-  { label: 'Motion', types: ['text-to-motion', 'video-to-motion'] },
-  { label: 'Video', types: ['reference-render', 'ai-generation'] },
-  { label: 'Output', types: ['video-output', 'output'] },
-] as const satisfies readonly { label: string; types: readonly WorkflowNodeType[] }[];
-
 export default function WorkflowPanel({ onClose, onReferenceCreated }: { onClose: () => void; onReferenceCreated?: () => void }) {
   const s = useStudioFields('project', 'phoneControl', 'exporting', 'preview', 'selectedClip'), graph = s.project.workflow;
   const [selected, setSelected] = useState<string>(), [layout, setLayout] = useState<'cards' | 'canvas'>('canvas'), [addType, setAddType] = useState<WorkflowNodeType>('reference-render');
@@ -35,11 +29,14 @@ export default function WorkflowPanel({ onClose, onReferenceCreated }: { onClose
   const [importing, setImporting] = useState(false), [blockIds, setBlockIds] = useState<string[]>([]);
   const [seconds, setSeconds] = useState(5), [elapsed, setElapsed] = useState<number | null>(null);
   const [advanced, setAdvanced] = useState(false);
-  const [menu, setMenu] = useState<{ x: number; y: number; position: { x: number; y: number } }>();
+  const [menu, setMenu] = useState<{ x: number; y: number; position: { x: number; y: number }; maxHeight?: number }>();
   const panelRef = useRef<HTMLElement>(null);
   function openMenu(value: NonNullable<typeof menu>) {
     const bounds = panelRef.current?.getBoundingClientRect();
-    if (bounds) setMenu({ ...value, x: Math.max(8, Math.min(value.x - bounds.x, bounds.width - 308)), y: Math.max(8, Math.min(value.y - bounds.y, bounds.height - 560)) });
+    if (bounds) {
+      const y = Math.max(8, Math.min(value.y - bounds.y, bounds.height - 280));
+      setMenu({ ...value, x: Math.max(8, Math.min(value.x - bounds.x, bounds.width - 308)), y, maxHeight: Math.min(552, bounds.height - y - 8) });
+    }
   }
   const menuRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -180,15 +177,13 @@ export default function WorkflowPanel({ onClose, onReferenceCreated }: { onClose
   const candidates = node ? node.inputs.flatMap(port => graph!.nodes.filter(source => source.id !== node.id).flatMap(source => source.outputs.filter(output => workflowPortsCompatible(output.type, port.type)).map(output => ({ key: `${source.id}/${output.id}/${port.id}`, label: `${source.label} → ${port.label}`, value: { fromNodeId: source.id, fromPortId: output.id, toNodeId: node.id, toPortId: port.id } })))) : [];
   return <section ref={panelRef} className={`workflow-panel ${node ? 'has-detail' : ''} ${advanced ? 'advanced-open' : ''}`} aria-label="Workflow editor">
     {elapsed !== null && <div className="workflow-recording-status" role="status"><span>Recording take</span><button className="button secondary" onClick={stopCapture}>Stop · {elapsed.toFixed(1)}s</button></div>}
-    {menu && <div ref={menuRef} className="workflow-context-menu" role="dialog" aria-label="Add workflow node" tabIndex={-1} style={{ left: menu.x, top: menu.y }}>
+    {menu && <div ref={menuRef} className="workflow-context-menu" role="dialog" aria-label="Add workflow node" tabIndex={-1} style={{ left: menu.x, top: menu.y, '--workflow-menu-height': `${menu.maxHeight}px` } as CSSProperties}>
+      <div className="workflow-menu-content">
       <header><strong>Add node</strong><button className="icon-button" aria-label="Close node menu" onClick={() => setMenu(undefined)}><X size={16} /></button></header>
-      <div className="workflow-node-choices">{nodeMenuGroups.map(group => <section className="workflow-node-group" aria-label={`${group.label} nodes`} key={group.label}>
-        <h3>{group.label}</h3>
-        {group.label === 'Motion' && <div className="workflow-record-control"><input type="number" aria-label="Take recording seconds" min={1} max={60} step={1} value={seconds} disabled={editingLocked} onChange={event => { const value = event.target.valueAsNumber; if (Number.isFinite(value)) setSeconds(Math.max(1, Math.min(60, value))); }} /><span>sec</span><button className={`button ${elapsed === null ? 'primary' : 'secondary'}`} disabled={elapsed === null && editingLocked} onClick={elapsed === null ? recordTake : stopCapture}>{elapsed === null ? 'Record take' : `Stop · ${elapsed.toFixed(1)}s`}</button></div>}
-        {group.types.map(type => <button key={type} className="button secondary" disabled={editingLocked} onClick={() => add(type)}><Plus size={14} />{labels[type]}</button>)}
-      </section>)}</div>
+      <WorkflowNodeCategories disabled={editingLocked} onAdd={add} recording={<div className="workflow-record-control"><input type="number" aria-label="Take recording seconds" min={1} max={60} step={1} value={seconds} disabled={editingLocked} onChange={event => { const value = event.target.valueAsNumber; if (Number.isFinite(value)) setSeconds(Math.max(1, Math.min(60, value))); }} /><span>sec</span><button className={`button ${elapsed === null ? 'primary' : 'secondary'}`} disabled={elapsed === null && editingLocked} onClick={elapsed === null ? recordTake : stopCapture}>{elapsed === null ? 'Record take' : `Stop · ${elapsed.toFixed(1)}s`}</button></div>} />
       <button className="text-link" aria-expanded={advanced} onClick={() => setAdvanced(value => !value)}>Workflow tools</button>
       <div className="workflow-tools"><div className="workflow-view-switch"><button className={`button secondary ${layout === 'cards' ? 'is-on' : ''}`} onClick={() => setLayout('cards')}>List</button><button className={`button secondary ${layout === 'canvas' ? 'is-on' : ''}`} onClick={() => setLayout('canvas')}>Canvas</button></div><div className="workflow-add"><CompositionDuration duration={s.project.duration} disabled={editingLocked} /><select aria-label="New workflow node" value={addType} disabled={editingLocked} onChange={event => setAddType(event.target.value as WorkflowNodeType)}>{WORKFLOW_NODE_TYPES.map(type => <option value={type} key={type}>{labels[type]}</option>)}</select><button className="button secondary" disabled={editingLocked} onClick={() => add()}><Plus size={15} />Add node</button><button className="button secondary" disabled={editingLocked} aria-expanded={importing} onClick={() => { setImporting(!importing); setBlockIds(s.selectedClip && cameraBlocks.some(clip => clip.id === s.selectedClip) ? [s.selectedClip] : []); }}><Import size={15} />Import camera blocks</button><button className="button secondary" disabled={editingLocked} onClick={() => { try { const id = studio.saveCurrentCameraTake(); studio.editWorkflowProject(synchronizeWorkflow); const node = studio.get().project.workflow!.nodes.find(node => node.type === 'camera-take' && node.config.takeId === id); setSelected(node?.id); } catch (error) { setError((error as Error).message); } }}><Camera size={15} />Save camera take</button></div></div>
+      </div>
     </div>}
     {importing && <section className="workflow-block-picker" aria-label="Import camera blocks"><header><div><h3>Import camera blocks</h3><p>Each block becomes a saved camera take and its own render branch. Trimmed timing, motion and lens settings are preserved.</p></div><button className="icon-button" aria-label="Close camera block import" onClick={() => setImporting(false)}><X size={18} /></button></header>{cameraBlocks.length ? <><div className="workflow-block-list">{cameraBlocks.map(clip => <label key={clip.id}><input type="checkbox" disabled={editingLocked} checked={blockIds.includes(clip.id)} onChange={event => setBlockIds(ids => event.target.checked ? [...ids, clip.id] : ids.filter(id => id !== clip.id))} /><span><strong>{clip.name}</strong><small>{sceneCameras(s.project).find(camera => camera.id === clip.objectId)?.name ?? 'Camera'} · {clip.duration.toFixed(2)}s · starts at {clip.start.toFixed(2)}s</small></span></label>)}</div><footer><button className="text-link" disabled={editingLocked} onClick={() => setBlockIds(cameraBlocks.map(clip => clip.id))}>Select all</button><button className="button primary" disabled={editingLocked || !blockIds.length} onClick={importBlocks}>Import {blockIds.length || 'selected'} block{blockIds.length === 1 ? '' : 's'}</button></footer></> : <p>No camera blocks yet. Record phone movement or add camera animation in the scene timeline first.</p>}</section>}
     {error && <p className="workflow-error inline-error" role="alert">{error}</p>}

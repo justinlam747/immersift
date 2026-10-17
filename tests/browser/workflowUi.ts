@@ -1,6 +1,6 @@
 import { expect, type Locator } from '@playwright/test';
 
-export async function workflowMenu(panel: Locator, tools = false) {
+export async function workflowMenu(panel: Locator, tools = false, category?: 'Scene' | 'Motion' | 'Video' | 'Output') {
   const workspace = panel.locator('[aria-label="Workflow canvas"], [aria-label="Workflow list"]');
   await workspace.focus();
   await workspace.press('Shift+F10');
@@ -8,6 +8,7 @@ export async function workflowMenu(panel: Locator, tools = false) {
   await expect(menu).toBeVisible();
   const toggle = menu.getByRole('button', { name: 'Workflow tools', exact: true });
   if (tools && await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+  if (category) await menu.getByRole('button', { name: category, exact: true }).click();
   return menu;
 }
 
