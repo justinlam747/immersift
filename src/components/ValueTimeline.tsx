@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Diamond, Plus, RotateCcw, Trash2 } from 'lucide-react';
-import { BONES, CAMERA_ID, clipSceneTime, clipSourceTime, defaultValue, motionSceneTime, motionTime, sampleTrack, type Channel, type Keyframe } from '../core/project';
+import { BONES, clipSceneTime, clipSourceTime, defaultValue, getSceneCamera, motionSceneTime, motionTime, sampleTrack, type Channel, type Keyframe } from '../core/project';
 import { type Axis, type HandleSide } from '../core/valueGraph';
-import { studio, useStudio } from '../core/store';
+import { studio, useStudioFields } from '../core/store';
 import TimelineTransport from './TimelineTransport';
 import TimelineModeSelect from './TimelineModeSelect';
+import TimelineObjectSelect from './TimelineObjectSelect';
+import { TimelinePlayhead } from './TimelineClock';
 
 function Field({ label, value, onCommit }: { label: string; value: number; onCommit: (value: number) => void }) {
   const [draft, setDraft] = useState(value.toFixed(2));
@@ -17,7 +19,8 @@ function Field({ label, value, onCommit }: { label: string; value: number; onCom
 }
 
 export default function ValueTimeline() {
-  const s = useStudio(), [axis, setAxis] = useState<Axis>(0);
+  const s = useStudioFields('project', 'objectId', 'editingClip', 'selected', 'channel', 'selectedKey', 'playing'), [axis, setAxis] = useState<Axis>(0);
+  const camera = getSceneCamera(s.project, s.objectId);
   const clip = s.project.clips?.find(value => value.id === s.editingClip);
   const duration = clip?.duration ?? s.project.duration, offset = clip?.start ?? 0;
   const toScene = (time: number) => clip ? clipSceneTime(clip, time) : motionSceneTime(s.project, time, s.objectId);
@@ -28,7 +31,7 @@ export default function ValueTimeline() {
   const drag = useRef<{ id: string; side?: HandleSide; x: number; y: number; time: number; value: number; width: number; height: number; min: number; max: number; active: boolean } | null>(null);
   const graph = useMemo(() => {
     const object = s.project.objects.find(value => value.id === s.objectId);
-    const fallback = s.objectId === CAMERA_ID && s.channel !== 'scale' ? s.project.camera![s.channel]
+    const fallback = camera && s.channel !== 'scale' ? camera[s.channel]
       : s.selected === 'model' && object ? object[s.channel] : defaultValue(s.selected, s.channel);
     const times = [...new Set([...Array.from({ length: 241 }, (_, i) => offset + duration * i / 240),
       ...track?.keys.map(key => toScene(key.time)).filter(time => time >= offset && time <= offset + duration) ?? []])].sort((a, b) => a - b);
@@ -72,7 +75,7 @@ export default function ValueTimeline() {
       d.value - (event.clientY - d.y) / d.height * (d.max - d.min));
   }
   const properties = [...new Map([
-    ...(['position', 'rotation', ...(s.objectId === CAMERA_ID ? [] : ['scale'])] as Channel[]).map(channel => ({ target: 'model', channel })),
+    ...(['position', 'rotation', ...(camera ? [] : ['scale'])] as Channel[]).map(channel => ({ target: 'model', channel })),
     ...(clip?.tracks ?? s.project.tracks).filter(t => t.objectId === s.objectId),
     { target: s.selected, channel: s.channel },
   ].map(property => [`${property.target}:${property.channel}`, property])).values()];
@@ -81,8 +84,8 @@ export default function ValueTimeline() {
       <div className="timeline-actions"><button className="button key-button" aria-label="Add key" title="Add key" disabled={s.playing} onClick={studio.addKey}><Plus size={15} /><span>Add key</span></button></div><TimelineModeSelect />
     </div>
     <div className="value-property-bar">
-      {!clip && <select aria-label="Animated object" value={s.objectId} onChange={event => studio.selectObject(event.target.value)}>{s.project.camera && <option value={CAMERA_ID}>Camera</option>}{s.project.objects.filter(object => !object.hidden).map(object => <option key={object.id} value={object.id}>{object.name}</option>)}</select>}
-      <select aria-label="Graph property" value={`${s.selected}:${s.channel}`} onChange={event => { const [target, channel] = event.target.value.split(':'); studio.select(target, channel as Channel); }}>
+      {!clip && <TimelineObjectSelect />}
+      <select aria-label="Graph property" value={`${s.selected}:${s.channel}`} onChange={event => { const [target, channel] = event.target.value.split(':'); studio.select(target, channel as Channel, 'keyframe'); }}>
         {properties.map(property => <option key={`${property.target}:${property.channel}`} value={`${property.target}:${property.channel}`}>{property.target === 'model' ? '' : `${BONES.find(bone => bone.id === property.target)?.name ?? property.target} · `}{property.channel[0].toUpperCase() + property.channel.slice(1)}</option>)}
       </select>
       <div className="value-axes" aria-label="Value axis">{(['X', 'Y', 'Z'] as const).map((label, i) => <button key={label} aria-label={`${label} value axis`} aria-pressed={axis === i} onClick={() => setAxis(i as Axis)}>{label}</button>)}</div>
@@ -122,9 +125,9 @@ export default function ValueTimeline() {
             }}><span /></button>)}
         </div>
       </div>
-      <div className="playhead-area"><div className="playhead" style={{ left: `${x(s.time)}%` }}><span /></div><input className="scrubber" aria-label="Timeline playhead" type="range" min="0" max={duration} step={1 / 30} value={Math.max(0, Math.min(duration, s.time - offset))} onChange={event => studio.seek(offset + Number(event.target.value))} /></div>
+      <TimelinePlayhead duration={duration} offset={offset} />
     </div></div>
-    <div className="timeline-footer value-footer"><span>{selected ? 'Drag yellow handles to ease' : 'Select a key for handles'}</span><div className="key-options">{selected && <>
+    <div className="timeline-footer value-footer"><span>{selected ? 'Drag orange handles to ease' : 'Select a key for handles'}</span><div className="key-options">{selected && <>
       <Field key={`${selected.id}-time`} label="Time" value={toScene(selected.time) - offset} onCommit={value => studio.updateValueKey(selected.id, offset + value, axis, selected.value[axis])} />
       <Field key={`${selected.id}-${axis}`} label="Value" value={selected.value[axis]} onCommit={value => studio.updateValueKey(selected.id, toScene(selected.time), axis, value)} />
       <button className="icon-button" aria-label="Reset value handles" title="Restore this axis's original interpolation" onClick={() => studio.resetValueHandles(selected.id, axis)}><RotateCcw size={14} /></button>

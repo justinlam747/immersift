@@ -1,129 +1,67 @@
-# Immersift
+# Immersive
 
-A browser composition editor with humanoids, multiple box props, independent animation tracks, optional Gemini suggestions, and Seedance video generation through fal. Manual editing works without API credentials. The white interface uses Manrope.
+A spatial reference studio for AI video. Compose a Gaussian splat or mesh scene, animate it or record a handheld/POV camera take, render a reference, and reuse it across generation branches.
 
-## Run on Windows
+The repository contains the React/Three.js studio, a local Express server, and an iPhone ARKit camera companion. The studio has responsive card and canvas workflow views; it is not a native iOS/iPadOS scene editor. See the [dependency audit](docs/mvp-refactor-inventory.md) and [MVP workflow details](docs/mvp-workflows.md).
 
-Use Node.js 22 or newer:
+## Run
+
+Use Node.js 22 or newer on Windows or macOS:
 
 ```powershell
 npm install
 npm run dev
 ```
 
-Open http://127.0.0.1:5173 in Chrome or Edge. This runs Vite and the Express API on port 3001. The server binds to loopback and stores files in `data/studio/`. FFmpeg is installed by `ffmpeg-static`; no separate encoder installation is needed on supported platforms.
+Open http://127.0.0.1:5173 in Chrome or Edge. Files persist in `data/studio/`; browser recovery drafts remain available across reloads. `npm run build` checks TypeScript and builds the app; `npm start` serves the build and API on port 3001. This is a single-user local server.
 
-For live AI, copy `.env.example` to `.env`, fill in `GEMINI_API_KEY` and `FAL_KEY`, then restart. These variables are server-only; never prefix credentials with `VITE_`. Models and the Seedance endpoint are configurable. Access and quota depend on your provider accounts.
+Copy `.env.example` to `.env` to configure optional server providers. `FAL_KEY` enables existing Seedance video and Hunyuan motion integrations. Credentials stay on the server. Manual scenes, saved take playback, reference export and bundled animation clips work without AI credentials. Do not enable production mock providers.
 
-```powershell
-Copy-Item .env.example .env
-# Edit .env locally, then restart npm run dev.
-```
+## Make a reference
 
-`npm run build` checks TypeScript and builds the browser app. `npm start` serves that build and the API on port 3001. This is a single-user local server; public hosting requires authentication and a suitable `APP_ORIGIN`.
+1. Open or create a project. In **Objects → Environment**, import a World Labs SPZ, Gaussian PLY/SPLAT, or self-contained static GLB exported in meters with Y up. Director can also generate an environment when its provider is configured. Place optional humanoid proxies and boxes using the existing scene controls.
+2. Enter Camera view for desktop positioning, or use **Phone mapping** for handheld/POV navigation. Run `npm run dev:phone` for the bridge. The Swift project is `ios/ImmersiftCamera.xcodeproj`; installation and tracking acceptance require macOS/Xcode and a physical iPhone. See [phone setup](docs/phone-camera.md); hand capture controls from older versions are retired.
+3. Record one or more phone takes. Each recording retains its own trajectory and metadata, even when the active timeline is replaced. Alternatively choose **Workflow → Save camera take** to capture an existing scene camera's animation.
+4. Open **Workflow**. Preview, select, rename or duplicate takes. Choose **Import camera blocks** to bring selected timeline camera movements into independent render branches, preserving trims, speed curves and lens settings. **Reference branch** does the same for an existing saved take.
+5. Select **Reference Render**, choose landscape/portrait and 24/30 FPS, then **Render reference**. Rendering freezes the scene, samples the saved camera movement deterministically and exports a 720p H.264 MP4 at the block's length. Each rendered node has its own preview and download. AI branches are added automatically for whole 4–10 second shots; other lengths remain directly renderable, and can be adjusted before connecting a Generate Video node.
+6. Select **Generate Video**, enter a prompt and optional appearance images, choose the Seedance model and resolution, then generate. This submits a paid request using your fal account. Branch a node to try another style using the same reference. Regeneration keeps prior outputs as separate revisions.
+7. Select **Compare Outputs** and compare branches. Choose a result. Save the project to reopen the graph, takes, references and revisions. **Save scene** packages their assets in a portable `.immersift` file; opening a package creates a new project.
+8. Add an **Output** node and connect rendered shots or generated videos to its **Videos** input. Arrange **Playback order**, choose framing and FPS, then **Join videos**. Download the resulting MP4 from that node. Outputs support up to 16 clips and 60 seconds; joining preserves source videos and matches their framing and frame rate. The joined video has no audio.
 
-## Compose and animate
+**Cards** provides touch-friendly vertical navigation and explicit input selection. **Canvas** adds pan, zoom, draggable nodes and typed connections. Both edit the same persisted graph. Incompatible or cyclic connections are rejected.
 
-1. Start with the static mannequin. Use the **Objects**, **Scene**, and **Animate** icons at the top left. Open **Objects** to add boxes or select an object. Maximum: 32 objects. The manual add flow retains one primary humanoid; Director demo scenes can contain additional independently posed humanoids.
-2. Click an object or body part to open its floating controls. **Move**, **Rotate**, and **Scale** write keys on that object's track at the current time. Joint controls write local rotation keys. New objects have no motion tracks.
-3. Open **Object details** to change a name or dimensions, add reference images, save an object to the library, or delete it. Saved objects retain references and size at the playhead and respawn static.
-4. Open **Animate**. The timeline overlays the composition without resizing the scene. Drag the timeline's top divider to make it smaller or larger; its down-chevron minimizes it to a playback strip, and the up-chevron restores it. The focused divider also supports Up/Down arrows and Home/End. Its object selector chooses whose position, rotation, scale, and selected joint tracks appear. Drag keys to retime or delete selected keys. Press Space to play.
-5. Use Undo / Redo for edits, AI applications, deletion, and retiming. Ctrl+Z / Ctrl+Shift+Z also work. Delete removes a selected key first, otherwise the selected object when no input is focused.
-6. **Save project** writes a server project referencing its media. **Open saved project** restores it. **Save scene / Open scene** export and import JSON. The current scene also autosaves in the browser, including on page exit.
+## Director and character motion
 
-Dimensions use meters, Y points up, and object pivots are at their bottom centers. Scale multiplies base dimensions. Editing dimensions changes geometry throughout the timeline. Clearing motion returns objects to their base transforms.
+V1 focuses on motion tracking and recording. Ball deformation and cup grabbing are retained as development prototypes, but their controls and live interactions are disabled by default. To work on those prototypes locally, set `VITE_EXPERIMENTAL_OBJECT_INTERACTIONS=true` in `.env` and restart Vite (or rebuild). Leave it unset or `false` for v1 demo builds. Existing props and previously recorded deformation remain loadable and playable.
 
-## Animation blocks and the saved AI Spider-Man demo
+The **Director** microphone button opens the existing conversational assistant for scene changes, placement, animation and camera direction. It supports text, appearance references and optional voice through the configured Gemini connection. Its draft and conversation remain available when switching to Objects or Workflow.
 
-Open the **Animations folder at the top right → Load Spider-Man demo** to load three saved AI blocks: **Drop to floor**, **Shoot web**, and **Swing and land**. The library opens beside the canvas (as a bottom sheet on mobile) and reveals the timeline. Their body motion was generated through `fal-ai/hunyuan-motion`, retargeted onto the mannequin, and baked to editable keys. The flight path, web effect, ground contact, and short pose transitions are editor-authored adjustments. The mannequin uses a simple red-and-blue appearance. These saved results replay locally without another generation request; loading the demo does not call AI.
+The **Timeline** starts collapsed at the bottom of the scene. Expand it to edit animation blocks, camera/object keyframes, value curves and velocity timing. **Scene menu → Show timeline** saves visibility across reloads; **Animate** opens it again. Use **K** to save a key, **Delete** to remove the selected key or clip, and **Show skeleton** with the joint selector to pose humanoids. GLB import remains available alongside Gaussian imports; environments with both representations expose **Environment view** to switch between splats and textured meshes.
 
-- Drag a saved animation card onto the matching object track, or tap its **+** button to append it.
-- Drag a block to move it. Drag either edge to make the same motion play faster or slower; this stretches playback rather than trimming the source. Blocks on the same object cannot overlap. Gaps hold the preceding block's end pose.
-- Move the playhead inside a selected block and choose **Split**. The two pieces preserve the original motion, including easing and rotation paths.
-- Double-click a block, or choose **Edit keyframes**, to see its internal keys. **All blocks** returns to the scene timeline.
-- Choose **Value graph** in the timeline mode menu to plot a property's actual value against time. Pick Position, Rotation or Scale and an X/Y/Z axis. Select a key to reveal yellow horizontal Bézier handles, then drag the final key's incoming handle left to lengthen its slowdown into a flat stop. Drag keys to edit time/value, or enter exact values below; arrows adjust keys and handle influence. Outlined handles are available but not yet applied. **Reset value handles** restores that axis's original interpolation. No presets; the curve controls real playback and is saved with the scene and cached animations.
-- Choose **Velocity** in the same menu for a single velocity lane. **Add key** (or K) creates an independent speed key at the playhead. Drag it horizontally to retime and vertically to change speed, or select it to enter exact **Time** and **Speed** values. Delete and undo work like ordinary keys. Speeds are relative weights, blended linearly, that redistribute the whole object's or block's motion within its existing duration. Zero-speed sections pause motion; all-zero keys hold the starting pose. Choose **Keyframes** to return to the ordinary lanes.
-- **Cache selected animation** saves an independent copy in this browser. **Export animation library** and **Import animation library** provide a portable backup. Scene saves include each block's full animation source, so playback does not depend on a separate cache.
-- Accepted AI movement suggestions are cached and added as blocks. Live generation still needs the configured provider; cached playback does not.
+Add a **Text to Motion** node and a **Character** node. Connect Motion → Character → Reference Render. Choose an existing idle/walk/jog/run clip, or enter a motion prompt for the existing Hunyuan adapter. Prepare motion and preview it on a humanoid. Completed canonical animations are cached in the workflow and included in reference rendering. Characters animate independently; no contact simulation or body capture is required.
 
-Portable files are [the scene](public/demos/spider-man.scene.json), [the animation library](public/demos/spider-man.animations.json), [the generation provenance](public/demos/spider-man.provenance.json), and [a rendered guide MP4](public/demos/spider-man-guide.mp4). Use **Open scene** for the scene JSON or the library import button for the animation JSON. With `FAL_KEY` in `.env`, `npx tsx scripts/generate-spider-motion.ts` generates and caches the three original FBX files in `data/spider-man-hunyuan`; reruns resume saved requests and reuse completed results. `npx tsx scripts/retarget-spider-motion.ts` prepares candidate JSON for review; add `--publish` after reviewing to replace the bundled demo. Export a fresh guide in the app after changing motion. The demo takes nine seconds with a final one-second hold inside the ten-second scene limit. The old `scripts/export-spider-demo.ts` produces the authored fallback samples and should not be used to publish the AI demo.
+For captured body motion, open **Phone mapping → Full-body posing**, choose a character, and select **Start body capture**. Place the paired iPhone on a stand facing you, with your head and feet visible. Save the current pose at the playhead or record a body take onto the timeline. Body capture uses local MediaPipe inference, preserves unseen joints and fingers, and keeps the character in its scene position. Stop camera/POV control before starting. The native companion must include the body-capture settings support; rebuild it after updating this repository.
 
-## Cameras
+For relative camera framing, select a camera in **Objects**, or open **Camera lock settings** in the viewport toolbar. **Character lock** follows the character at a fixed offset and distance, leaving camera orientation free. Drag in Camera view or turn the paired phone to aim; WASD, Q/E and phone translation do not move the locked camera. Adjust **Camera offset** to change its position relative to the character. Enabling the lock preserves the current camera position. **Move lock point** exposes a draggable character-local anchor in Editor view, and its XYZ fields offer precise placement. **Orbit character** adds aim locks, a rotation axis, radius and orbit buttons; dragging horizontally in Camera view rotates around the chosen axis. The scene uses **Y for height** and **XZ for the horizontal plane**. The connecting line and orbit sphere appear in Editor views and stay out of camera output. Camera locks persist with the project; saved camera takes freeze their resolved framing.
 
-**Phone camera** connects an ARKit iPhone companion to the Mac or Windows editor for live position/orientation control, a returned virtual-shot preview, and editable recorded camera blocks. Run `npm run dev:phone`, then open the phone icon to pair. The companion Xcode project is in `ios/ImmersiftCamera.xcodeproj`; building/installing it requires a Mac. See [setup, controls and device acceptance](docs/phone-camera.md) and the [JPEG vs WebRTC latency experiment](docs/phone-latency-experiment.md). The native app compiles for iPhoneOS; physical iPhone acceptance and measured device latency remain required.
+In **Camera view**, WASD, Q/E and mouse aiming also work while the timeline plays. Movement adjusts live framing without recording a camera path or pausing the animation. Pausing keeps the final framing as one undoable camera edit at the playhead (or at the preceding camera block's end when its pose is being held).
 
-**Camera view** adds a scene camera and looks through its fixed 16:9 frame. Drag in the frame to aim, use WASD to move, and Q/E to move down/up (Shift moves faster). These edits save position and rotation keys at the current playhead; choose another time in **Animate** to build a camera move. **Key camera** keys both channels. Drag timeline keys to retime the move, or use the **Velocity** lane to adjust its speed. No lens settings are needed.
+## Persistence and recovery
 
-The camera also appears in **Objects**. Select it to use Move/Rotate handles or numeric values, or choose **Set camera from this view** to align it to the editor view. **Orbit** navigates the editor without changing the saved camera. Camera poses and keys survive autosave, project save, JSON export/import, and undo/redo. When a scene camera exists, guide export renders through it and replays its keys regardless of the current editor view. Older scenes without a camera retain export from the current view.
+Project v2 is extended with a take library and versioned workflow graph. Compatible legacy camera clips are promoted into deterministic take IDs on load. Canonical tracks, easing, rotation paths and velocity timing remain supported. Saved Gaussian and mesh environments retain their selected representation in the viewport, previews and reference renders.
 
-## Optional AI
+Prompt changes invalidate their downstream generation/comparison nodes while keeping rendered references and unrelated motion. Camera-node replacement invalidates its render branch. Each completed revision retains its configuration, input revisions, source scene and media IDs. Provider jobs are saved before submission; interrupted checks resume the same job ID. Portable copies clear workspace-specific pending jobs.
 
-Open the sparkle button. The panel sits beside the canvas on desktop and opens as a bottom sheet on mobile.
+Back up the entire `data/studio` folder. Asset IDs refer to files in that workspace; exporting JSON alone does not embed media.
 
-- **Object:** request a reference image and dimensions. Preview the box proxy, edit values, then **Spawn**, or **Save object** for later. A humanoid concept uses the existing rig; no new rig or mesh is generated.
-- **Composition:** suggest placement for existing objects. Placement shifts their existing animation paths with them.
-- **Movement:** suggest editable paths and simple humanoid gestures. Listed tracks replace only those tracks; other objects and channels retain their keys.
-
-Suggestions have an editable JSON view and **Preview in scene**. Preview never enters saved scene state. Apply is enabled after validation and creates one undoable change. Unknown IDs, unsupported tracks, invalid dimensions/times, duplicates, and stale proposals are rejected before mutation.
-
-**Demo mode** in the scene menu changes Director into a cached-first recording mode without changing the current scene or camera. It recognizes the prepared classroom build, “move the desk 2 m farther from the chairs,” and “remove the humanoids” requests, returning the same proposal and wording every time. The classroom uses the existing mannequin as its presenter plus four evenly spaced seated humanoids. Unmatched requests fall back to live Gemini. Typed cached commands work without credentials; voice recognition and unmatched requests still require Gemini. Turning Demo off keeps all scene edits. No prepared Seedance output is bundled.
-
-## Guide and output video
-
-1. Frame and optionally animate the scene camera, then click the visible **Output** button. This opens a separate output page; **Back to editor** restores the scene and framing. Scenes without a camera use the current Orbit view.
-2. **Preview composition:** choose **Create preview** to record the animation through the scene camera, replaying its keys, with editor helpers removed. Keep the tab visible. The server converts the recording to an H.264 MP4. Play the preview, check **I've reviewed this composition**, then continue. You can download this composition MP4 without calling fal. After editing the scene, create a new preview.
-3. **Direction:** enter instructions and review the optional appearance references. Generate images with **Gemini** here, download them, and check **Use for video** to send selected images to Seedance. Images are generated from their own text prompt; the scene is not modified. Each project stores up to 24 generated images, and video requests accept nine unique references including object references. Instructions and images remain saved when you return to editing or reload. Image requests use saved IDs, so checking status or recovering a lost response does not submit another paid request.
-4. **Generate & download:** review the settings, resolve any listed prerequisites, and choose **Generate with Seedance**. This uploads the guide and references to fal and starts a paid request using your account. Demo mode can be turned off here without changing the animation.
-5. The output page shows preparation, queue, generation, completion, and failures. You can return to editing and reopen Output to resume checking a saved request. Success provides playback and **Download video**. Output bytes are saved locally, so projects do not depend on expiring provider URLs.
-
-Defaults: five seconds, 720p, 16:9, generated audio off. The guide preserves viewport framing inside a 1280×720 frame with margins as needed. Editing timelines remain 2–10 seconds; Seedance output requires a whole duration of 4–10 seconds. Up to nine unique reference images are submitted. Limits: 50 MB guides, 30 MB per reference, 100 MB outputs.
-
-Job IDs are saved in the browser and server project before submission; repeating the same ID/input does not create another paid request. Reloading, undoing edits, or switching projects preserves access to the request. Queued jobs resume status checks after server restart. Interruption before a provider request ID was saved is reported explicitly; ambiguous paid requests are never automatically resubmitted. Recorded phone camera blocks use the same guide-export path as manually authored camera keys.
-
-## Shared structure
-
-`src/core/project.ts` defines Project v2; `src/core/proposals.ts` defines pure validation/application; `src/core/api.ts` defines HTTP contracts. `server/` owns files, providers, and jobs. Saved JSON contains no renderer instances. Math helpers use Three.js quaternions; Swift can implement the same sampling rules.
-
-Legacy v1 JSON and the `take-one-scene-v1` local-storage key are supported. Migration adds humanoid ownership to tracks while retaining key values, easing, IDs, and complete rotation paths. Previously removed v1 humanoids stay hidden with their tracks intact until added again.
-
-See [docs/api.md](docs/api.md) for contracts and live acceptance steps. JSON exports reference asset IDs rather than embedding media. Back up the whole `data/studio` folder with your projects.
-
-The bundled [Quaternius Universal Animation Library humanoid](https://quaternius.com/packs/universalanimationlibrary.html) is CC0; source/license details are in `public/models/`. Its 17 controls and rest-pose adapter retain legacy compatibility. New rig generation and automatic collision avoidance are excluded. The Swift companion is limited to camera tracking and a virtual-shot monitor.
-
-## Verification
+## Verify
 
 ```powershell
 npm test
 npm run build
-npm run test:browser
+npm run test:browser -- tests/browser/mvp-workflow.spec.ts
 ```
 
-Tests cover migration/full-turn paths, independent tracks, atomic proposals, file/project/library persistence, real FFmpeg conversion, idempotent jobs, restart recovery, provider request contracts, and failures. Browser tests use installed Edge and isolated servers on ports 5174/3002. Only those test servers inject mocked providers; production has no mock fallback switch.
+Vitest includes canonical `tests/**/*.test.ts` only. Browser acceptance uses installed Edge and isolated mock servers; it exercises real reference encoding but makes no paid provider calls. The MVP suite covers take cards, typed connections, reference/generation branching, history, reload and phone-sized layouts. Director, environment-import, environment-mesh, render-mode-environment and timeline suites cover the restored controls. Hand capture remains retired.
 
-The browser suite exercises prompt → spawn → animate → actual browser guide export → mocked Seedance → MP4 download, plus save/reopen, undo, key deletion, saved scale, and mobile layout. Paid Gemini/Seedance end-to-end acceptance is **pending**, as requested; no live success is claimed.
-
-Provider contracts checked against [Gemini structured outputs](https://ai.google.dev/gemini-api/docs/structured-output), [Gemini image generation](https://ai.google.dev/gemini-api/docs/generate-content/image-generation), [Seedance reference-to-video](https://fal.ai/models/bytedance/seedance-2.0/reference-to-video/api), and [fal queue APIs](https://fal.ai/docs/documentation/model-apis/inference/queue).
-
-## Project home and saving
-
-The app opens to **Projects**, with a sidebar for all projects, the six most recent projects, and animated scenes. Create a named project, search, or sort by last edit or name. Cards show an actual first-frame preview, duration, object count, and last edit date. Previews use the saved camera when available; otherwise they frame the scene's visible objects. Title-only links in the sidebar quickly open projects; the current browser draft appears first. The three-dot menu on each card opens that project directly in **Output** or deletes it after confirmation. The sidebar becomes a compact icon rail on mobile. Hover lift, preview zoom, and staggered entrances respect reduced-motion preferences.
-
-In the editor, use the **Save current project** icon, **Ctrl+S / Cmd+S**, or **Scene menu ? Save project**. Click **immersift** or **Scene menu ? All projects** to save and return home. **Rename project** is in the scene menu. Switching saved projects, creating another project, and importing scene JSON save the current draft before replacing it. A failed save keeps the current project available for retry. Opening a different project starts a fresh undo history.
-
-Projects, generated models, images, videos, and media are stored in `data/studio/` on the local server; this is not cloud storage. The browser keeps only a best-effort recovery draft, and browser quota failures do not block generation after the project is saved to the server. Refreshing `#editor` stays in the editor; opening the app's root URL opens the project home.
-
-## Director: chat, voice, props and motion
-
-The microphone button at the top right opens **Director**. Type a direction, or press **Talk to Director** to start a continuous Gemini Live conversation. Replies play to completion before Director accepts another typed or spoken turn; use Stop when you intentionally want to cancel speech. You can minimize the panel while editing, and closing Director, changing project, leaving the editor, or hiding the tab releases the microphone. Typed chat remains available if voice is unavailable or microphone permission is denied.
-
-For “add a desk here,” either press **Pick placement point** and click the floor, or tell Director where to place the marker: “Place the marker 5 units to the right of the humanoid.” Review and approve the marker, then say “Add a desk here.” Relative marker placement uses the object's animated position at the requested playhead time; right means world +X and one unit is one meter. The marker stays on the floor within 20 units of the origin on X/Z. It is temporary editor context, so placing it does not add a scene object or an undo entry. Gemini receives the scene's objects, selection, playhead and camera context plus a virtual-scene snapshot. Physical camera and phone feeds are not sent. It asks for missing details and summarizes its proposed change. Review **Preview**, **Revise**, **Cancel**, or **Apply**; a clear spoken or typed “yes” also approves the current proposal. Scene changes are atomic and undoable. Props are built from editable composite geometry: a desk has a top and legs, while its overall position, dimensions and animation remain ordinary editor controls.
-
-Director can create/edit/delete props, set a static camera, create or replace camera/prop animation blocks, retime blocks, and request primary-humanoid performances from **Hunyuan Motion 1B**. Hunyuan starts only after approval and returns editable blocks. Keep editing while it runs. If the scene changed, refresh and approve the updated proposal before applying; already generated motion is retained. Existing unblocked keyframes must be saved as an animation block before adding a director animation to that target. Scenes support up to 32 objects and ten seconds; generated Hunyuan motion continues to target the primary `humanoid` object.
-
-Director speaks finalized replies through ElevenLabs when `ELEVENLABS_API_KEY` and `ELEVENLABS_VOICE_ID` are configured. Every reply is played fully in sequence; while it is preparing or speaking, Director does not accept typed or microphone input, so a user cannot accidentally interrupt it. Explicit Stop, Close, Clear, project changes, and hidden-tab cleanup still stop playback. If clarification is needed, Director asks one concise question and waits for the next user message.
-
-Set server-only `GEMINI_API_KEY`, `FAL_KEY`, and the optional ElevenLabs speech variables using `.env.example`. `GEMINI_DIRECTOR_MODEL` overrides the structured planner (otherwise `GEMINI_TEXT_MODEL`, default `gemini-2.5-flash`); `GEMINI_LIVE_MODEL` defaults to `gemini-3.8-live`; `ELEVENLABS_TTS_MODEL` defaults to `eleven_flash_v2_5`. Model access and quota depend on your account. Restart the server after configuration changes. Voice requires localhost or HTTPS and a browser with microphone and AudioWorklet support; Chrome and Edge are the primary targets.
-
-Conversation history stays in the current browser session. Execution records are persisted separately from the project. Recovery always requires review and never silently replays a scene edit. A cancelled remote generation may finish at the provider, but its result cannot apply automatically.
-
-Director verification includes mocked API/voice/browser tests and live checks of Gemini desk planning, Gemini Live session setup, and a two-second Hunyuan performance retargeted to 19 editor tracks. Full spoken live acceptance still needs a person speaking into a microphone. Tests never use production keys. For concurrent browser runs, override `TEST_WEB_PORT`, `TEST_API_PORT`, and `TEST_PHONE_PORT`; the defaults remain 5174, 3002 and 3004.
+Native ARKit/device validation, live provider acceptance and the PRD's text/static/spatial-reference product experiment remain external acceptance steps. Automated web tests do not establish improved video adherence or certify a native iOS editor.

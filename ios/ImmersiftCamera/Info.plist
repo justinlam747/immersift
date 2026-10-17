@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleDisplayName</key><string>Immersift Camera</string>
+  <key>CFBundleDisplayName</key><string>Immersive Camera</string>
   <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
   <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
   <key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
@@ -9,11 +9,12 @@
   <key>CFBundleShortVersionString</key><string>1.0</string>
   <key>CFBundleVersion</key><string>1</string>
   <key>LSRequiresIPhoneOS</key><true/>
-  <key>NSCameraUsageDescription</key><string>Scan your computer's pairing QR code and track this phone's movement to direct your virtual camera. Camera images stay on the phone.</string>
+  <key>NSCameraUsageDescription</key><string>Scan your computer's pairing QR code, capture hand movement, and share live camera frames with your paired desktop over the local network.</string>
   <key>NSLocalNetworkUsageDescription</key><string>Send camera position and orientation to your computer and receive the virtual shot preview.</string>
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
   <key>UIRequiredDeviceCapabilities</key><array><string>arkit</string></array>
   <key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationLandscapeRight</string></array>
   <key>UILaunchScreen</key><dict/>
+  <key>UIAppFonts</key><array><string>Manrope.ttf</string><string>Manrope-SemiBold.ttf</string><string>Manrope-Bold.ttf</string></array>
   <key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
 </dict></plist>

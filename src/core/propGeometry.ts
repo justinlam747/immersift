@@ -3,10 +3,10 @@ import { z } from 'zod';
 const vector = (min: number, max: number) => z.tuple([z.number().finite().min(min).max(max), z.number().finite().min(min).max(max), z.number().finite().min(min).max(max)]);
 // Parts use a unit volume centered on X/Z with its base at Y=0.
 export const propGeometrySchema = z.object({ parts: z.array(z.object({
-  shape: z.enum(['box', 'cylinder', 'sphere']),
+  shape: z.enum(['box', 'cylinder', 'sphere', 'cone']),
   position: vector(-2, 2), size: vector(.005, 2), rotation: vector(-360, 360),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
-}).strict()).min(1).max(32) }).strict();
+}).strict()).min(1).max(32), lowPoly: z.boolean().optional() }).strict();
 export type PropGeometry = z.infer<typeof propGeometrySchema>;
 
 export function deskGeometry(): PropGeometry {

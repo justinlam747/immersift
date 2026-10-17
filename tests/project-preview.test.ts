@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { BONES, CAMERA_ID, HUMANOID_ID, makeCamera, makeObject, makeProject, putKey } from '../src/core/project';
 import { projectPreview } from '../src/core/projectPreview';
+import { FINGER_JOINTS } from '../src/core/fingerRig';
+import { insertClip } from '../src/core/clips';
+import { alignPhonePov, povTake } from '../src/core/phonePov';
+import type { PhonePose } from '../src/core/phoneProtocol';
 
 describe('saved project preview snapshots', () => {
   it('samples visible objects, joints and the saved camera at the first frame without returning motion data', () => {
@@ -14,7 +18,7 @@ describe('saved project preview snapshots', () => {
     expect(preview.objects).toHaveLength(1);
     expect(preview.objects[0].position).toEqual([3, 0, 2]);
     expect(preview.poses[HUMANOID_ID]['arm.L']).toEqual([15, 30, 45]);
-    expect(Object.keys(preview.poses[HUMANOID_ID])).toHaveLength(BONES.length);
+    expect(Object.keys(preview.poses[HUMANOID_ID])).toHaveLength(BONES.length + FINGER_JOINTS.length);
     expect(preview.camera?.position).toEqual([0, 2, 8]);
     expect(preview).not.toHaveProperty('tracks');
     expect(preview.objects[0]).not.toHaveProperty('referenceAssetIds');
@@ -38,14 +42,19 @@ describe('saved project preview snapshots', () => {
     expect(preview.poses[HUMANOID_ID]['arm.L']).not.toEqual([10, 20, 30]);
   });
 
-  it('retains a visible web effect from a trimmed animation block', () => {
-    const project = makeProject();
-    project.clips = [{ id: 'web-clip', name: 'Shoot web', objectId: HUMANOID_ID, source: 'edited', start: 0, duration: 2,
-      sourceDuration: 3, sourceStart: 1.1, sourceEnd: 3, tracks: [], web: { anchor: [3, 4, 0], start: 1, end: 3 } }];
-    const preview = projectPreview(project);
-    expect(preview.web?.anchor).toEqual([3, 4, 0]);
-    expect(preview.web?.progress).toBeCloseTo(2 / 3);
-    project.clips[0].sourceStart = 0;
-    expect(projectPreview(project).web).toBeUndefined();
+  it('captures authored and recorded finger poses for project cards and Director images', () => {
+    let project = makeProject();
+    project.objects[0].pose = { 'finger.thumb.1.L': [35, 0, 0] };
+    expect(projectPreview(project).poses[HUMANOID_ID]['finger.thumb.1.L']).toEqual([35, 0, 0]);
+    const pose = (time: number): PhonePose => ({ type: 'pose', version: 1, seq: 1, time, tracking: 'normal', position: [0, 0, 0], quaternion: [0, 0, 0, 1] });
+    const mapped = alignPhonePov(pose(1), { position: [0, 0, 0], rotation: [0, 0, 0] });
+    const asset = povTake([{ ...mapped(pose(1))!, joints: { 'finger.index.2.L': [10, 0, 0] } },
+      { ...mapped(pose(1.1))!, joints: { 'finger.index.2.L': [70, 0, 0] } }]);
+    project = insertClip(project, asset, HUMANOID_ID, 0);
+    const preview = projectPreview(project, .05);
+    expect(preview.poses[HUMANOID_ID]['finger.index.2.L'][0]).toBeCloseTo(40);
+    expect(preview.poses[HUMANOID_ID]['finger.thumb.1.L']).toEqual([35, 0, 0]);
+    expect(preview.poses[HUMANOID_ID]['finger.index.2.R']).toEqual([0, 0, 0]);
+    expect(JSON.parse(JSON.stringify(preview)).poses[HUMANOID_ID]).toEqual(preview.poses[HUMANOID_ID]);
   });
 });

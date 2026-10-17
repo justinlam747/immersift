@@ -1,16 +1,17 @@
-import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, Download, ImagePlus, Trash2, Upload } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Download, ImagePlus, Trash2, Upload } from 'lucide-react';
 import { api, ApiError, assetUrl, type Asset, type ImageJob } from '../core/api';
 import { uid, type ImageRequest } from '../core/project';
 import { videoReferences } from '../core/proposals';
-import { studio, useStudio } from '../core/store';
+import { studio, useStudioFields } from '../core/store';
 import ServiceIcon from './ServiceIcon';
+import ProgressStatus from './ProgressStatus';
 import { excludeVideoReference, imageGenerationReferences, removeOutputImage } from '../core/outputImages';
 
-export default function OutputImages({ configured, disabled, prompt, continueDisabled, onContinue, onBusyChange }: {
-  configured: boolean; disabled: boolean; prompt: string; continueDisabled: boolean; onContinue: () => void; onBusyChange: (busy: boolean) => void;
+export default function OutputImages({ configured, disabled, prompt, onBusyChange, children, baselineControls, baselineOpen, onBaselineToggle, guideStale = false }: {
+  configured: boolean; disabled: boolean; prompt: string; onBusyChange: (busy: boolean) => void; children: ReactNode; baselineControls?: ReactNode; baselineOpen?: boolean; onBaselineToggle?: (open: boolean) => void; guideStale?: boolean;
 }) {
-  const s = useStudio(), generation = s.project.generation, request = generation?.imageRequest;
+  const s = useStudioFields('project'), generation = s.project.generation, request = generation?.imageRequest;
   const [job, setJob] = useState<ImageJob | null>(null);
   const [error, setError] = useState(''), [requestError, setRequestError] = useState(''), [missing, setMissing] = useState(false), [submitting, setSubmitting] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -81,14 +82,14 @@ export default function OutputImages({ configured, disabled, prompt, continueDis
     finally { submittingRef.current = false; if (mounted.current) setSubmitting(false); }
   }
   function generate() {
-    if (!generation || blocked || submittingRef.current || !configured || !frameReady || !prompt.trim()) return;
+    if (!generation || blocked || guideStale || submittingRef.current || !configured || !frameReady || !prompt.trim()) return;
     const next: ImageRequest = { id: uid(), prompt: prompt.trim(), guideAssetId: generation.guideAssetId, paired: true, referenceAssetIds: imageReferences };
     studio.generation({ ...generation, imageRequest: next, uploadedImageAssetIds: imageReferences, dismissedImageAssetIds: [] });
     void submit(next, true);
   }
   function chooseBaseline(id: string) {
     const project = studio.get().project, current = project.generation;
-    if (!current || blocked || current.imageSources?.[id] !== current.guideAssetId) return;
+    if (!current || blocked || guideStale || current.imageSources?.[id] !== current.guideAssetId) return;
     const { baselineAssetId, ...retained } = current;
     const next = { ...project, generation: { ...retained, ...(baselineAssetId !== id ? { baselineAssetId: id } : {}) } };
     if (videoReferences(next).length > 9) return;
@@ -130,26 +131,36 @@ export default function OutputImages({ configured, disabled, prompt, continueDis
     void api.saveProject(studio.get().project).catch(cause => { if (mounted.current) setError(cause.message); });
   }
   const lastIds = new Set(Object.values(generation?.imagePairs ?? {}));
-  return <section className="output-images" aria-label="Image generation">
-    <div className="output-section-title"><h3><ImagePlus size={15} />Visual baseline <span>Optional</span></h3></div>
-    {frameReady && frame ? <div className="output-frame-sources"><figure><img src={assetUrl(frame.asset.id)} alt="Composition first frame" /><figcaption>First frame</figcaption></figure><figure><img src={assetUrl(frame.last.id)} alt="Composition last frame" /><figcaption>Last frame</figcaption></figure></div> : frameError ? <div className="output-attention"><p>{frameError}</p><button className="text-link" onClick={() => setFrameRefresh(value => value + 1)}>Retry composition frames</button></div> : <p className="output-note" role="status">Preparing composition frames...</p>}
-    {job?.status === 'failed' ? <div className="output-attention" role="alert"><p>{job.error}</p>{!!job.assetIds?.length && <p>{job.assetIds.length} images saved below.</p>}<button className="button secondary" disabled={disabled} onClick={() => { const current = studio.get().project.generation; if (current) { const { imageRequest: _request, ...retained } = current; studio.generation(retained); } setJob(null); setError(''); setRequestError(''); }}>Start another image</button></div> : pending ? <div className="output-image-status" role="status"><span>{missing ? 'Image request not confirmed.' : `Generating image ${Math.min((job?.assetIds?.length ?? 0) + 1, (request?.count ?? 1) * (request?.paired ? 2 : 1))} of ${(request?.count ?? 1) * (request?.paired ? 2 : 1)}...`}</span>{missing && <button className="text-link" disabled={disabled || submitting} onClick={() => void submit(request!)}>Retry same image request</button>}</div> : <div className="output-image-actions"><button className="button secondary" disabled={blocked || !configured || !frameReady || !prompt.trim()} onClick={generate}><ServiceIcon service="gemini" />Generate images</button></div>}
-    <p className="output-note">Generate matching first and last images using this prompt{imageReferences.length ? ` and all ${imageReferences.length} uploaded references` : ''}. Each click creates another pair and uses 2 Gemini image generations.</p>
-    {images.length > 0 && <div className="output-image-grid">{images.map((id, index) => {
-      const last = generation?.imagePairs?.[id], isLast = lastIds.has(id), isBaseline = generation?.baselineAssetId === id || !!generation?.baselineAssetId && generation.imagePairs?.[generation.baselineAssetId] === id;
-      const stale = !!generation?.imageSources?.[id] && generation.imageSources[id] !== generation.guideAssetId;
-      const fits = !generation || videoReferences({ ...s.project, generation: { ...generation, baselineAssetId: id } }).length <= 9;
-      return <figure key={id} className={isBaseline ? 'is-baseline' : undefined}><a href={assetUrl(id)} target="_blank" rel="noreferrer" aria-label={`Open image ${index + 1}`}><img loading="lazy" src={assetUrl(id)} alt={`Image ${index + 1}${last ? ' - First frame' : isLast ? ' - Last frame' : ''}`} /></a><figcaption>
-        <div>{generation?.imageSources?.[id] ? isLast ? <span>Last frame - {isBaseline ? 'Selected pair' : 'Paired with first'}</span> : <button aria-label={`Use image ${index + 1} as baseline`} aria-pressed={isBaseline} disabled={blocked || stale || !isBaseline && !fits} onClick={() => chooseBaseline(id)}>{stale ? 'Earlier preview' : isBaseline ? 'Selected baseline' : last ? 'Use frame pair' : 'Use baseline'}</button> : <label><input type="checkbox" checked={selected.includes(id)} disabled={blocked || !selected.includes(id) && count >= 9} onChange={() => toggleReference(id)} />Use for video</label>}</div>
-        <a href={assetUrl(id, true)} download aria-label={`Download image ${index + 1}`} title="Download image"><Download size={15} /></a><button aria-label={`Remove image ${index + 1}`} title="Remove image" disabled={blocked} onClick={() => remove(id)}><Trash2 size={15} /></button>
-      </figcaption></figure>;
-    })}</div>}
-    {images.length > 0 && count >= 9 && <p className="output-note">All 9 video reference slots are in use. Unselect a reference to choose another.</p>}
-    {(error || requestError) && <p className="inline-error" role="alert">{error || requestError}</p>}
-    <div className="output-direction-actions">
-      <input ref={uploadInput} className="sr-only" type="file" accept="image/png,image/jpeg,image/webp" multiple aria-label="Upload reference images" disabled={blocked} onChange={event => { void upload(event.target.files); event.target.value = ''; }} />
-      <button className="button secondary" disabled={blocked} onClick={() => uploadInput.current?.click()}><Upload size={15} />{uploading ? 'Uploading...' : 'Upload images'}</button>
-      <button className="button primary" aria-label="Continue to generation" disabled={continueDisabled} onClick={onContinue}>Continue<ArrowRight size={16} /></button>
-    </div>
-  </section>;
+  function renderImage(id: string, index: number) {
+    const last = generation?.imagePairs?.[id], isLast = lastIds.has(id), isBaseline = generation?.baselineAssetId === id || !!generation?.baselineAssetId && generation.imagePairs?.[generation.baselineAssetId] === id;
+    const stale = !!generation?.imageSources?.[id] && (guideStale || generation.imageSources[id] !== generation.guideAssetId);
+    const fits = !generation || videoReferences({ ...s.project, generation: { ...generation, baselineAssetId: id } }).length <= 9;
+    return <figure key={id} className={isBaseline ? 'is-baseline' : undefined}><a href={assetUrl(id)} target="_blank" rel="noreferrer" aria-label={`Open image ${index + 1}`}><img loading="lazy" src={assetUrl(id)} alt={`Image ${index + 1}${last ? ' - First frame' : isLast ? ' - Last frame' : ''}`} /></a><figcaption>
+      <div>{generation?.imageSources?.[id] ? isLast ? <span>Last frame - {isBaseline ? 'Selected pair' : 'Paired with first'}</span> : <button aria-label={`Use image ${index + 1} as baseline`} aria-pressed={isBaseline} disabled={blocked || stale || !isBaseline && !fits} onClick={() => chooseBaseline(id)}>{stale ? 'Earlier preview' : isBaseline ? 'Selected baseline' : last ? 'Use frame pair' : 'Use baseline'}</button> : <label><input type="checkbox" checked={selected.includes(id)} disabled={blocked || !selected.includes(id) && count >= 9} onChange={() => toggleReference(id)} />Use for video</label>}</div>
+      <a href={assetUrl(id, true)} download aria-label={`Download image ${index + 1}`} title="Download image"><Download size={15} /></a><button aria-label={`Remove image ${index + 1}`} title="Remove image" disabled={blocked} onClick={() => remove(id)}><Trash2 size={15} /></button>
+    </figcaption></figure>;
+  }
+  const uploaded = new Set(imageReferences);
+  const uploads = images.map((id, index) => uploaded.has(id) ? renderImage(id, index) : null).filter(Boolean);
+  const generated = images.map((id, index) => !uploaded.has(id) ? renderImage(id, index) : null).filter(Boolean);
+  return <>
+    <section className="output-uploads" aria-label="Uploaded references">
+      <div className="output-section-title"><h3>Reference images</h3></div>
+      {uploads.length > 0 && <div className="output-image-grid output-upload-grid">{uploads}</div>}
+      <div className="output-upload-actions">
+        <input ref={uploadInput} className="sr-only" type="file" accept="image/png,image/jpeg,image/webp" multiple aria-label="Upload reference images" disabled={blocked || !generation} onChange={event => { void upload(event.target.files); event.target.value = ''; }} />
+        <button className="button secondary" disabled={blocked || !generation} onClick={() => uploadInput.current?.click()}><Upload size={15} />{uploading ? 'Uploading...' : 'Upload images'}</button>
+      </div>
+      {uploading && <ProgressStatus label="Uploading reference images…" />}
+    </section>
+    {children}
+    {generation && <details className="output-baseline-disclosure" open={baselineOpen} onToggle={event => onBaselineToggle?.(event.currentTarget.open)}><summary><ImagePlus size={14} />Visual baseline <span>Optional</span></summary>{baselineControls}<section className="output-images" aria-label="Image generation">
+      {frameReady && frame ? <div className="output-frame-sources"><figure><img src={assetUrl(frame.asset.id)} alt="Composition first frame" /><figcaption>First frame</figcaption></figure><figure><img src={assetUrl(frame.last.id)} alt="Composition last frame" /><figcaption>Last frame</figcaption></figure></div> : frameError ? <div className="output-attention"><p>{frameError}</p><button className="text-link" onClick={() => setFrameRefresh(value => value + 1)}>Retry composition frames</button></div> : <ProgressStatus key={`${generation.guideAssetId}:${frameRefresh}`} label="Preparing composition frames..." />}
+      {job?.status === 'failed' ? <div className="output-attention" role="alert"><p>{job.error}</p>{!!job.assetIds?.length && <p>{job.assetIds.length} images saved below.</p>}<button className="button secondary" disabled={disabled} onClick={() => { const current = studio.get().project.generation; if (current) { const { imageRequest: _request, ...retained } = current; studio.generation(retained); } setJob(null); setError(''); setRequestError(''); }}>Start another image</button></div> : pending ? <div className="output-image-status"><ProgressStatus key={request?.id} startedAt={job?.id === request?.id ? job?.createdAt : undefined} label={missing ? 'Image request not confirmed.' : `Generating image ${Math.min((job?.assetIds?.length ?? 0) + 1, (request?.count ?? 1) * (request?.paired ? 2 : 1))} of ${(request?.count ?? 1) * (request?.paired ? 2 : 1)}...`} />{missing && <button className="text-link" disabled={disabled || submitting} onClick={() => void submit(request!)}>Retry same image request</button>}</div> : <div className="output-image-actions"><button className="button secondary" disabled={blocked || guideStale || !configured || !frameReady || !prompt.trim()} onClick={generate}><ServiceIcon service="gemini" />Generate images</button></div>}
+      <p className="output-note output-image-cost">Each pair uses 2 Gemini image generations{imageReferences.length ? ` and all ${imageReferences.length} uploaded references` : ''}.</p>
+      {generated.length > 0 && <div className="output-image-grid output-generated-images">{generated}</div>}
+      {images.length > 0 && count >= 9 && <p className="output-note">All 9 video reference slots are in use. Unselect a reference to choose another.</p>}
+      {(error || requestError) && <p className="inline-error" role="alert">{error || requestError}</p>}
+    </section></details>}
+  </>;
 }

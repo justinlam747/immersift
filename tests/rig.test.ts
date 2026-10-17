@@ -3,56 +3,43 @@ import { describe, expect, it } from 'vitest';
 import { Bone, Box3, Group, Quaternion, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { BONES, defaultValue, makeProject, sample, toQuaternion } from '../src/core/project';
-import { loadSpiderDemo } from '../src/core/spiderDemo';
-import { savedSpiderAnimations } from '../src/core/savedSpiderAnimations';
 import { createJointAdapter } from '../src/scene/rigAdapter';
 import { buildMannequin } from '../src/scene/mannequin';
 import { gizmoSizeForPart } from '../src/scene/gizmoSize';
+import { FINGER_JOINTS } from '../src/core/fingerRig';
 
 describe('imported humanoid', () => {
-  it('plays saved Hunyuan motion on the real rig with continuous transitions and ground contact', async () => {
+  it('applies additive pelvis offsets in model coordinates and restores the neutral rig', async () => {
     const bytes = await readFile('public/models/humanoid.glb');
     const gltf = await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
-    const model = buildMannequin(gltf.scene), project = loadSpiderDemo(makeProject(), savedSpiderAnimations);
-    expect(project.clips!.every(clip => clip.source === 'ai')).toBe(true);
-    const rootAt = (time: number) => {
-      model.root.position.fromArray(sample(project, 'model', 'position', time));
-      for (const id of model.bones.keys()) model.setJointPose(id, sample(project, id, 'rotation', time));
-      return model.getPartBounds('model');
-    };
-    try {
-      for (let frame = 0; frame <= 540; frame++) expect(rootAt(frame / 60).min.y).toBeGreaterThan(-.012);
-      for (const time of [1.9, 3, 9]) expect(rootAt(time).min.y).toBeCloseTo(.003, 2);
-      for (const time of [2, 3.5]) {
-        rootAt(time - 1e-6);
-        const before = [...model.bones.values()].map(bone => bone.getWorldPosition(new Vector3()));
-        rootAt(time);
-        [...model.bones.values()].forEach((bone, index) => expect(bone.getWorldPosition(new Vector3()).distanceTo(before[index])).toBeLessThan(.005));
-      }
-      expect(rootAt(0).min.y).toBeGreaterThan(3);
-      expect(rootAt(5).min.y).toBeGreaterThan(1);
-    } finally { model.dispose(); }
-  });
-  it('keeps the prepared landing motions above the floor on the actual skinned rig', async () => {
-    const bytes = await readFile('public/models/humanoid.glb');
-    const gltf = await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
-    const model = buildMannequin(gltf.scene), project = loadSpiderDemo(makeProject());
-    try {
-      for (let frame = 0; frame <= 300; frame++) {
-        const time = frame / 30;
-        model.root.position.fromArray(sample(project, 'model', 'position', time));
-        model.root.quaternion.copy(toQuaternion(sample(project, 'model', 'rotation', time)));
-        for (const id of model.bones.keys()) model.setJointPose(id, sample(project, id, 'rotation', time));
-        expect(model.getPartBounds('model').min.y).toBeGreaterThan(-.01);
-      }
-    } finally { model.dispose(); }
+    const model = buildMannequin(gltf.scene);
+    model.root.position.set(2, 0, -3); model.root.quaternion.copy(toQuaternion([0, 80, 0])); model.root.scale.set(2, 2, 2);
+    model.setJointPose('hips', [10, 15, 5]); model.root.updateMatrixWorld(true);
+    const original = model.bones.get('hips')!.getWorldPosition(new Vector3());
+    model.setHipsOffset([.04, .03, -.02]); model.root.updateMatrixWorld(true);
+    const difference = model.bones.get('hips')!.getWorldPosition(new Vector3()).sub(original);
+    const expected = new Vector3(.04, .03, -.02).multiplyScalar(2).applyQuaternion(model.root.quaternion);
+    expect(difference.distanceTo(expected)).toBeLessThan(1e-7);
+    model.setHipsOffset([0, 0, 0]); model.root.updateMatrixWorld(true);
+    expect(model.bones.get('hips')!.getWorldPosition(new Vector3()).distanceTo(original)).toBeLessThan(1e-7);
+    model.dispose();
   });
   it('preserves the skinned asset and maps the existing editor controls', async () => {
     const bytes = await readFile('public/models/humanoid.glb');
     const gltf = await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
     expect(gltf.animations).toHaveLength(0);
     const model = buildMannequin(gltf.scene);
-    expect(model.bones.size).toBe(BONES.length);
+    expect(model.bones.size).toBe(BONES.length + FINGER_JOINTS.length);
+    expect(model.markers.size).toBe(BONES.length);
+    for (const joint of FINGER_JOINTS) {
+      expect(model.bones.has(joint.id)).toBe(true);
+      expect(toQuaternion(model.readJointPose(joint.id)).angleTo(new Quaternion())).toBeLessThan(.00001);
+      const neutral = model.bones.get(joint.id)!.quaternion.clone().normalize();
+      model.setJointPose(joint.id, [25, -15, 10]);
+      expect(toQuaternion(model.readJointPose(joint.id)).angleTo(toQuaternion([25, -15, 10]))).toBeLessThan(.00001);
+      model.setJointPose(joint.id, [0, 0, 0]);
+      expect(model.bones.get(joint.id)!.quaternion.angleTo(neutral)).toBeLessThan(.00001);
+    }
     expect(model.meshes.length).toBeGreaterThan(0);
     expect(model.meshes[0].skeleton.bones.length).toBeGreaterThan(BONES.length);
     model.highlightJoint('head');

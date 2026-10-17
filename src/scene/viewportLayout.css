@@ -1,0 +1,26 @@
+.composition-views { position: absolute; top: 0; left: 0; width: var(--editor-width, 100%); height: var(--editor-height, 100%); pointer-events: none; z-index: 4; }
+.composition-pane { position: absolute; container-type: inline-size; }
+.viewport-video-background { position: absolute; inset: 0; background: var(--bg); pointer-events: auto; }
+.viewport-phone-feed { position: absolute; inset: 0; overflow: hidden; background: var(--bg); pointer-events: auto; }
+.viewport-phone-feed canvas { display: block; width: 100%; height: 100%; object-fit: cover; }
+.viewport-phone-feed p { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); margin: 0; padding: 8px 12px; max-width: calc(100% - 32px); border-radius: 10px; background: var(--panel); color: var(--muted); font-size: 12px; text-align: center; }
+.composition-view-header { position: absolute; z-index: 3; left: 8px; top: 8px; display: flex; align-items: center; gap: 2px; max-width: calc(100% - 16px); padding: 3px; background: var(--panel); border: 1px solid var(--line); border-radius: 11px; box-shadow: 0 3px 10px oklch(25% .01 90 / .025); pointer-events: auto; }
+.composition-view-header.is-top-row { top: var(--view-toolbar-top, 8px); }
+.composition-view-header.is-toolbar-adjacent { left: var(--view-toolbar-end, 344px); max-width: calc(100% - var(--view-toolbar-end, 344px) - 8px); }
+.composition-view-header select { min-width: 0; max-width: 180px; height: 32px; padding: 4px 8px; border: 0; font-size: 11px; }
+.composition-view-header button { display: grid; place-items: center; flex-shrink: 0; width: 32px; height: 32px; border-radius: 8px; }
+@container (max-width: 600px) {
+  .composition-view-header.is-toolbar-adjacent { left: 8px; top: calc(var(--view-toolbar-top, 8px) + 48px); max-width: calc(100% - 16px); }
+}
+.composition-split-corner { position: absolute; right: 1px; bottom: 1px; width: 24px; height: 24px; pointer-events: auto; touch-action: none; cursor: crosshair; background: repeating-linear-gradient(135deg, transparent 0 3px, var(--faint) 3px 4px); clip-path: polygon(100% 0, 100% 100%, 0 100%); opacity: .5; }
+.composition-split-corner:hover { opacity: 1; }
+.composition-divider { position: absolute; pointer-events: auto; touch-action: none; }
+.composition-divider.axis-x { width: 8px; cursor: col-resize; }
+.composition-divider.axis-y { height: 8px; cursor: row-resize; }
+.composition-divider::after { content: ''; position: absolute; background: var(--line); }
+.composition-divider.axis-x::after { left: 3px; width: 2px; height: 100%; }
+.composition-divider.axis-y::after { top: 3px; height: 2px; width: 100%; }
+.composition-divider:hover::after { background: var(--accent); }
+.composition-split-preview { position: absolute; pointer-events: none; background: var(--accent); }
+.composition-split-preview.axis-x { width: 2px; }
+.composition-split-preview.axis-y { height: 2px; }

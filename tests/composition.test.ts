@@ -1,6 +1,8 @@
+import { sampleProposal } from './fixtures/proposal';
+import { seedIdle } from './fixtures/project';
 import { describe, expect, it } from 'vitest';
-import { HUMANOID_ID, hasCharacter, makeObject, makeProject, parseProject, putKey, sample, seedIdle, validateProject, type Vec3 } from '../src/core/project';
-import { applyProposal, demoProposal, sceneSignature, type Proposal } from '../src/core/proposals';
+import { HUMANOID_ID, hasCharacter, makeObject, makeProject, parseProject, putKey, sample, validateProject, type Vec3 } from '../src/core/project';
+import { applyProposal, sceneSignature, type Proposal } from '../src/core/proposals';
 
 describe('portable multi-object scenes', () => {
   it('migrates v1 motion and complete rotation paths without changing any samples', () => {
@@ -39,7 +41,7 @@ describe('portable multi-object scenes', () => {
     expect(() => validateProject(putKey(project, 'head', 'rotation', 1, [1, 0, 0], 'linear', undefined, box.id))).toThrow();
     expect(() => validateProject(putKey(project, 'model', 'position', 1, [1, 0, 0], 'linear', undefined, 'missing'))).toThrow();
   });
-  it('rejects demo insertion at capacity without corrupting the saved scene', () => {
+  it('rejects fixture insertion at capacity without corrupting the saved scene', () => {
     const project = makeProject(); project.objects = Array.from({ length: 32 }, (_, i) => makeObject('box', i));
     const before = structuredClone(project);
     expect(() => seedIdle(project)).toThrow(/scene is full/);
@@ -58,7 +60,7 @@ describe('portable multi-object scenes', () => {
 describe('atomic AI proposals', () => {
   it('previews without mutation and applies only the selected object tracks', () => {
     let project = seedIdle(makeProject()); const box = makeObject('box'); project.objects.push(box);
-    const before = structuredClone(project), proposal = demoProposal(project, 'movement', 'move', box.id);
+    const before = structuredClone(project), proposal = sampleProposal(project, 'movement', 'move', box.id);
     const preview = applyProposal(project, proposal);
     expect(project).toEqual(before);
     expect(preview.tracks.filter(t => t.objectId === HUMANOID_ID)).toEqual(project.tracks);
@@ -66,19 +68,19 @@ describe('atomic AI proposals', () => {
   });
   it('invalid and stale proposals leave the source unchanged', () => {
     const project = makeProject(), before = structuredClone(project);
-    const proposal = demoProposal(project, 'movement', 'nod', HUMANOID_ID);
+    const proposal = sampleProposal(project, 'movement', 'nod', HUMANOID_ID);
     if (proposal.content.kind !== 'movement') throw new Error('Wrong fixture');
     proposal.content.tracks[0].keys[1].time = 100;
     expect(() => applyProposal(project, proposal)).toThrow(); expect(project).toEqual(before);
-    const stale = demoProposal(project, 'composition', 'place', HUMANOID_ID); project.objects[0].position[0] = 1;
+    const stale = sampleProposal(project, 'composition', 'place', HUMANOID_ID); project.objects[0].position[0] = 1;
     expect(() => applyProposal(project, stale)).toThrow(/scene changed/);
   });
   it('rejects repeated replacement tracks and duplicate humanoids', () => {
-    const project = makeProject(), movement = demoProposal(project, 'movement', 'nod', HUMANOID_ID);
+    const project = makeProject(), movement = sampleProposal(project, 'movement', 'nod', HUMANOID_ID);
     if (movement.content.kind !== 'movement') throw new Error('Wrong fixture');
     movement.content.tracks.push(structuredClone(movement.content.tracks[0]));
     expect(() => applyProposal(project, movement)).toThrow(/Duplicate/);
-    const object = demoProposal(project, 'object', 'humanoid', HUMANOID_ID);
+    const object = sampleProposal(project, 'object', 'humanoid', HUMANOID_ID);
     if (object.content.kind !== 'object') throw new Error('Wrong fixture');
     object.content.object.kind = 'humanoid'; expect(() => applyProposal(project, object)).toThrow();
   });

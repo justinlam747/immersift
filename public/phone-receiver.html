@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src blob:; connect-src 'none'">
-<title>Immersift latency receiver</title>
+<title>immersift latency receiver</title>
 <style>
-html,body{margin:0;width:100%;height:100%;background:#f3f2ef;color:#292924;font:12px -apple-system,sans-serif;overflow:hidden}video,#jpeg{width:100%;height:100%;object-fit:contain;position:absolute;inset:0}#hud{position:absolute;left:12px;bottom:12px;right:12px;background:#fffffff2;border:1px solid #e2e1dc;padding:12px;border-radius:14px;pointer-events:none}button{pointer-events:auto;background:#292924;color:#fff;border:0;border-radius:10px;padding:9px;margin:4px 8px 4px 0}button:disabled{opacity:.4}#numbers{font-variant-numeric:tabular-nums}#status{margin-bottom:4px}small{display:block;color:#6b695f;margin-top:4px}
-#notice{position:absolute;top:12px;left:12px;right:12px;background:#fffffff2;border:1px solid #e2e1dc;padding:12px;border-radius:14px;pointer-events:none}
-#disconnected{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:#f3f2ef;pointer-events:none;text-align:center;padding:24px}#disconnected[hidden]{display:none}#disconnected svg{width:36px;height:36px;color:#6b695f}#disconnected p{margin:0;font-size:17px;font-weight:600}
+html,body{margin:0;width:100%;height:100%;background:#29251d;color:#292924;font:12px -apple-system,sans-serif;overflow:hidden}video,#jpeg{width:100%;height:100%;object-fit:cover;position:absolute;inset:0}#hud{position:absolute;left:calc(12px + env(safe-area-inset-left,0px));bottom:calc(12px + env(safe-area-inset-bottom,0px));right:calc(12px + env(safe-area-inset-right,0px));background:#fffffff2;border:1px solid #e2e1dc;padding:12px;border-radius:14px;pointer-events:none}button{pointer-events:auto;background:#b45122;color:#fff;border:0;border-radius:10px;padding:9px;margin:4px 8px 4px 0}button:disabled{opacity:.4}button:focus-visible{outline:2px solid #b45122;outline-offset:3px}#numbers{font-variant-numeric:tabular-nums}#status{margin-bottom:4px}small{display:block;color:#b45122;margin-top:4px}
+#notice{position:absolute;top:calc(12px + env(safe-area-inset-top,0px));left:calc(12px + env(safe-area-inset-left,0px));right:calc(12px + env(safe-area-inset-right,0px));background:#fffffff2;border:1px solid #e2e1dc;padding:12px;border-radius:14px;pointer-events:none}
+#disconnected{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:#fff;pointer-events:none;text-align:center;padding:24px}#disconnected[hidden]{display:none}#disconnected svg{width:36px;height:36px;color:#b45122}#disconnected p{margin:0;font-size:17px;font-weight:600}
 </style>
 <video id="video" aria-label="Virtual camera preview" autoplay muted playsinline hidden></video><img id="jpeg" alt="" hidden>
 <div id="disconnected" role="status"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2 2 20 20M9.5 5H14a2 2 0 0 1 2 2v5l5-4v8l-2-1.5M16 16v1a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h1"/></svg><p>Camera is disconnected</p></div>
@@ -90,7 +90,7 @@ html,body{margin:0;width:100%;height:100%;background:#f3f2ef;color:#292924;font:
     if (message.type === 'preview-config') {
       close(); config = message; samples = []; timedOut = 0; lastStats = performance.now();
       metrics = { fps: 0, dropped: null, jitterMs: null, rttMs: null, path: message.mode === 'jpeg' ? 'JPEG / paired WebSocket' : 'ICE pending' };
-      status.textContent = message.mode === 'jpeg' ? 'JPEG baseline · 480×270 · 6 fps target' : `WebRTC · 960×540 · ${message.fps} fps target`;
+      status.textContent = message.mode === 'jpeg' ? 'JPEG preview · 6 fps target' : `WebRTC preview · ${message.fps} fps target`;
       report();
       if (message.mode !== 'webrtc') return;
       if (!window.RTCPeerConnection) throw Error('WebRTC is unavailable in this web view.');

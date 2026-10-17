@@ -1,13 +1,15 @@
 import { expect, test } from '@playwright/test';
 import { makeProject, putKey } from '../../src/core/project';
 
-for (const width of [1440, 390]) test(`themed dropdowns and neutral focus have room around the timeline at ${width}px`, async ({ page }) => {
+for (const width of [1440, 1000, 390]) test(`themed dropdowns and neutral focus have room around the timeline at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 1000 });
   const project = putKey(putKey(makeProject(), 'model', 'position', 0, [0, 0, 0]), 'model', 'position', 4, [1, 0, 0]);
   await page.addInitScript(value => localStorage.setItem('take-one-scene-v1', JSON.stringify(value)), project);
   await page.goto('/#editor');
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
-  await page.getByRole('button', { name: 'Animate', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Animate', exact: true }).click(); if (await page.getByRole('button', { name: 'Expand timeline', exact: true }).isVisible()) await page.getByRole('button', { name: 'Expand timeline', exact: true }).click();
+  await expect(page.getByRole('separator', { name: 'Resize timeline' })).toHaveAttribute('aria-valuenow', '280');
+  if (width === 1000) { await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Objects', exact: true }).click(); }
   const mode = page.getByLabel('Timeline mode', { exact: true });
   expect(await mode.evaluate(element => getComputedStyle(element).appearance)).toBe('base-select');
   await mode.click();

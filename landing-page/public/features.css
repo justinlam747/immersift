@@ -1,0 +1,31 @@
+
+.features-page { --rail-muted: oklch(.59 0 0); --rail-frame: oklch(.96 0 0); display: block; }
+.feature-layout { max-width: 1240px; margin: 65px auto 0; padding: 0 64px 100px; display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 80px; align-items: start; }
+.feature-sidebar { position: sticky; top: 60px; }
+.feature-sidebar > p { color: var(--rail-muted); font-size: 11px; margin-bottom: 24px; }
+.feature-rail { position: relative; display: grid; gap: 6px; }
+.feature-rail a { padding: 10px 18px; color: var(--rail-muted); font-size: 14px; line-height: 20px; }
+.feature-rail a[aria-current] { color: var(--accent); }
+.rail-marker { position: absolute; left: 0; top: 10px; height: 20px; width: 2px; border-radius: 2px; background: var(--accent); }
+.feature { scroll-margin-top: 48px; margin-bottom: 150px; }
+.feature-copy { max-width: 410px; color: var(--rail-muted); font-size: clamp(17px, 1.8vw, 22px); line-height: 1.42; letter-spacing: -.035em; margin-bottom: 26px; }
+.feature-copy h2 { display: inline; font-size: inherit; font-weight: 400; color: var(--accent); }
+.feature figure { margin: 0; background: var(--rail-frame); padding: 28px; border-radius: 8px; overflow: hidden; }
+.feature img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: contain; border-radius: 4px; }
+.feature-cta { display: grid; gap: 20px; padding-block: 24px; font-size: clamp(24px, 3vw, 40px); letter-spacing: -.04em; }
+.feature-cta span { font-size: 14px; letter-spacing: 0; }
+@media (max-width: 760px) {
+ .feature-layout { grid-template-columns: 120px minmax(0, 1fr); gap: 20px; padding: 0 22px 60px; margin-top: 40px; }
+ .feature-sidebar { top: 24px; }
+ .feature-sidebar > p { font-size: 10px; line-height: 1.5; }
+ .feature-rail a { font-size: 12px; padding-left: 12px; }
+ .feature figure { padding: 12px; }
+ .feature { margin-bottom: 100px; }
+ .feature-copy { font-size: 17px; }
+}
+@media (max-width: 420px) {
+ .feature-layout { grid-template-columns: 86px minmax(0, 1fr); gap: 12px; padding-inline: 18px; }
+ .feature-sidebar > p { max-width: 70px; }
+ .feature-rail a { padding-right: 0; }
+ .feature figure { padding: 6px; }
+}

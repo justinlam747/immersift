@@ -44,6 +44,21 @@ describe('director backend', () => {
     await context.director.turn(body);
     await expect(context.director.decide(proposal.id, decision(refreshed.proposal, changed))).rejects.toMatchObject({ code: 'DIRECTOR_CANCELLED' });
   });
+  it('recovers resolved marker positions and motion offsets from the original request', async () => {
+    const store = new FileStore(directory); await store.init();
+    const providers = mockProviders(store); providers.director = async () => ({ kind: 'proposal' as const, message: 'Place a marker and walk.', actions: [
+      { kind: 'set_placement' as const, location: { kind: 'relative' as const, objectId: 'humanoid', offset: [5, 0, 0] as [number, 0, number], time: 0 } },
+      { kind: 'generate_motion' as const, prompt: 'Walk', start: 0, duration: 2 },
+    ] });
+    const motion = { create: async () => ({ id: 'job', status: 'ready', animation: wave }), get: async () => ({ id: 'job', status: 'ready', animation: wave }) } as any;
+    const director = new Director(store, providers, motion);
+    const body = input(); body.project.objects[0].globalPosition = [2, 0, 1];
+    const proposal = (await director.turn(body)).proposal!;
+    await director.decide(proposal.id, decision(proposal, body.project));
+    await vi.waitFor(async () => expect((await director.get(proposal.id)).status).toBe('ready'));
+    const recovered = await new Director(store, providers, motion).get(proposal.id);
+    expect(recovered.snapshot).toEqual({ placements: { 0: [7, 0, 1] }, motionOffsets: { 1: [2, 0, 1] } });
+  });
   it('does not call Hunyuan before approval, and preserves generated motion when refreshing', async () => {
     const store = new FileStore(directory); await store.init();
     const provider = mockProviders(store); provider.director = async () => ({ kind: 'proposal', message: 'Wave for two seconds.', actions: [{ kind: 'generate_motion', prompt: 'Wave', start: 0, duration: 2 }] });
@@ -59,6 +74,22 @@ describe('director backend', () => {
     await director.decide(proposal.id, decision(refreshed.proposal, changed));
     await vi.waitFor(async () => expect((await director.get(proposal.id)).status).toBe('ready'));
     expect(create).toHaveBeenCalledTimes(1);
+  });
+  it('passes the named Human to automatic planning and binds an omitted motion target to that custom ID', async () => {
+    const store = new FileStore(directory); await store.init();
+    const provider = mockProviders(store), body = input();
+    body.text = 'make the human dance';
+    body.project.objects[0].id = 'custom-human'; body.project.objects[0].name = 'Human';
+    const plan = vi.fn(async (): Promise<import('../src/core/director').DirectorResponse> => ({ kind: 'proposal', message: 'Make Human dance.', actions: [{ kind: 'generate_motion', prompt: 'Dance', start: 0, duration: 2 }] }));
+    provider.director = plan;
+    const create = vi.fn(async (project: Project, args: { id: string; prompt: string; duration: number; objectId?: string }) => ({ ...args, project, projectId: project.id, status: 'completed' as const, createdAt: '', model: 'fal-ai/hunyuan-motion' as const, baseSignature: sceneSignature(project), animation: wave }));
+    const director = new Director(store, provider, { create, get: async () => { throw new Error('Not needed'); } });
+    const proposal = (await director.turn(body)).proposal!;
+    expect(plan).toHaveBeenCalledWith(expect.objectContaining({ context: expect.objectContaining({ objectId: 'custom-human' }) }));
+    expect(proposal.actions[0]).toMatchObject({ objectId: 'custom-human' }); expect(create).not.toHaveBeenCalled();
+    await director.decide(proposal.id, decision(proposal, body.project));
+    await vi.waitFor(async () => expect((await director.get(proposal.id)).status).toBe('ready'));
+    expect(create).toHaveBeenCalledWith(body.project, expect.objectContaining({ objectId: 'custom-human' }));
   });
   it('cancels a running generation without applying its late result', async () => {
     const store = new FileStore(directory); await store.init(); const provider = mockProviders(store);
@@ -83,13 +114,26 @@ describe('director backend', () => {
     await store.put('director-executions', proposal.id, { ...record, status: 'running' }); await director.recover();
     expect((await director.get(proposal.id)).error).toContain('restarted'); expect(await store.list('projects')).toEqual([]);
   });
+  it('retries a failed recovered execution against its original snapshot after scene edits', async () => {
+    const store = new FileStore(directory); await store.init(); const provider = mockProviders(store);
+    provider.director = async () => ({ kind: 'proposal', message: 'Wave.', actions: [{ kind: 'generate_motion', prompt: 'Wave', start: 0, duration: 2 }] });
+    const create = vi.fn().mockRejectedValueOnce(new Error('Temporary failure')).mockImplementation(async (project: Project, args: { id: string }) => ({ ...args, project, projectId: project.id, status: 'completed', createdAt: '', model: 'fal-ai/hunyuan-motion', baseSignature: sceneSignature(project), animation: wave }));
+    const motion = { create, get: async () => { throw new AppError(404, 'NOT_FOUND', 'Missing job'); } };
+    const director = new Director(store, provider, motion), body = input(), proposal = (await director.turn(body)).proposal!;
+    await director.decide(proposal.id, decision(proposal, body.project));
+    await vi.waitFor(async () => expect((await director.get(proposal.id)).status).toBe('failed'));
+    const edited = structuredClone(body.project); edited.objects[0].position = [4, 0, 0];
+    const recovered = new Director(store, provider, motion);
+    await recovered.decide(proposal.id, decision(proposal, edited));
+    await vi.waitFor(async () => expect((await recovered.get(proposal.id)).status).toBe('ready'));
+    expect(create.mock.calls[1][0]).toEqual(body.project);
+  });
   it('returns actionable capability and validation errors', async () => {
     const context = await createApp({ dataDir: directory, providers: store => { const provider = mockProviders(store); provider.configured.gemini = false; return provider; } });
     expect((await request(context.app).get('/api/capabilities')).body.director).toBe(false);
     expect((await request(context.app).post('/api/director/turns').send(input()).expect(503)).body.error.code).toBe('GEMINI_NOT_CONFIGURED');
-    const demo = input({ ...makeProject(), demo: true }); demo.text = 'Build a classroom with a long table, projector screen, four chairs and humanoids';
-    const cached = await request(context.app).post('/api/director/turns').send(demo).expect(200);
-    expect(cached.body).toMatchObject({ source: 'demo-cache', proposal: { source: 'demo-cache', actions: expect.any(Array) } });
+    const demo = input(JSON.parse(JSON.stringify({ ...makeProject(), demo: true }))); demo.text = 'Build a classroom with a long table, projector screen, four chairs and humanoids';
+    await request(context.app).post('/api/director/turns').send(demo).expect(503);
     await request(context.app).post('/api/director/turns').send({ text: 'hello' }).expect(400);
   });
   it('retries a recovered motion reference whose job was never created', async () => {

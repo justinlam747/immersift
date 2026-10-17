@@ -1,3 +1,4 @@
+import { addSampleAnimation } from './helpers/animation';
 import { expect, test, type Page } from '@playwright/test';
 
 async function cameraState(page: Page) {
@@ -13,7 +14,7 @@ test('camera view moves the saved camera, supports keyframes and reload, and kee
   await ready(page);
   const cameraSwitch = page.locator('.camera-switch');
   await expect(cameraSwitch.getByRole('button')).toHaveText(['Orbit', 'Camera view']);
-  await expect(page.getByRole('button', { name: 'Phone camera', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Phone mapping', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'AR', exact: true })).toHaveCount(0);
   await cameraSwitch.getByRole('button', { name: 'Camera view', exact: true }).click();
   await expect(page.getByLabel('Camera frame', { exact: true })).toBeVisible();
@@ -27,7 +28,7 @@ test('camera view moves the saved camera, supports keyframes and reload, and kee
   expect((await cameraState(page)).project.tracks).toEqual(initial.project.tracks);
   await page.getByRole('button', { name: 'Scene menu', exact: true }).click();
   await page.getByRole('button', { name: 'Redo', exact: true }).click();
-  await page.getByRole('button', { name: 'Animate', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Animate', exact: true }).click(); if (await page.getByRole('button', { name: 'Expand timeline', exact: true }).isVisible()) await page.getByRole('button', { name: 'Expand timeline', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Camera animation timeline' })).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Animated object' })).toHaveValue('__shot_camera__');
   await page.getByRole('slider', { name: 'Timeline playhead' }).fill('5');
@@ -43,13 +44,14 @@ test('camera view moves the saved camera, supports keyframes and reload, and kee
   await page.reload(); await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
   expect((await cameraState(page)).project).toEqual(keyed.project);
   await page.locator('.camera-switch').getByRole('button', { name: 'Camera view', exact: true }).click();
-  await page.getByRole('button', { name: 'Animate', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Animate', exact: true }).click(); if (await page.getByRole('button', { name: 'Expand timeline', exact: true }).isVisible()) await page.getByRole('button', { name: 'Expand timeline', exact: true }).click();
   await page.screenshot({ path: 'test-results/shot-camera-desktop.png', fullPage: true });
   expect(errors).toEqual([]);
 });
 
 test('camera is selectable without scale controls, deletable and undoable', async ({ page }) => {
-  await ready(page); await page.getByRole('button', { name: 'Objects', exact: true }).click();
+  await ready(page); await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Objects', exact: true }).click();
+  await page.getByLabel('New object type').selectOption('camera');
   await page.getByRole('button', { name: 'Add camera', exact: true }).click();
   await page.getByRole('button', { name: 'Close objects panel', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Set camera from this view', exact: true })).toBeVisible();
@@ -102,7 +104,7 @@ test('camera-only projects retain a valid timeline selection through import and 
     const { makeProject, makeCamera } = await import(corePath); const { studio } = await import(storePath);
     studio.import(JSON.stringify({ ...makeProject(), objects: [], camera: makeCamera() }));
   });
-  await page.getByRole('button', { name: 'Animate', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Animate', exact: true }).click(); if (await page.getByRole('button', { name: 'Expand timeline', exact: true }).isVisible()) await page.getByRole('button', { name: 'Expand timeline', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Camera animation timeline' })).toBeVisible();
   await page.getByRole('button', { name: 'Add key', exact: true }).click();
   expect((await cameraState(page)).project.tracks[0].objectId).toBe('__shot_camera__');
@@ -122,9 +124,8 @@ test('camera manual keys stay visible and open from the animation blocks timelin
     }
     studio.import(JSON.stringify(project));
   });
-  await page.getByRole('button', { name: 'Animations', exact: true }).click();
-  await page.getByRole('button', { name: 'Add Drop to floor', exact: true }).click();
-  await page.getByRole('button', { name: 'Close animations panel', exact: true }).click();
+  await addSampleAnimation(page);
+  await page.getByRole('button', { name: 'Expand timeline', exact: true }).click();
   const middleKey = page.getByRole('button', { name: 'Camera manual key at 2.50 seconds', exact: true });
   await expect(middleKey).toBeVisible();
   await middleKey.click();
@@ -152,22 +153,37 @@ test('guide export replays the scene camera while the editor is in Orbit view', 
     studio.import(JSON.stringify(project));
   });
   expect((await cameraState(page)).camera).toBe('orbit');
-  await page.getByRole('button', { name: 'Scene menu', exact: true }).click();
-  await page.getByRole('button', { name: 'Output', exact: true }).click();
-  await page.getByRole('button', { name: 'Create preview', exact: true }).click();
-  const guide = page.getByLabel('Guide preview', { exact: true });
-  await expect(guide).toBeVisible({ timeout: 90000 });
-  await expect.poll(() => guide.evaluate(node => (node as HTMLVideoElement).readyState)).toBeGreaterThanOrEqual(2);
-  const result = await guide.evaluate(async node => {
-    const video = node as HTMLVideoElement, canvas = document.createElement('canvas');
-    canvas.width = 160; canvas.height = 90; const context = canvas.getContext('2d')!;
-    async function pixels(time: number) {
-      await new Promise<void>(resolve => { video.addEventListener('seeked', () => resolve(), { once: true }); video.currentTime = time; });
-      context.drawImage(video, 0, 0, 160, 90); return context.getImageData(0, 0, 160, 90).data;
-    }
-    const first = await pixels(.1), last = await pixels(video.duration - .15);
-    const difference = first.reduce((sum, value, index) => sum + Math.abs(value - last[index]), 0) / first.length;
-    return { width: video.videoWidth, height: video.videoHeight, difference };
+  const result = await page.evaluate(async () => {
+    const exportPath = '/src/scene/guideExport.ts', storePath = '/src/core/store.ts';
+    const { exportGuide } = await import(exportPath), { studio } = await import(storePath);
+    const source = structuredClone(studio.get().project);
+    let edited = false;
+    const exported = await exportGuide({ project: source, onProgress: (progress: { stage: string; completed: number }) => {
+      if (!edited && progress.stage === 'rendering' && progress.completed > 0) {
+        edited = true;
+        const latest = structuredClone(studio.get().project);
+        latest.camera.position = [9, 5, 9];
+        studio.import(JSON.stringify(latest)); studio.patch({ time: 2 });
+      }
+    } });
+    const liveTime = studio.get().time, liveCamera = studio.get().project.camera.position;
+    const video = document.createElement('video'), url = URL.createObjectURL(exported.blob);
+    const canvas = document.createElement('canvas'); canvas.width = 160; canvas.height = 90;
+    const context = canvas.getContext('2d')!;
+    try {
+      await new Promise<void>((resolve, reject) => { video.onloadeddata = () => resolve(); video.onerror = () => reject(new Error('Exported guide is not playable')); video.src = url; video.load(); });
+      async function pixels(time: number) {
+        await new Promise<void>(resolve => { video.addEventListener('seeked', () => resolve(), { once: true }); video.currentTime = time; });
+        context.drawImage(video, 0, 0, 160, 90); return context.getImageData(0, 0, 160, 90).data;
+      }
+      const first = await pixels(.1), last = await pixels(video.duration - .15);
+      const difference = first.reduce((sum, value, index) => sum + Math.abs(value - last[index]), 0) / first.length;
+      return { width: video.videoWidth, height: video.videoHeight, duration: video.duration, difference, edited, liveTime, liveCamera, sourceCamera: exported.project.camera.position, exporting: studio.get().exporting };
+    } finally { video.removeAttribute('src'); video.load(); URL.revokeObjectURL(url); }
   });
-  expect(result.width).toBe(1280); expect(result.height).toBe(720); expect(result.difference).toBeGreaterThan(.5);
+  expect(result.width).toBe(1280); expect(result.height).toBe(720);
+  expect(result.duration).toBeCloseTo(4, 1); expect(result.difference).toBeGreaterThan(.5);
+  expect(result.edited).toBe(true); expect(result.liveTime).toBe(2);
+  expect(result.liveCamera).toEqual([9, 5, 9]); expect(result.sourceCamera).toEqual([0, 1.3, 4]);
+  expect(result.exporting).toBe(false);
 });

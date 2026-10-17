@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.vercel/
+.env*
+!.env.example
+waitlist*.csv
+test-results/
+playwright-report/

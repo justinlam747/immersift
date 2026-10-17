@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Diamond, Plus, Trash2 } from 'lucide-react';
-import { CAMERA_ID, clipTimelineSceneTime, clipTimelineTime } from '../core/project';
+import { clipTimelineSceneTime, clipTimelineTime } from '../core/project';
 import { MAX_SPEED, velocityAt, type VelocityKey } from '../core/velocity';
-import { studio, useStudio } from '../core/store';
+import { studio, useStudioFields } from '../core/store';
 import TimelineTransport from './TimelineTransport';
 import TimelineModeSelect from './TimelineModeSelect';
+import TimelineObjectSelect from './TimelineObjectSelect';
+import { TimelinePlayhead } from './TimelineClock';
 
 const EMPTY_KEYS: VelocityKey[] = [];
 
@@ -20,10 +22,9 @@ function NumberField({ label, value, max, step, onCommit }: { label: string; val
 }
 
 export default function VelocityTimeline() {
-  const s = useStudio();
+  const s = useStudioFields('project', 'editingClip', 'objectId', 'selectedVelocityKey', 'playing');
   const clip = s.project.clips?.find(value => value.id === s.editingClip);
   const duration = clip?.duration ?? s.project.duration, offset = clip?.start ?? 0;
-  const time = Math.max(0, Math.min(duration, s.time - offset));
   const sourceKeys = clip ? clip.velocityKeys ?? EMPTY_KEYS : s.project.velocities?.find(track => track.objectId === s.objectId)?.keys ?? EMPTY_KEYS;
   const { keys, points } = useMemo(() => {
     const keys = sourceKeys.map(key => ({ ...key, time: clip ? clipTimelineSceneTime(clip, key.time) - offset : key.time }))
@@ -61,7 +62,7 @@ export default function VelocityTimeline() {
       <TimelineModeSelect />
     </div>
     <div className="timeline-content velocity-content"><div className="timeline-tracks">
-      <div className="timeline-ruler"><div className="ruler-label">{clip ? 'Velocity' : <select aria-label="Animated object" value={s.objectId} onChange={event => studio.selectObject(event.target.value)}>{s.project.camera && <option value={CAMERA_ID}>Camera</option>}{s.project.objects.filter(object => !object.hidden).map(object => <option key={object.id} value={object.id}>{object.name}</option>)}</select>}</div>
+      <div className="timeline-ruler"><div className="ruler-label">{clip ? 'Velocity' : <TimelineObjectSelect />}</div>
         <div className="ruler-ticks">{Array.from({ length: Math.floor(duration) + 1 }, (_, i) => <span key={i} style={{ left: `${i / duration * 100}%` }}>{i}<small>s</small></span>)}</div>
       </div>
       <div className="velocity-lane">
@@ -94,7 +95,7 @@ export default function VelocityTimeline() {
             }}><Diamond size={11} fill="currentColor" /></button>)}
         </div>
       </div>
-      <div className="playhead-area"><div className="playhead" style={{ left: `${time / duration * 100}%` }}><span /></div><input className="scrubber" aria-label="Timeline playhead" type="range" min="0" max={duration} step={1 / 30} value={time} onChange={event => studio.seek(offset + Number(event.target.value))} /></div>
+      <TimelinePlayhead duration={duration} offset={offset} />
     </div></div>
     <div className="timeline-footer velocity-footer">
       <span title="Speed values are relative; the animation keeps its duration. All-zero keys pause motion.">Relative speed · fixed duration</span>

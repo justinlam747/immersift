@@ -3,6 +3,7 @@ import { api } from '../src/core/api';
 import { makeProject } from '../src/core/project';
 import { createProject, deleteSavedProject, importProject, openSavedProject, saveCurrentProject } from '../src/core/projectSession';
 import { studio } from '../src/core/store';
+import { sceneSignature } from '../src/core/proposals';
 
 describe('project session persistence', () => {
   beforeEach(() => {
@@ -43,7 +44,9 @@ describe('project session persistence', () => {
     const incoming = makeProject();
     await importProject(JSON.stringify(incoming));
     expect(save).toHaveBeenCalledWith(original);
-    expect(studio.get().project).toEqual(incoming);
+    expect(studio.get().project).toEqual({ ...incoming, id: expect.any(String) });
+    expect(studio.get().project.id).not.toBe(incoming.id);
+    expect(save).toHaveBeenCalledWith(studio.get().project);
     expect(studio.get().undoCount).toBe(0);
   });
 
@@ -56,6 +59,16 @@ describe('project session persistence', () => {
     save.mockImplementation(async project => { if (project.id !== original.id) throw new Error('Disk full'); return project; });
     await expect(createProject('Cannot save')).rejects.toThrow('Disk full');
     expect(studio.get().project).toEqual(original);
+  });
+
+  it.each([true, false])('preserves guide freshness when importing JSON (current: %s)', async current => {
+    vi.spyOn(api, 'saveProject').mockImplementation(async project => project);
+    const project = makeProject();
+    project.generation = { guideAssetId: 'guide', sourceSignature: current ? sceneSignature(project) : 'already-stale', jobId: 'old-job' };
+    await importProject(JSON.stringify(project));
+    const imported = studio.get().project;
+    expect(imported.generation!.sourceSignature).toBe(current ? sceneSignature(imported) : 'already-stale');
+    expect(imported.generation!.jobId).toBeUndefined();
   });
 
   it('persists an edit that finishes while a save is in flight', async () => {

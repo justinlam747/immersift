@@ -1,6 +1,6 @@
 # Output direction and image inputs
 
-In Output > Direction, enter a short idea beside **Video direction** or **Visual baseline**, then choose **Optimize**. Gemini receives the current composition's first frame, every uploaded reference image and a local vocabulary of camera treatment, distortion, visual quality, mood, lighting and texture. The optimized prompt appears in the same editable field. Edit it or choose **Reoptimize**, then **Generate images** to use that exact prompt. Image generation waits for optimization to finish; optimizing never automatically starts image or video generation.
+On the unified Output page, enter a short idea in the **Direction** field beside the video preview, then choose **Optimize**. The same field supplies image and video generation. Gemini receives the current composition's first frame, every uploaded reference image and a local vocabulary of camera treatment, distortion, visual quality, mood, lighting and texture. The optimized prompt appears in the same editable field. Edit it or choose **Reoptimize**, then **Generate images** to use that exact prompt. Image generation waits for optimization to finish; optimizing never automatically starts image or video generation.
 
 The local prompt bank is [`server/prompts/video-prompt-bank.json`](../server/prompts/video-prompt-bank.json). It contains original examples and concise guidance informed by these public references:
 
@@ -18,7 +18,7 @@ Select **Use frame pair** to place both images ahead of supporting references in
 
 ## Uploading and removing
 
-Upload PNG, JPEG or WebP images up to 30 MB each. The gallery has no application image-count cap. Every uploaded image is used for prompt optimization and image generation, independently of its **Use for video** checkbox. Video uses at most nine references; uploads are selected for video automatically when slots are available. A matched pair occupies two video slots.
+Use **Upload images** above Direction to add PNG, JPEG or WebP images up to 30 MB each. Uploaded references stay in the top row; enlarged composition frames and generated pairs appear in Visual baseline below Direction. The gallery has no application image-count cap. Every uploaded image is used for prompt optimization and image generation, independently of its **Use for video** checkbox. Video uses at most nine references; uploads are selected for video automatically when slots are available. A matched pair occupies two video slots.
 
 Gemini model request-size, input-image and quota limits still apply; inputs are never silently truncated. Google documents the supported input limits in its [image generation guide](https://ai.google.dev/gemini-api/docs/generate-content/image-generation). Provider failures leave uploaded images available.
 

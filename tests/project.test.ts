@@ -1,5 +1,6 @@
+import { seedIdle } from './fixtures/project';
 import { describe, expect, it } from 'vitest';
-import { BONES, makeProject, moveKey, parseProject, putKey, sample, seedIdle, toQuaternion } from '../src/core/project';
+import { BONES, makeProject, moveKey, parseProject, putKey, sample, toQuaternion } from '../src/core/project';
 
 describe('fixed rig animation', () => {
   it('remains static with no motion keys', () => {
@@ -64,3 +65,10 @@ describe('fixed rig animation', () => {
     expect(() => parseProject(JSON.stringify({ ...p, tracks: [...p.tracks, p.tracks[0]] }))).toThrow();
   });
 });
+
+ it('imports retired demo scenes as ordinary editable projects', () => {
+  const scene = seedIdle(makeProject());
+  const imported = parseProject(JSON.stringify({...scene, demo:true}));
+  expect(imported).not.toHaveProperty('demo');
+  expect(imported.tracks).toEqual(scene.tracks);
+ });

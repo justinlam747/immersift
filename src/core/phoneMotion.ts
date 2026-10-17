@@ -1,7 +1,10 @@
 import { Quaternion, Vector3 } from 'three';
 import { CAMERA_ID, fromQuaternion, toQuaternion, uid, unwrapRotation, type AnimationAsset, type ShotCamera, type Vec3 } from './project';
 import { validateAnimation } from './clips';
-import type { PhonePose } from './phoneProtocol';
+import { translationScaleSchema, type PhonePose } from './phoneProtocol';
+import { createHorizontalLookAssist } from './phoneLook';
+import { cameraRecordingSchema, type CameraRecording } from './phoneSettings';
+export { cameraRecordingSchema, type CameraRecording } from './phoneSettings';
 
 export interface MotionSample { time: number; position: Vec3; quaternion: [number, number, number, number] }
 export function interpolateMotionSample(a: MotionSample, b: MotionSample, time: number): MotionSample {
@@ -9,17 +12,25 @@ export function interpolateMotionSample(a: MotionSample, b: MotionSample, time: 
   return { time, position: new Vector3(...a.position).lerp(new Vector3(...b.position), alpha).toArray() as Vec3,
     quaternion: new Quaternion(...a.quaternion).slerp(new Quaternion(...b.quaternion), alpha).toArray() };
 }
-export function alignPhone(origin: PhonePose, camera: ShotCamera, translationScale = 1) {
+export function alignPhone(origin: PhonePose, camera: ShotCamera, translationScale = 1, horizontalAssist = false) {
   // Scale only displacement from the origin, never absolute position or rotation.
-  if (!Number.isFinite(translationScale) || translationScale < 1 || translationScale > 10) throw new Error('Movement sensitivity must be between 1× and 10×.');
+  if (!translationScaleSchema.safeParse(translationScale).success) throw new Error('Movement sensitivity must be between 0.5× and 10×.');
   const rotation = toQuaternion(camera.rotation).multiply(new Quaternion(...origin.quaternion).normalize().invert());
-  return (pose: PhonePose): MotionSample => ({ time: pose.time,
-    position: new Vector3(...pose.position).sub(new Vector3(...origin.position)).multiplyScalar(translationScale).applyQuaternion(rotation).add(new Vector3(...camera.position)).toArray() as Vec3,
-    quaternion: rotation.clone().multiply(new Quaternion(...pose.quaternion).normalize()).toArray(),
-  });
+  const assist = horizontalAssist ? createHorizontalLookAssist() : undefined;
+  assist?.(toQuaternion(camera.rotation), origin.time);
+  return (pose: PhonePose): MotionSample => {
+    const orientation = rotation.clone().multiply(new Quaternion(...pose.quaternion).normalize());
+    return { time: pose.time,
+      position: new Vector3(...pose.position).sub(new Vector3(...origin.position)).multiplyScalar(translationScale).applyQuaternion(rotation).add(new Vector3(...camera.position)).toArray() as Vec3,
+      quaternion: (assist?.(orientation, pose.time) ?? orientation).toArray(),
+    };
+  };
 }
 
-export function cameraTake(samples: MotionSample[]): AnimationAsset {
+export const defaultCameraRecording: CameraRecording = { intervalFrames: 1, ease: 'linear' };
+
+export function cameraTake(samples: MotionSample[], options: CameraRecording = defaultCameraRecording): AnimationAsset {
+  const { intervalFrames, ease } = cameraRecordingSchema.parse(options);
   if (samples.length < 2) throw new Error('Record a little more movement before saving a take.');
   const first = samples[0].time;
   for (let i = 1; i < samples.length; i++) {
@@ -39,10 +50,13 @@ export function cameraTake(samples: MotionSample[]): AnimationAsset {
     const rotation = fromQuaternion(new Quaternion(...pose.quaternion));
     rotations.push(rotations.length ? unwrapRotation(rotation, rotations.at(-1)!) : rotation);
   }
+  const keyFrames = Array.from({ length: Math.floor(frames / intervalFrames) + 1 }, (_, i) => i * intervalFrames);
+  if (keyFrames.at(-1) !== frames) keyFrames.push(frames);
   return validateAnimation({ id: uid(), name: 'Phone camera take', kind: 'camera', source: 'edited', duration,
     tracks: (['position', 'rotation'] as const).map((channel, index) => ({ objectId: CAMERA_ID, target: 'model', channel,
-      keys: (index ? rotations : positions).map((value, frame) => ({ id: uid(), time: frame / 30, value, ease: 'linear' as const,
-        ...(channel === 'rotation' && frame > 0 ? { rotationPath: [rotations[frame - 1], value] } : {}),
+      keys: keyFrames.map((frame, keyIndex) => ({ id: uid(), time: frame / 30, value: (index ? rotations : positions)[frame], ease,
+        // Retain the captured rotation arc between sparse editable keys, including full turns.
+        ...(channel === 'rotation' && keyIndex > 0 ? { rotationPath: rotations.slice(keyFrames[keyIndex - 1], frame + 1) } : {}),
       })),
     })),
   });

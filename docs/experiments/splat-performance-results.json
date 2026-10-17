@@ -1,0 +1,560 @@
+{
+  "date": "2026-09-30T22:03:29.925Z",
+  "browser": "154.0.4258.37",
+  "projectId": "0af81990-f859-4bb1-bb6d-77b0488133d2",
+  "results": [
+    {
+      "round": 0,
+      "options": {
+        "name": "baseline",
+        "antialias": true,
+        "pixelRatio": 1,
+        "lod": false
+      },
+      "fetchMs": 34.099999997764826,
+      "decodeMs": 136.10000000149012,
+      "firstRenderMs": 360,
+      "cachedBytesDecodeMs": 118.10000000149012,
+      "residentShotMs": 12.800000000745058,
+      "stationary": {
+        "medianMs": 16.699999999999818,
+        "p95Ms": 29.099999999999454,
+        "frames": 179
+      },
+      "moving": {
+        "medianMs": 16.600000000000364,
+        "p95Ms": 33.30000000000018,
+        "frames": 179
+      },
+      "gpu": "ANGLE (AMD, AMD Radeon(TM) 860M Graphics (0x00001114) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "drawingBuffer": [
+        1280,
+        720
+      ],
+      "errors": [],
+      "selectedSplats": 500000
+    },
+    {
+      "round": 0,
+      "options": {
+        "name": "no-msaa",
+        "antialias": false,
+        "pixelRatio": 1,
+        "lod": false
+      },
+      "fetchMs": 29.800000000745058,
+      "decodeMs": 123.5,
+      "firstRenderMs": 73.70000000298023,
+      "cachedBytesDecodeMs": 135.30000000074506,
+      "residentShotMs": 20.800000000745058,
+      "stationary": {
+        "medianMs": 16.699999999999818,
+        "p95Ms": 29.299999999999272,
+        "frames": 179
+      },
+      "moving": {
+        "medianMs": 12.600000000000364,
+        "p95Ms": 29.199999999999818,
+        "frames": 179
+      },
+      "gpu": "ANGLE (AMD, AMD Radeon(TM) 860M Graphics (0x00001114) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "drawingBuffer": [
+        1280,
+        720
+      ],
+      "errors": [],
+      "selectedSplats": 500000
+    },
+    {
+      "round": 0,
+      "options": {
+        "name": "lod-200k",
+        "antialias": false,
+        "pixelRatio": 1,
+        "lod": true,
+        "budget": 200000
+      },
+      "fetchMs": 33.20000000298023,
+      "decodeMs": 1212.0999999977648,
+      "firstRenderMs": 85.60000000149012,
+      "cachedBytesDecodeMs": 1235.2000000029802,
+      "residentShotMs": 17.5,
+      "stationary": {
+        "medianMs": 8.399999999999636,
+        "p95Ms": 12.5,
+        "frames": 179
+      },
+      "moving": {
+        "medianMs": 8.399999999999636,
+        "p95Ms": 20.799999999999272,
+        "frames": 179
+      },
+      "gpu": "ANGLE (AMD, AMD Radeon(TM) 860M Graphics (0x00001114) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "drawingBuffer": [
+        1280,
+        720
+      ],
+      "errors": [],
+      "selectedSplats": 200000
+    },
+    {
+      "round": 0,
+      "options": {
+        "name": "lod-100k",
+        "antialias": false,
+        "pixelRatio": 1,
+        "lod": true,
+        "budget": 100000
+      },
+      "fetchMs": 29.399999998509884,
+      "decodeMs": 1204.5,
+      "firstRenderMs": 80.40000000223517,
+      "cachedBytesDecodeMs": 1204.199999999255,
+      "residentShotMs": 8.899999998509884,
+      "stationary": {
+        "medianMs": 4.2000000000000455,
+        "p95Ms": 8.400000000000091,
+        "frames": 179
+      },
+      "moving": {
+        "medianMs": 4.199999999999818,
+        "p95Ms": 12.5,
+        "frames": 179
+      },
+      "gpu": "ANGLE (AMD, AMD Radeon(TM) 860M Graphics (0x00001114) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "drawingBuffer": [
+        1280,
+        720
+      ],
+      "errors": [],
+      "selectedSplats": 99996
+    },
+    {
+      "round": 0,
+      "options": {
+        "name": "preview-75",
+        "antialias": false,
+        "pixelRatio": 0.75,
+        "lod": false
+      },
+      "fetchMs": 24.800000000745058,
+      "decodeMs": 121.80000000074506,
+      "firstRenderMs": 75.19999999925494,
+      "cachedBytesDecodeMs": 111,
+      "residentShotMs": 10.799999997019768,
+      "stationary": {
+        "medianMs": 4.2000000000000455,
+        "p95Ms": 8.400000000000091,
+        "frames": 179
+      },
+      "moving": {
+        "medianMs": 4.2000000000000455,
+        "p95Ms": 12.5,
+        "frames": 179
+      },
+      "gpu": "ANGLE (AMD, AMD Radeon(TM) 860M Graphics (0x00001114) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "drawingBuffer": [
+        960,
+        540
+      ],
+      "errors": [],
+      "selectedSplats": 500000
+    },
+    {
+      "round": 0,
+      "options": {
+        "name": "retina-baseline",
+        "antialias": true,
+        "pixelRatio": 2,
+        "lod": false
+      },
+      "fetchMs": 33.399999998509884,
+      "decodeMs": 120.10000000149012,
+      "firstRenderMs": 71.59999999776483,
+      "cachedBytesDecodeMs": 132,
+      "residentShotMs": 12.699999999254942,
+      "stationary": {
+        "medianMs": 54.100000000000364,
+        "p95Ms": 66.79999999999927,
+        "frames": 179
+      },
+      "moving": {
+        "medianMs": 50.099999999998545,
+        "p95Ms": 103.90000000000146,
+        "frames": 179
+      },
+      "gpu": "ANGLE (AMD, AMD Radeon(TM) 860M Graphics (0x00001114) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "drawingBuffer": [
+        2560,
+        1440
+      ],
+      "errors": [],
+      "selectedSplats": 500000
+    },
+    {
+      "round": 1,
+      "options": {
+        "name": "retina-baseline",
+        "antialias": true,
+        "pixelRatio": 2,
+        "lod": false
+      },
+      "fetchMs": 30.100000001490116,
+      "decodeMs": 123.39999999850988,
+      "firstRenderMs": 80.59999999776483,
+      "cachedBytesDecodeMs": 122.59999999776483,
+      "residentShotMs": 13.899999998509884,
+      "stationary": {
+        "medianMs": 54.09999999999991,
+        "p95Ms": 66.70000000000073,
+        "frames": 179
+      },
+      "moving": {
+        "medianMs": 54.099999999998545,
+        "p95Ms": 103.90000000000146,
+        "frames": 179
+      },
+      "gpu": "ANGLE (AMD, AMD Radeon(TM) 860M Graphics (0x00001114) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "drawingBuffer": [
+        2560,
+        1440
+      ],
+      "errors": [],
+      "selectedSplats": 500000
+    },
+    {
+      "round": 1,
+      "options": {
+        "name": "preview-75",
+        "antialias": false,
+        "pixelRatio": 0.75,
+        "lod": false
+      },
+      "fetchMs": 25.699999999254942,
+      "decodeMs": 119.30000000074506,
+      "firstRenderMs": 76,
+      "cachedBytesDecodeMs": 115.69999999925494,
+      "residentShotMs": 17.800000000745058,
+      "stationary": {
+        "medianMs": 4.2000000000000455,
+        "p95Ms": 8.400000000000091,
+        "frames": 179
+      },
+      "moving": {
+        "medianMs": 4.2000000000000455,
+        "p95Ms": 12.5,
+        "frames": 179
+      },
+      "gpu": "ANGLE (AMD, AMD Radeon(TM) 860M Graphics (0x00001114) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "drawingBuffer": [
+        960,
+        540
+      ],
+      "errors": [],
+      "selectedSplats": 500000
+    },
+    {
+      "round": 1,
+      "options": {
+        "name": "lod-100k",
+        "antialias": false,
+        "pixelRatio": 1,
+        "lod": true,
+        "budget": 100000
+      },
+      "fetchMs": 31,
+      "decodeMs": 1188.5,
+      "firstRenderMs": 79.69999999925494,
+      "cachedBytesDecodeMs": 1183.300000000745,
+      "residentShotMs": 13.699999999254942,
+      "stationary": {
+        "medianMs": 4.200000000000273,
+        "p95Ms": 8.400000000000091,
+        "frames": 179
+      },
+      "moving": {
+        "medianMs": 4.199999999999818,
+        "p95Ms": 8.599999999999909,
+        "frames": 179
+      },
+      "gpu": "ANGLE (AMD, AMD Radeon(TM) 860M Graphics (0x00001114) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "drawingBuffer": [
+        1280,
+        720
+      ],
+      "errors": [],
+      "selectedSplats": 99994
+    },
+    {
+      "round": 1,
+      "options": {
+        "name": "lod-200k",
+        "antialias": false,
+        "pixelRatio": 1,
+        "lod": true,
+        "budget": 200000
+      },
+      "fetchMs": 28,
+      "decodeMs": 1178.5,
+      "firstRenderMs": 78.09999999776483,
+      "cachedBytesDecodeMs": 1198.1000000014901,
+      "residentShotMs": 10.799999997019768,
+      "stationary": {
+        "medianMs": 8.399999999999636,
+        "p95Ms": 12.5,
+        "frames": 179
+      },
+      "moving": {
+        "medianMs": 8.300000000000182,
+        "p95Ms": 16.699999999999818,
+        "frames": 179
+      },
+      "gpu": "ANGLE (AMD, AMD Radeon(TM) 860M Graphics (0x00001114) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "drawingBuffer": [
+        1280,
+        720
+      ],
+      "errors": [],
+      "selectedSplats": 199999
+    },
+    {
+      "round": 1,
+      "options": {
+        "name": "no-msaa",
+        "antialias": false,
+        "pixelRatio": 1,
+        "lod": false
+      },
+      "fetchMs": 35.5,
+      "decodeMs": 119.59999999776483,
+      "firstRenderMs": 71.19999999925494,
+      "cachedBytesDecodeMs": 118.60000000149012,
+      "residentShotMs": 11.899999998509884,
+      "stationary": {
+        "medianMs": 12.600000000000364,
+        "p95Ms": 25,
+        "frames": 179
+      },
+      "moving": {
+        "medianMs": 12.5,
+        "p95Ms": 29.199999999999818,
+        "frames": 179
+      },
+      "gpu": "ANGLE (AMD, AMD Radeon(TM) 860M Graphics (0x00001114) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "drawingBuffer": [
+        1280,
+        720
+      ],
+      "errors": [],
+      "selectedSplats": 500000
+    },
+    {
+      "round": 1,
+      "options": {
+        "name": "baseline",
+        "antialias": true,
+        "pixelRatio": 1,
+        "lod": false
+      },
+      "fetchMs": 24.900000002235174,
+      "decodeMs": 119.29999999701977,
+      "firstRenderMs": 70.59999999776483,
+      "cachedBytesDecodeMs": 124.19999999925494,
+      "residentShotMs": 17.800000000745058,
+      "stationary": {
+        "medianMs": 16.699999999999818,
+        "p95Ms": 24.90000000000009,
+        "frames": 179
+      },
+      "moving": {
+        "medianMs": 16.699999999999818,
+        "p95Ms": 33.400000000000546,
+        "frames": 179
+      },
+      "gpu": "ANGLE (AMD, AMD Radeon(TM) 860M Graphics (0x00001114) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "drawingBuffer": [
+        1280,
+        720
+      ],
+      "errors": [],
+      "selectedSplats": 500000
+    },
+    {
+      "round": 0,
+      "options": {
+        "name": "lod-200k-aa",
+        "antialias": true,
+        "pixelRatio": 1,
+        "lod": true,
+        "budget": 200000
+      },
+      "fetchMs": 34.19999999925494,
+      "decodeMs": 1210.9000000022352,
+      "firstRenderMs": 378.8999999985099,
+      "cachedBytesDecodeMs": 1644.300000000745,
+      "residentShotMs": 13.800000000745058,
+      "stationary": {
+        "medianMs": 12.400000000000091,
+        "p95Ms": 12.699999999999818,
+        "frames": 179
+      },
+      "moving": {
+        "medianMs": 8.5,
+        "p95Ms": 20.899999999999636,
+        "frames": 179
+      },
+      "gpu": "ANGLE (AMD, AMD Radeon(TM) 860M Graphics (0x00001114) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "drawingBuffer": [
+        1280,
+        720
+      ],
+      "errors": [],
+      "selectedSplats": 200000
+    },
+    {
+      "round": 0,
+      "options": {
+        "name": "lod-300k-aa",
+        "antialias": true,
+        "pixelRatio": 1,
+        "lod": true,
+        "budget": 300000
+      },
+      "fetchMs": 34,
+      "decodeMs": 1456.199999999255,
+      "firstRenderMs": 105.59999999776483,
+      "cachedBytesDecodeMs": 1726.800000000745,
+      "residentShotMs": 17.200000002980232,
+      "stationary": {
+        "medianMs": 12.600000000000364,
+        "p95Ms": 25,
+        "frames": 179
+      },
+      "moving": {
+        "medianMs": 12.599999999999454,
+        "p95Ms": 33.30000000000018,
+        "frames": 179
+      },
+      "gpu": "ANGLE (AMD, AMD Radeon(TM) 860M Graphics (0x00001114) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "drawingBuffer": [
+        1280,
+        720
+      ],
+      "errors": [],
+      "selectedSplats": 300000
+    },
+    {
+      "round": 1,
+      "options": {
+        "name": "lod-300k-aa",
+        "antialias": true,
+        "pixelRatio": 1,
+        "lod": true,
+        "budget": 300000
+      },
+      "fetchMs": 42,
+      "decodeMs": 1201.1000000014901,
+      "firstRenderMs": 100.30000000074506,
+      "cachedBytesDecodeMs": 1639.5,
+      "residentShotMs": 14.399999998509884,
+      "stationary": {
+        "medianMs": 12.599999999999909,
+        "p95Ms": 25,
+        "frames": 179
+      },
+      "moving": {
+        "medianMs": 12.5,
+        "p95Ms": 29.100000000000364,
+        "frames": 179
+      },
+      "gpu": "ANGLE (AMD, AMD Radeon(TM) 860M Graphics (0x00001114) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "drawingBuffer": [
+        1280,
+        720
+      ],
+      "errors": [],
+      "selectedSplats": 299998
+    },
+    {
+      "round": 1,
+      "options": {
+        "name": "lod-200k-aa",
+        "antialias": true,
+        "pixelRatio": 1,
+        "lod": true,
+        "budget": 200000
+      },
+      "fetchMs": 29.900000002235174,
+      "decodeMs": 1289.0999999977648,
+      "firstRenderMs": 106.09999999776483,
+      "cachedBytesDecodeMs": 1702.6000000014901,
+      "residentShotMs": 11.300000000745058,
+      "stationary": {
+        "medianMs": 12.400000000000091,
+        "p95Ms": 12.699999999999818,
+        "frames": 179
+      },
+      "moving": {
+        "medianMs": 12.399999999999636,
+        "p95Ms": 20.900000000000546,
+        "frames": 179
+      },
+      "gpu": "ANGLE (AMD, AMD Radeon(TM) 860M Graphics (0x00001114) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "drawingBuffer": [
+        1280,
+        720
+      ],
+      "errors": [],
+      "selectedSplats": 200000
+    }
+  ],
+  "viewport": {
+    "before": {
+      "result": {
+        "medianMs": 62.5,
+        "p95Ms": 125.10000000000036,
+        "buffer": [
+          2880,
+          2000
+        ],
+        "css": [
+          1440,
+          1000
+        ]
+      },
+      "errors": []
+    },
+    "after": {
+      "result": {
+        "medianMs": 20.900000000000546,
+        "p95Ms": 45.90000000000009,
+        "buffer": [
+          1440,
+          1000
+        ],
+        "css": [
+          1440,
+          1000
+        ]
+      },
+      "errors": []
+    },
+    "recheck": {
+      "date": "2026-09-30T22:09:30.867Z",
+      "browser": "154.0.4258.37",
+      "result": {
+        "medianMs": 20.800000000000182,
+        "p95Ms": 41.70000000000027,
+        "buffer": [
+          1440,
+          1000
+        ],
+        "css": [
+          1440,
+          1000
+        ]
+      },
+      "errors": []
+    }
+  }
+}

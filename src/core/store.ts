@@ -1,50 +1,70 @@
-import { useSyncExternalStore } from 'react';
-import { type AnimationAsset, type Channel, type Project, type Vec3, type ShotCamera, CAMERA_ID, clipAt, clipSceneTime, clipSourceTime, hasTarget, primaryTarget, makeCamera, HUMANOID_ID, makeObject, validateProject, type SceneObject, type Generation, makeProject, moveKey, parseProject, sample, snapTime, clipTimelineTime, clipTimelineSceneTime, motionTime, motionSceneTime, uid } from './project';
+import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import { selectorSnapshot, shallowEqual } from './selectorSnapshot';
+import { buildReferenceScene, defaultReferenceAnchor, referenceSceneCamera, type ReferenceScenePlan } from './referenceScene';
+import { sceneKnowledgeSchema, seedSceneKnowledge, sceneKnowledgeSignature, type SceneKnowledge } from './sceneKnowledge';
+import { environmentSourceIds } from './environment';
+import { type AnimationAsset, type Channel, type Project, type Vec3, type ShotCamera, CAMERA_ID, MAX_SCENE_CAMERAS, clipAt, clipSceneTime, clipSourceTime, getSceneCamera, hasTarget, isSceneCamera, sceneCameras, primaryTarget, makeCamera, HUMANOID_ID, makeObject, validateProject, type SceneObject, type Generation, makeProject, moveKey, parseProject, sample, snapTime, clipTimelineTime, clipTimelineSceneTime, motionTime, motionSceneTime, uid } from './project';
 import { applyProposal, sceneSignature, type Proposal } from './proposals';
-import { prepareDirectorActions, type DirectorExecution } from './director';
+import { prepareDirectorActions, type DirectorExecution, type DirectorAction } from './director';
 import { simplifyRotationPath } from './rotationPath';
 import { editTransformKey } from './keyEditing';
-import { animationFromClip, animationFromTracks, clipPreview, clipProject, insertClip, replaceClipTracks, splitClip, transformClip } from './clips';
-import { animationLibrary } from './animationLibrary';
-import { loadSpiderDemo } from './spiderDemo';
-import { savedSpiderAnimations } from './savedSpiderAnimations';
+import { clipPreview, clipProject, insertClip, replaceClipTracks, saveUnblockedKeyframes, splitClip, transformClip } from './clips';
 import { MAX_SPEED, velocityAt, velocityTime, type VelocityKey } from './velocity';
 import { type Axis, type HandleSide, type Influences } from './valueGraph';
+import { objectPosition, translateObject } from './project';
+import { cameraLensSchema, type CameraLens } from './cameraOptics';
+import type { AnimationClip } from './project';
+import { restoreRenderDistance, validRenderDistance, RENDER_DISTANCE_STORAGE } from './renderDistance';
+import { MAX_COMPOSITION_DURATION } from './composition';
+import { createCameraTake, previewCameraTake, retainBakedRotationArcs, type CreateCameraTakeOptions } from './cameraTakes';
+import { cameraTake } from './phoneMotion';
+import { deleteWorkflowNode, workflowDownstream, workflowExecutionOrder, type WorkflowGraph } from './workflow';
+import { cameraLockSchema, orbitCameraPosition, resolveCameraLock, type CameraLock } from './cameraLock';
+import { cameraFollowOffset, cameraLockTarget, cameraPoseAt } from './cameraPose';
 
 const STORAGE = 'take-one-scene-v1';
 function restore(): Project | undefined { try { const raw = localStorage.getItem(STORAGE); return raw ? parseProject(raw) : undefined; } catch { return undefined; } }
 export interface EditorState {
+  workflowPlaybackDuration?: number;
   project: Project; preview: Project | null; exporting: boolean; objectId: string; time: number; playing: boolean; loop: boolean; selected: string; channel: Channel;
   selectedKey: string | null; mode: 'translate' | 'rotate' | 'scale'; space: 'world' | 'local';
-  showRig: boolean; showGrid: boolean; selectionActive: boolean; camera: 'orbit' | 'shot'; frameRequest: number;
+  showRig: boolean; showGrid: boolean; renderDistance: number; selectionActive: boolean; camera: 'orbit' | 'shot'; frameRequest: number;
   status: string; undoCount: number; redoCount: number;
   selectedClip: string | null; editingClip: string | null;
   phoneControl: boolean;
   directorPlacement: Vec3 | null; directorPreviewPlacement: Vec3 | null; directorPicking: boolean;
   timelineMode: 'keys' | 'velocity' | 'value'; selectedVelocityKey: string | null;
+  positionMode: 'global' | 'keyframe';
+  cameraTargetEditing: boolean;
 }
 const draft = restore();
 let hasDraft = !!draft;
 const restoredProject = draft ?? makeProject();
 let state: EditorState = {
   project: restoredProject, preview: null, exporting: false, objectId: primaryTarget(restoredProject), time: 0, playing: false, loop: true, selected: 'model', channel: 'position', selectedKey: null,
-  mode: 'translate', space: 'world', showRig: false, showGrid: true, selectionActive: false, camera: 'orbit', frameRequest: 0,
-  status: 'Ready. Start with a pose, or enable Demo mode for cached Director commands.', undoCount: 0, redoCount: 0,
+  mode: 'translate', space: 'world', showRig: false, showGrid: true, renderDistance: restoreRenderDistance(), selectionActive: false, camera: 'orbit', frameRequest: 0,
+  status: 'Ready. Start with a pose.', undoCount: 0, redoCount: 0,
   selectedClip: null, editingClip: null, phoneControl: false,
   directorPlacement: null, directorPreviewPlacement: null, directorPicking: false,
   timelineMode: 'keys', selectedVelocityKey: null,
+  positionMode: 'global', cameraTargetEditing: false,
 };
 const listeners = new Set<() => void>();
 const past: Project[] = [], future: Project[] = [];
+let directorStage: { id: string; signature: string; project: Project } | undefined;
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 let transaction: Project | null = null;
 function emit(patch: Partial<EditorState>) {
+  const previousObjectId = state.objectId;
   state = { ...state, ...patch };
   if (!state.preview) state.directorPreviewPlacement = null;
-  if (!hasTarget(state.project, state.objectId)) {
+  const visibleProject = state.preview ?? state.project;
+  if (!hasTarget(visibleProject, state.objectId)) {
     state = { ...state, objectId: primaryTarget(state.project), selected: 'model', channel: 'position', mode: 'translate', selectionActive: false };
   }
-  if (state.camera === 'shot' && !state.project.camera) state = { ...state, camera: 'orbit' };
+  if (state.camera === 'shot' && !isSceneCamera(visibleProject, state.objectId) && !visibleProject.camera) state = { ...state, camera: 'orbit' };
+  if (state.cameraTargetEditing && (previousObjectId !== state.objectId || !state.selectionActive || !getSceneCamera(visibleProject, state.objectId)?.cameraLock
+    || state.playing || state.preview || state.exporting || state.phoneControl || state.mode !== 'translate')) state = { ...state, cameraTargetEditing: false };
   for (const key of ['selectedClip', 'editingClip'] as const) if (state[key] && !state.project.clips?.some(clip => clip.id === state[key] && clip.objectId === state.objectId)) state = { ...state, [key]: null };
   listeners.forEach(fn => fn());
 }
@@ -69,7 +89,55 @@ function restoreHistory(snapshot: Project): Project {
   // Output is an external resource, not an editable scene action. Keep its request
   // reachable while undoing motion; its signature will mark the guide as stale.
   const { generation: _historicalGeneration, ...scene } = snapshot;
-  return state.project.generation ? { ...scene, generation: state.project.generation } : scene;
+  const restored = state.project.generation ? { ...scene, generation: state.project.generation } : scene;
+  if (restored.workflow && state.project.workflow?.id === restored.workflow.id) {
+    const latest = state.project.workflow, historical = restored.workflow;
+    const incoming = (graph: WorkflowGraph, id: string) => graph.connections.filter(edge => edge.toNodeId === id)
+      .map(edge => `${edge.fromNodeId}/${edge.fromPortId}/${edge.toPortId}`).sort();
+    const invalid = new Set<string>();
+    let graph: WorkflowGraph = { ...historical, nodes: historical.nodes.map(node => {
+      const current = latest.nodes.find(value => value.id === node.id);
+      if (!current) return node;
+      const revisions = [...node.revisions, ...current.revisions.filter(revision => !node.revisions.some(value => value.id === revision.id))];
+      const sameSettings = JSON.stringify(node.config) === JSON.stringify(current.config)
+        && JSON.stringify(incoming(historical, node.id)) === JSON.stringify(incoming(latest, node.id));
+      const maximumRevision = Math.max(node.configRevision, current.configRevision, ...revisions.map(revision => revision.configRevision));
+      if (!sameSettings) invalid.add(node.id);
+      return { ...node, revisions, configRevision: maximumRevision + (sameSettings ? 0 : 1),
+        ...(sameSettings ? { status: current.status, activeRevisionId: current.activeRevisionId, error: current.error,
+          execution: current.execution, jobId: current.jobId } : { execution: undefined, jobId: undefined }) };
+    }) };
+    const invalidate = (id: string) => { invalid.add(id); workflowDownstream(graph, id).forEach(id => invalid.add(id)); };
+    [...invalid].forEach(invalidate);
+    for (const id of workflowExecutionOrder(graph)) {
+      const node = graph.nodes.find(value => value.id === id)!;
+      const edges = graph.connections.filter(edge => edge.toNodeId === id);
+      const parents = edges.map(edge => graph.nodes.find(value => value.id === edge.fromNodeId)!);
+      const inputs: Record<string, string[]> = {};
+      for (const edge of edges) (inputs[edge.toPortId] ??= []).push(graph.nodes.find(value => value.id === edge.fromNodeId)!.activeRevisionId!);
+      const sameInputs = (saved: Record<string, string[]>) => {
+        const keys = Object.keys(inputs).sort();
+        return JSON.stringify(keys) === JSON.stringify(Object.keys(saved).sort())
+          && keys.every(key => JSON.stringify([...inputs[key]].sort()) === JSON.stringify([...saved[key]].sort()));
+      };
+      const revision = node.revisions.find(value => value.id === node.activeRevisionId);
+      if (node.status === 'completed' && (!revision || revision.configRevision !== node.configRevision
+        || JSON.stringify(revision.config) !== JSON.stringify(node.config) || !sameInputs(revision.inputRevisionIds) || parents.some(parent => parent.status !== 'completed'))) invalidate(id);
+      if (node.execution && (node.execution.configRevision !== node.configRevision || parents.some(parent => parent.status !== 'completed')
+        || JSON.stringify([...node.execution.inputRevisionIds].sort()) !== JSON.stringify(Object.values(inputs).flat().sort()))) invalidate(id);
+      if (invalid.has(id)) graph = { ...graph, nodes: graph.nodes.map(value => value.id === id ? { ...value,
+        status: value.revisions.length ? 'stale' : 'pending', execution: undefined, jobId: undefined, error: undefined } : value) };
+    }
+    restored.workflow = graph;
+  }
+  // Knowledge edits have their own saved draft and do not belong to scene undo.
+  if (state.project.sceneKnowledge) {
+    const knowledge = state.project.sceneKnowledge, run = knowledge.run;
+    restored.sceneKnowledge = { ...knowledge, ...(run ? {
+      run: { ...run, applied: !!run.job?.environment && restored.environment?.assetId === run.job.environment.assetId && restored.environment?.provenance.worldId === run.job.environment.provenance.worldId },
+    } : {}) };
+  }
+  return restored;
 }
 function keyScope() {
   const clip = state.project.clips?.find(value => value.id === state.editingClip) ?? clipAt(state.project, state.time, state.objectId);
@@ -116,20 +184,195 @@ function tryClipEdit(operation: () => Project, message: string) {
   try { commit(operation(), message); return true; }
   catch (error) { emit({ status: (error as Error).message }); return false; }
 }
+function requireCameraLockEdit(cameraId: string, allowTransaction = false) {
+  if (state.exporting || state.preview || state.phoneControl || state.playing || transaction && !allowTransaction) throw new Error('Finish capture, playback or the current edit before changing the relative camera.');
+  const camera = getSceneCamera(state.project, cameraId);
+  if (!camera) throw new Error('Choose an available camera.');
+  return camera;
+}
+function withCameraLock(project: Project, cameraId: string, cameraLock: CameraLock | undefined): Project {
+  const update = <T extends ShotCamera>(camera: T): T => {
+    const { cameraLock: _old, ...rest } = camera;
+    return { ...rest, ...(cameraLock ? { cameraLock } : {}) } as T;
+  };
+  return cameraId === CAMERA_ID ? { ...project, camera: update(project.camera!) }
+    : { ...project, cameras: project.cameras?.map(camera => camera.id === cameraId ? update(camera) : camera) };
+}
+function withCameraTransform(project: Project, cameraId: string, channel: 'position' | 'rotation', value: Vec3): Project {
+  const clip = clipAt(project, state.time, cameraId);
+  const edited = editTransformKey(clip ? clipProject(project, clip) : { ...project, velocities: undefined }, { objectId: cameraId, target: 'model', channel,
+    time: clip ? clipSourceTime(clip, state.time) : motionTime(project, state.time, cameraId), value });
+  return clip ? replaceClipTracks(project, clip.id, edited.tracks) : { ...edited, velocities: project.velocities };
+}
 export const studio = {
+  editWorkflowProject: (operation: (latest: Project) => Project, options: { history?: boolean } = {}) => {
+    if (transaction) throw new Error('Finish the current edit before changing the workflow.');
+    const changed = operation(state.project);
+    if (changed === state.project) return;
+    const project = validateProject(changed);
+    if (options.history === false) { emit({ project }); persist(); }
+    else commit(project, 'Workflow saved.');
+  },
+  saveCurrentCameraTake: (name?: string, cameraId = isSceneCamera(state.project, state.objectId) ? state.objectId : CAMERA_ID, window?: { start: number; duration: number; project?: Project }): string => {
+    if (state.exporting || state.phoneControl || transaction) throw new Error('Finish recording or rendering before saving a take.');
+    const source = window?.project ?? state.project;
+    if (source.id !== state.project.id) throw new Error('The project changed during recording.');
+    const project = source.camera || cameraId !== CAMERA_ID ? source : { ...source, camera: makeCamera() };
+    const duration = window?.duration ?? project.duration, start = window?.start ?? 0;
+    if (!Number.isFinite(duration) || !Number.isFinite(start) || duration < 1 / 30 || start < 0 || start + duration > project.duration + 1e-6) throw new Error('Choose a take within the composition timeline.');
+    if (!isSceneCamera(project, cameraId)) throw new Error('Choose an available camera.');
+    const constrained = !!getSceneCamera(project, cameraId)?.cameraLock;
+    const poses = Array.from({ length: Math.round(duration * 30) + 1 }, (_, frame) => cameraPoseAt(project, start + frame / 30, cameraId)!);
+    const tracks = (['position', 'rotation'] as const).map(channel => ({ objectId: CAMERA_ID, target: 'model', channel,
+      keys: poses.map((pose, frame) => ({ id: uid(), time: frame / 30, value: pose[channel], ease: 'linear' as const })) }));
+    if (constrained) retainBakedRotationArcs(tracks[1]);
+    const take = createCameraTake(project, { id: uid(), name: name?.trim() || `Take ${(state.project.cameraTakes?.length ?? 0) + 1}`, kind: 'camera', source: 'edited', duration, tracks,
+      lens: getSceneCamera(project, cameraId)?.lens }, { cameraId, source: 'desktop', sourceStart: start });
+    commit(validateProject({ ...state.project, cameraTakes: [...state.project.cameraTakes ?? [], take], selectedCameraTakeId: take.id }), 'Composition take saved.');
+    return take.id;
+  },
+  renameCameraTake: (id: string, name: string) => {
+    if (!state.project.cameraTakes?.some(take => take.id === id)) throw new Error('Choose a saved camera take.');
+    if (state.project.cameraTakes.find(take => take.id === id)!.name === name.trim()) return;
+    commit(validateProject({ ...state.project, cameraTakes: state.project.cameraTakes.map(take => take.id === id ? { ...take, name: name.trim() } : take) }), 'Camera take renamed.');
+  },
+  duplicateCameraTake: (id: string): string => {
+    const original = state.project.cameraTakes?.find(take => take.id === id);
+    if (!original) throw new Error('Choose a saved camera take.');
+    const take = { ...structuredClone(original), id: uid(), name: `${original.name.slice(0, 114)} copy`, createdAt: new Date().toISOString(), referenceAssetIds: [] };
+    commit(validateProject({ ...state.project, cameraTakes: [...state.project.cameraTakes!, take], selectedCameraTakeId: take.id }), 'Camera take duplicated.');
+    return take.id;
+  },
+  selectCameraTake: (id: string) => {
+    if (!state.project.cameraTakes?.some(take => take.id === id)) throw new Error('Choose a saved camera take.');
+    if (state.project.selectedCameraTakeId === id) return;
+    commit({ ...state.project, selectedCameraTakeId: id }, 'Camera take selected.');
+  },
+  previewCameraTake: (id: string) => {
+    if (state.exporting || state.phoneControl || transaction) throw new Error('Finish recording or rendering before previewing a take.');
+    const preview = previewCameraTake(state.project, id);
+    emit({ preview, camera: 'shot', objectId: CAMERA_ID, time: 0, playing: true, loop: true, status: 'Previewing saved camera take.' });
+  },
+  applyCameraTake: (id: string) => {
+    if (state.exporting || state.phoneControl || transaction) throw new Error('Finish recording or rendering before applying a take.');
+    commit(previewCameraTake(state.project, id), 'Camera take applied. The saved recording is preserved.');
+    emit({ camera: 'shot', objectId: CAMERA_ID, time: 0 });
+  },
+  deleteCameraTake: (id: string, confirmed = false) => {
+    const take = state.project.cameraTakes?.find(value => value.id === id);
+    if (!take) throw new Error('Choose a saved camera take.');
+    const graph = state.project.workflow;
+    const referencingNodes = graph?.nodes.filter(node => (node.type === 'camera-take' || node.type === 'take') && node.config.takeId === id) ?? [];
+    if (!confirmed && (state.project.clips?.some(clip => clip.cameraTakeId === id) || referencingNodes.length || take.referenceAssetIds?.length)) throw new Error('This take is used in the workflow. Confirm removal before deleting it.');
+    const project = { ...state.project, cameraTakes: state.project.cameraTakes!.filter(value => value.id !== id),
+      clips: state.project.clips?.map(clip => { if (clip.cameraTakeId !== id) return clip; const { cameraTakeId: _id, ...retained } = clip; return retained; }) };
+    if (project.workflow) for (const node of referencingNodes) project.workflow = deleteWorkflowNode(project.workflow, node.id, true);
+    if (project.selectedCameraTakeId === id) delete project.selectedCameraTakeId;
+    commit(validateProject(project), 'Camera take deleted. Undo is available.');
+  },
+  applySceneLook: (actions: Extract<DirectorAction, { kind: 'set_scene_theme' | 'set_character_lighting' }>[]) => {
+    if (studio.directorBusy() || state.preview) throw new Error('Finish capture, dragging or preview before changing the scene look.');
+    if (!actions.length || actions.some(action => action.kind !== 'set_scene_theme' && action.kind !== 'set_character_lighting')) throw new Error('Choose a theme or lighting adjustment.');
+    const project = prepareDirectorActions(state.project, actions).project;
+    if (sceneSignature(project) === sceneSignature(state.project)) return;
+    commit(project, 'Scene look updated. Geometry and animation preserved.');
+  },
+  setSceneKnowledge: (knowledge: SceneKnowledge) => {
+    const parsed = sceneKnowledgeSchema.parse(knowledge);
+    if (JSON.stringify(parsed) === JSON.stringify(state.project.sceneKnowledge)) return;
+    hasDraft = true; emit({ project: { ...state.project, sceneKnowledge: parsed } }); persist();
+  },
+  applyKnowledgeEnvironment: (knowledge: SceneKnowledge, environment: NonNullable<Project['environment']>) => {
+    if (studio.directorBusy() || state.preview) throw new Error('Finish the current capture or preview, then apply the generated scene.');
+    commit(validateProject({ ...state.project, environment, sceneKnowledge: sceneKnowledgeSchema.parse(knowledge) }), 'Generated scene applied.');
+  },
+  addReferenceScene: (plan: ReferenceScenePlan, sourceAssetId: string) => {
+    if (studio.directorBusy() || state.preview || state.playing) throw new Error('Finish capture, playback or the current edit before creating a reference scene.');
+    const actor = state.project.objects.find(object => object.id === state.objectId && object.kind === 'humanoid' && !object.hidden)
+      ?? state.project.objects.find(object => object.kind === 'humanoid' && !object.hidden);
+    const anchor = defaultReferenceAnchor();
+    if (actor) {
+      const scale = sample(state.project, 'model', 'scale', state.time, actor.id);
+      const position = sample(state.project, 'model', 'position', state.time, actor.id);
+      // Follow the actor's current stage position, but don't lift the floor
+      // into an animated jump. Its authored base remains the ground level.
+      anchor.position = [position[0], objectPosition(actor)[1], position[2]];
+      anchor.heading = sample(state.project, 'model', 'rotation', state.time, actor.id)[1];
+      anchor.height = actor.dimensions[1] * scale[1];
+      anchor.radius = Math.hypot(actor.dimensions[0] * scale[0], actor.dimensions[2] * scale[2]) / 2;
+    }
+    const objects = buildReferenceScene(plan, sourceAssetId, anchor);
+    if (state.project.objects.length + objects.length > 32) throw new Error('This reference would exceed the scene limit of 32 objects. Remove some existing objects and try again.');
+    const needsCamera = !state.project.camera;
+    const camera = state.project.camera ?? referenceSceneCamera(objects, plan.layout === 'surround' ? anchor : undefined);
+    const project = validateProject({ ...state.project, objects: [...state.project.objects, ...objects], camera });
+    commit(project, `${objects.length} editable gray reference objects added. Undo is available.`);
+    emit({ objectId: objects[0].id, selectionActive: false, ...(needsCamera ? { camera: 'shot' as const } : {}) });
+    return objects;
+  },
+  previewDirector: (id: string, project: Project) => {
+    const signature = sceneSignature(state.project);
+    if (directorStage?.id !== id || directorStage.signature !== signature) directorStage = { id, signature, project };
+    emit({ preview: directorStage.project });
+  },
+  clearDirectorStage: () => { directorStage = undefined; },
+  updateDirectorStage: (patch: { environment?: Project['environment']; objectId?: string; position?: Vec3; rotation?: Vec3; scale?: Vec3 }) => {
+    if (!directorStage || state.preview !== directorStage.project || state.exporting || state.phoneControl) return;
+    const { environment, objectId, ...transforms } = patch;
+    const changed = objectId ? prepareDirectorActions(state.preview, [{ kind: 'update_object', objectId, ...transforms }]).project : state.preview;
+    const project = validateProject({ ...changed, ...(environment ? { environment } : {}) });
+    directorStage = { ...directorStage, project }; emit({ preview: project });
+  },
+  setEnvironment: (environment: Project['environment']) => {
+    if (state.exporting || state.phoneControl || state.preview) throw new Error('Finish capture or preview before changing the environment.');
+    const project = { ...state.project }; if (environment) project.environment = environment; else delete project.environment;
+    if (project.sceneKnowledge?.run) {
+      const run = project.sceneKnowledge.run;
+      project.sceneKnowledge = { ...project.sceneKnowledge, run: { ...run, applied: !!run.job?.environment && environment?.assetId === run.job.environment.assetId && environment?.provenance.worldId === run.job.environment.provenance.worldId } };
+    }
+    commit(validateProject(project), environment ? 'Environment updated.' : 'Environment removed.');
+  },
+  setSkybox: (skybox: Project['skybox']) => {
+    if (state.exporting) throw new Error('Wait for capture to finish before changing the skybox.');
+    const project = { ...state.project }; if (skybox) project.skybox = skybox; else delete project.skybox;
+    commit(validateProject(project), skybox ? 'Skybox updated.' : 'Skybox removed.');
+  },
   get: () => state,
   subscribe: (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
   patch: emit,
+  setRenderDistance: (distance: number) => {
+    if (!validRenderDistance(distance)) return;
+    emit({ renderDistance: distance });
+    try { localStorage.setItem(RENDER_DISTANCE_STORAGE, String(distance)); } catch { /* Keep the setting for this session when storage is unavailable. */ }
+  },
   directorBusy: () => !!transaction || state.exporting || state.phoneControl,
   applyDirector: (execution: DirectorExecution) => {
+    if (execution.proposal.projectId !== state.project.id) throw new Error('Return to the project that requested these changes.');
     if (execution.status !== 'ready' || execution.proposal.status !== 'approved') throw new Error('Approve the current proposal before applying it.');
     if (studio.directorBusy()) throw new Error('Finish the current drag, capture or phone control before applying.');
-    if (execution.proposal.baseSignature !== sceneSignature(state.project)) throw new Error('The scene changed. Refresh the director proposal before applying.');
-    const { project, placement } = prepareDirectorActions(state.project, execution.proposal.actions, execution.animations);
-    if (execution.proposal.actions.some(action => action.kind !== 'set_placement')) commit(project, 'Director changes applied. Undo is available.');
+    const prepared = prepareDirectorActions(state.project, execution.proposal.actions, execution.animations, false, execution.generatedObjects, execution.snapshot, state.time);
+    const placement = prepared.placement;
+    let project = execution.proposal.actions.some(action => action.kind === 'generate_environment') && directorStage?.id === execution.id && directorStage.signature === sceneSignature(state.project) ? directorStage.project : prepared.project;
+    const environmentAction = execution.proposal.actions.find(action => action.kind === 'generate_environment');
+    if (environmentAction && project.environment) {
+      const { kind: _kind, ...request } = environmentAction;
+      const original = state.project.sceneKnowledge ?? project.sceneKnowledge ?? seedSceneKnowledge(project.environment);
+      const submitted = environmentSourceIds(request);
+      const sources = original.sources.map(source => source.role === 'composition' ? { ...source, enabled: source.kind === 'image' ? submitted.includes(source.assetId) : !!source.frames?.some(frame => submitted.includes(frame.assetId)),
+        ...(source.frames ? { frames: source.frames.map(frame => ({ ...frame, enabled: submitted.includes(frame.assetId) })) } : {}) } : source);
+      for (const assetId of submitted) if (!sources.some(source => source.assetId === assetId || source.frames?.some(frame => frame.assetId === assetId))) sources.push({ id: uid(), assetId, label: `Director reference ${sources.length + 1}`, kind: 'image', role: 'composition', enabled: true });
+      const submittedKnowledge = { ...original, sources, promptOverride: request.prompt, quality: request.quality,
+        anchorSourceId: sources.find(source => source.assetId === submitted[0] || source.frames?.some(frame => frame.assetId === submitted[0]))?.id };
+      const knowledge = state.project.sceneKnowledge ?? submittedKnowledge;
+      project = { ...project, sceneKnowledge: { ...knowledge, run: { id: execution.id, request, signature: sceneKnowledgeSignature(submittedKnowledge), applied: true,
+        job: { ...request, id: execution.id, projectId: project.id, createdAt: new Date().toISOString(), status: 'completed', environment: project.environment } } } };
+    }
+    directorStage = undefined;
+    if (execution.proposal.actions.some(action => action.kind !== 'set_placement')) commit(project);
     if (placement) emit({ directorPlacement: placement, directorPicking: false, preview: null, status: 'Placement point set by Director.' });
-    const created = execution.proposal.actions.find(a => a.kind === 'create_object');
-    if (created?.kind === 'create_object') studio.selectObject(created.objectId);
+    const created = [...execution.proposal.actions].reverse().find(a => a.kind === 'generate_character' || a.kind === 'generate_object')
+      ?? execution.proposal.actions.find(a => a.kind === 'create_object');
+    if (created) studio.selectObject(created.objectId);
   },
   persistNow: () => { hasDraft = true; return flushPersistence(); },
   getDraft: () => hasDraft ? state.project : undefined,
@@ -142,10 +385,10 @@ export const studio = {
   },
   openProject: (input: Project) => {
     const project = validateProject(input);
-    past.length = 0; future.length = 0; transaction = null; hasDraft = true;
+    directorStage = undefined; past.length = 0; future.length = 0; transaction = null; hasDraft = true;
     emit({ project, preview: null, playing: false, time: 0, objectId: primaryTarget(project), selected: 'model',
-      channel: 'position', mode: 'translate', space: 'world', selectedKey: null, selectedClip: null, editingClip: null,
-      selectionActive: false, camera: 'orbit', undoCount: 0, redoCount: 0, directorPlacement: null, directorPicking: false, status: 'Project opened.' });
+      channel: 'position', mode: 'translate', space: 'world', selectedKey: null, selectedClip: null, editingClip: null, positionMode: 'global',
+      selectionActive: false, cameraTargetEditing: false, camera: 'orbit', undoCount: 0, redoCount: 0, directorPlacement: null, directorPicking: false, status: 'Project opened.' });
     emit({ timelineMode: 'keys', selectedVelocityKey: null });
     flushPersistence();
   },
@@ -170,33 +413,49 @@ export const studio = {
     transaction = null; emit({ undoCount: past.length, redoCount: future.length });
   },
   seek: (time: number) => {
-    const clip = state.project.clips?.find(value => value.id === state.editingClip);
-    emit({ time: snapTime(clip ? Math.max(clip.start, Math.min(clip.start + clip.duration, time)) : time, state.project.duration), playing: false });
+    const playbackProject = state.preview ?? state.project;
+    const clip = state.preview ? undefined : playbackProject.clips?.find(value => value.id === state.editingClip);
+    emit({ time: snapTime(clip ? Math.max(clip.start, Math.min(clip.start + clip.duration, time)) : time, state.workflowPlaybackDuration ?? playbackProject.duration), playing: false });
   },
   togglePlay: () => {
     if (state.exporting) return;
-    const clip = state.project.clips?.find(value => value.id === state.editingClip), start = clip?.start ?? 0, end = clip ? clip.start + clip.duration : state.project.duration;
+    const playbackProject = state.preview ?? state.project;
+    const clip = state.preview ? undefined : playbackProject.clips?.find(value => value.id === state.editingClip), start = clip?.start ?? 0, end = clip ? clip.start + clip.duration : state.workflowPlaybackDuration ?? playbackProject.duration;
     emit({ playing: !state.playing, time: state.time >= end || state.time < start ? start : state.time });
   },
   tick: (delta: number) => {
     if (!state.playing || state.exporting) return;
-    const clip = state.project.clips?.find(value => value.id === state.editingClip), start = clip?.start ?? 0, duration = clip?.duration ?? state.project.duration;
+    const playbackProject = state.preview ?? state.project;
+    const clip = state.preview ? undefined : playbackProject.clips?.find(value => value.id === state.editingClip), start = clip?.start ?? 0, duration = clip?.duration ?? state.workflowPlaybackDuration ?? playbackProject.duration;
     const t = state.time + Math.min(delta, .1), end = start + duration;
     emit({ time: t >= end ? (state.loop ? start + (t - start) % duration : end) : t, playing: t >= end ? state.loop : true });
   },
-  select: (selected: string, channel?: Channel) => emit({ selected, selectionActive: true, channel: channel ?? (selected === 'model' ? state.channel : 'rotation'),
+  select: (selected: string, channel?: Channel, positionMode: EditorState['positionMode'] = 'global') => emit({ selected, positionMode, selectionActive: true, cameraTargetEditing: false, channel: channel ?? (selected === 'model' ? state.channel : 'rotation'),
     mode: selected === 'model' ? (channel === 'rotation' ? 'rotate' : channel === 'scale' ? 'scale' : 'translate') : 'rotate', selectedKey: null, playing: false }),
   setMode: (mode: EditorState['mode']) => {
-    if (state.objectId === CAMERA_ID && mode === 'scale') return;
+    if (isSceneCamera(state.project, state.objectId) && mode === 'scale') return;
     emit({ mode, selectionActive: true, selected: mode !== 'rotate' ? 'model' : state.selected,
       channel: mode === 'translate' ? 'position' : mode === 'rotate' ? 'rotation' : 'scale', selectedKey: null, playing: false });
   },
   setValue: (value: Vec3, rotationPath?: Vec3[]) => {
-    if (state.exporting || !hasTarget(state.project, state.objectId) || state.objectId === CAMERA_ID && state.channel === 'scale') return;
+    if (state.exporting || !hasTarget(state.project, state.objectId) || isSceneCamera(state.project, state.objectId) && state.channel === 'scale') return;
     const keyTime = snapTime(state.time, state.project.duration);
     editKeys((project, time, baseline) => editTransformKey(project, { objectId: state.objectId, target: state.selected, channel: state.channel,
       time, value, rotationPath, gestureStart: baseline }), `Key saved at ${keyTime.toFixed(2)}s. Undo is available.`);
     emit({ time: keyTime });
+  },
+  setTransformValue: (value: Vec3, rotationPath?: Vec3[], fromGizmo = false) => {
+    const object = state.project.objects.find(value => value.id === state.objectId && !value.hidden);
+    if (object && state.selected === 'model' && state.channel === 'position') {
+      if (state.positionMode === 'global') {
+        if (state.exporting || state.phoneControl || state.preview) return;
+        const origin = fromGizmo ? sample(clipPreview(state.project, state.editingClip), 'model', 'position', state.time, object.id) : objectPosition(object);
+        tryClipEdit(() => translateObject(state.project, object.id, value.map((v, axis) => v - origin[axis]) as Vec3), 'Object moved. Its entire animation moves with it.');
+        return;
+      }
+      if (!fromGizmo) value = value.map((v, axis) => v + (object.globalPosition?.[axis] ?? 0)) as Vec3;
+    }
+    studio.setValue(value, rotationPath);
   },
   addKey: () => studio.setValue(sample(clipPreview(state.project, state.editingClip), state.selected, state.channel, state.time, state.objectId)),
   moveKey: (id: string, time: number) => {
@@ -211,8 +470,8 @@ export const studio = {
     const key = track?.keys.find(k => k.id === id);
     if (!key) return false;
     const time = snapTime(clip ? clipSceneTime(clip, key.time) : motionSceneTime(state.project, key.time, state.objectId), state.project.duration);
-    if (state.selectedKey !== id || state.selectedVelocityKey !== null || state.playing || state.time !== time) {
-      emit({ selectedKey: id, selectedVelocityKey: null, playing: false, time });
+    if (state.selectedKey !== id || state.selectedVelocityKey !== null || state.positionMode !== 'keyframe' || state.playing || state.time !== time) {
+      emit({ selectedKey: id, selectedVelocityKey: null, positionMode: 'keyframe', playing: false, time });
     }
     return true;
   },
@@ -302,19 +561,15 @@ export const studio = {
       const updated = { ...k }; delete updated.rotationPath; return updated;
     }) })).filter(t => t.keys.length) }), 'Keyframe deleted.');
   },
-  demo: () => {
-    commit({ ...state.project, demo: true }, 'Demo mode on. Director will use cached classroom responses when they match.');
-  },
-  disableDemo: () => commit({ ...state.project, demo: false }, 'Demo mode off. Your scene and keyframes are kept.'),
-  clear: () => { commit({ ...state.project, tracks: [], clips: [], velocities: undefined, demo: false }, 'All motion cleared. The character is now in its static rest pose.'); emit({ time: 0 }); },
+  clear: () => { commit({ ...state.project, tracks: [], clips: [], velocities: undefined }, 'All motion cleared. The character is now in its static rest pose.'); emit({ time: 0 }); },
   selectClip: (id: string, edit = false) => {
     const clip = state.project.clips?.find(value => value.id === id); if (!clip) return;
-    emit({ selectedClip: id, editingClip: edit ? id : null, selectedKey: null, selectedVelocityKey: null, objectId: clip.objectId, selected: 'model', channel: 'position', mode: 'translate',
+    emit({ selectedClip: id, editingClip: edit ? id : null, positionMode: edit ? 'keyframe' : 'global', selectedKey: null, selectedVelocityKey: null, objectId: clip.objectId, selected: 'model', channel: 'position', mode: 'translate',
       time: Math.max(clip.start, Math.min(clip.start + clip.duration, state.time)), playing: false, selectionActive: false });
   },
   addAnimation: (asset: AnimationAsset, start?: number) => {
     const selected = state.project.objects.find(object => object.id === state.objectId);
-    const objectId = asset.kind === 'humanoid' && selected?.kind === 'humanoid' ? selected.id : asset.kind === 'humanoid' ? HUMANOID_ID : asset.kind === 'camera' ? CAMERA_ID : state.objectId;
+    const objectId = asset.kind === 'humanoid' && selected?.kind === 'humanoid' ? selected.id : asset.kind === 'humanoid' ? HUMANOID_ID : asset.kind === 'camera' ? isSceneCamera(state.project, state.objectId) ? state.objectId : CAMERA_ID : state.objectId;
     const at = start ?? Math.max(state.time, ...state.project.clips?.filter(clip => clip.objectId === objectId).map(clip => clip.start + clip.duration) ?? []);
     const existing = new Set(state.project.clips?.map(clip => clip.id));
     if (tryClipEdit(() => insertClip(state.project, asset, objectId, at), `${asset.name} added to the timeline.`)) {
@@ -322,14 +577,15 @@ export const studio = {
       studio.selectClip(clip.id);
     }
   },
-  replaceAnimation: (id: string, asset: AnimationAsset) => {
-    const current = state.project.clips?.find(clip => clip.id === id);
-    if (!current) throw new Error('Select an animation block first.');
-    const without = { ...state.project, clips: state.project.clips?.filter(clip => clip.id !== id) };
-    const project = insertClip(without, asset, current.objectId, current.start);
-    const replacement = project.clips!.find(clip => clip.id !== id && clip.objectId === current.objectId && Math.abs(clip.start - current.start) < 1 / 60);
-    commit(project, 'Animation regenerated. Undo is available.');
-    if (replacement) studio.selectClip(replacement.id);
+  saveBodyPose: (objectId: string, joints: Record<string, Vec3>, expectedProject: Project) => {
+    if (state.project !== expectedProject || state.preview || state.exporting || state.phoneControl) throw new Error('Finish capture and keep the same scene before saving this pose.');
+    if (!state.project.objects.some(object => object.id === objectId && object.kind === 'humanoid' && !object.hidden)) throw new Error('The body capture character is no longer available.');
+    studio.selectObject(objectId);
+    if (!keyScope() && state.project.clips?.some(clip => clip.objectId === objectId)) throw new Error('Open an animation block at the playhead to save the body pose.');
+    editKeys((project, time) => {
+      for (const [target, value] of Object.entries(joints)) project = editTransformKey(project, { objectId, target, channel: 'rotation', time, value });
+      return validateProject(project);
+    }, 'Full-body pose saved at the playhead.');
   },
   transformClip: (id: string, start: number, duration: number) => {
     const current = state.project.clips?.find(clip => clip.id === id);
@@ -338,49 +594,173 @@ export const studio = {
   },
   splitClip: () => { if (state.selectedClip) tryClipEdit(() => splitClip(state.project, state.selectedClip!, state.time), 'Block split. Both parts keep the original motion.'); },
   deleteClip: () => { if (state.selectedClip) commit({ ...state.project, clips: state.project.clips?.filter(clip => clip.id !== state.selectedClip) }, 'Animation block deleted.'); },
-  cacheAnimation: () => {
-    try {
-      const clip = state.project.clips?.find(value => value.id === state.selectedClip);
-      animationLibrary.save(clip ? animationFromClip(state.project, clip) : animationFromTracks(state.project, state.objectId, 'Saved animation', 'edited'));
-      emit({ status: 'Animation cached in this browser. Export the library for a portable backup.' });
-    } catch (error) { emit({ status: (error as Error).message }); }
-  },
-  spiderDemo: () => {
-    if (tryClipEdit(() => loadSpiderDemo(state.project, savedSpiderAnimations), 'Saved AI Spider-Man animations loaded. All three replay offline.')) {
-      emit({ time: 0, objectId: HUMANOID_ID, selected: 'model', channel: 'position', mode: 'translate', selectedClip: null, editingClip: null, selectionActive: false, showRig: false });
-      return true;
-    }
-    return false;
-  },
   selectObject: (objectId: string) => { emit({ objectId, selectedVelocityKey: null }); studio.select('model', 'position'); },
   addCamera: (pose: ShotCamera = makeCamera()) => {
     if (!state.project.camera) commit(validateProject({ ...state.project, camera: pose }), 'Camera added. Move it in the scene or enter Camera view.');
     studio.selectObject(CAMERA_ID);
   },
-  cameraPose: (pose: ShotCamera) => {
-    if (state.exporting || state.playing || state.preview || !state.project.camera) return;
-    const clip = clipAt(state.project, state.time, CAMERA_ID);
-    if (clip && state.time > clip.start + clip.duration) { emit({ status: 'Open the camera block to edit its motion.' }); return; }
+  addSceneCamera: (name?: string): string => {
+    if (state.exporting || state.preview || transaction) throw new Error('Finish capture, preview or the current edit before adding a camera.');
+    const cameras = sceneCameras(state.project);
+    if (cameras.length >= MAX_SCENE_CAMERAS) throw new Error(`A scene supports up to ${MAX_SCENE_CAMERAS} cameras.`);
+    const id = uid(), source = getSceneCamera(state.project, CAMERA_ID);
+    const pose = source ? cameraPoseAt(state.project, state.time, source.id)! : makeCamera();
+    const names = new Set(cameras.map(camera => camera.name));
+    let number = state.project.camera ? 2 : 1;
+    while (names.has(`Camera ${number}`)) number++;
+    const camera = { id, name: name?.trim().slice(0, 120) || `Camera ${number}`, ...pose };
+    commit(validateProject({ ...state.project, cameras: [...state.project.cameras ?? [], camera] }), `${camera.name} added.`);
+    studio.selectObject(id);
+    return id;
+  },
+  renameSceneCamera: (id: string, name: string) => {
+    if (state.exporting || state.preview || transaction) throw new Error('Finish capture, preview or the current edit before renaming a camera.');
+    if (!state.project.cameras?.some(camera => camera.id === id)) throw new Error('Select an added camera to rename.');
+    commit(validateProject({ ...state.project, cameras: state.project.cameras.map(camera => camera.id === id ? { ...camera, name: name.trim().slice(0, 120) } : camera) }), 'Camera renamed.');
+  },
+  cameraPose: (pose: ShotCamera, objectId = CAMERA_ID, sceneTime?: number) => {
+    if (state.exporting || state.playing || state.preview || !isSceneCamera(state.project, objectId)) return;
+    const at = sceneTime === undefined ? state.time : snapTime(sceneTime, state.project.duration);
+    const clip = clipAt(state.project, at, objectId);
+    if (clip && at > clip.start + clip.duration) { emit({ status: 'Open the camera block to edit its motion.' }); return; }
     let project = clip ? clipProject(state.project, clip) : { ...state.project, velocities: undefined };
     const baselineClip = transaction?.clips?.find(value => value.id === clip?.id);
     const baseline = transaction ? baselineClip ? clipProject(transaction, baselineClip) : transaction : undefined;
-    const { time, selected } = poseTime(clip, CAMERA_ID, 'model');
+    const { time, selected } = sceneTime === undefined ? poseTime(clip, objectId, 'model')
+      : { time: clip ? clipSourceTime(clip, at) : motionTime(state.project, at, objectId), selected: undefined };
     for (const channel of ['position', 'rotation'] as const) {
-      project = editTransformKey(project, { objectId: CAMERA_ID, target: 'model', channel, time,
+      if (channel === 'position' && getSceneCamera(state.project, objectId)?.cameraLock?.mode === 'target') continue;
+      project = editTransformKey(project, { objectId, target: 'model', channel, time,
         value: pose[channel], gestureStart: baseline });
     }
-    commit(clip ? replaceClipTracks(state.project, clip.id, project.tracks) : { ...project, velocities: state.project.velocities }, 'Camera pose saved at the playhead.', selected ? { selectedKey: selected.id } : undefined);
+    commit(clip ? replaceClipTracks(state.project, clip.id, project.tracks) : { ...project, velocities: state.project.velocities }, undefined, selected ? { selectedKey: selected.id } : undefined);
+  },
+  cameraLens: (lens: CameraLens, objectId = CAMERA_ID) => {
+    if (state.exporting || state.preview || transaction || !isSceneCamera(state.project, objectId)) throw new Error('Finish capture or preview before changing the camera lens.');
+    const value = cameraLensSchema.parse(lens);
+    const project = objectId === CAMERA_ID ? { ...state.project, camera: { ...state.project.camera!, lens: value } }
+      : { ...state.project, cameras: state.project.cameras?.map(camera => camera.id === objectId ? { ...camera, lens: value } : camera) };
+    commit(validateProject(project), 'Camera lens updated.');
+  },
+  setCameraLock: (cameraId: string, lock: CameraLock | undefined) => {
+    const camera = requireCameraLockEdit(cameraId);
+    let cameraLock = lock ? cameraLockSchema.parse(lock) : undefined;
+    const targetId = cameraLock?.targetId;
+    if (targetId && !state.project.objects.some(object => object.id === targetId && object.kind === 'humanoid' && !object.hidden)) throw new Error('Choose a visible character to lock onto.');
+    const visible = cameraPoseAt(state.project, state.time, cameraId)!;
+    if (cameraLock?.mode === 'target' && (camera.cameraLock?.mode !== 'target' || camera.cameraLock.targetId !== cameraLock.targetId)) {
+      const target = cameraLockTarget(state.project, state.time, cameraLock)!;
+      cameraLock = { ...cameraLock, positionOffset: visible.position.map((value, axis) => value - target[axis]) as Vec3 };
+    } else if (cameraLock?.mode === 'target' && !cameraLock.positionOffset) {
+      cameraLock = { ...cameraLock, positionOffset: cameraFollowOffset(state.project, cameraId, camera.cameraLock!) };
+    }
+    if (cameraLock) cameraLock = cameraLockSchema.parse(cameraLock);
+    if (JSON.stringify(camera.cameraLock) === JSON.stringify(cameraLock)) return;
+    let project = withCameraLock(state.project, cameraId, cameraLock);
+    if (camera.cameraLock?.mode === 'target' && cameraLock?.mode !== 'target') {
+      project = withCameraTransform(project, cameraId, 'position', visible.position);
+    }
+    // Mode changes and released aim axes retain the visible framing.
+    if (camera.cameraLock && (!cameraLock || camera.cameraLock.mode !== cameraLock.mode || camera.cameraLock.yaw && !cameraLock.yaw || camera.cameraLock.pitch && !cameraLock.pitch)) {
+      project = withCameraTransform(project, cameraId, 'rotation', visible.rotation);
+    }
+    commit(validateProject(project), cameraLock ? 'Relative camera updated.' : 'Camera lock released.');
+  },
+  moveCameraLockPoint: (cameraId: string, offset: Vec3) => {
+    const camera = requireCameraLockEdit(cameraId, true);
+    if (!camera.cameraLock) throw new Error('Lock the camera onto a character first.');
+    const lock = cameraLockSchema.parse({ ...camera.cameraLock, offset });
+    if (lock.offset.every((value, index) => value === camera.cameraLock!.offset[index])) return;
+    commit(validateProject(withCameraLock(state.project, cameraId, lock)), 'Camera lock point moved.');
+  },
+  orbitSceneCamera: (cameraId: string, angleDegrees: number) => {
+    const camera = requireCameraLockEdit(cameraId);
+    const clip = clipAt(state.project, state.time, cameraId);
+    if (clip && state.time > clip.start + clip.duration) throw new Error('Open the camera block to edit its motion.');
+    if (!camera.cameraLock || camera.cameraLock.mode !== 'orbit') throw new Error('Choose Orbit character mode first.');
+    if (!Number.isFinite(angleDegrees) || Math.abs(angleDegrees) > 3600) throw new Error('Choose a finite orbit angle.');
+    if (!angleDegrees) return;
+    const target = cameraLockTarget(state.project, state.time, camera.cameraLock);
+    if (!target) throw new Error('Choose a visible character to orbit.');
+    const pose = cameraPoseAt(state.project, state.time, cameraId)!;
+    const position = orbitCameraPosition(pose.position, target, camera.cameraLock.orbitAxis, angleDegrees * Math.PI / 180);
+    const moved = resolveCameraLock({ ...pose, position }, target, camera.cameraLock);
+    studio.begin();
+    try { studio.cameraPose(moved, cameraId); }
+    finally { studio.end(); }
+  },
+  setCameraOrbitRadius: (cameraId: string, radius: number) => {
+    const camera = requireCameraLockEdit(cameraId);
+    const clip = clipAt(state.project, state.time, cameraId);
+    if (clip && state.time > clip.start + clip.duration) throw new Error('Open the camera block to edit its motion.');
+    if (!camera.cameraLock || camera.cameraLock.mode !== 'orbit') throw new Error('Choose Orbit character mode first.');
+    if (!Number.isFinite(radius) || radius < .05 || radius > 10000) throw new Error('Choose an orbit radius between 0.05 and 10000 meters.');
+    const target = cameraLockTarget(state.project, state.time, camera.cameraLock);
+    if (!target) throw new Error('Choose a visible character to orbit.');
+    const pose = cameraPoseAt(state.project, state.time, cameraId)!;
+    const delta = pose.position.map((value, axis) => value - target[axis]) as Vec3, distance = Math.hypot(...delta);
+    if (Math.abs(distance - radius) < 1e-8) return;
+    const direction: Vec3 = distance > 1e-8 ? delta.map(value => value / distance) as Vec3 : [0, 0, 1];
+    const position = target.map((value, axis) => value + direction[axis] * radius) as Vec3;
+    studio.begin();
+    try { studio.cameraPose(resolveCameraLock({ ...pose, position }, target, camera.cameraLock), cameraId); }
+    finally { studio.end(); }
   },
   recordCameraTake: (asset: AnimationAsset, start: number, expectedProject: Project) => {
+    studio.recordPhoneTake(asset, start, expectedProject, CAMERA_ID);
+  },
+  recordPhoneTake: (asset: AnimationAsset, start: number, expectedProject: Project, objectId: string, recording: CreateCameraTakeOptions & { replaceTimeline?: boolean; objectTakes?: { objectId: string; asset: AnimationAsset }[] } = {}): string => {
     if (state.project !== expectedProject) throw new Error('The scene changed during recording. The take was not applied.');
-    const existing = new Set(state.project.clips?.map(clip => clip.id));
-    const project = insertClip(state.project, asset, CAMERA_ID, start);
-    const id = project.clips!.find(clip => !existing.has(clip.id))!.id;
-    commit(project, 'Phone camera take saved. Drag its block to move or slow it down.');
-    emit({ objectId: CAMERA_ID, selectedClip: id, editingClip: null, time: start, selectionActive: false });
+    const camera = isSceneCamera(state.project, objectId);
+    if (asset.kind === 'camera' && !camera) throw new Error('The phone camera is no longer available.');
+    if (!camera && !state.project.objects.some(object => object.id === objectId && object.kind === 'humanoid' && !object.hidden)) throw new Error('The POV character is no longer available.');
+    const objectIds = new Set<string>();
+    for (const take of recording.objectTakes ?? []) {
+      if (objectIds.has(take.objectId) || take.asset.kind !== 'box' || !state.project.objects.some(object => object.id === take.objectId && object.kind === 'box' && !object.hidden)) throw new Error('A captured prop is no longer available.');
+      if (Math.abs((take.asset.range?.duration ?? take.asset.duration) - (asset.range?.duration ?? asset.duration)) > 1e-8) throw new Error('Captured prop motion must match the character take duration.');
+      objectIds.add(take.objectId);
+    }
+    const timeline = recording.replaceTimeline ? { ...state.project, clips: state.project.clips?.filter(clip => clip.objectId !== objectId || clip.start >= start + asset.duration || clip.start + clip.duration <= start) } : state.project;
+    const base = camera ? timeline : saveUnblockedKeyframes(timeline, objectId, start, start + asset.duration);
+    const existing = new Set(base.clips?.map(clip => clip.id));
+    let project = insertClip(base, asset, objectId, start);
+    const capturedClip = project.clips!.find(clip => !existing.has(clip.id))!, id = capturedClip.id;
+    for (const take of recording.objectTakes ?? []) {
+      project = insertClip(saveUnblockedKeyframes(project, take.objectId, capturedClip.start, capturedClip.start + capturedClip.duration), take.asset, take.objectId, capturedClip.start);
+    }
+    const trajectory = asset.kind === 'camera' ? asset : recording.samples?.length ? cameraTake(recording.samples, recording.settings) : undefined;
+    if (trajectory) {
+      const take = createCameraTake(project, trajectory, { ...recording, cameraId: camera ? objectId : CAMERA_ID, source: 'phone',
+        name: `Take ${(project.cameraTakes?.length ?? 0) + 1}`, originalClipId: id, sourceStart: capturedClip.start });
+      project = validateProject({ ...project, cameraTakes: [...project.cameraTakes ?? [], take], selectedCameraTakeId: take.id,
+        clips: project.clips?.map(clip => clip.id === id ? { ...clip, cameraTakeId: take.id } : clip) });
+    }
+    commit(project, camera ? 'Phone camera take saved. Drag its block to move or slow it down.' : 'Phone POV take saved. Open Animate to replay the character performance.');
+    emit({ objectId, selectedClip: id, editingClip: null, time: start, selectionActive: false });
+    return id;
+  },
+  discardPhoneTake: (expectedClip: AnimationClip, expectedProjectId: string, relatedClips: AnimationClip[] = []) => {
+    const expected = [expectedClip, ...relatedClips];
+    if (state.project.id !== expectedProjectId || expected.some(saved => {
+      const current = state.project.clips?.find(value => value.id === saved.id);
+      return !current || JSON.stringify(current) !== JSON.stringify(saved);
+    })) throw new Error('The saved take changed. Keep it or review its current timeline block.');
+    if (state.exporting || state.preview || transaction) throw new Error('Finish capture or preview before trying another take.');
+    const clipIds = new Set(expected.map(clip => clip.id)), takeIds = new Set(expected.map(clip => clip.cameraTakeId));
+    const project = { ...state.project, clips: state.project.clips!.filter(value => !clipIds.has(value.id)),
+      cameraTakes: state.project.cameraTakes?.filter(take => !takeIds.has(take.id)) };
+    if (takeIds.has(project.selectedCameraTakeId)) delete project.selectedCameraTakeId;
+    commit(validateProject(project), 'Phone take removed. Undo is available.');
+    emit({ objectId: expectedClip.objectId, time: expectedClip.start, selectedClip: null, editingClip: null });
   },
   removeObject: (objectId = state.objectId) => {
-    const project = { ...state.project, objects: state.project.objects.filter(o => o.id !== objectId), tracks: state.project.tracks.filter(t => t.objectId !== objectId), clips: state.project.clips?.filter(clip => clip.objectId !== objectId), velocities: state.project.velocities?.filter(track => track.objectId !== objectId) };
+    let project = state.project;
+    for (const camera of sceneCameras(project)) if (camera.cameraLock?.targetId === objectId) {
+      const effective = cameraPoseAt(project, state.time, camera.id)!;
+      project = withCameraTransform(withCameraLock(project, camera.id, undefined), camera.id, 'rotation', effective.rotation);
+      project = withCameraTransform(project, camera.id, 'position', effective.position);
+    }
+    project = { ...project, objects: project.objects.filter(o => o.id !== objectId), cameras: project.cameras?.filter(camera => camera.id !== objectId), tracks: project.tracks.filter(t => t.objectId !== objectId), clips: project.clips?.filter(clip => clip.objectId !== objectId), velocities: project.velocities?.filter(track => track.objectId !== objectId) };
     if (objectId === CAMERA_ID) delete project.camera;
     commit(project, 'Object deleted. Undo is available.');
     emit({ objectId: primaryTarget(state.project), selected: 'model', selectionActive: false });
@@ -396,14 +776,12 @@ export const studio = {
     const project = validateProject({ ...state.project, objects: [...state.project.objects, object] });
     commit(project, `${object.name} added. It starts static.`); studio.selectObject(object.id);
   },
-  object: (patch: Partial<Pick<SceneObject, 'name' | 'dimensions' | 'referenceAssetIds'>>) => {
+  object: (patch: Partial<Pick<SceneObject, 'name' | 'dimensions' | 'referenceAssetIds' | 'appearance' | 'modelAssetId'>>) => {
     commit(validateProject({ ...state.project, objects: state.project.objects.map(o => o.id === state.objectId ? { ...o, ...patch } : o) }), 'Object updated.');
   },
-  previewProposal: (proposal: Proposal) => { const preview = applyProposal(state.project, proposal); emit({ preview, playing: false, selectionActive: false, time: 0 }); },
   applyProposal: (proposal: Proposal) => {
     const project = applyProposal(state.project, proposal);
-    if (proposal.mode === 'demo') project.demo = true;
-    commit(project, `${proposal.mode === 'demo' ? 'Demo' : 'AI'} suggestion applied. Undo is available.`);
+    commit(project, 'AI suggestion applied. Undo is available.');
     if (proposal.content.kind === 'object') studio.selectObject(project.objects.at(-1)!.id);
   },
   generation: (generation: Generation) => { hasDraft = true; emit({ project: { ...state.project, generation } }); flushPersistence(); },
@@ -415,18 +793,37 @@ export const studio = {
   },
   rename: (name: string) => commit({ ...state.project, name: name.slice(0, 120) || 'Untitled take' }),
   duration: (duration: number) => {
+    if (!Number.isFinite(duration) || duration < 2 || duration > MAX_COMPOSITION_DURATION || duration === state.project.duration) return;
     const highest = Math.max(0, ...state.project.tracks.flatMap(t => t.keys.map(k => k.time)), ...state.project.clips?.map(clip => clip.start + clip.duration) ?? [], ...state.project.velocities?.flatMap(track => [track.duration ?? 0, ...track.keys.map(key => key.time)]) ?? []);
     if (duration < highest) { emit({ status: `Move or delete keys after ${duration}s before shortening the timeline.` }); return; }
     commit({ ...state.project, duration, velocities: state.project.velocities?.map(track => ({ ...track, duration: track.duration ?? state.project.duration })) }); emit({ time: Math.min(state.time, duration) });
   },
-  import: (raw: string) => { const project = parseProject(raw); commit(project, 'Scene loaded.'); emit({ time: 0, objectId: primaryTarget(project), selectionActive: false, selected: 'model', channel: 'position', mode: 'translate' }); },
+  import: (raw: string) => { const project = parseProject(raw); commit(project, 'Scene loaded.'); emit({ time: 0, positionMode: 'global', objectId: primaryTarget(project), selectionActive: false, selected: 'model', channel: 'position', mode: 'translate' }); },
   undo: () => {
+    if (state.project.workflow?.nodes.some(node => node.execution || node.status === 'running')) { emit({ status: 'Finish or resume the workflow request before undoing changes.' }); return; }
     const snapshot = past.pop(); if (!snapshot) return; const project = restoreHistory(snapshot);
     future.push(state.project); emit({ project, preview: null, playing: false, time: Math.min(state.time, project.duration), selectedKey: null, selectedVelocityKey: null, undoCount: past.length, redoCount: future.length, status: 'Change undone.' }); persist();
   },
   redo: () => {
+    if (state.project.workflow?.nodes.some(node => node.execution || node.status === 'running')) { emit({ status: 'Finish or resume the workflow request before redoing changes.' }); return; }
     const snapshot = future.pop(); if (!snapshot) return; const project = restoreHistory(snapshot);
     past.push(state.project); emit({ project, preview: null, playing: false, time: Math.min(state.time, project.duration), selectedKey: null, selectedVelocityKey: null, undoCount: past.length, redoCount: future.length, status: 'Change restored.' }); persist();
   },
 };
-export function useStudio() { return useSyncExternalStore(studio.subscribe, studio.get); }
+const selectState = (value: EditorState) => value;
+export function useStudio<T = EditorState>(selector: (value: EditorState) => T = selectState as (value: EditorState) => T, equal: (a: T, b: T) => boolean = Object.is): T {
+  const committed = useRef<{ value: T } | undefined>(undefined);
+  const snapshot = useMemo(() => selectorSnapshot(studio.get, selector, equal, () => committed.current), [selector, equal]);
+  const value = useSyncExternalStore(studio.subscribe, snapshot);
+  useEffect(() => { committed.current = { value }; }, [value]);
+  return value;
+}
+
+/** Subscribe to the fields a panel displays without subscribing to the animation clock. */
+export function useStudioFields<K extends keyof EditorState>(...keys: K[]): Pick<EditorState, K> {
+  return useStudio(value => {
+    const selected = {} as Pick<EditorState, K>;
+    for (const key of keys) selected[key] = value[key];
+    return selected;
+  }, shallowEqual);
+}

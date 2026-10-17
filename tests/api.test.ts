@@ -1,3 +1,4 @@
+import { VIDEO_MODELS, estimateVideoCost } from '../src/core/videoModels';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -78,6 +79,8 @@ describe('server contracts and file persistence', () => {
     await expect.poll(async () => (await context.store.get<StoredJob>('jobs', id)).requestId).toBeTruthy();
     const completed = await request(context.app).get(`/api/jobs/${id}`).expect(200);
     expect(completed.body.status).toBe('completed'); expect(completed.body.mode).toBe('live');
+    expect(completed.body).toMatchObject({ submittedAt: expect.any(String), finishedAt: expect.any(String), lastCheckedAt: expect.any(String) });
+    expect((await request(context.app).get(`/api/jobs/${id}`)).body.finishedAt).toBe(completed.body.finishedAt);
     const output = await request(context.app).get(`/api/assets/${completed.body.outputAssetId}/file?download=1`).expect(200);
     expect(output.headers['content-type']).toContain('video/mp4');
     await request(context.app).post('/api/jobs').send(body).expect(202); expect(submits.mock.calls.filter(([job]) => job.id === id)).toHaveLength(1);
@@ -89,8 +92,72 @@ describe('server contracts and file persistence', () => {
     const fresh = await createApp({ dataDir: directory, providers: mockProviders });
     expect((await request(fresh.app).get(`/api/projects/${project.id}`)).body.generation).toEqual(project.generation);
   }, 30000);
+  it.each(VIDEO_MODELS)('persists $name and rejects model or resolution changes on the same paid request', async selected => {
+    const guide = await context.store.asset(Buffer.from('video-model-test-guide'), 'video/mp4', 'guide', { duration: 5 });
+    const project = makeProject(); project.generation = { guideAssetId: guide.id, sourceSignature: sceneSignature(project), videoModel: selected.id, videoResolution: '480p' };
+    const id = uid(), body = { id, project, prompt: 'Model test', mode: 'live' };
+    await request(context.app).post('/api/jobs').send(body).expect(202);
+    await expect.poll(() => submits.mock.calls.filter(([job]) => job.id === id).length).toBe(1);
+    const saved = await context.store.get<StoredJob>('jobs', id);
+    expect(saved).toMatchObject({ model: selected.model, videoModel: selected.id, resolution: '480p', costEstimate: estimateVideoCost(selected.id, '480p', 5) });
+    const retry = await request(context.app).post('/api/jobs').send(body).expect(202);
+    expect(retry.body.costEstimate).toEqual(saved.costEstimate);
+    project.generation.videoResolution = '720p';
+    await request(context.app).post('/api/jobs').send(body).expect(409);
+    project.generation.videoResolution = '480p'; project.generation.videoModel = selected.id === 'seedance-fast' ? 'seedance-mini' : 'seedance-fast';
+    await request(context.app).post('/api/jobs').send(body).expect(409);
+    expect(submits.mock.calls.filter(([job]) => job.id === id)).toHaveLength(1);
+  });
+  it('rejects unsupported lengths and excess references before any paid submission', async () => {
+    const guide = await context.store.asset(Buffer.from('short-guide'), 'video/mp4', 'guide', { duration: 3 });
+    const project = makeProject(); project.duration = 3;
+    project.generation = { guideAssetId: guide.id, sourceSignature: sceneSignature(project), videoModel: 'seedance-fast', videoResolution: '480p' };
+    const durationId = uid();
+    const result = await request(context.app).post('/api/jobs').send({ id: durationId, project, prompt: 'Draft', mode: 'live' }).expect(400);
+    expect(result.body.error.code).toBe('VIDEO_DURATION');
+    project.duration = 5;
+    const validGuide = await context.store.asset(Buffer.from('five-second-draft-guide'), 'video/mp4', 'guide', { duration: 5 });
+    const references = await Promise.all(Array.from({ length: 10 }, (_, index) => context.store.asset(Buffer.concat([referencePng, Buffer.from(String(index))]), 'image/png', 'reference')));
+    project.objects[0].referenceAssetIds = [references[0].id];
+    project.generation = { ...project.generation, guideAssetId: validGuide.id, sourceSignature: sceneSignature(project), referenceAssetIds: references.slice(1).map(asset => asset.id) };
+    const referencesId = uid();
+    const excess = await request(context.app).post('/api/jobs').send({ id: referencesId, project, prompt: 'Draft', mode: 'live' }).expect(400);
+    expect(excess.body.error.code).toBe('REFERENCE_LIMIT');
+    expect(submits.mock.calls.filter(([job]) => [durationId, referencesId].includes(job.id))).toHaveLength(0);
+    await request(context.app).get(`/api/jobs/${durationId}`).expect(404);
+    await request(context.app).get(`/api/jobs/${referencesId}`).expect(404);
+  });
+  it('migrates saved LTX projects without losing their video, and new requests use Seedance', async () => {
+    const project = makeProject(), id = uid();
+    const guide = await context.store.asset(Buffer.from('ltx-legacy-guide'), 'video/mp4', 'guide', { duration: 5 });
+    const output = await context.store.asset(Buffer.from('ltx-legacy-output'), 'video/mp4', 'output');
+    const legacy = { ...project, generation: { guideAssetId: guide.id, sourceSignature: sceneSignature(project), videoModel: 'ltx-draft', videoResolution: '480p', jobId: uid(), outputAssetId: output.id } };
+    const saved = await request(context.app).put(`/api/projects/${project.id}`).send(legacy).expect(200);
+    expect(saved.body.generation).toMatchObject({ videoModel: 'seedance-fast', jobId: legacy.generation.jobId, outputAssetId: output.id });
+    await request(context.app).post('/api/jobs').send({ id, project: legacy, prompt: 'Regenerate', mode: 'live' }).expect(202);
+    await expect.poll(() => submits.mock.calls.filter(([job]) => job.id === id).length).toBe(1);
+    const [job] = submits.mock.calls.find(([job]) => job.id === id)!;
+    expect(job.model).toBe('bytedance/seedance-2.0/fast/reference-to-video');
+    await request(context.app).get(`/api/assets/${output.id}/file`).expect(200);
+  });
+  it('migrates retired model selections, preserves finished video and does not poll retired jobs', async () => {
+    const guide = await context.store.asset(Buffer.from('legacy-guide'), 'video/mp4', 'guide', { duration: 5 });
+    const output = await context.store.asset(Buffer.from('legacy-output'), 'video/mp4', 'output');
+    const project = makeProject();
+    const legacy = { ...project, generation: { guideAssetId: guide.id, sourceSignature: sceneSignature(project), videoModel: 'veo', jobId: uid(), outputAssetId: output.id } };
+    const migrated = await request(context.app).put(`/api/projects/${project.id}`).send(legacy).expect(200);
+    expect(migrated.body.generation).toMatchObject({ videoModel: 'seedance-fast', jobId: legacy.generation.jobId, outputAssetId: output.id });
+    const job: StoredJob = { id: uid(), projectId: project.id, model: 'veo-3.1-generate-preview', status: 'queued', mode: 'live', guideAssetId: guide.id, referenceAssetIds: [], prompt: 'Legacy request', duration: 5, resolution: '720p', createdAt: new Date().toISOString(), sourceSignature: sceneSignature(project), fingerprint: 'legacy', requestId: 'legacy-operation' };
+    await context.store.put('jobs', job.id, job);
+    const failed = await request(context.app).get(`/api/jobs/${job.id}`).expect(200);
+    expect(failed.body.status).toBe('failed'); expect(failed.body.error).toContain('retired video integration');
+    const invalid = { ...project, generation: { ...legacy.generation, videoModel: 'arbitrary-provider' } };
+    await request(context.app).put(`/api/projects/${project.id}`).send(invalid).expect(400);
+    invalid.generation.videoModel = 'seedance-fast';
+    await request(context.app).put(`/api/projects/${project.id}`).send({ ...invalid, generation: { ...invalid.generation, videoResolution: '1080p' } }).expect(400);
+  });
   it('reports provider failure without substituting output and resumes queued jobs after restart', async () => {
-    const assets = await context.store.list<{ id: string; role: string }>('assets'), guide = assets.find(a => a.role === 'guide')!;
+    const guide = await context.store.asset(Buffer.from('provider-failure-guide'), 'video/mp4', 'guide', { duration: 5 });
     const project = makeProject(); project.generation = { guideAssetId: guide.id, sourceSignature: sceneSignature(project) };
     const id = uid();
     await request(context.app).post('/api/jobs').send({ id, project, prompt: 'FAIL_TEST', mode: 'live' }).expect(202);

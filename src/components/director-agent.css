@@ -1,0 +1,34 @@
+.director-agent-options { display: grid; gap: 10px; min-width: 0; }
+.director-agent-options label { display: grid; gap: 6px; font-size: 11px; color: var(--muted); }
+.director-agent-options select, .director-agent-options input[type="number"], .director-agent-options textarea, .director-composer .director-agent-options textarea { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 12px; color: var(--text); background: var(--panel); font: inherit; font-size: 11px; padding: 8px 10px; }
+.director-agent-options select, .director-agent-options input[type="number"] { min-height: 36px; }
+.director-agent-options textarea { resize: vertical; line-height: 1.5; min-height: 60px; }
+.director-agent-options textarea:focus-visible, .director-composer .director-agent-options textarea:focus-visible, .director-agent-options input:focus-visible, .director-agent-options select:focus-visible, .director-agent-options button:focus-visible, .director-agent-options summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.director-agent-options .director-agent-check { display: flex; align-items: center; gap: 7px; min-height: 30px; }
+.director-agent-check input { accent-color: var(--accent); margin: 0; width: 14px; height: 14px; flex-shrink: 0; }
+.director-agent-copy, .director-agent-caption { color: var(--muted); font-size: 10px; line-height: 1.6; overflow-wrap: anywhere; }
+.director-agent-caption { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.director-agent-caption span { display: flex; align-items: center; gap: 4px; }
+.director-agent-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.director-agent-row .director-agent-check { margin-right: auto; }
+.director-agent-button { display: inline-flex; align-items: center; justify-content: center; min-height: 32px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); font-size: 10px; font-weight: 650; justify-self: start; }
+.director-agent-button:hover:not(:disabled), .director-agent-icon:hover:not(:disabled) { color: var(--accent); }
+.director-agent-icon { display: grid; place-items: center; width: 32px; height: 32px; padding: 6px; border-radius: 10px; color: var(--muted); }
+.director-agent-stack { display: grid; gap: 10px; min-width: 0; padding-top: 10px; }
+.director-agent-limits { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.director-agent-disclosure { min-width: 0; padding-top: 8px; border-top: 1px solid var(--line); }
+.director-agent-disclosure > summary, .director-take > summary, .director-take-provenance > summary { display: list-item; cursor: pointer; color: var(--text); font-size: 11px; padding: 3px 0; }
+.director-agent-disclosure > summary span, .director-take > summary span { float: right; margin-left: 8px; font-size: 10px; color: var(--muted); }
+.director-memory-row { display: grid; gap: 6px; min-width: 0; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.director-agent-error { color: var(--red); font-size: 11px; line-height: 1.6; overflow-wrap: anywhere; }
+.director-take { min-width: 0; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.director-take-brief, .director-take-assessment { color: var(--text); font-size: 11px; line-height: 1.6; overflow-wrap: anywhere; }
+.director-take-prompt { color: var(--muted); font-size: 11px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.director-take-image { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border: 1px solid var(--line); border-radius: 12px; }
+.director-take-references { display: flex; flex-wrap: wrap; gap: 6px; }
+.director-take-references img { width: 48px; height: 36px; object-fit: cover; border: 1px solid var(--line); border-radius: 8px; }
+.director-take-assessment dl { display: grid; gap: 8px; margin: 10px 0; }
+.director-take-assessment dt { display: flex; justify-content: space-between; gap: 8px; font-weight: 650; }
+.director-take-assessment dd { margin: 2px 0 0; color: var(--muted); font-size: 10px; }
+.director-take-assessment h4 { margin: 10px 0 4px; font-size: 11px; font-weight: 650; }
+.director-take-assessment ul { margin: 0; padding-left: 16px; color: var(--muted); font-size: 10px; }

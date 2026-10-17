@@ -15,7 +15,7 @@ async function setup(page: Page, clip = false) {
   await page.addInitScript(value => { if (!localStorage.getItem('take-one-scene-v1')) localStorage.setItem('take-one-scene-v1', JSON.stringify(value)); }, project);
   await page.goto('/#editor');
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
-  await page.getByRole('button', { name: 'Animate', exact: true }).click();
+  await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Animate', exact: true }).click(); if (await page.getByRole('button', { name: 'Expand timeline', exact: true }).isVisible()) await page.getByRole('button', { name: 'Expand timeline', exact: true }).click();
   if (clip) await page.getByRole('button', { name: 'Landing animation block', exact: true }).dblclick();
   await page.getByLabel('Timeline mode', { exact: true }).selectOption('value');
 }
@@ -51,7 +51,7 @@ for (const width of [1440, 390]) test(`value graph handle edits real property cu
   await expect(page.getByLabel('Value key value', { exact: true })).toHaveValue('0.00');
   await page.getByRole('button', { name: 'X value axis', exact: true }).click();
   await page.evaluate(async () => { const path = '/src/core/store.ts'; (await import(path)).studio.persistNow(); });
-  await page.reload(); await page.getByRole('button', { name: 'Animate', exact: true }).click();
+  await page.reload(); await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Animate', exact: true }).click(); if (await page.getByRole('button', { name: 'Expand timeline', exact: true }).isVisible()) await page.getByRole('button', { name: 'Expand timeline', exact: true }).click();
   await page.getByLabel('Timeline mode', { exact: true }).selectOption('value');
   expect((await state(page)).project.tracks[0].keys[1].valueHandles.in[0]).toBeCloseTo(1 / 3 + .3, 2);
   await page.getByRole('button', { name: 'Value key at 4.00 seconds', exact: true }).press('Enter');

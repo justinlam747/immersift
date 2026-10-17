@@ -1,0 +1,19 @@
+.camera-relative-controls { display: grid; gap: 12px; min-width: 0; padding-top: 16px; margin-top: 16px; border-top: 1px solid var(--line); }
+.camera-relative-controls h3 { margin: 0; font-size: 12px; font-weight: 650; }
+.camera-relative-controls fieldset { display: grid; gap: 14px; min-width: 0; padding: 0; margin: 0; border: 0; }
+.camera-relative-controls .field-label { display: grid; gap: 7px; }
+.camera-relative-controls select { width: 100%; min-width: 0; min-height: 38px; padding: 8px 10px; font-size: 11px; }
+.camera-relative-checks { display: grid; gap: 10px; }
+.camera-relative-checks label, .camera-relative-guide { display: flex; align-items: center; gap: 8px; font-size: 11px; line-height: 1.5; }
+.camera-relative-controls input[type=checkbox] { flex-shrink: 0; accent-color: var(--accent); }
+.camera-relative-checks small { margin-left: auto; color: var(--muted); font-size: 10px; }
+.camera-relative-point { display: grid; gap: 8px; }
+.camera-relative-point > span { color: var(--muted); font-size: 10px; }
+.camera-relative-vectors { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+.camera-relative-number { display: grid; gap: 6px; min-width: 0; color: var(--muted); font-size: 10px; }
+.camera-relative-number input { min-width: 0; width: 100%; min-height: 38px; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text); font-size: 11px; font-variant-numeric: tabular-nums; }
+.camera-relative-orbit { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.camera-relative-controls .button { min-height: 36px; padding: 8px 10px; font-size: 11px; }
+.camera-relative-controls .button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
+.camera-relative-controls .small-copy { margin: 0; font-size: 10px; line-height: 1.6; }
+.objects-edit > .camera-relative-controls { margin-top: 0; }

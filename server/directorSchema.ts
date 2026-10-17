@@ -1,16 +1,27 @@
 import { z } from 'zod';
 import { directorResponseSchema } from '../src/core/director';
 
-// Gemini 2.5 rejects this deeply nested action union with every application
-// bound included. Keep the model's structural contract compact; the complete
-// Zod schema and project validator still enforce every bound before execution.
+// Keep the model's structural contract compact. The complete Zod schema and
+// project validator still enforce every bound before execution.
 const applicationOnly = new Set(['$schema', 'additionalProperties', 'minItems', 'maxItems', 'minimum', 'maximum', 'pattern', 'minLength', 'maxLength']);
-function compact(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(compact);
+export function compactDirectorSchema(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(compactDirectorSchema);
   if (!value || typeof value !== 'object') return value;
-  return Object.fromEntries(Object.entries(value).filter(([key]) => !applicationOnly.has(key)).map(([key, item]) => key === 'const' ? ['enum', [item]] : [key, compact(item)]));
+  let schema = value as Record<string, unknown>;
+  // Gemini decodes properties in schema order. Keep the union discriminator
+  // ahead of payload fields, including schemas composed with Zod.extend().
+  if (schema.properties && typeof schema.properties === 'object' && 'kind' in schema.properties) {
+    const { kind, ...fields } = schema.properties as Record<string, unknown>;
+    schema = { ...schema, properties: { kind, ...fields } };
+  }
+  // Gemini rejects these nested prefixItems tuples. All Director vectors are
+  // numeric; positional bounds (including floor Y=0) remain enforced by Zod.
+  if (schema.type === 'array' && Array.isArray(schema.prefixItems) && schema.prefixItems.length && schema.prefixItems.every(item => item?.type === 'number')) {
+    return { type: 'array', items: { type: 'number' }, minItems: schema.prefixItems.length, maxItems: schema.prefixItems.length };
+  }
+  return Object.fromEntries(Object.entries(schema).filter(([key]) => !applicationOnly.has(key)).map(([key, item]) => key === 'const' ? ['enum', [item]] : [key, compactDirectorSchema(item)]));
 }
-export const directorProviderSchema = compact(z.toJSONSchema(directorResponseSchema)) as Record<string, unknown>;
+export const directorProviderSchema = compactDirectorSchema(z.toJSONSchema(directorResponseSchema)) as Record<string, unknown>;
 
 export function parseDirectorResponse(text: string) {
   const value = JSON.parse(text);
