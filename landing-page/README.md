@@ -52,6 +52,8 @@ Browser tests use installed Edge and an isolated preview on port 4176. They inte
 
 ## Edit the page
 
+The second page, `/features.html`, recreates a sticky feature rail with unnumbered labels and scrolling product images. Open it using Explore features in the home header. `public/features.css` defines the layout; `public/features.js` uses the installed GSAP and ScrollTrigger packages for the active marker and image reveals. Keyboard links, direct section anchors and reduced motion are supported. The build serves both libraries locally from `/vendor/`.
+
 - Hero headline and email signup: `public/index.html`.
 - Caros typography, monochrome styling, and responsive single-screen layout: `public/styles.css`.
 - Signup confirmation and retries: `public/app.js`.
