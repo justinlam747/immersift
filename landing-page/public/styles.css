@@ -30,12 +30,11 @@ h1 { font-size: clamp(40px, 6.7vw, 88px); font-weight: 500; letter-spacing: -.05
 .signup-panel { width: 100%; max-width: 465px; margin: 31px auto 0; }
 .email-row { display: flex; align-items: stretch; gap: 8px; }
 .email-field { position: relative; flex: 1; min-width: 0; border: 1px solid #e5e7eb; border-radius: 9px; background: #f7f8fa; box-shadow: inset 0 1px 2px #20202003; }
-#email { min-width: 0; width: 100%; height: 46px; padding: 10px 36px 10px 14px; border: 0; border-radius: 9px; background: transparent; color: #202020; font-size: 16px; }
-.email-icon { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: #969fac; font-size: 17px; pointer-events: none; }
+#email { min-width: 0; width: 100%; height: 46px; padding: 10px 14px; border: 0; border-radius: 9px; background: transparent; color: #202020; font-size: 16px; }
 #email:focus-visible { outline: none; }
 #email::placeholder { color: #8993a2; }
-.email-row button { display: inline-flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 48px; padding: 12px 15px; flex-shrink: 0; background: #009fe3; color: #fff; border: 0; border-radius: 9px; font-size: 13px; font-weight: 500; }
-.email-row button:hover:enabled { background: #008ac6; }
+.email-row button { display: inline-flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 48px; padding: 12px 15px; flex-shrink: 0; background: #202020; color: #fff; border: 0; border-radius: 9px; font-size: 13px; font-weight: 500; }
+.email-row button:hover:enabled { background: #383838; }
 .join-icon { width: 18px; height: 18px; flex-shrink: 0; stroke: currentColor; stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; }
 .form-status { color: #555; font-size: 12px; line-height: 1.5; margin-top: 14px; }
 .form-status:empty { margin: 0; }
@@ -67,8 +66,7 @@ h1 { font-size: clamp(40px, 6.7vw, 88px); font-weight: 500; letter-spacing: -.05
   h1 { font-size: clamp(38px, 10vw, 60px); letter-spacing: -.055em; margin: 22px 0 20px; }
   .signup-panel { margin-top: 27px; }
   .email-row { gap: 6px; }
-  #email { padding-left: 10px; padding-right: 30px; }
-  .email-icon { right: 9px; }
+  #email { padding-inline: 10px; }
   .email-row button { font-size: 12px; padding-inline: 11px; gap: 8px; }
 }
 @media (max-height: 650px) {
