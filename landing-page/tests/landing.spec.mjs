@@ -4,37 +4,6 @@ async function fillSignup(page) {
   await page.getByLabel('Your email address').fill('creator@example.com');
 }
 
-test('hamburger morphs into navigation and supports keyboard and outside dismissal', async ({ page }) => {
-  for (const reducedMotion of ['reduce', 'no-preference']) {
-    await page.emulateMedia({ reducedMotion });
-    await page.goto('/');
-    const toggle = page.getByRole('button', { name: 'Open menu' });
-    await expect(page.getByRole('navigation')).toHaveCount(0);
-    await toggle.click();
-    await expect(page.getByRole('button', { name: 'Close menu' })).toHaveAttribute('aria-expanded', 'true');
-    await expect(page.getByRole('link', { name: 'Home', exact: true })).toBeVisible();
-    await page.keyboard.press('Tab');
-    await expect(page.getByRole('link', { name: 'Home', exact: true })).toBeFocused();
-    await page.keyboard.press('Escape');
-    await expect(toggle).toBeFocused();
-    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    await toggle.click();
-    await page.getByRole('link', { name: 'Join waitlist' }).click();
-    await expect(page.getByLabel('Your email address')).toBeFocused();
-    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    await toggle.click();
-    await page.getByRole('heading', { level: 1 }).click();
-    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  }
-  await page.setViewportSize({ width: 320, height: 568 });
-  await page.getByRole('button', { name: 'Open menu' }).click();
-  await expect(page.getByRole('navigation')).toBeInViewport();
-  await expect(page.locator('.pill-menu')).toHaveCSS('height', '184px');
-  await expect(page.getByRole('navigation')).toHaveCSS('opacity', '1');
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await page.screenshot({ path: 'test-results/menu-mobile.png' });
-});
-
 test('single-screen waitlist shows the email form immediately on desktop and mobile', async ({ page }) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));

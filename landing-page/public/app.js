@@ -4,38 +4,6 @@ const submit = form.querySelector('button[type=submit]');
 const submitLabel = document.querySelector('#submit-label');
 const success = document.querySelector('#signup-success');
 
-const menu = document.querySelector('.pill-menu');
-const menuToggle = menu.querySelector('.menu-toggle');
-const menuLinks = menu.querySelector('.menu-links');
-function setMenuOpen(open, restoreFocus = false) {
-  menu.classList.toggle('is-open', open);
-  menuToggle.setAttribute('aria-expanded', String(open));
-  menuToggle.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
-  menuLinks.inert = !open;
-  if (restoreFocus) menuToggle.focus();
-}
-menuToggle.addEventListener('click', () => setMenuOpen(menuToggle.getAttribute('aria-expanded') !== 'true'));
-document.addEventListener('click', event => {
-  if (!menu.contains(event.target)) setMenuOpen(false);
-});
-document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && menuToggle.getAttribute('aria-expanded') === 'true') setMenuOpen(false, true);
-});
-menuLinks.addEventListener('click', event => {
-  const link = event.target.closest('a');
-  if (!link) return;
-  event.preventDefault();
-  setMenuOpen(false);
-  document.querySelector(link.hash).scrollIntoView();
-  if (link.hash === '#waitlist') {
-    (form.hidden ? success : document.querySelector('#email')).focus();
-  } else {
-    const main = document.querySelector('#main');
-    main.setAttribute('tabindex', '-1');
-    main.focus();
-  }
-});
-
 form.addEventListener('submit', async event => {
   event.preventDefault();
   if (submit.disabled || !form.reportValidity()) return;
