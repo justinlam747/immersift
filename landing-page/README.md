@@ -33,6 +33,10 @@ The script reads the private table in pages and writes ignored `waitlist.csv`, s
 
 ## Local preview and validation
 
+Both public pages show a small loading screen until the Caros fonts and eager images settle; the home page also waits for the finished DitherVeil frame or its fallback. The loader has a six-second escape timeout and respects reduced motion. It adds no artificial minimum wait. The first veil frame skips its reveal intro while the loader is active so visitors do not see the original image swap into dithering.
+
+Builds generate content-hashed font filenames and matching preloads. Fonts are cached for one year with `immutable`; updated font bytes get new URLs. Other static assets revalidate, so CSS and scripts can change on deploy. The local preview mirrors these cache policies. No service worker or signup-data cache is used.
+
 ```powershell
 npm ci
 npm run dev

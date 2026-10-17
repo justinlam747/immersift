@@ -1,4 +1,5 @@
-import { cp, mkdir, rm } from 'node:fs/promises';
+import { cp, mkdir, rm, readFile, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { build } from 'esbuild';
 import { fileURLToPath } from 'node:url';
 
@@ -18,4 +19,21 @@ await build({
   banner: { js: '/*! DitherVeil adapted from React Bits by David Haz. License: /react-bits-license.txt */' },
 });
 await cp(new URL('../components/REACT-BITS-LICENSE.txt', import.meta.url), new URL('../dist/react-bits-license.txt', import.meta.url));
+// Content-address fonts so repeat visits can cache them without stale deploys.
+const replacements = [];
+for (const weight of ['regular', 'medium', 'bold']) {
+  const name = `caros-${weight}`;
+  const bytes = await readFile(new URL(`../public/fonts/${name}.woff`, import.meta.url));
+  const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 12);
+  const filename = `${name}.${hash}.woff`;
+  await writeFile(new URL(`../dist/fonts/${filename}`, import.meta.url), bytes);
+  await rm(new URL(`../dist/fonts/${name}.woff`, import.meta.url));
+  replacements.push([`/fonts/${name}.woff`, `/fonts/${filename}`]);
+}
+for (const filename of ['index.html', 'features.html', 'styles.css']) {
+  const target = new URL(`../dist/${filename}`, import.meta.url);
+  let content = await readFile(target, 'utf8');
+  for (const [source, replacement] of replacements) content = content.replaceAll(source, replacement);
+  await writeFile(target, content);
+}
 console.log('Built immersift landing page in dist/');

@@ -426,13 +426,15 @@ const DitherVeil = ({
     if (!container) return undefined;
 
     const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const skipIntro = document.documentElement.classList.contains('is-loading');
     let renderer;
     try {
       renderer = new Renderer({ dpr: Math.min(window.devicePixelRatio || 1, 2), alpha: false, antialias: false });
-    } catch { return; }
+    } catch { document.dispatchEvent(new Event('immersive:visual-ready')); return; }
     const gl = renderer.gl;
     if (!gl || !renderer.isWebgl2) {
       gl?.getExtension('WEBGL_lose_context')?.loseContext();
+      document.dispatchEvent(new Event('immersive:visual-ready'));
       return;
     }
     const canvas = gl.canvas;
@@ -721,9 +723,13 @@ const DitherVeil = ({
       viewUniforms.uContrast.value = s.contrast;
       viewUniforms.uBrightness.value = s.brightness;
       viewUniforms.uReverse.value = s.reverse ? 1 : 0;
-      const intro = image ? Math.min(1, (now - introStart) / INTRO_MS) : 0;
+      const intro = image ? (skipIntro ? 1 : Math.min(1, (now - introStart) / INTRO_MS)) : 0;
       viewUniforms.uIntro.value = 1 - Math.pow(1 - intro, 2);
       renderer.render({ scene: viewMesh });
+      if (image && intro >= 1 && container.dataset.ready !== 'true') {
+        container.dataset.ready = 'true';
+        document.dispatchEvent(new Event('immersive:visual-ready'));
+      }
 
       const busy =
         pointer.inside || wanderOn || presence > 0.002 || bursts.length > 0 || now < trailUntil || (image && intro < 1);
@@ -742,6 +748,7 @@ const DitherVeil = ({
       cancelAnimationFrame(raf);
       raf = 0;
       delete container.dataset.ready;
+      document.dispatchEvent(new Event('immersive:visual-ready'));
     };
     canvas.addEventListener('webglcontextlost', onContextLost);
 
@@ -760,9 +767,9 @@ const DitherVeil = ({
         }
       } catch {}
       introStart = performance.now();
-      container.dataset.ready = 'true';
       wake();
     };
+    img.onerror = () => document.dispatchEvent(new Event('immersive:visual-ready'));
     img.src = src;
 
     const locate = e => {
@@ -822,6 +829,7 @@ const DitherVeil = ({
       resizeObserver.disconnect();
       intersectionObserver.disconnect();
       img.onload = null;
+      img.onerror = null;
       canvas.removeEventListener('webglcontextlost', onContextLost);
       delete container.dataset.ready;
       document.removeEventListener('visibilitychange', visibilityChange);

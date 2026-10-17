@@ -29,6 +29,9 @@ createServer(async (req, res) => {
   if (!target.startsWith(root + sep)) { res.writeHead(403).end(); return; }
   try {
     const body = await readFile(target);
-    res.writeHead(200, { 'Content-Type': types[extname(target)] || 'application/octet-stream' }).end(body);
+    res.writeHead(200, {
+      'Content-Type': extname(target) === '.woff' ? 'font/woff' : types[extname(target)] || 'application/octet-stream',
+      'Cache-Control': path.startsWith('/fonts/') ? 'public, max-age=31536000, immutable' : 'public, max-age=0, must-revalidate',
+    }).end(body);
   } catch { res.writeHead(404).end('Not found'); }
 }).listen(port, '127.0.0.1', () => console.log(`Local: http://127.0.0.1:${port}`));

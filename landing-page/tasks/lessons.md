@@ -37,3 +37,9 @@
 - Mount decorative WebGL as an optional layer over independent static content.
   Keep the form usable when graphics fail, unmount on live reduced-motion changes,
   and stop animation frames when offscreen, hidden, or the context is lost.
+- Prevent first-load font and visual flashes with a readiness gate that waits for
+  the actual font weights, eager images, and optional renderer readiness. Always
+  include a bounded escape timeout so failed assets cannot hide the page forever.
+- Give immutable caching only to content-addressed assets, and rewrite font
+  preloads and stylesheet URLs to the same hashed filenames during the build.
+  This preserves repeat-visit caching without retaining stale assets after deploys.

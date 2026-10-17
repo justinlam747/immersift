@@ -4,6 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#ffffff">
+  <link rel="stylesheet" href="/loading.css">
+  <script src="/loading.js"></script>
+  <link rel="preload" href="/fonts/caros-regular.woff" as="font" type="font/woff" crossorigin>
+  <link rel="preload" href="/fonts/caros-medium.woff" as="font" type="font/woff" crossorigin>
+  <link rel="preload" href="/fonts/caros-bold.woff" as="font" type="font/woff" crossorigin>
+  <link rel="preload" href="/dither-veil.png" as="image">
   <title>Immersive — Join the waitlist.</title>
   <meta name="description" content="Bringing control to AI Video. Join the Immersive waitlist.">
   <meta property="og:title" content="Immersive — Bringing control to AI Video.">
@@ -20,6 +26,7 @@
   <script src="/app.js" defer></script>
 </head>
 <body class="home-page">
+  <div class="page-loader" role="status" aria-label="Loading Immersive">Immersive</div>
   <a class="skip-link" href="#main">Skip to content</a>
   <header class="header">
     <a class="wordmark" href="/" aria-label="Immersive home"><img src="/branding/immersive-mark.png" alt="" width="36" height="36">Immersive</a>
