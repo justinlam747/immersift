@@ -30,7 +30,7 @@ for (const weight of ['regular', 'medium', 'bold']) {
   await rm(new URL(`../dist/fonts/${name}.woff`, import.meta.url));
   replacements.push([`/fonts/${name}.woff`, `/fonts/${filename}`]);
 }
-for (const filename of ['index.html', 'features.html', 'styles.css']) {
+for (const filename of ['index.html', 'features.html', 'privacy.html', 'terms.html', 'styles.css']) {
   const target = new URL(`../dist/${filename}`, import.meta.url);
   let content = await readFile(target, 'utf8');
   for (const [source, replacement] of replacements) content = content.replaceAll(source, replacement);

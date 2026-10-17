@@ -4,12 +4,12 @@ import { createSignup } from '../lib/waitlist.mjs';
 import { createHandler } from '../api/waitlist.js';
 import { createWaitlistClient, createSaveSignup } from '../lib/supabase.mjs';
 
-const valid = { email: 'creator@example.com', consent: true, consentVersion: 'demo-waitlist-checkbox-v3', website: '' };
+const valid = { email: 'creator@example.com', consent: true, consentVersion: 'demo-waitlist-submit-v4', website: '' };
 test('persists a private-ready record with normalized email and dated consent', async () => {
   const writes = [];
   const signup = createSignup({ save: async (...args) => writes.push(args), now: () => new Date('2026-10-13T12:00:00Z') });
   assert.equal((await signup({ ...valid, email: '  Creator@Example.com  ' })).status, 200);
-  assert.deepEqual(writes[0][0], { email: valid.email, createdAt: '2026-10-13T12:00:00.000Z', consentVersion: 'demo-waitlist-checkbox-v3' });
+  assert.deepEqual(writes[0][0], { email: valid.email, createdAt: '2026-10-13T12:00:00.000Z', consentVersion: 'demo-waitlist-submit-v4' });
 });
 test('retries and concurrent submissions keep only the original signup', async () => {
   const saved = new Map();
@@ -32,7 +32,7 @@ test('retries and concurrent submissions keep only the original signup', async (
 test('validation, consent and bot rejection never write storage', async () => {
   let writes = 0;
   const signup = createSignup({ save: async () => { writes++; } });
-  for (const input of [null, [], {}, { ...valid, consent: false }, { ...valid, consent: 'true' }, { ...valid, consentVersion: undefined }, { ...valid, consentVersion: 'demo-waitlist-submit-v2' }, { ...valid, website: 'spam' },
+  for (const input of [null, [], {}, { ...valid, consent: false }, { ...valid, consent: 'true' }, { ...valid, consentVersion: undefined }, { ...valid, consentVersion: 'demo-waitlist-submit-v2' }, { ...valid, consentVersion: 'demo-waitlist-checkbox-v3' }, { ...valid, website: 'spam' },
     ...['invalid', 'a@b', '.a@example.com', 'a..b@example.com', 'a.@example.com', 'a@-example.com', 'a@example-.com', `${'a'.repeat(65)}@example.com`].map(email => ({ ...valid, email }))]) {
     assert.equal((await signup(input)).status, 400, JSON.stringify(input));
   }

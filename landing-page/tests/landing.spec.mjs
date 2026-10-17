@@ -2,7 +2,6 @@ import { test, expect } from '@playwright/test';
 
 async function fillSignup(page) {
   await page.getByLabel('Your email address').fill('creator@example.com');
-  await page.getByRole('checkbox').check();
 }
 
 test('single-screen waitlist shows the email form immediately on desktop and mobile', async ({ page }) => {
@@ -49,7 +48,7 @@ test('single-screen waitlist shows the email form immediately on desktop and mob
 test('signup awaits persistence, sends consent and disables duplicate submissions', async ({ page }) => {
   let release; const gate = new Promise(resolve => { release = resolve; }); let calls = 0;
   await page.route('**/api/waitlist', async route => {
-    calls++; expect(route.request().postDataJSON()).toEqual({ email: 'creator@example.com', consent: true, consentVersion: 'demo-waitlist-checkbox-v3', website: '' });
+    calls++; expect(route.request().postDataJSON()).toEqual({ email: 'creator@example.com', consent: true, consentVersion: 'demo-waitlist-submit-v4', website: '' });
     await gate; await route.fulfill({ json: { ok: true } });
   });
   await page.goto('/'); await fillSignup(page); await page.getByRole('button', { name: 'Join waitlist' }).click();
@@ -59,28 +58,32 @@ test('signup awaits persistence, sends consent and disables duplicate submission
   await page.getByRole('button', { name: 'Use another email' }).click(); await expect(page.getByLabel('Your email address')).toBeFocused();
 });
 
-test('consent requires an explicit choice and explains waitlist deletion', async ({ page }) => {
+test('signup requests only a demo and links readable terms and privacy without a checkbox', async ({ page }) => {
   let calls = 0;
   await page.route('**/api/waitlist', route => { calls++; return route.fulfill({ json: { ok: true } }); });
   await page.goto('/');
-  const consent = page.getByRole('checkbox');
-  await expect(consent).not.toBeChecked();
-  await expect(consent).toHaveAttribute('required', '');
-  await expect(page.locator('.privacy-note')).toContainText('not an account');
-  await expect(page.locator('.privacy-note')).toContainText('request deletion');
-  await expect(page.locator('.privacy-note')).toBeHidden();
-  await page.getByLabel('Your email address').fill('creator@example.com');
-  await page.getByRole('button', { name: 'Join waitlist' }).click();
+  await expect(page.getByRole('checkbox')).toHaveCount(0);
+  await expect(page.locator('.signup-notice')).toContainText('you request a demo invitation by email');
+  await expect(page.getByRole('link', { name: 'Terms of Use', exact: true })).toHaveAttribute('href', '/terms.html');
+  await expect(page.getByRole('link', { name: 'Privacy Policy', exact: true })).toHaveAttribute('href', '/privacy.html');
   expect(calls).toBe(0);
-  await consent.check();
-  await expect(page.locator('.privacy-note')).toBeVisible();
-  await consent.uncheck();
-  await expect(page.locator('.privacy-note')).toBeHidden();
-  await consent.check();
+  await fillSignup(page);
   await page.getByRole('button', { name: 'Join waitlist' }).click();
   await expect(page.getByText('You’re on the list.')).toBeVisible();
+  expect(calls).toBe(1);
+  await expect(page.getByRole('link', { name: 'contact Justin Lam' })).toHaveAttribute('href', /mailto:justinlam747@gmail.com/);
   await page.getByRole('button', { name: 'Use another email' }).click();
-  await expect(consent).not.toBeChecked();
+  await expect(page.locator('.signup-notice')).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const [path, title] of [['/terms.html', 'Terms of Use'], ['/privacy.html', 'Privacy Policy']]) {
+    await page.goto(path);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
+    await expect(page.locator('main')).toContainText('Justin Lam');
+    await expect(page.locator('main a[href="mailto:justinlam747@gmail.com"]').first()).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await expect(page.getByRole('link', { name: 'Back to waitlist' })).toHaveAttribute('href', '/');
+    await page.screenshot({ path: `test-results/${path.slice(1, -5)}-mobile.png` });
+  }
 });
 
 test('failed storage keeps email and supports retry; success requires a positive API body', async ({ page }) => {
@@ -107,21 +110,20 @@ test('invalid email blocks signup and the page has no smooth scrolling', async (
   await expect(page.locator('#form-status')).toHaveText('Enter a valid email address.');
 });
 
-test('custom checkbox supports keyboard input, reduced motion and a missing animation library', async ({ page }) => {
+test('policy links support keyboard navigation and work without the animation library', async ({ page }) => {
   await page.goto('/');
-  const checkbox = page.getByRole('checkbox');
-  await checkbox.focus();
-  await page.keyboard.press('Space');
-  await expect(checkbox).toBeChecked();
+  const terms = page.getByRole('link', { name: 'Terms of Use', exact: true });
+  await terms.focus();
+  await expect(terms).toBeFocused();
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await expect(page.locator('.consent-box')).toHaveCSS('transform', 'none');
-  await expect(page.locator('.signup-consent')).toHaveCSS('opacity', '1');
-  await expect(page.locator('.privacy-note')).toHaveCSS('text-align', 'left');
+  await expect(page.locator('.signup-notice')).toHaveCSS('opacity', '1');
   await page.route('**/vendor/gsap.min.js', route => route.abort());
   await page.reload();
-  await expect(checkbox).not.toBeChecked();
-  await checkbox.check();
-  await expect(checkbox).toBeChecked();
+  await expect(terms).toBeVisible();
+  await terms.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Terms of Use');
+  await page.getByRole('link', { name: 'Back to waitlist' }).click();
   await expect(page.getByRole('button', { name: 'Join waitlist' })).toBeVisible();
 });
 
@@ -142,7 +144,7 @@ test('DitherVeil mounts locally, responds to the pointer and unmounts for reduce
   await expect.poll(async () => (await veil.screenshot()).equals(before)).toBe(false);
   await page.screenshot({ path: 'test-results/dither-hero-desktop.png', fullPage: true });
   await fillSignup(page);
-  await expect(page.getByRole('checkbox')).toBeChecked();
+  await expect(page.getByLabel('Your email address')).toHaveValue('creator@example.com');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect(page.locator('#dither-hero canvas')).toHaveCount(0);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
@@ -160,6 +162,6 @@ test('waitlist remains usable when WebGL is unavailable', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('#dither-hero canvas')).toHaveCount(0);
   await fillSignup(page);
-  await expect(page.getByRole('checkbox')).toBeChecked();
+  await expect(page.getByLabel('Your email address')).toHaveValue('creator@example.com');
   await expect(page.getByRole('button', { name: 'Join waitlist' })).toBeEnabled();
 });

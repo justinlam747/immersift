@@ -38,21 +38,16 @@ h1 { font-size: clamp(40px, 6.7vw, 88px); font-weight: 500; letter-spacing: -.05
 .join-icon { width: 18px; height: 18px; flex-shrink: 0; stroke: currentColor; stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; }
 .form-status { color: #555; font-size: 12px; line-height: 1.5; margin-top: 14px; }
 .form-status:empty { margin: 0; }
-.signup-consent { display: flex; gap: 8px; align-items: center; width: 100%; margin: 17px auto 0; text-align: left; color: #555; font-size: 11px; line-height: 1.65; cursor: pointer; }
-.consent-control { position: relative; display: grid; place-items: center; flex: 0 0 24px; width: 24px; height: 24px; }
-.consent-control input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; z-index: 1; }
-.consent-box { display: grid; place-items: center; width: 17px; height: 17px; border: 1px solid #b8b8bc; border-radius: 4px; background: #fff; }
-.consent-box svg { width: 14px; height: 14px; opacity: 0; stroke: #fff; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.consent-control input:checked + .consent-box { background: #202020; border-color: #202020; }
-.consent-control input:checked + .consent-box svg { opacity: 1; }
-.consent-control input:focus-visible { outline: none; }
-.consent-control input:focus-visible + .consent-box { border-color: #202020; }
-.privacy-note { display: none; width: 100%; margin: 10px auto 0; padding-left: 32px; color: #666; text-align: left; font-size: 10px; line-height: 1.65; text-wrap: pretty; }
-.signup-consent:has(input:checked) + .privacy-note { display: block; }
-@media (forced-colors: active) {
-  .consent-control input { opacity: 1; appearance: auto; width: 18px; height: 18px; inset: auto; }
-  .consent-box { display: none; }
-}
+.signup-notice { margin-top: 15px; color: #555; text-align: left; font-size: 11px; line-height: 1.65; }
+.policy-note { margin-top: 7px; color: #666; text-align: left; font-size: 10px; line-height: 1.65; }
+.policy-note a { text-decoration: underline; text-underline-offset: 2px; }
+.legal-page { display: block; }
+.legal-content { max-width: 720px; margin: 32px auto 72px; padding: 0 24px; font-size: 15px; line-height: 1.75; }
+.legal-content h1 { font-size: clamp(32px, 5vw, 48px); margin: 24px 0 12px; }
+.legal-content h2 { font-size: 20px; font-weight: 500; margin: 28px 0 8px; }
+.legal-content p { margin: 12px 0; }
+.legal-content a { text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
+.legal-nav { display: flex; flex-wrap: wrap; gap: 20px; margin-top: 32px; }
 .signup-success { padding: 9px 0; }
 .success-mark { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: #f2f2f2; color: var(--accent); }
 .signup-success h2 { font-size: 26px; font-weight: 500; letter-spacing: -.04em; margin-top: 12px; }

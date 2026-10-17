@@ -43,3 +43,6 @@
 - Give immutable caching only to content-addressed assets, and rewrite font
   preloads and stylesheet URLs to the same hashed filenames during the build.
   This preserves repeat-visit caching without retaining stale assets after deploys.
+- When removing a consent checkbox, state the specific email request beside the
+  submit action separately from acceptance of terms and acknowledgment of the
+  privacy notice. Linked policies alone do not explain what signup authorizes.

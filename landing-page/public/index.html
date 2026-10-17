@@ -42,11 +42,8 @@
             <div class="email-field"><input id="email" name="email" type="email" placeholder="Enter your email" autocomplete="email" inputmode="email" maxlength="254" required aria-describedby="form-status"></div>
             <button type="submit"><span id="submit-label">Join waitlist</span><svg class="join-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M7 10h6m-2.5-2.5L13 10l-2.5 2.5"/></svg></button>
           </div>
-          <label class="signup-consent" for="consent">
-            <span class="consent-control"><input id="consent" name="consent" type="checkbox" required><span class="consent-box" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none"><path d="m4 8 2.5 2.5L12 5" /></svg></span></span>
-            <span>I agree that Immersive may store my email and email me a demo invitation. This does not subscribe me to other marketing.</span>
-          </label>
-          <p class="privacy-note">Joining creates a waitlist entry, not an account. You can withdraw consent and request deletion of your waitlist entry and associated personal data.</p>
+          <p class="signup-notice">By clicking “Join waitlist,” you request a demo invitation by email.</p>
+          <p class="policy-note">By continuing, you agree to our <a href="/terms.html">Terms of Use</a> and acknowledge our <a href="/privacy.html">Privacy Policy</a>.</p>
           <div class="honeypot" aria-hidden="true"><label for="website">Leave this blank</label><input id="website" name="website" type="text" tabindex="-1" autocomplete="off"></div>
           <p class="form-status" id="form-status" role="status" aria-live="polite" aria-atomic="true"></p>
           <noscript><p>Please enable JavaScript to join the waitlist.</p></noscript>
@@ -54,6 +51,7 @@
         <div id="signup-success" class="signup-success" hidden tabindex="-1">
           <span class="success-mark" aria-hidden="true">✓</span>
           <h2>You’re on the list.</h2>
+          <p class="policy-note">To withdraw your request or delete your waitlist data, <a href="mailto:justinlam747@gmail.com?subject=Waitlist%20privacy%20request">contact Justin Lam</a>. Read our <a href="/privacy.html">Privacy Policy</a>.</p>
           <button class="text-link" id="another-email" type="button">Use another email ↗</button>
         </div>
       </div>

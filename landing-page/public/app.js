@@ -4,23 +4,16 @@ const submit = form.querySelector('button[type=submit]');
 const submitLabel = document.querySelector('#submit-label');
 const success = document.querySelector('#signup-success');
 const email = document.querySelector('#email');
-const consent = document.querySelector('#consent');
 form.addEventListener('input', () => {
   email.removeAttribute('aria-invalid');
   status.textContent = '';
 });
 const motion = window.gsap?.matchMedia();
-motion?.add('(prefers-reduced-motion: no-preference)', context => {
+motion?.add('(prefers-reduced-motion: no-preference)', () => {
   const gsap = window.gsap;
-  gsap.from(['.email-row', '.signup-consent', '.privacy-note'], {
+  gsap.from(['.email-row', '.signup-notice', '#waitlist-form .policy-note'], {
     y: 10, opacity: 0, duration: .6, stagger: .08, ease: 'power3.out', clearProps: 'all',
   });
-  const checkbox = document.querySelector('#consent');
-  const box = document.querySelector('.consent-box');
-  context.add('animateCheck', () => gsap.fromTo(box, { scale: .86 }, { scale: 1, duration: .35, ease: 'back.out(2)', overwrite: true, clearProps: 'transform' }));
-  const animateCheck = context.animateCheck;
-  checkbox.addEventListener('change', animateCheck);
-  return () => checkbox.removeEventListener('change', animateCheck);
 });
 
 form.addEventListener('submit', async event => {
@@ -32,11 +25,6 @@ form.addEventListener('submit', async event => {
     email.focus();
     return;
   }
-  if (!consent.checked) {
-    status.textContent = 'Please agree to receive your demo invitation.';
-    consent.focus();
-    return;
-  }
   submit.disabled = true;
   submitLabel.textContent = 'Saving your spot…';
   form.setAttribute('aria-busy', 'true');
@@ -46,7 +34,7 @@ form.addEventListener('submit', async event => {
     const response = await fetch('/api/waitlist', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: data.get('email'), consent: data.get('consent') === 'on', consentVersion: 'demo-waitlist-checkbox-v3', website: data.get('website') }),
+      body: JSON.stringify({ email: data.get('email'), consent: true, consentVersion: 'demo-waitlist-submit-v4', website: data.get('website') }),
       signal: AbortSignal.timeout(20000),
     });
     const result = await response.json().catch(() => null);

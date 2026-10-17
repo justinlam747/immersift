@@ -1,4 +1,4 @@
-export const CONSENT_VERSION = 'demo-waitlist-checkbox-v3';
+export const CONSENT_VERSION = 'demo-waitlist-submit-v4';
 
 const error = (status, code, message) => ({ status, body: { ok: false, error: { code, message } } });
 
@@ -6,7 +6,7 @@ const error = (status, code, message) => ({ status, body: { ok: false, error: { 
 export function createSignup({ save, now = () => new Date() }) {
   return async function signup(input) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) {
-      return error(400, 'INVALID_INPUT', 'Please enter your email and agree to receive a demo invitation.');
+      return error(400, 'INVALID_INPUT', 'Please use the waitlist form to request a demo invitation.');
     }
     if (typeof input.website === 'string' && input.website.trim()) {
       return error(400, 'INVALID_INPUT', 'Please refresh the page and try again.');
@@ -19,7 +19,7 @@ export function createSignup({ save, now = () => new Date() }) {
       return error(400, 'INVALID_EMAIL', 'Enter a valid email address.');
     }
     if (input.consent !== true) {
-      return error(400, 'CONSENT_REQUIRED', 'Please agree to receive your demo invitation.');
+      return error(400, 'CONSENT_REQUIRED', 'Please use the waitlist form to request a demo invitation.');
     }
     if (input.consentVersion !== CONSENT_VERSION) {
       return error(400, 'CONSENT_OUTDATED', 'Please refresh the page and review the current consent wording.');
