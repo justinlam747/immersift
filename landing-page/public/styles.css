@@ -21,7 +21,7 @@ h1, h2, p { margin: 0; }
 .header { display: flex; align-items: center; justify-content: space-between; padding: 28px 40px; gap: 20px; }
 .wordmark { display: inline-flex; align-items: center; gap: 9px; font-size: 23px; font-weight: 600; letter-spacing: -1px; }
 .wordmark img { display: block; width: 36px; height: 36px; object-fit: contain; }
-.pill-menu { --menu-surface: oklch(0.96 0 0); position: absolute; z-index: 4; top: 24px; left: 50%; transform: translateX(-50%); width: 52px; height: 44px; overflow: hidden; border-radius: 6px; background: var(--menu-surface); }
+.pill-menu { --menu-surface: oklch(0.96 0 0); position: absolute; z-index: 4; top: 24px; right: 40px; width: 52px; height: 44px; overflow: hidden; border-radius: 6px; background: var(--menu-surface); }
 .pill-menu.is-open { width: 260px; height: 184px; border-radius: 26px; box-shadow: 0 12px 36px oklch(0 0 0 / .07); }
 .menu-toggle { position: absolute; top: 0; left: calc(50% - 26px); display: grid; place-items: center; width: 52px; height: 44px; border: 0; border-radius: 6px; background: transparent; }
 .menu-toggle:focus-visible { outline-offset: -5px; }
@@ -40,7 +40,7 @@ h1, h2, p { margin: 0; }
   .is-open .menu-links { transition: opacity .3s .15s, transform .4s .12s, visibility 0s; }
 }
 @media (max-width: 600px) {
-  .pill-menu { top: 16px; left: auto; right: 22px; transform: none; transform-origin: top right; }
+  .pill-menu { top: 16px; right: 22px; }
 }
 .hero { display: grid; place-items: center; padding: 32px 24px 64px; }
 .hero-content { width: 100%; max-width: 760px; text-align: center; }
