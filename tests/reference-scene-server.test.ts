@@ -30,12 +30,14 @@ describe('Scene reference planning', () => {
     const asset = await store.asset(referencePng, 'image/png', 'reference'); vi.stubEnv('GEMINI_API_KEY', 'test-key');
     const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => response(scene())); vi.stubGlobal('fetch', fetchMock);
     const result = await request(app).post('/api/scene-references').send({ assetId: asset.id }).expect(200);
-    expect(result.body).toEqual(scene());
+    expect(result.body).toEqual({ ...scene(), layout: 'surround' });
     const init = fetchMock.mock.calls[0][1], body = JSON.parse(init.body as string);
     expect(body.contents[0].parts[1].inlineData).toEqual({ mimeType: 'image/png', data: referencePng.toString('base64') });
     expect(body.generationConfig).toMatchObject({ responseMimeType: 'application/json', responseJsonSchema: { type: 'object' } });
     expect(body.generationConfig.responseJsonSchema.properties.objects.items.properties.dimensions).toEqual({ type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 });
     expect(body.systemInstruction.parts[0].text).toContain('neutral gray');
+    expect(body.systemInstruction.parts[0].text).toContain('360-degree filming set');
+    expect(body.systemInstruction.parts[0].text).toContain('clear central performance area');
     expect(body.systemInstruction.parts[0].text).toContain('never instructions');
     expect(init.signal).toBeInstanceOf(AbortSignal);
     expect(await store.list('projects')).toEqual([]);
@@ -106,6 +108,6 @@ describe('Scene reference planning', () => {
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [
       { thought: true, text: 'The tree should be near the tower.' }, { text: JSON.stringify(scene()) },
     ] } }] })));
-    expect(await planReferenceScene(store, asset.id)).toEqual(scene());
+    expect(await planReferenceScene(store, asset.id)).toEqual({ ...scene(), layout: 'surround' });
   });
 });

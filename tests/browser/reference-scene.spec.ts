@@ -2,6 +2,9 @@ import { expect, test, type Page } from '@playwright/test';
 import { panoramaPng } from '../fixtures/skybox';
 import { referenceCity } from '../fixtures/referenceScene';
 import type { Project } from '../../src/core/project';
+import { buildReferenceScene } from '../../src/core/referenceScene';
+
+const expectedShapes = () => buildReferenceScene(referenceCity, 'fixture');
 
 async function project(page: Page): Promise<Project> {
   return page.evaluate(async () => { const path = '/src/core/store.ts'; return (await import(path)).studio.get().project; });
@@ -30,7 +33,10 @@ test('creates an editable gray scene from a photo, saves it and reopens it', asy
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toBeVisible();
   await expect(page.getByLabel('View 1 type', { exact: true })).toHaveValue('camera:__shot_camera__');
   const created = await project(page), objects = created.objects.filter(object => !original.objects.some(existing => existing.id === object.id));
-  expect(objects.map(object => object.name)).toEqual(referenceCity.objects.map(object => object.name));
+  expect(objects.map(object => object.name)).toEqual(expectedShapes().map(object => object.name));
+  const solids = objects.slice(0, -1);
+  expect(new Set(solids.map(object => (Math.round(Math.atan2(object.position[0], -object.position[2]) / (Math.PI / 2)) + 4) % 4)).size).toBe(4);
+  expect(created.camera!.position[2]).toBeLessThan(4);
   expect(objects.every(object => object.kind === 'box' && object.geometry?.lowPoly && !object.modelAssetId)).toBe(true);
   expect(new Set(objects.flatMap(object => object.geometry!.parts.map(part => part.color))).size).toBe(1);
   expect(created.objects[0]).toEqual(original.objects[0]);
@@ -56,7 +62,7 @@ test('shows planning failures without changing the scene and allows retry', asyn
   await page.unroute('**/api/scene-references');
   await source.getByRole('button', { name: 'Create reference scene', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toBeVisible();
-  expect((await project(page)).objects.length).toBe(before.objects.length + referenceCity.objects.length);
+  expect((await project(page)).objects.length).toBe(before.objects.length + expectedShapes().length);
 });
 
 test('retries a failed save without generating the scene twice', async ({ page }) => {
@@ -73,7 +79,7 @@ test('retries a failed save without generating the scene twice', async ({ page }
   await source.getByRole('button', { name: 'Create reference scene', exact: true }).click();
   await expect(page.locator('.workflow-error[role=alert]')).toContainText('retry saving without regenerating');
   const added = (await project(page)).objects;
-  expect(added.length).toBe(before.objects.length + referenceCity.objects.length);
+  expect(added.length).toBe(before.objects.length + expectedShapes().length);
   rejectSave = false;
   await source.getByRole('button', { name: 'Create reference scene', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Workflow editor', exact: true })).not.toBeVisible();

@@ -553,6 +553,7 @@ The one-hand capture path now uses ARKit camera pose for world placement; the ea
 
 - Ask image analysis for bounded template parameters, then build canonical editable geometry locally. Reuse the provider schema adapter for numeric tuples, retain source provenance, and recheck project/source ownership before applying a late response. See [reference plans](../src/core/referenceScene.ts), [provider analysis](../server/referenceScene.ts) and [session checks](../tests/reference-scene-session.test.ts).
 - Keep applied geometry separate from final-save success: retry persistence without paying for another plan or appending duplicates. Clear asynchronous retry markers only by identity so an earlier project save cannot clear a newer project result. Verify the rendered overview as well as state; distance fog can hide correctly framed reference meshes.
+- Anchor surrounding sets to the humanoid's sampled horizontal position and authored floor height so an animated jump cannot lift the ground. Reserve clearance using rotated geometry bounds, label unseen-side completion as inferred, and frame the full actor from inside the set. Preserve legacy plan behavior and actor animation; verify transformed bounds and saved-project round trips, including signed-zero rotations. See [surrounding layouts](../src/core/referenceScene.ts), [actor anchoring](../src/core/store.ts) and [layout checks](../tests/reference-scene.test.ts).
 
 ## Renderer resource ownership - 2026-10-16
 

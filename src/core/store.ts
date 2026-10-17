@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { selectorSnapshot, shallowEqual } from './selectorSnapshot';
-import { buildReferenceScene, referenceSceneCamera, type ReferenceScenePlan } from './referenceScene';
+import { buildReferenceScene, defaultReferenceAnchor, referenceSceneCamera, type ReferenceScenePlan } from './referenceScene';
 import { sceneKnowledgeSchema, seedSceneKnowledge, sceneKnowledgeSignature, type SceneKnowledge } from './sceneKnowledge';
 import { environmentSourceIds } from './environment';
 import { type AnimationAsset, type Channel, type Project, type Vec3, type ShotCamera, CAMERA_ID, MAX_SCENE_CAMERAS, clipAt, clipSceneTime, clipSourceTime, getSceneCamera, hasTarget, isSceneCamera, sceneCameras, primaryTarget, makeCamera, HUMANOID_ID, makeObject, validateProject, type SceneObject, type Generation, makeProject, moveKey, parseProject, sample, snapTime, clipTimelineTime, clipTimelineSceneTime, motionTime, motionSceneTime, uid } from './project';
@@ -288,10 +288,23 @@ export const studio = {
   },
   addReferenceScene: (plan: ReferenceScenePlan, sourceAssetId: string) => {
     if (studio.directorBusy() || state.preview || state.playing) throw new Error('Finish capture, playback or the current edit before creating a reference scene.');
-    const objects = buildReferenceScene(plan, sourceAssetId);
+    const actor = state.project.objects.find(object => object.id === state.objectId && object.kind === 'humanoid' && !object.hidden)
+      ?? state.project.objects.find(object => object.kind === 'humanoid' && !object.hidden);
+    const anchor = defaultReferenceAnchor();
+    if (actor) {
+      const scale = sample(state.project, 'model', 'scale', state.time, actor.id);
+      const position = sample(state.project, 'model', 'position', state.time, actor.id);
+      // Follow the actor's current stage position, but don't lift the floor
+      // into an animated jump. Its authored base remains the ground level.
+      anchor.position = [position[0], objectPosition(actor)[1], position[2]];
+      anchor.heading = sample(state.project, 'model', 'rotation', state.time, actor.id)[1];
+      anchor.height = actor.dimensions[1] * scale[1];
+      anchor.radius = Math.hypot(actor.dimensions[0] * scale[0], actor.dimensions[2] * scale[2]) / 2;
+    }
+    const objects = buildReferenceScene(plan, sourceAssetId, anchor);
     if (state.project.objects.length + objects.length > 32) throw new Error('This reference would exceed the scene limit of 32 objects. Remove some existing objects and try again.');
     const needsCamera = !state.project.camera;
-    const camera = state.project.camera ?? referenceSceneCamera(objects);
+    const camera = state.project.camera ?? referenceSceneCamera(objects, plan.layout === 'surround' ? anchor : undefined);
     const project = validateProject({ ...state.project, objects: [...state.project.objects, ...objects], camera });
     commit(project, `${objects.length} editable gray reference objects added. Undo is available.`);
     emit({ objectId: objects[0].id, selectionActive: false, ...(needsCamera ? { camera: 'shot' as const } : {}) });

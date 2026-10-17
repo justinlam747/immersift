@@ -46,6 +46,31 @@ afterEach(() => {
 });
 
 describe('photo reference scene session', () => {
+  it('builds new surroundings around the current visible humanoid without moving it or changing its animation', async () => {
+    const source = sourceProject(), hero = source.objects[0];
+    hero.position = [4, 2, -3]; hero.globalPosition = [2, 0, 1]; hero.rotation = [0, 90, 0];
+    const initial = putKey(source, 'model', 'position', 1, [8, 4, -7]);
+    studio.openProject(initial); studio.seek(1);
+    vi.spyOn(api, 'createReferenceScene').mockResolvedValue({ ...plan(), layout: 'surround' });
+    expect(await sceneKnowledgeSession.createReferenceScene('city-photo')).toBe(true);
+    const changed = studio.get().project;
+    expect(changed.objects[0]).toEqual(initial.objects[0]); expect(changed.tracks).toEqual(initial.tracks);
+    const ground = changed.objects.at(-1)!;
+    expect(ground.position).toEqual([10, 1.95, -6]);
+    expect(ground.dimensions[0] * ground.scale[0]).toBeGreaterThan(20);
+    expect(changed.objects.slice(1).some(object => object.name.startsWith('Inferred'))).toBe(true);
+    expect(changed.camera!.position[0]).toBeGreaterThan(10); expect(changed.camera!.position[2]).toBeCloseTo(-6);
+    expect(studio.get().undoCount).toBe(1); studio.undo(); expect(studio.get().project).toEqual(initial);
+  });
+  it('surrounds the selected visible actor and preserves an existing camera', () => {
+    const initial = sourceProject(), second = { ...makeObject('humanoid'), id: 'second-actor', position: [12, 0, 8] as [number, number, number] };
+    initial.objects.push(second); initial.camera = makeCamera();
+    studio.openProject(initial); studio.selectObject(second.id);
+    const objects = studio.addReferenceScene({ ...plan(), layout: 'surround' }, 'city-image');
+    expect(objects.at(-1)!.position).toEqual([12, -.05, 8]);
+    expect(studio.get().project.camera).toEqual(initial.camera);
+    expect(studio.get().project.objects.slice(0, 2)).toEqual(initial.objects);
+  });
   it('saves editable gray shapes with source provenance and preserves existing camera and animation in one undo', async () => {
     studio.openProject(putKey({ ...sourceProject(), camera: makeCamera() }, 'model', 'position', 1, [1, 0, 0]));
     const initial = studio.get().project;
@@ -240,6 +265,20 @@ describe('reference scene save recovery', () => {
 });
 
 describe('atomic reference scene edits', () => {
+  it('reports unsupported giant sets without changing the project or undo history', () => {
+    const source = sourceProject(); source.objects[0].dimensions[1] = 4; source.objects[0].scale[1] = 10;
+    studio.openProject(source); const initial = studio.get().project;
+    expect(() => studio.addReferenceScene({ ...plan(), layout: 'surround' }, 'city-image')).toThrow('too large for the editor');
+    expect(studio.get().project).toEqual(initial); expect(studio.get().undoCount).toBe(0);
+  });
+  it('counts inferred continuation and floor in the scene limit before applying the set', () => {
+    const surround: ReferenceScenePlan = { layout: 'surround', objects: [plan().objects[0]] };
+    studio.openProject({ ...sourceProject(), objects: Array.from({ length: 27 }, (_, index) => makeObject('box', index)) });
+    studio.addReferenceScene(surround, 'city-image'); expect(studio.get().project.objects).toHaveLength(32);
+    const initial = studio.get().project;
+    expect(() => studio.addReferenceScene(surround, 'city-image')).toThrow(/32/);
+    expect(studio.get().project).toEqual(initial); expect(studio.get().undoCount).toBe(1);
+  });
   it('accepts exactly 32 total objects and rejects overflow before changing any object or camera', () => {
     studio.openProject({ ...sourceProject(), objects: Array.from({ length: 30 }, (_, index) => makeObject('box', index)) });
     studio.addReferenceScene(plan(), 'city-image');

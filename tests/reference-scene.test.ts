@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Box3, MeshStandardMaterial, PerspectiveCamera, Vector3 } from 'three';
 import { makeProject, parseProject, toQuaternion, validateProject } from '../src/core/project';
 import { propGeometrySchema } from '../src/core/propGeometry';
-import { buildReferenceScene, REFERENCE_SHAPES, referenceSceneCamera, referenceScenePlanSchema, type ReferenceScenePlan } from '../src/core/referenceScene';
+import { buildReferenceScene, defaultReferenceAnchor, REFERENCE_SHAPES, referenceSceneCamera, referenceScenePlanSchema, type ReferenceScenePlan } from '../src/core/referenceScene';
 import { createProp } from '../src/scene/prop';
 
 const spec = (template: typeof REFERENCE_SHAPES[number] = 'building') => ({ name: `Reference ${template}`, template, dimensions: [2, 3, 1.5], position: [0, 0, 0], rotation: [0, 0, 0] });
@@ -55,7 +55,11 @@ describe('reference scene plans', () => {
   it('adds windows as geometry, and distinct faceted tree silhouettes', () => {
     const bare = buildReferenceScene(referenceScenePlanSchema.parse({ objects: [spec()] }), 'source')[0];
     const featured = buildReferenceScene(referenceScenePlanSchema.parse({ objects: [{ ...spec(), windowRows: 2, windowColumns: 3 }] }), 'source')[0];
-    expect(featured.geometry!.parts.length - bare.geometry!.parts.length).toBe(12);
+    expect(featured.geometry!.parts.length - bare.geometry!.parts.length).toBe(24);
+    for (const side of [-.5, .5]) {
+      expect(featured.geometry!.parts.some(part => part.position[0] === side)).toBe(true);
+      expect(featured.geometry!.parts.some(part => part.position[2] === side)).toBe(true);
+    }
     const treeTemplates = ['tree', 'pine', 'palm'] as const;
     const trees = buildReferenceScene(referenceScenePlanSchema.parse({ objects: treeTemplates.map(template => spec(template)) }), 'source');
     expect(new Set(trees.map(tree => JSON.stringify(tree.geometry))).size).toBe(3);
@@ -108,5 +112,75 @@ describe('reference scene plans', () => {
       }
     }
     expect([...pose.position, ...pose.rotation, ...Object.values(referenceSceneCamera([])).flat()].every(Number.isFinite)).toBe(true);
+  });
+
+  it('completes a one-sided photograph around the actor, keeps the center open and covers the set with continuous ground', () => {
+    const plan = referenceScenePlanSchema.parse({ layout: 'surround', objects: [
+      { ...spec(), dimensions: [4, 12, 3], position: [0, .05, -1], rotation: [10, 35, 0] },
+      { ...spec('tree'), position: [-1, .05, -1] },
+      { ...spec('ground'), dimensions: [12, .05, 10], position: [0, 0, 0] },
+    ] });
+    const objects = buildReferenceScene(plan, 'city-photo'), ground = objects.at(-1)!;
+    expect(objects.some(object => object.name.startsWith('Inferred'))).toBe(true);
+    expect(objects).toHaveLength(6);
+    const directions = new Set<number>();
+    for (const object of objects.slice(0, -1)) {
+      const prop = createProp(object); prop.root.position.fromArray(object.position); prop.root.quaternion.copy(toQuaternion(object.rotation));
+      const bounds = new Box3().setFromObject(prop.root);
+      const dx = Math.max(bounds.min.x, -bounds.max.x, 0), dz = Math.max(bounds.min.z, -bounds.max.z, 0);
+      expect(Math.hypot(dx, dz)).toBeGreaterThanOrEqual(4 - 1e-6);
+      expect(bounds.min.y).toBeGreaterThanOrEqual(-1e-6);
+      expect(bounds.min.x).toBeGreaterThanOrEqual(-ground.dimensions[0] * ground.scale[0] / 2);
+      expect(bounds.max.z).toBeLessThanOrEqual(ground.dimensions[2] * ground.scale[2] / 2);
+      directions.add((Math.round(Math.atan2(object.position[0], -object.position[2]) / (Math.PI / 2)) + 4) % 4);
+      prop.dispose();
+    }
+    expect(directions.size).toBe(4);
+    expect(ground.position[1] + ground.dimensions[1]).toBeCloseTo(0);
+    expect(objects[0].dimensions[1]).toBe(12);
+    expect(objects.every(object => object.referenceAssetIds[0] === 'city-photo' && object.geometry!.lowPoly)).toBe(true);
+    expect(parseProject(JSON.stringify({ ...makeProject(), objects })).objects).toEqual(objects);
+  });
+
+  it('anchors the complete set to a translated and rotated humanoid and starts the camera inside the set', () => {
+    const plan = referenceScenePlanSchema.parse({ layout: 'surround', objects: [spec()] });
+    const anchor = { position: [8, 2, -5] as [number, number, number], heading: 90, height: 1.9, radius: .5 };
+    const base = buildReferenceScene(plan, 'photo'), moved = buildReferenceScene(plan, 'photo', anchor);
+    moved.forEach((object, index) => {
+      const expected = new Vector3(...base[index].position).applyQuaternion(toQuaternion([0, 90, 0])).add(new Vector3(...anchor.position));
+      object.position.forEach((value, axis) => expect(value).toBeCloseTo(expected.getComponent(axis)));
+    });
+    const pose = referenceSceneCamera(moved, anchor), view = new PerspectiveCamera(38, 16 / 9, .05, 500);
+    view.position.fromArray(pose.position); view.quaternion.copy(toQuaternion(pose.rotation)); view.updateMatrixWorld(true);
+    const actorCenter = new Vector3(...anchor.position).add(new Vector3(0, anchor.height / 2, 0)).project(view);
+    expect(actorCenter.x).toBeCloseTo(0); expect(actorCenter.y).toBeCloseTo(0);
+    expect(Math.hypot(pose.position[0] - 8, pose.position[2] + 5)).toBeLessThan(4);
+    const project = makeProject(); project.objects.push(...moved); expect(validateProject(project)).toBeDefined();
+  });
+
+  it('bounds completion geometry for a maximum-size plan and handles a photo with only a ground surface', () => {
+    const plan = referenceScenePlanSchema.parse({ layout: 'surround', objects: Array.from({ length: 24 }, (_, index) => ({ ...spec(), name: `Building ${index}`, position: [index, 0, -10] })) });
+    const objects = buildReferenceScene(plan, 'photo');
+    expect(objects.length).toBeLessThanOrEqual(29);
+    const project = makeProject(); project.objects.push(...objects); expect(validateProject(project)).toBeDefined();
+    const ground = buildReferenceScene(referenceScenePlanSchema.parse({ layout: 'surround', objects: [spec('ground')] }), 'photo');
+    expect(ground.length).toBeGreaterThan(1);
+    expect(ground.at(-1)!.position[1]).toBeCloseTo(-.05);
+    const roads = buildReferenceScene(referenceScenePlanSchema.parse({ layout: 'surround', objects: Array.from({ length: 24 }, () => spec('road')) }), 'photo');
+    expect(roads.length).toBe(29);
+    expect(validateProject({ ...makeProject(), objects: roads })).toBeDefined();
+    expect(defaultReferenceAnchor().position).toEqual([0, 0, 0]);
+  });
+  it('frames a scaled humanoid fully while the camera stays in the clear performance area', () => {
+    for (const height of [1.9, 3.8, 7.6]) {
+      const anchor = { ...defaultReferenceAnchor(), height };
+      const pose = referenceSceneCamera([], anchor), camera = new PerspectiveCamera(38, 16 / 9, .05, 500);
+      camera.position.fromArray(pose.position); camera.quaternion.copy(toQuaternion(pose.rotation)); camera.updateMatrixWorld(true);
+      for (const x of [-height * .2, height * .2]) for (const y of [0, height]) {
+        const projected = new Vector3(x, y, 0).project(camera);
+        expect(Math.abs(projected.x)).toBeLessThan(1); expect(Math.abs(projected.y)).toBeLessThan(1);
+      }
+      expect(Math.hypot(pose.position[0], pose.position[2])).toBeLessThan(Math.max(4, height * 2.5));
+    }
   });
 });
