@@ -12,8 +12,8 @@ import { referencePng, mockProviders } from './fixtures/providers';
 
 describe('Gemini output prompt refinement', () => {
   let directory: string, context: Awaited<ReturnType<typeof createApp>>;
-  beforeEach(async () => { directory = await mkdtemp(path.join(os.tmpdir(), 'composition-prompt-test-')); context = await createApp({ dataDir: directory, providers: mockProviders }); vi.stubEnv('GEMINI_API_KEY', 'test-key'); });
-  afterEach(async () => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); if (path.resolve(directory).startsWith(path.join(os.tmpdir(), 'composition-prompt-test-'))) await rm(directory, { recursive: true, force: true }); });
+  beforeEach(async () => { directory = await mkdtemp(path.join(os.tmpdir(), 'immersift-prompt-test-')); context = await createApp({ dataDir: directory, providers: mockProviders }); vi.stubEnv('GEMINI_API_KEY', 'test-key'); });
+  afterEach(async () => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); if (path.resolve(directory).startsWith(path.join(os.tmpdir(), 'immersift-prompt-test-'))) await rm(directory, { recursive: true, force: true }); });
   async function prepared() {
     const project = makeProject(), frame = await context.store.asset(referencePng, 'image/png', 'reference');
     const guide = await context.store.asset(Buffer.from('guide'), 'video/mp4', 'guide');

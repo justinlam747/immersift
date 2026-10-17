@@ -18,13 +18,13 @@ describe('server contracts and file persistence', () => {
   let context: Awaited<ReturnType<typeof createApp>>, directory: string, guideBytes: Buffer;
   const submits = vi.fn();
   beforeAll(async () => {
-    directory = await mkdtemp(path.join(os.tmpdir(), 'composition-api-test-'));
+    directory = await mkdtemp(path.join(os.tmpdir(), 'immersift-api-test-'));
     context = await createApp({ dataDir: directory, providers: store => { const provider = mockProviders(store); return { ...provider, submit: job => { submits(job); return provider.submit(job); } }; } });
     const guide = path.join(directory, 'fixture.webm');
     await promisify(execFile)(ffmpeg!, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30', '-t', '5', '-an', '-c:v', 'libvpx', '-deadline', 'realtime', guide], { timeout: 30000, windowsHide: true });
     guideBytes = await readFile(guide);
   }, 30000);
-  afterAll(async () => { const resolved = path.resolve(directory); if (resolved.startsWith(path.join(os.tmpdir(), 'composition-api-test-'))) await rm(resolved, { recursive: true, force: true }); });
+  afterAll(async () => { const resolved = path.resolve(directory); if (resolved.startsWith(path.join(os.tmpdir(), 'immersift-api-test-'))) await rm(resolved, { recursive: true, force: true }); });
   it('stores images and projects with stable IDs, reopens them, and serves downloads with range support', async () => {
     const asset = await request(context.app).post('/api/assets?role=reference').set('Content-Type', 'image/png').send(referencePng).expect(201);
     const duplicate = await request(context.app).post('/api/assets?role=reference').set('Content-Type', 'image/png').send(referencePng).expect(201);

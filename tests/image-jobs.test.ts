@@ -15,12 +15,12 @@ describe('output image generation (provider mocked)', () => {
   const image = vi.fn();
   beforeEach(async () => {
     image.mockReset();
-    directory = await mkdtemp(path.join(os.tmpdir(), 'composition-image-test-'));
+    directory = await mkdtemp(path.join(os.tmpdir(), 'immersift-image-test-'));
     context = await createApp({ dataDir: directory, providers: store => ({ ...mockProviders(store), image }) });
     image.mockImplementation(() => context.store.asset(referencePng, 'image/png', 'reference'));
   });
   afterEach(async () => {
-    if (path.resolve(directory).startsWith(path.join(os.tmpdir(), 'composition-image-test-'))) await rm(directory, { recursive: true, force: true });
+    if (path.resolve(directory).startsWith(path.join(os.tmpdir(), 'immersift-image-test-'))) await rm(directory, { recursive: true, force: true });
   });
   async function prepared(prompt = 'Soft light, oak furniture') {
     const project = makeProject(), id = uid();

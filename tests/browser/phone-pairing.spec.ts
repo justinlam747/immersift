@@ -8,8 +8,8 @@ async function openPairing(page: Page) {
   await page.goto('/#editor');
   await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
   await page.getByRole('button', { name: 'Phone mapping', exact: true }).click();
-  await page.getByRole('button', { name: 'Pair iPhone', exact: true }).click();
   await expect(page.getByRole('img', { name: 'iPhone pairing QR code' })).toBeVisible();
+  await page.getByRole('button', { name: 'Manual connection', exact: true }).click();
 }
 
 async function readQR(page: Page) {
@@ -34,7 +34,7 @@ test('scannable local QR pairs through the existing relay and renewal revokes th
   await page.screenshot({ path: 'test-results/phone-pairing-qr.png', fullPage: true });
   await page.getByRole('button', { name: 'New pairing code' }).click();
   await expect(page.getByRole('img', { name: 'iPhone pairing QR code' })).toBeVisible();
-  await expect(page.locator('.phone-pairing strong')).not.toHaveText(first.code);
+  await expect.poll(async () => (await readQR(page)).code).not.toBe(first.code);
   const next = await readQR(page);
   expect(next.code).not.toBe(first.code);
   const rejected = new WebSocket(`ws://127.0.0.1:${process.env.TEST_PHONE_PORT || 3004}/phone?code=${first.code}`);
@@ -43,7 +43,7 @@ test('scannable local QR pairs through the existing relay and renewal revokes th
   const sender = new WebSocket(`ws://127.0.0.1:${process.env.TEST_PHONE_PORT || 3004}/phone?code=${next.code}`);
   try {
     await once(sender, 'open');
-    await expect(page.getByText('Finding the room…', { exact: true })).toBeVisible();
+    await expect(page.getByText('iPhone paired.', { exact: true })).toBeVisible();
     await expect(page.getByRole('img', { name: 'iPhone pairing QR code' })).toBeHidden();
   } finally { sender.close(); }
 });

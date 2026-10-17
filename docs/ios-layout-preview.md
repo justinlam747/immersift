@@ -78,7 +78,7 @@ safe inset, rather than adding both. Native iOS continues to
 measure the physical device's safe area, as described in the native camera flow.
 
 This is a proposed camera interface, rather than an exact mirror of the current
-`ios/CompositionCamera/CompositionCameraApp.swift`. Pairing, tracking, recording,
+`ios/ImmersiftCamera/ImmersiftCameraApp.swift`. Pairing, tracking, recording,
 and playback are simulated. Depth, exposure, focus, and lens controls approximate
 visual effects on an SVG studio. The approved flow is now implemented in the
 native companion with real desktop lens controls and saved-take playback; see

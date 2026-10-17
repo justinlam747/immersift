@@ -115,7 +115,7 @@ test('idle keys can be edited, retimed, undone, cleared, and restored', async ({
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/#editor');
-  await expect(page).toHaveTitle('immersift');
+  await expect(page).toHaveTitle('Immersive');
   await expect(page.getByRole('region', { name: 'Model animation timeline' })).toHaveCount(0);
   await expect(page.getByRole('complementary', { name: 'Pose controls' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Demo mode' })).toHaveCount(0);
@@ -171,7 +171,7 @@ test('mobile layout fits and the timeline stays usable', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/#editor');
-  await expect(page).toHaveTitle('immersift');
+  await expect(page).toHaveTitle('Immersive');
   const mobileHeader = await page.getByRole('banner').boundingBox();
   const mobileViewport = await page.getByRole('region', { name: 'Scene editor', exact: true }).boundingBox();
   expect(mobileViewport!.y).toBeLessThan(mobileHeader!.y);
@@ -202,8 +202,9 @@ test('mobile layout fits and the timeline stays usable', async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight)).toBe(true);
   await expect(page.getByRole('complementary', { name: 'Pose controls' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Scene menu', exact: true }).click();
-  await page.getByRole('button', { name: 'Remove character', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Add sample mannequin', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Objects', exact: true }).click();
+  await page.getByRole('button', { name: 'Remove object', exact: true }).click();
+  await expect(page.getByText('Your scene is empty. Add an object below.', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Scene menu', exact: true }).click();
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await page.getByRole('button', { name: 'Scene menu', exact: true }).click(); await page.getByRole('button', { name: 'Animate', exact: true }).click(); if (await page.getByRole('button', { name: 'Expand timeline', exact: true }).isVisible()) await page.getByRole('button', { name: 'Expand timeline', exact: true }).click();

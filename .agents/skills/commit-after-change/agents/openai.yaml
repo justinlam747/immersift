@@ -1,7 +1,7 @@
 interface:
   display_name: "Commit After Each Change"
-  short_description: "Commit completed Composition changes after validation"
-  default_prompt: "Use $commit-after-change to verify and commit the completed Composition change."
+  short_description: "Commit completed Immersift changes after validation"
+  default_prompt: "Use $commit-after-change to verify and commit the completed Immersift change."
 
 policy:
   allow_implicit_invocation: true

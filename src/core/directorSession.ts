@@ -16,7 +16,7 @@ interface ReferenceSelection { references: DirectorReference[]; environmentQuali
 interface DirectorState extends ReferenceSelection { uploading: boolean; referenceBytes: Record<string, number>; messages: ChatMessage[]; proposal: DirectorProposal | null; execution: DirectorExecution | null; busy: boolean; error: string; voice: VoiceStatus; microphoneMuted: boolean; targetObjectId: string | null;
   agentSettings: DirectorAgentSettings; agentDetails?: DirectorTurn['agent']; agentRefresh: number; iterationActive: boolean;
 }
-const RECOVERY = 'composition-director-execution';
+const RECOVERY = 'immersift-director-execution';
 export class DirectorSession {
   readonly id: string;
   private state: DirectorState = { references: [], environmentQuality: 'standard', uploading: false, referenceBytes: {}, messages: [], proposal: null, execution: null, busy: false, error: '', voice: 'off', microphoneMuted: false, targetObjectId: null, agentSettings: defaultDirectorAgentSettings(), agentRefresh: 0, iterationActive: false };
