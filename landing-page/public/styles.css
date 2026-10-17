@@ -38,14 +38,15 @@ h1 { font-size: clamp(40px, 6.7vw, 88px); font-weight: 500; letter-spacing: -.05
 .join-icon { width: 18px; height: 18px; flex-shrink: 0; stroke: currentColor; stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; }
 .form-status { color: #555; font-size: 12px; line-height: 1.5; margin-top: 14px; }
 .form-status:empty { margin: 0; }
-.signup-consent { display: flex; gap: 8px; align-items: flex-start; width: 100%; margin: 17px auto 0; text-align: left; color: #555; font-size: 11px; line-height: 1.65; cursor: pointer; }
-.consent-control { position: relative; display: grid; place-items: center; flex: 0 0 24px; width: 24px; height: 24px; margin-top: -3px; }
+.signup-consent { display: flex; gap: 8px; align-items: center; width: 100%; margin: 17px auto 0; text-align: left; color: #555; font-size: 11px; line-height: 1.65; cursor: pointer; }
+.consent-control { position: relative; display: grid; place-items: center; flex: 0 0 24px; width: 24px; height: 24px; }
 .consent-control input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; z-index: 1; }
 .consent-box { display: grid; place-items: center; width: 17px; height: 17px; border: 1px solid #b8b8bc; border-radius: 4px; background: #fff; }
 .consent-box svg { width: 14px; height: 14px; opacity: 0; stroke: #fff; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .consent-control input:checked + .consent-box { background: #202020; border-color: #202020; }
 .consent-control input:checked + .consent-box svg { opacity: 1; }
-.consent-control input:focus-visible + .consent-box { outline: 2px solid var(--accent); outline-offset: 4px; }
+.consent-control input:focus-visible { outline: none; }
+.consent-control input:focus-visible + .consent-box { border-color: #202020; }
 .privacy-note { display: none; width: 100%; margin: 10px auto 0; padding-left: 32px; color: #666; text-align: left; font-size: 10px; line-height: 1.65; text-wrap: pretty; }
 .signup-consent:has(input:checked) + .privacy-note { display: block; }
 @media (forced-colors: active) {
