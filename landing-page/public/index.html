@@ -39,13 +39,12 @@
         <form id="waitlist-form" action="/api/waitlist" method="post" novalidate>
           <label class="sr-only" for="email">Your email address</label>
           <div class="email-row">
-            <div class="email-field"><input id="email" name="email" type="email" placeholder="Enter your email" autocomplete="email" inputmode="email" maxlength="254" required aria-describedby="form-status"></div>
+            <div class="email-field"><input id="email" name="email" type="email" placeholder="Enter your email" autocomplete="email" inputmode="email" maxlength="254" required aria-describedby="form-status"><span class="field-error" id="form-status" role="status" aria-live="polite" aria-atomic="true"></span></div>
             <button type="submit"><span id="submit-label">Join waitlist</span><svg class="join-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M7 10h6m-2.5-2.5L13 10l-2.5 2.5"/></svg></button>
           </div>
           <p class="signup-notice">By clicking “Join waitlist,” you request a demo invitation by email.</p>
           <p class="policy-note">By continuing, you agree to our <a href="/terms.html">Terms of Use</a> and acknowledge our <a href="/privacy.html">Privacy Policy</a>.</p>
           <div class="honeypot" aria-hidden="true"><label for="website">Leave this blank</label><input id="website" name="website" type="text" tabindex="-1" autocomplete="off"></div>
-          <p class="form-status" id="form-status" role="status" aria-live="polite" aria-atomic="true"></p>
           <noscript><p>Please enable JavaScript to join the waitlist.</p></noscript>
         </form>
         <div id="signup-success" class="signup-success" hidden tabindex="-1">

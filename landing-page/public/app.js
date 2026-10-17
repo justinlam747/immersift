@@ -4,10 +4,21 @@ const submit = form.querySelector('button[type=submit]');
 const submitLabel = document.querySelector('#submit-label');
 const success = document.querySelector('#signup-success');
 const email = document.querySelector('#email');
-form.addEventListener('input', () => {
+function clearError() {
   email.removeAttribute('aria-invalid');
+  email.placeholder = 'Enter your email';
   status.textContent = '';
-});
+}
+function showError(message) {
+  email.focus();
+  email.setAttribute('aria-invalid', 'true');
+  email.placeholder = message;
+  status.textContent = message;
+}
+email.addEventListener('input', clearError);
+email.addEventListener('focus', clearError);
+email.addEventListener('pointerdown', clearError);
+email.addEventListener('keydown', clearError);
 const motion = window.gsap?.matchMedia();
 motion?.add('(prefers-reduced-motion: no-preference)', () => {
   const gsap = window.gsap;
@@ -20,15 +31,13 @@ form.addEventListener('submit', async event => {
   event.preventDefault();
   if (submit.disabled) return;
   if (!email.validity.valid) {
-    status.textContent = 'Enter a valid email address.';
-    email.setAttribute('aria-invalid', 'true');
-    email.focus();
+    showError('Check your email.');
     return;
   }
   submit.disabled = true;
   submitLabel.textContent = 'Saving your spot…';
   form.setAttribute('aria-busy', 'true');
-  status.textContent = '';
+  clearError();
   const data = new FormData(form);
   try {
     const response = await fetch('/api/waitlist', {
@@ -39,16 +48,14 @@ form.addEventListener('submit', async event => {
     });
     const result = await response.json().catch(() => null);
     if (!response.ok || result?.ok !== true) {
-      throw new Error(result?.error?.message || 'We couldn’t save your signup. Please try again in a moment.');
+      throw new Error('Signup failed');
     }
     form.reset();
     form.hidden = true;
     success.hidden = false;
     success.focus();
-  } catch (cause) {
-    status.textContent = cause.name === 'TimeoutError'
-      ? 'The connection took too long. Please try again; your email will only be added once.'
-      : cause instanceof TypeError ? 'Please check your connection and try again.' : cause.message;
+  } catch {
+    showError('Please try again.');
   } finally {
     submit.disabled = false;
     submitLabel.textContent = 'Join waitlist';
@@ -59,6 +66,6 @@ form.addEventListener('submit', async event => {
 document.querySelector('#another-email').addEventListener('click', () => {
   success.hidden = true;
   form.hidden = false;
-  status.textContent = '';
+  clearError();
   document.querySelector('#email').focus();
 });

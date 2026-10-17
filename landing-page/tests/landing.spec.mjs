@@ -88,13 +88,23 @@ test('signup requests only a demo and links readable terms and privacy without a
 
 test('failed storage keeps email and supports retry; success requires a positive API body', async ({ page }) => {
   let attempt = 0;
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.route('**/api/waitlist', route => {
     attempt++;
-    return route.fulfill(attempt === 1 ? { status: 503, json: { ok: false, error: { message: 'Please try again in a moment.' } } } : attempt === 2 ? { status: 200, body: 'not json' } : { json: { ok: true } });
+    return route.fulfill(attempt === 1 ? { status: 503, json: { ok: false, error: { message: 'Private provider implementation detail' } } } : attempt === 2 ? { status: 200, body: 'not json' } : { json: { ok: true } });
   });
-  await page.goto('/'); await fillSignup(page); await page.getByRole('button', { name: 'Join waitlist' }).click();
-  await expect(page.locator('#form-status')).toContainText('Please try again'); await expect(page.getByLabel('Your email address')).toHaveValue('creator@example.com');
-  await page.getByRole('button', { name: 'Join waitlist' }).click(); await expect(page.locator('#form-status')).toContainText('couldn’t save');
+  await page.goto('/'); await fillSignup(page);
+  const notice = await page.locator('.signup-notice').boundingBox();
+  await page.getByRole('button', { name: 'Join waitlist' }).click();
+  await expect(page.locator('#form-status')).toHaveText('Please try again.'); await expect(page.getByLabel('Your email address')).toHaveValue('creator@example.com');
+  await expect(page.getByLabel('Your email address')).toHaveAttribute('placeholder', 'Please try again.');
+  await expect(page.getByText('Private provider implementation detail')).toHaveCount(0);
+  expect((await page.locator('.signup-notice').boundingBox()).y).toBe(notice.y);
+  await page.screenshot({ path: 'test-results/signup-error.png' });
+  await page.getByLabel('Your email address').click();
+  await expect(page.locator('#form-status')).toBeEmpty();
+  await expect(page.getByLabel('Your email address')).toHaveValue('creator@example.com');
+  await page.getByRole('button', { name: 'Join waitlist' }).click(); await expect(page.locator('#form-status')).toHaveText('Please try again.');
   await page.getByRole('button', { name: 'Join waitlist' }).click(); await expect(page.getByText('You’re on the list.')).toBeVisible();
 });
 
@@ -107,7 +117,11 @@ test('invalid email blocks signup and the page has no smooth scrolling', async (
   await expect(page.locator('#waitlist-form')).toHaveAttribute('novalidate', '');
   await expect(page.locator('#email')).toHaveCSS('outline-style', 'none');
   await expect(page.locator('#email')).toHaveAttribute('aria-invalid', 'true');
-  await expect(page.locator('#form-status')).toHaveText('Enter a valid email address.');
+  await expect(page.locator('#form-status')).toHaveText('Check your email.');
+  await expect(page.locator('#form-status')).toHaveCSS('position', 'absolute');
+  await page.getByLabel('Your email address').fill('creator@example.com');
+  await expect(page.locator('#form-status')).toBeEmpty();
+  await expect(page.getByLabel('Your email address')).toHaveAttribute('placeholder', 'Enter your email');
 });
 
 test('policy links support keyboard navigation and work without the animation library', async ({ page }) => {

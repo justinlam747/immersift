@@ -36,8 +36,9 @@ h1 { font-size: clamp(40px, 6.7vw, 88px); font-weight: 500; letter-spacing: -.05
 .email-row button { display: inline-flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 48px; padding: 12px 15px; flex-shrink: 0; background: #202020; color: #fff; border: 0; border-radius: 9px; font-family: Arial, sans-serif; font-size: 13px; font-weight: 700; }
 .email-row button:hover:enabled { background: #383838; }
 .join-icon { width: 18px; height: 18px; flex-shrink: 0; stroke: currentColor; stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; }
-.form-status { color: #555; font-size: 12px; line-height: 1.5; margin-top: 14px; }
-.form-status:empty { margin: 0; }
+.field-error { position: absolute; left: 14px; right: 14px; top: 50%; transform: translateY(-50%); color: #8993a2; font-size: 16px; line-height: 1.5; text-align: center; pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.field-error:empty { display: none; }
+#email[aria-invalid='true'], #email[aria-invalid='true']::placeholder { color: transparent; caret-color: transparent; }
 .signup-notice { margin-top: 15px; color: #555; text-align: center; font-size: 11px; line-height: 1.65; }
 .policy-note { margin-top: 7px; color: #666; text-align: center; font-size: 10px; line-height: 1.65; }
 .policy-note a { text-decoration: underline; text-underline-offset: 2px; }
@@ -64,6 +65,7 @@ h1 { font-size: clamp(40px, 6.7vw, 88px); font-weight: 500; letter-spacing: -.05
   .signup-panel { margin-top: 27px; }
   .email-row { gap: 6px; }
   #email { padding-inline: 10px; }
+  .field-error { left: 10px; right: 10px; }
   .email-row button { font-size: 12px; padding-inline: 11px; gap: 8px; }
 }
 @media (max-height: 650px) {

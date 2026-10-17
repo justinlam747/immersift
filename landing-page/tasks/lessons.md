@@ -46,3 +46,6 @@
 - When removing a consent checkbox, state the specific email request beside the
   submit action separately from acceptance of terms and acknowledgment of the
   privacy notice. Linked policies alone do not explain what signup authorizes.
+- When presenting signup errors inside the email field, preserve its value for
+  retry and use an accessible overlay rather than replacing user input. Clear the
+  overlay on editing, keep failures generic, and avoid moving consent text.
