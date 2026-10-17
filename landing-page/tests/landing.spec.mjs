@@ -60,6 +60,33 @@ test('signup awaits persistence, sends consent and disables duplicate submission
   await page.getByRole('button', { name: 'Use another email' }).click(); await expect(page.getByLabel('Your email address')).toBeFocused();
 });
 
+test('success uses the available width without focus rings, arrows or mobile overflow', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.route('**/api/waitlist', route => route.fulfill({ json: { ok: true } }));
+  await page.goto('/');
+  await fillSignup(page);
+  await page.getByRole('button', { name: 'Join waitlist' }).click();
+  const success = page.locator('#signup-success');
+  await expect(success).toBeVisible();
+  expect((await success.boundingBox()).width).toBeGreaterThan(760);
+  const confirmation = page.locator('.signup-confirmation');
+  expect(await confirmation.evaluate(element => element.getBoundingClientRect().height <= parseFloat(getComputedStyle(element).lineHeight) + 1)).toBe(true);
+  const another = page.getByRole('button', { name: 'Use another email', exact: true });
+  await another.focus();
+  await expect(another).toHaveCSS('outline-style', 'none');
+  await expect(page.locator('.join-icon')).toHaveCount(0);
+  await expect(success).not.toContainText('↗');
+  await page.screenshot({ path: 'test-results/success-desktop.png', fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await expect(another).toBeVisible();
+  await page.screenshot({ path: 'test-results/success-mobile.png', fullPage: true });
+  await another.click();
+  await expect(page.getByLabel('Your email address')).toBeFocused();
+  expect((await page.locator('.signup-panel').boundingBox()).width).toBeLessThanOrEqual(465);
+});
+
 test('signup requests only a demo and links readable terms and privacy without a checkbox', async ({ page }) => {
   let calls = 0;
   await page.route('**/api/waitlist', route => { calls++; return route.fulfill({ json: { ok: true } }); });

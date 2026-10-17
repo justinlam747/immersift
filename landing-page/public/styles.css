@@ -17,7 +17,9 @@ button, a, input, summary { -webkit-tap-highlight-color: transparent; }
 button, summary { cursor: pointer; }
 button { color: inherit; }
 button:disabled { cursor: wait; opacity: .6; }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 5px; }
+:focus { outline: none; }
+a:focus-visible, .text-link:focus-visible { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
+.email-row button:focus-visible { background: #383838; }
 h1, h2, p { margin: 0; }
 [hidden] { display: none !important; }
 ::selection { background: #e3e3e3; }
@@ -28,6 +30,8 @@ h1, h2, p { margin: 0; }
 .hero-content { width: 100%; max-width: 760px; text-align: center; }
 h1 { font-size: clamp(40px, 6.7vw, 88px); font-weight: 500; letter-spacing: -.055em; line-height: 1.06; margin: 25px 0 23px; text-wrap: balance; }
 .signup-panel { width: 100%; max-width: 465px; margin: 31px auto 0; }
+.hero-content:has(.signup-success:not([hidden])) { max-width: 1040px; }
+.signup-panel:has(.signup-success:not([hidden])) { max-width: none; }
 .email-row { display: flex; align-items: stretch; gap: 8px; }
 .email-field { position: relative; flex: 1; min-width: 0; border: 1px solid #e5e7eb; border-radius: 9px; background: #fff; box-shadow: inset 0 1px 2px #20202003; }
 #email { min-width: 0; width: 100%; height: 46px; padding: 10px 14px; border: 0; border-radius: 9px; background: transparent; color: #202020; font-size: 16px; }
@@ -36,7 +40,6 @@ h1 { font-size: clamp(40px, 6.7vw, 88px); font-weight: 500; letter-spacing: -.05
 #email::placeholder { color: #8993a2; }
 .email-row button { display: inline-flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 48px; padding: 12px 15px; flex-shrink: 0; background: #202020; color: #fff; border: 0; border-radius: 9px; font-family: Arial, sans-serif; font-size: 13px; font-weight: 700; }
 .email-row button:hover:enabled { background: #383838; }
-.join-icon { width: 18px; height: 18px; flex-shrink: 0; stroke: currentColor; stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; }
 .field-error { position: absolute; left: 14px; right: 14px; top: 50%; transform: translateY(-50%); color: #8993a2; font-size: 16px; line-height: 1.5; text-align: left; pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .field-error:empty { display: none; }
 #email[aria-invalid='true'] { opacity: 0; }
@@ -50,11 +53,12 @@ h1 { font-size: clamp(40px, 6.7vw, 88px); font-weight: 500; letter-spacing: -.05
 .legal-content p { margin: 12px 0; }
 .legal-content a { text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
 .legal-nav { display: flex; flex-wrap: wrap; gap: 20px; margin-top: 32px; }
-.signup-success { padding: 9px 0; }
-.success-mark { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: #f2f2f2; color: var(--accent); }
-.signup-success h2 { font-size: 26px; font-weight: 500; letter-spacing: -.04em; margin-top: 12px; }
-.signup-confirmation { margin-top: 10px; font-size: 13px; line-height: 1.6; color: #555; }
-.text-link { background: transparent; border: 0; color: var(--accent); font-size: 11px; padding: 0; margin-top: 18px; text-decoration: underline; text-underline-offset: 4px; }
+.signup-success { display: grid; justify-items: center; gap: 14px; padding: 12px 0; }
+.success-mark { color: var(--accent); font-size: 24px; line-height: 1; }
+.signup-success h2 { font-size: clamp(28px, 3vw, 36px); font-weight: 500; letter-spacing: -.04em; margin: 0; }
+.signup-confirmation { margin: 0; font-size: 16px; line-height: 1.65; color: #444; text-wrap: pretty; }
+.signup-success .policy-note { margin: 0; font-size: 13px; line-height: 1.7; text-wrap: pretty; }
+.text-link { background: transparent; border: 0; color: var(--accent); font-size: 13px; line-height: 1.5; padding: 6px 8px; margin-top: 4px; min-height: 36px; text-decoration: underline; text-underline-offset: 4px; }
 .sr-only, .honeypot { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 .skip-link { position: absolute; top: -80px; left: 20px; z-index: 5; padding: 12px; background: #fff; }
 .skip-link:focus { top: 12px; }
@@ -87,5 +91,5 @@ h1 { font-size: clamp(40px, 6.7vw, 88px); font-weight: 500; letter-spacing: -.05
 .dither-hero [data-ready='true'] canvas { opacity: 1; }
 .home-page .header { z-index: 1; }
 @media (prefers-reduced-motion: reduce) { .dither-hero { filter: grayscale(1); } }
-.home-page h1 { margin: 0; }
+.home-page h1 { max-width: 760px; margin: 0 auto; }
 .home-page { display: block; }
