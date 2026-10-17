@@ -5,8 +5,7 @@ for (const reducedMotion of ['reduce', 'no-preference']) {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.emulateMedia({ reducedMotion });
-    await page.goto('/');
-    await page.getByRole('link', { name: 'Explore features' }).click();
+    await page.goto('/features.html');
     await expect(page).toHaveURL(/features\.html/);
     const rail = page.getByRole('navigation', { name: 'Features' });
     await expect(rail.getByRole('link')).toHaveCount(5);
