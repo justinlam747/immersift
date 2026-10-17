@@ -5,7 +5,7 @@ import { AppError, type FileStore } from './storage';
 import { compactDirectorSchema } from './directorSchema';
 
 // Reuse the provider's tuple normalization; the complete schema validates every returned bound below.
-const providerSchema = compactDirectorSchema(z.toJSONSchema(referenceScenePlanSchema));
+const providerSchema = compactDirectorSchema(z.toJSONSchema(referenceScenePlanSchema), { preserveBounds: true });
 
 /** Interpret a photo as a bounded arrangement of reusable shapes, without changing a saved scene. */
 export async function planReferenceScene(store: FileStore, assetId: string, description = ''): Promise<ReferenceScenePlan> {
@@ -31,10 +31,18 @@ Use a surrounding set typically spanning 24 to 50 scene units. Units are approxi
   try {
     const data = await response.json() as { candidates?: { finishReason?: string; content?: { parts?: { text?: string; thought?: boolean }[] } }[] };
     const candidate = data.candidates?.[0];
-    if (candidate?.finishReason && candidate.finishReason !== 'STOP') throw new Error('Incomplete response');
-    const plan = referenceScenePlanSchema.parse(JSON.parse(candidate?.content?.parts?.filter(part => !part.thought).map(part => part.text ?? '').join('') ?? ''));
-    return { ...plan, layout: 'surround' };
-  } catch {
-    throw new AppError(502, 'INVALID_REFERENCE_SCENE', 'Gemini returned an incomplete scene reference. Your scene has not changed; retry the request.');
+    if (candidate?.finishReason && candidate.finishReason !== 'STOP') throw new AppError(502, 'INVALID_REFERENCE_SCENE', candidate.finishReason === 'MAX_TOKENS'
+      ? 'Gemini reached its output limit before finishing the scene. Try a simpler scene description.'
+      : 'Gemini could not finish this scene. Try another reference image or a simpler description.');
+    const plan = referenceScenePlanSchema.safeParse(JSON.parse(candidate?.content?.parts?.filter(part => !part.thought).map(part => part.text ?? '').join('') ?? ''));
+    if (!plan.success) {
+      const issue = plan.error.issues[0];
+      const location = typeof issue.path[1] === 'number' ? `object ${issue.path[1] + 1}${issue.path[2] ? ` ${String(issue.path[2])}` : ''}` : 'scene';
+      throw new AppError(502, 'INVALID_REFERENCE_SCENE', `Gemini returned invalid scene geometry (${location}): ${issue.message}. Try a simpler scene description.`);
+    }
+    return { ...plan.data, layout: 'surround' };
+  } catch (error) {
+    if (error instanceof AppError) throw error;
+    throw new AppError(502, 'INVALID_REFERENCE_SCENE', 'Gemini returned unreadable scene data. Your scene has not changed; retry with a simpler description.');
   }
 }

@@ -58,6 +58,7 @@ export default function WorkflowNodeSettings({ node, project, disabled, change, 
       {images(node.config.assetIds, 'Reference image', 'assetIds')}
       {!node.config.assetIds.length && <div className="workflow-node-preview"><WorkflowEmptyPreview icon={<ImagePlus size={24} />}>Add an image to build your reference</WorkflowEmptyPreview></div>}
       <label className="field-label workflow-node-prompt">Describe this reference<WorkflowPromptInput key={`${project.id}:${node.id}`} disabled={controlsDisabled} aria-label="Reference description" maxLength={1000} value={node.config.description} onCommit={description => update({ description })} placeholder="Describe the forms, features and 3D scene layout to preserve." /></label>
+      {error && <p role="alert" className="inline-error">{error}</p>}
       <div className="workflow-reference-scene-actions workflow-node-actions">{uploadControl(node.config.assetIds.length ? 'Add reference image' : 'Upload reference image', 'Workflow reference image', node.config.assetIds.length >= 9)}{onCreateReferenceScene && node.config.assetIds.map((id, index) => <button type="button" disabled={controlsDisabled} key={id} className="button primary" onClick={() => void createReference(id)}><Box size={16} />{creatingReference ? 'Creating reference scene…' : `Create reference scene${node.config.assetIds.length > 1 ? ` · Image ${index + 1}` : ''}`}</button>)}</div>
       {settings(<>{connectedReferences}<p className="workflow-node-note">Connect references to pass their images and description to the next node. Reference scenes surround your humanoid with an editable gray 3D set; unseen sides are approximated.</p></>)}
     </>}
@@ -94,6 +95,6 @@ export default function WorkflowNodeSettings({ node, project, disabled, change, 
     </>}
     {node.type === 'output' && <><p className="workflow-node-note">Connect a reference and generated branches to compare composition and camera motion.</p>{action}</>}
     {uploading && <p role="status" className="workflow-node-note">Uploading reference image…</p>}
-    {error && <p role="alert" className="inline-error">{error}</p>}
+    {node.type !== 'reference' && error && <p role="alert" className="inline-error">{error}</p>}
   </div>;
 }

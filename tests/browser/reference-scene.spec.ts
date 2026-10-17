@@ -59,11 +59,14 @@ test('creates an editable gray scene from a photo, saves it and reopens it', asy
   expect((await project(page)).objects.some(object => object.name === 'Edited city hall')).toBe(true);
 });
 
-test('shows planning failures without changing the scene and allows retry', async ({ page }) => {
+test('shows planning failures inside the Reference node beside the prompt and allows retry', async ({ page }, info) => {
   const source = await uploadReference(page), before = await project(page);
   await page.route('**/api/scene-references', route => route.fulfill({ status: 503, json: { error: { code: 'GEMINI_NOT_CONFIGURED', message: 'Configure Gemini to create a scene reference.' } } }));
   await source.getByRole('button', { name: 'Create reference scene', exact: true }).click();
-  await expect(page.locator('.workflow-error[role=alert]')).toContainText('Configure Gemini');
+  await expect(source.getByRole('alert')).toContainText('Configure Gemini');
+  await expect(source.getByRole('alert')).toBeInViewport();
+  await expect(page.locator('.workflow-error[role=alert]')).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('reference-inline-error.png'), fullPage: true });
   expect((await project(page)).objects).toEqual(before.objects);
   await page.unroute('**/api/scene-references');
   await source.getByRole('button', { name: 'Create reference scene', exact: true }).click();
@@ -83,7 +86,7 @@ test('retries a failed save without generating the scene twice', async ({ page }
     return route.continue();
   });
   await source.getByRole('button', { name: 'Create reference scene', exact: true }).click();
-  await expect(page.locator('.workflow-error[role=alert]')).toContainText('retry saving without regenerating');
+  await expect(source.getByRole('alert')).toContainText('retry saving without regenerating');
   const added = (await project(page)).objects;
   expect(added.length).toBe(before.objects.length + expectedShapes().length);
   rejectSave = false;

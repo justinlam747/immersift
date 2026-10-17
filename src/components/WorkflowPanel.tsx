@@ -96,8 +96,8 @@ export default function WorkflowPanel({ onClose, onReferenceCreated }: { onClose
       const created = await sceneKnowledgeSession.createReferenceScene(assetId, source.id);
       if (studio.get().project.id !== projectId) return;
       if (created) (onReferenceCreated ?? onClose)();
-      else setError(sceneKnowledgeSession.get().error || 'Finish the current scene operation and try again.');
-    } catch (error) { if (studio.get().project.id === projectId) setError((error as Error).message); }
+      else throw new Error(sceneKnowledgeSession.get().error || 'Finish the current scene operation and try again.');
+    }
     finally { setBusy(false); }
   }
   function remove(id: string) {
