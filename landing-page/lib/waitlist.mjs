@@ -1,4 +1,4 @@
-export const CONSENT_VERSION = 'demo-waitlist-submit-v2';
+export const CONSENT_VERSION = 'demo-waitlist-checkbox-v3';
 
 const error = (status, code, message) => ({ status, body: { ok: false, error: { code, message } } });
 
@@ -20,6 +20,9 @@ export function createSignup({ save, now = () => new Date() }) {
     }
     if (input.consent !== true) {
       return error(400, 'CONSENT_REQUIRED', 'Please agree to receive your demo invitation.');
+    }
+    if (input.consentVersion !== CONSENT_VERSION) {
+      return error(400, 'CONSENT_OUTDATED', 'Please refresh the page and review the current consent wording.');
     }
     const record = { email, createdAt: now().toISOString(), consentVersion: CONSENT_VERSION };
     try {

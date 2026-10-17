@@ -36,6 +36,9 @@ h1 { font-size: clamp(40px, 6.7vw, 88px); font-weight: 500; letter-spacing: -.05
 .email-row button:hover:enabled { background: #3a3a3a; }
 .form-status { color: #555; font-size: 12px; line-height: 1.5; margin-top: 14px; }
 .form-status:empty { margin: 0; }
+.signup-consent { display: flex; gap: 10px; align-items: flex-start; margin: 16px 5px 0; text-align: left; font-size: 12px; line-height: 1.5; }
+.signup-consent input { flex-shrink: 0; width: 16px; height: 16px; margin: 1px 0 0; accent-color: var(--accent); }
+.privacy-note { margin: 12px 5px 0; color: #555; text-align: left; font-size: 12px; line-height: 1.5; }
 .signup-success { padding: 9px 0; }
 .success-mark { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: #f2f2f2; color: var(--accent); }
 .signup-success h2 { font-size: 26px; font-weight: 500; letter-spacing: -.04em; margin-top: 12px; }

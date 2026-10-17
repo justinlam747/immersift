@@ -16,8 +16,7 @@ form.addEventListener('submit', async event => {
     const response = await fetch('/api/waitlist', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      // Joining the waitlist requests a demo invitation for this email.
-      body: JSON.stringify({ email: data.get('email'), consent: true, website: data.get('website') }),
+      body: JSON.stringify({ email: data.get('email'), consent: data.get('consent') === 'on', consentVersion: 'demo-waitlist-checkbox-v3', website: data.get('website') }),
       signal: AbortSignal.timeout(20000),
     });
     const result = await response.json().catch(() => null);

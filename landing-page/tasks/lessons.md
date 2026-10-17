@@ -22,3 +22,9 @@
 - Capture real app UI with isolated, deterministic fixtures, and label screenshots
   of unfinished tools as development previews. This keeps showcase assets honest
   without depending on private projects or paid generation services.
+- When changing consent wording or replacing automatic consent with a checkbox,
+  require the client's consent version on the server. Reject stale forms instead
+  of recording old wording as the latest consent, and preserve prior records.
+- Keep deletion promises scoped to the data actually collected and the process
+  available. A waitlist entry is not a product account; deleting its database row
+  does not establish deletion from exports, mailing tools, or backups.

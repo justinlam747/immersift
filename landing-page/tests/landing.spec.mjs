@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 
 async function fillSignup(page) {
   await page.getByLabel('Your email address').fill('creator@example.com');
+  await page.getByRole('checkbox').check();
 }
 
 test('single-screen waitlist shows the email form immediately on desktop and mobile', async ({ page }) => {
@@ -48,7 +49,7 @@ test('single-screen waitlist shows the email form immediately on desktop and mob
 test('signup awaits persistence, sends consent and disables duplicate submissions', async ({ page }) => {
   let release; const gate = new Promise(resolve => { release = resolve; }); let calls = 0;
   await page.route('**/api/waitlist', async route => {
-    calls++; expect(route.request().postDataJSON()).toEqual({ email: 'creator@example.com', consent: true, website: '' });
+    calls++; expect(route.request().postDataJSON()).toEqual({ email: 'creator@example.com', consent: true, consentVersion: 'demo-waitlist-checkbox-v3', website: '' });
     await gate; await route.fulfill({ json: { ok: true } });
   });
   await page.goto('/'); await fillSignup(page); await page.getByRole('button', { name: 'Join waitlist' }).click();
@@ -56,6 +57,25 @@ test('signup awaits persistence, sends consent and disables duplicate submission
   await expect(page.getByText('You’re on the list.')).toBeHidden();
   release(); await expect(page.getByText('You’re on the list.')).toBeVisible(); expect(calls).toBe(1);
   await page.getByRole('button', { name: 'Use another email' }).click(); await expect(page.getByLabel('Your email address')).toBeFocused();
+});
+
+test('consent requires an explicit choice and explains waitlist deletion', async ({ page }) => {
+  let calls = 0;
+  await page.route('**/api/waitlist', route => { calls++; return route.fulfill({ json: { ok: true } }); });
+  await page.goto('/');
+  const consent = page.getByRole('checkbox');
+  await expect(consent).not.toBeChecked();
+  await expect(consent).toHaveAttribute('required', '');
+  await expect(page.locator('.privacy-note')).toContainText('not an account');
+  await expect(page.locator('.privacy-note')).toContainText('request deletion');
+  await page.getByLabel('Your email address').fill('creator@example.com');
+  await page.getByRole('button', { name: 'Join waitlist' }).click();
+  expect(calls).toBe(0);
+  await consent.check();
+  await page.getByRole('button', { name: 'Join waitlist' }).click();
+  await expect(page.getByText('You’re on the list.')).toBeVisible();
+  await page.getByRole('button', { name: 'Use another email' }).click();
+  await expect(consent).not.toBeChecked();
 });
 
 test('failed storage keeps email and supports retry; success requires a positive API body', async ({ page }) => {
