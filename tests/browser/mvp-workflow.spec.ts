@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { addWorkflowNode, nodeSettings, saveCameraTake, workflowView } from './workflowUi';
 
 async function project(page: Page) {
   return page.evaluate(async () => {
@@ -27,7 +28,7 @@ async function workflow(page: Page) {
   await page.getByRole('button', { name: 'Shot workflow', exact: true }).click();
   const panel = page.getByRole('region', { name: 'Workflow editor', exact: true });
   await expect(panel).toBeVisible();
-  await panel.getByRole('button', { name: 'List', exact: true }).click();
+  await workflowView(panel, 'List');
   return panel;
 }
 
@@ -36,6 +37,10 @@ async function waitForNode(page: Page, id: string, status = 'completed') {
     { timeout: 60000 }).toMatch(/^(completed|failed)$/);
   const node = (await project(page)).workflow.nodes.find((node: { id: string }) => node.id === id);
   expect(node.status, node.error?.message).toBe(status);
+}
+
+async function closeNodeOptions(panel: Locator) {
+  await panel.getByRole('button', { name: 'Close node settings', exact: true }).click({ timeout: 10000 });
 }
 
 test('studio keeps Director, timeline, Gaussian and GLB controls alongside workflows', async ({ page }) => {
@@ -70,8 +75,9 @@ test('studio keeps Director, timeline, Gaussian and GLB controls alongside workf
 test('take previews omit playback controls and protect source timeline edits', async ({ page }) => {
   await ready(page); await composeCamera(page);
   const panel = await workflow(page);
-  await panel.getByRole('button', { name: 'Save camera take', exact: true }).click();
+  await saveCameraTake(panel);
   const before = await project(page);
+  await panel.getByRole('button', { name: 'More Take 1 options', exact: true }).click();
   await panel.getByRole('button', { name: 'Preview', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Scene playback', exact: true })).toHaveCount(0);
   await expect(page.getByLabel('Scene playback time', { exact: true })).toHaveCount(0);
@@ -90,16 +96,20 @@ test('camera take cards render an actual reference, preserve generation branches
   page.on('request', request => { if (request.url().endsWith('/api/jobs') && request.method() === 'POST') submissions.push(request.postDataJSON().id); });
   await ready(page); await composeCamera(page);
   const panel = await workflow(page);
-  await panel.getByRole('button', { name: 'Save camera take', exact: true }).click();
-  await expect(panel.getByLabel('Rename Camera take 1', { exact: true })).toBeVisible();
-  await panel.getByRole('button', { name: 'Duplicate Camera take 1', exact: true }).click();
-  const renamed = panel.getByLabel('Rename Camera take 1 copy', { exact: true });
+  await saveCameraTake(panel);
+  await panel.getByRole('button', { name: 'More Take 1 options', exact: true }).click();
+  await expect(panel.getByLabel('Rename Take 1', { exact: true })).toBeVisible();
+  await panel.getByRole('button', { name: 'Duplicate Take 1', exact: true }).click();
+  await closeNodeOptions(panel);
+  await panel.getByRole('button', { name: 'More Take 1 copy options', exact: true }).click();
+  const renamed = panel.getByLabel('Rename Take 1 copy', { exact: true });
   await renamed.fill('Slow push'); await renamed.press('Tab');
-  const takeCard = panel.locator('.workflow-card').filter({ has: page.getByLabel('Rename Slow push', { exact: true }) });
-  await expect(takeCard).toContainText('5.0s');
+  await expect(panel.getByLabel('Rename Slow push', { exact: true })).toBeVisible();
   const takes = (await project(page)).cameraTakes;
+  expect(takes[1].duration).toBe(5);
   expect(takes).toHaveLength(2); expect(takes[1].samples).toEqual(takes[0].samples); expect(takes[1].id).not.toBe(takes[0].id);
-  await takeCard.getByRole('button', { name: 'Reference branch', exact: true }).click();
+  await panel.getByRole('complementary', { name: 'Node settings', exact: true }).getByRole('button', { name: 'Reference branch', exact: true }).click();
+  await closeNodeOptions(panel);
   let state = await project(page);
   const renderId = state.workflow.nodes.find((node: { type: string }) => node.type === 'reference-render').id;
   const generationId = state.workflow.nodes.find((node: { type: string }) => node.type === 'ai-generation').id;
@@ -119,23 +129,30 @@ test('camera take cards render an actual reference, preserve generation branches
   }, referenceId);
   expect(playback).toMatchObject({ width: 1280, height: 720 }); expect(playback.duration).toBeCloseTo(5, 2);
   expect(state.cameraTakes[1].referenceAssetIds).toContain(referenceId); expect(state.cameraTakes[0].referenceAssetIds ?? []).toEqual([]);
+  const generationCard = panel.locator('.workflow-type-ai-generation').filter({ has: page.getByRole('button', { name: 'Edit Generate Video', exact: true }) });
+  await expect(generationCard).toBeVisible();
   await panel.getByRole('button', { name: 'Edit Generate Video', exact: true }).click();
-  await panel.getByLabel('Workflow video prompt', { exact: true }).fill('Natural afternoon light');
-  await panel.getByRole('button', { name: 'Generate video', exact: true }).click();
+  await generationCard.getByLabel('Workflow video prompt', { exact: true }).fill('Natural afternoon light');
+  await generationCard.getByRole('button', { name: 'Generate video', exact: true }).click();
   await waitForNode(page, generationId);
-  await panel.getByLabel('Workflow video prompt', { exact: true }).fill('Warm evening light');
-  await panel.getByRole('button', { name: 'Regenerate video', exact: true }).click();
+  await generationCard.getByLabel('Workflow video prompt', { exact: true }).fill('Warm evening light');
+  await generationCard.getByRole('button', { name: 'Regenerate video', exact: true }).click();
   await waitForNode(page, generationId);
+  await panel.getByRole('button', { name: 'More Generate Video options', exact: true }).click();
   await expect(panel.locator('.workflow-history summary')).toHaveText('2 saved revisions');
   await panel.getByRole('button', { name: 'Branch', exact: true }).click();
   state = await project(page);
   const variationId = state.workflow.nodes.find((node: { type: string; id: string }) => node.type === 'ai-generation' && node.id !== generationId).id;
-  await panel.getByLabel('Workflow video prompt', { exact: true }).fill('Blue hour, quiet atmosphere');
-  await panel.getByRole('button', { name: 'Generate video', exact: true }).click();
+  await closeNodeOptions(panel);
+  const variationCard = panel.locator('.workflow-card').filter({ has: page.getByRole('button', { name: 'Edit Generate Video variation', exact: true }) });
+  await expect(variationCard).toBeVisible();
+  await variationCard.getByLabel('Workflow video prompt', { exact: true }).fill('Blue hour, quiet atmosphere');
+  await variationCard.getByRole('button', { name: 'Generate video', exact: true }).click();
   await waitForNode(page, variationId);
   await panel.getByRole('button', { name: 'Edit Compare Outputs', exact: true }).click();
   await panel.getByRole('button', { name: 'Compare branches', exact: true }).click();
   await waitForNode(page, outputId);
+  await panel.getByRole('button', { name: 'More Compare Outputs options', exact: true }).click();
   await expect(panel.locator('.workflow-comparison figure')).toHaveCount(3);
   await expect(panel.locator('.workflow-comparison figcaption')).toHaveText(['Reference', 'Generated result', 'Generated result']);
   await panel.getByRole('button', { name: 'Select result', exact: true }).first().click();
@@ -144,13 +161,14 @@ test('camera take cards render an actual reference, preserve generation branches
   expect(state.workflow.nodes.find((node: { id: string }) => node.id === renderId).revisions).toHaveLength(1);
   expect(state.workflow.nodes.find((node: { id: string }) => node.id === generationId).revisions).toHaveLength(2);
   expect(submissions).toHaveLength(3); expect(new Set(submissions).size).toBe(3);
-  await panel.getByRole('button', { name: 'Save', exact: true }).click();
   await expect.poll(async () => (await (await page.request.get(`/api/projects/${state.id}`)).json()).workflow.nodes.find((node: { id: string }) => node.id === outputId).config.selectedAssetId).toBeTruthy();
   await page.screenshot({ path: info.outputPath('workflow-comparison-desktop.png'), fullPage: true });
   await page.reload(); await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
   const reopened = await workflow(page);
+  await reopened.getByRole('button', { name: 'More Take 1 copy options', exact: true }).click();
   await expect(reopened.getByLabel('Rename Slow push', { exact: true })).toBeVisible();
-  await reopened.getByRole('button', { name: 'Edit Compare Outputs', exact: true }).click();
+  await closeNodeOptions(reopened);
+  await reopened.getByRole('button', { name: 'More Compare Outputs options', exact: true }).click();
   await expect(reopened.locator('.workflow-comparison figure')).toHaveCount(3);
   await expect(reopened.getByRole('button', { name: 'Selected result', exact: true }).first()).toBeVisible();
   expect((await project(page)).workflow.nodes.find((node: { id: string }) => node.id === generationId).revisions).toHaveLength(2);
@@ -160,13 +178,13 @@ test('camera take cards render an actual reference, preserve generation branches
 test('canvas rejects a camera trajectory connected to character motion with visible feedback', async ({ page }) => {
   await ready(page); await composeCamera(page);
   const panel = await workflow(page);
-  await panel.getByRole('button', { name: 'Save camera take', exact: true }).click();
-  await panel.getByLabel('New workflow node', { exact: true }).selectOption('character');
-  await panel.getByRole('button', { name: 'Add node', exact: true }).click();
+  await saveCameraTake(panel);
+  await addWorkflowNode(panel, 'camera-take');
+  await addWorkflowNode(panel, 'character');
   const state = await project(page), cameraId = state.workflow.nodes.find((node: { type: string }) => node.type === 'camera-take').id;
   const characterId = state.workflow.nodes.find((node: { type: string }) => node.type === 'character').id;
-  await panel.getByRole('button', { name: 'Close node settings', exact: true }).click();
-  await panel.getByRole('button', { name: 'Canvas', exact: true }).click();
+  await workflowView(panel, 'Canvas');
+  await panel.getByRole('button', { name: 'Fit View', exact: true }).click();
   const source = panel.locator(`.react-flow__node[data-id="${cameraId}"] .react-flow__handle[data-handleid="trajectory"]`);
   const target = panel.locator(`.react-flow__node[data-id="${characterId}"] .react-flow__handle[data-handleid="motion"]`);
   await expect(source).toBeVisible(); await expect(target).toBeVisible();
@@ -182,24 +200,32 @@ test('phone-sized workflow cards and node settings fit without horizontal overfl
   const menu = (await page.getByRole('button', { name: 'Scene menu', exact: true }).boundingBox())!;
   expect(menu.x + menu.width).toBeLessThanOrEqual(390);
   const panel = await workflow(page);
-  await panel.getByRole('button', { name: 'Save camera take', exact: true }).click();
-  await panel.getByRole('button', { name: 'Close node settings', exact: true }).click();
-  const takeCard = panel.locator('.workflow-card').filter({ has: page.getByLabel('Rename Camera take 1', { exact: true }) });
+  await saveCameraTake(panel);
+  await expect(panel.getByRole('complementary', { name: 'Node settings', exact: true })).toHaveCount(0);
+  const takeCard = panel.locator('.workflow-type-take');
   await takeCard.scrollIntoViewIfNeeded(); await expect(takeCard).toBeInViewport();
   const bounds = (await takeCard.boundingBox())!;
   expect(bounds.x).toBeGreaterThanOrEqual(0); expect(bounds.x + bounds.width).toBeLessThanOrEqual(390);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await takeCard.getByRole('button', { name: 'Reference branch', exact: true }).click();
-  await expect(panel.getByLabel('Reference framing', { exact: true })).toBeInViewport();
-  await panel.getByLabel('Reference framing', { exact: true }).selectOption('9:16');
-  await panel.getByLabel('Reference frame rate', { exact: true }).selectOption('24');
-  await panel.getByLabel('Reference duration', { exact: true }).fill('2');
-  await panel.getByLabel('Reference duration', { exact: true }).press('Enter');
-  await expect(panel.getByRole('button', { name: 'Render reference', exact: true })).toBeInViewport();
+  await takeCard.getByRole('button', { name: 'More Take 1 options', exact: true }).click();
+  await panel.getByRole('complementary', { name: 'Node settings', exact: true }).getByRole('button', { name: 'Reference branch', exact: true }).click();
+  await closeNodeOptions(panel);
+  const renderCard = panel.locator('.workflow-type-reference-render');
+  await nodeSettings(renderCard);
+  await renderCard.getByLabel('Reference framing', { exact: true }).scrollIntoViewIfNeeded();
+  await expect(renderCard.getByLabel('Reference framing', { exact: true })).toBeInViewport();
+  await renderCard.getByLabel('Reference framing', { exact: true }).selectOption('9:16');
+  await renderCard.getByLabel('Reference frame rate', { exact: true }).selectOption('24');
+  await renderCard.getByLabel('Reference duration', { exact: true }).fill('2');
+  await renderCard.getByLabel('Reference duration', { exact: true }).press('Enter');
+  await renderCard.getByRole('button', { name: 'More Reference Render options', exact: true }).click();
   const detail = (await panel.getByRole('complementary', { name: 'Node settings', exact: true }).boundingBox())!;
   expect(detail.x).toBeGreaterThanOrEqual(0); expect(detail.x + detail.width).toBeLessThanOrEqual(390); expect(detail.y + detail.height).toBeLessThanOrEqual(844);
+  await closeNodeOptions(panel);
+  await renderCard.getByRole('button', { name: 'Render reference', exact: true }).scrollIntoViewIfNeeded();
+  await expect(renderCard.getByRole('button', { name: 'Render reference', exact: true })).toBeInViewport();
   const renderId = (await project(page)).workflow.nodes.find((node: { type: string }) => node.type === 'reference-render').id;
-  await panel.getByRole('button', { name: 'Render reference', exact: true }).click();
+  await renderCard.getByRole('button', { name: 'Render reference', exact: true }).click();
   await waitForNode(page, renderId);
   const revision = (await project(page)).workflow.nodes.find((node: { id: string }) => node.id === renderId).revisions[0];
   const assetId = revision.outputs.find((output: { type: string }) => output.type === 'reference-video').assetId;

@@ -54,13 +54,14 @@ export function addTakeBranch(project: Project, takeId: string, options: { label
     camera = createWorkflowNode('camera-take', { takeId }, { position: { x: 0, y: graph.nodes.length * 200 } });
   }
   const duration = take.duration;
-  const render = createWorkflowNode('reference-render', { duration }, { ...(options.labelWithTake ? { label: `${take.name} · Render`.slice(0, 120) } : {}), position: { x: 360, y: graph.nodes.length * 100 } });
+  const row = Math.max(camera.position?.y ?? 0, ...graph.nodes.filter(node => node.type === 'reference-render').map(node => (node.position?.y ?? 0) + 860));
+  const render = createWorkflowNode('reference-render', { duration }, { ...(options.labelWithTake ? { label: `${take.name} · Render`.slice(0, 120) } : {}), position: { x: 480, y: row } });
   let result = addWorkflowNode(graph.nodes.some(node => node.id === camera.id) ? graph : addWorkflowNode(graph, camera), render);
   result = connectWorkflow(result, { fromNodeId: scene.id, fromPortId: 'scene', toNodeId: render.id, toPortId: 'scene' });
   result = connectWorkflow(result, { fromNodeId: camera.id, fromPortId: 'trajectory', toNodeId: render.id, toPortId: 'camera' });
   if (!videoDurationValid(DEFAULT_VIDEO_MODEL, duration)) return { ...next, workflow: result };
-  const generation = createWorkflowNode('ai-generation', { duration }, { ...(options.labelWithTake ? { label: `${take.name} · Generate`.slice(0, 120) } : {}), position: { x: 720, y: graph.nodes.length * 100 } });
-  const comparison = createWorkflowNode('output', {}, { position: { x: 1080, y: graph.nodes.length * 100 } });
+  const generation = createWorkflowNode('ai-generation', { duration }, { ...(options.labelWithTake ? { label: `${take.name} · Generate`.slice(0, 120) } : {}), position: { x: 960, y: row } });
+  const comparison = createWorkflowNode('output', {}, { position: { x: 1440, y: row } });
   result = addWorkflowNode(addWorkflowNode(result, generation), comparison);
   for (const connection of [
     { fromNodeId: render.id, fromPortId: 'video', toNodeId: generation.id, toPortId: 'reference' },

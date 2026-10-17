@@ -566,3 +566,7 @@ The one-hand capture path now uses ARKit camera pose for world placement; the ea
 ## Default humanoid clay material - 2026-10-17
 
 - Apply built-in character defaults through the shared appearance pipeline when constructing the model so previews and exports agree before any editor update. Share neutral clay constants with Solid shading, while preserving imported authored materials and explicit appearance choices. Verify body and joints in both render modes, plus imported-material restoration after an override. See [appearance defaults](../src/core/humanoidAppearance.ts), [material application](../src/scene/humanoidAppearance.ts) and [appearance checks](../tests/humanoid-appearance.test.ts).
+
+## Workflow settings media lifetime - 2026-10-17
+
+- A closed native disclosure hides its children but still mounts media and preview work. Conditionally mount secondary workflow content only while Settings is open, retaining editable values in the owning node state. Exercise disclosure controls through the same helper in browser tests so hidden options remain reachable without restoring duplicate inspector forms. See [settings disclosure](../src/components/WorkflowNodePrimitives.tsx), [workflow test helpers](../tests/browser/workflowUi.ts) and [node checks](../tests/browser/workflow-creative.spec.ts).

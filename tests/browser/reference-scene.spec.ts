@@ -17,9 +17,12 @@ async function uploadReference(page: Page) {
   await canvas.focus(); await canvas.press('Shift+F10');
   await page.getByRole('dialog', { name: 'Add workflow node' }).getByRole('button', { name: 'Reference', exact: true }).click();
   await page.getByLabel('Workflow reference image', { exact: true }).setInputFiles({ name: 'city.png', mimeType: 'image/png', buffer: panoramaPng(96, 64) });
-  const source = page.getByRole('complementary', { name: 'Node settings', exact: true });
+  const source = page.locator('.workflow-type-reference');
   await expect(source).toBeVisible();
+  await expect(page.getByRole('complementary', { name: 'Node settings', exact: true })).toHaveCount(0);
   await expect(source.getByRole('button', { name: 'Create reference scene', exact: true })).toBeEnabled();
+  await page.getByRole('region', { name: 'Workflow editor', exact: true }).getByRole('button', { name: 'Fit View', exact: true }).click();
+  await expect(source.getByRole('button', { name: 'Create reference scene', exact: true })).toBeInViewport();
   return source;
 }
 

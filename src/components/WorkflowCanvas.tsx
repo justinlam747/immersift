@@ -3,18 +3,16 @@ import { useEffect, useMemo, useState } from 'react';
 import { type WorkflowGraph, type WorkflowNode } from '../core/workflow';
 import type { CameraTake } from '../core/cameraTakes';
 import WorkflowNodeMedia from './WorkflowNodeMedia';
-import { Box, Clapperboard, Download, Film, Trash2 } from 'lucide-react';
-import { WORKFLOW_NODE_LABELS } from '../core/workflow';
+import { MoreHorizontal, Trash2 } from 'lucide-react';
+import WorkflowNodeIdentity from './WorkflowNodeIdentity';
 import WorkflowCreativeNode, { type CreativeNodeActions } from './WorkflowCreativeNode';
 import '@xyflow/react/dist/style.css';
 
 type CardNode = Node<{ node: WorkflowNode; takes?: CameraTake[]; actions?: CreativeNodeActions; onDelete: (id: string) => void }, 'creative'>;
 function CreativeNode({ data, selected }: NodeProps<CardNode>) {
   const node = data.node;
-  const Icon = node.type === 'take' ? Clapperboard : node.type === 'object' ? Box : node.type === 'video-output' ? Download : Film;
   return <div className={`workflow-canvas-card workflow-type-${node.type} ${selected ? 'selected' : ''}`}>
-    <header className="workflow-canvas-node-heading"><Icon size={16} /><div><small>{WORKFLOW_NODE_LABELS[node.type]}</small><strong>{node.label}</strong></div><button className="icon-button nodrag nopan" aria-label={`Delete ${node.label}`} disabled={data.actions?.disabled} onClick={() => data.onDelete(node.id)}><Trash2 size={14} /></button></header>
-    <span className={`workflow-status ${node.status}`}>{node.status === 'completed' ? 'Ready' : node.status === 'pending' ? 'Not run' : node.status}</span>
+    <header className="workflow-canvas-node-heading"><WorkflowNodeIdentity node={node} />{data.actions?.onConfigure && <button className="icon-button nodrag nopan" aria-label={`More ${node.label} options`} onClick={() => data.actions?.onConfigure?.(node.id)}><MoreHorizontal size={16} /></button>}<button className="icon-button nodrag nopan" aria-label={`Delete ${node.label}`} disabled={data.actions?.disabled} onClick={() => data.onDelete(node.id)}><Trash2 size={16} /></button></header>
     {data.actions ? <WorkflowCreativeNode node={node} actions={data.actions} /> : <WorkflowNodeMedia node={node} takes={data.takes} />}
     {node.error && <p className="inline-error" role="alert">{node.error.message}</p>}
     <div className="workflow-canvas-ports">{node.inputs.map(port => <div key={port.id}><Handle type="target" position={Position.Left} id={port.id} aria-label={`${node.label} ${port.label} input`} style={{ top: '50%', left: -22 }} /><small>{port.label}</small></div>)}</div>
@@ -25,7 +23,7 @@ const nodeTypes = { creative: CreativeNode };
 export default function WorkflowCanvas({ graph, takes, selected, disabled, onSelect, onConnect, onMove, actions, onDelete, onDisconnect, onAddMenu }: { onAddMenu: (menu: { x: number; y: number; position: { x: number; y: number } }) => void; graph: WorkflowGraph; takes?: CameraTake[]; selected?: string; disabled: boolean; onSelect: (id: string) => void; onConnect: (connection: { fromNodeId: string; fromPortId: string; toNodeId: string; toPortId: string }) => void; onMove: (id: string, position: { x: number; y: number }) => void; actions?: CreativeNodeActions; onDelete: (id: string) => void; onDisconnect: (id: string) => void }) {
   const [flow, setFlow] = useState<ReactFlowInstance<CardNode>>();
   function openMenu(x: number, y: number) { if (flow) onAddMenu({ x, y, position: flow.screenToFlowPosition({ x, y }) }); }
-  const savedNodes = useMemo<CardNode[]>(() => graph.nodes.filter(node => node.type !== 'scene' || graph.connections.some(edge => edge.fromNodeId === node.id)).map((node, index) => ({ id: node.id, type: 'creative', data: { node, takes, actions, onDelete }, selected: selected === node.id, dragHandle: '.workflow-canvas-node-heading', position: node.position ?? { x: (index % 4) * 440, y: Math.floor(index / 4) * 720 } })), [graph.nodes, graph.connections, takes, selected, actions, onDelete]);
+  const savedNodes = useMemo<CardNode[]>(() => graph.nodes.filter(node => node.type !== 'scene' || graph.connections.some(edge => edge.fromNodeId === node.id)).map((node, index) => ({ id: node.id, type: 'creative', data: { node, takes, actions, onDelete }, selected: selected === node.id, dragHandle: '.workflow-canvas-node-heading', position: node.position ?? { x: (index % 4) * 480, y: Math.floor(index / 4) * 860 } })), [graph.nodes, graph.connections, takes, selected, actions, onDelete]);
   const [nodes, setNodes, onNodesChange] = useNodesState(savedNodes);
   useEffect(() => { setNodes(savedNodes); }, [savedNodes, setNodes]);
   const edges = useMemo(() => graph.connections.map(edge => ({ id: edge.id, source: edge.fromNodeId, sourceHandle: edge.fromPortId, target: edge.toNodeId, targetHandle: edge.toPortId, label: graph.nodes.find(node => node.id === edge.fromNodeId)!.outputs.find(port => port.id === edge.fromPortId)?.label })), [graph]);

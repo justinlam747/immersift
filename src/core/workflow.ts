@@ -223,7 +223,9 @@ export function branchWorkflowNode(graph: WorkflowGraph, nodeId: string, options
   const source = findNode(graph, nodeId), incoming = graph.connections.filter(edge => edge.toNodeId === nodeId);
   const edgeIds = new Map(incoming.map(edge => [edge.id, crypto.randomUUID()]));
   const config = source.type === 'video-output' ? { ...source.config, clipOrder: source.config.clipOrder.flatMap(id => edgeIds.has(id) ? [edgeIds.get(id)!] : []) } : structuredClone(source.config);
-  const node = createWorkflowNode(source.type, config, { id: options.id, label: options.label ?? `${source.label} variation`, position: source.position ? { x: source.position.x + 40, y: source.position.y + 80 } : undefined });
+  const position = { x: (source.position?.x ?? 0) + 480, y: source.position?.y ?? 0 };
+  for (let attempt = 0; attempt <= graph.nodes.length && graph.nodes.some(node => node.position && Math.abs(node.position.x - position.x) < 480 && Math.abs(node.position.y - position.y) < 860); attempt++) position.y += 860;
+  const node = createWorkflowNode(source.type, config, { id: options.id, label: options.label ?? `${source.label} variation`, position });
   let next = addWorkflowNode(graph, node);
   for (const edge of incoming) next = connectWorkflow(next, { id: edgeIds.get(edge.id), fromNodeId: edge.fromNodeId, fromPortId: edge.fromPortId, toNodeId: node.id, toPortId: edge.toPortId });
   return next;

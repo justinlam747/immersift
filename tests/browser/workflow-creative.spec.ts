@@ -1,11 +1,5 @@
-import { expect, test, type Locator } from '@playwright/test';
-
-async function openNodeMenu(panel: Locator) {
-  const canvas = panel.getByLabel('Workflow canvas', { exact: true });
-  await canvas.focus();
-  await canvas.press('Shift+F10');
-  await expect(panel.getByRole('dialog', { name: 'Add workflow node' })).toBeVisible();
-}
+import { expect, test } from '@playwright/test';
+import { nodeSettings as setNodeSettings, workflowMenu as openNodeMenu } from './workflowUi';
 
 test.afterEach(async ({ page }, info) => {
   if (info.status !== info.expectedStatus) {
@@ -34,7 +28,9 @@ test('Workflows is a pane view with inline Take, Object and Final Output control
   await take.getByLabel('Take 1 prompt', { exact: true }).fill('Warm ceramic studio');
   await take.getByRole('button', { name: 'Optimize', exact: true }).click();
   await expect(take.getByLabel('Take 1 prompt', { exact: true })).toHaveValue(/Preserve the composition/);
+  await setNodeSettings(take, true);
   await take.getByLabel('Take 1 image provider').selectOption('flux');
+  await setNodeSettings(take, false);
   await take.getByRole('button', { name: 'Generate first frame', exact: true }).click();
   await expect(take.getByAltText('Take 1 first frame')).toBeVisible({ timeout: 60000 });
   await take.getByRole('button', { name: 'Generate video', exact: true }).click();
@@ -52,8 +48,10 @@ test('Workflows is a pane view with inline Take, Object and Final Output control
   await panel.getByRole('button', { name: 'Final Output', exact: true }).click();
   const output = panel.locator('.workflow-type-video-output');
   await panel.getByRole('button', { name: 'Fit View', exact: true }).click();
+  await setNodeSettings(output, true);
   await output.getByLabel('Final Output file name').fill('My workflow');
   await output.getByLabel('Final Output format').selectOption('webm');
+  await setNodeSettings(output, false);
   await page.evaluate(async () => {
     const storePath = '/src/core/store.ts', workflowPath = '/src/core/workflow.ts';
     const { studio } = await import(storePath), { connectWorkflow } = await import(workflowPath);
@@ -162,6 +160,116 @@ test('Object node generates from a prompt with one action and keeps scrolling in
   await expect(download.locator('svg')).toBeVisible();
   await expect(object.getByRole('button', { name: 'Regenerate image', exact: true })).toBeEnabled();
   await page.screenshot({ path: info.outputPath('object-node.png'), fullPage: true });
+});
+
+test('nodes share borderless typography and canvas shadows with image, prompt and actions first', async ({ page }, info) => {
+  await page.goto('/#editor');
+  await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
+  await page.getByLabel('View 1 type', { exact: true }).selectOption('workflows');
+  const panel = page.getByRole('region', { name: 'Workflow editor', exact: true });
+  await page.evaluate(async () => {
+    const storePath = '/src/core/store.ts', workflowPath = '/src/core/workflow.ts';
+    const { studio } = await import(storePath);
+    const { createWorkflow, createWorkflowNode, connectWorkflow } = await import(workflowPath);
+    studio.editWorkflowProject((project: any) => {
+      const types = ['object', 'take', 'generated', 'video-output', 'reference', 'character', 'text-to-motion', 'camera-take', 'reference-render', 'ai-generation', 'output', 'scene'];
+      let workflow = { ...createWorkflow('node-style-fixture'), nodes: types.map((type, index) => createWorkflowNode(type,
+        type === 'character' ? { objectId: project.objects.find((object: any) => object.kind === 'humanoid').id } : {},
+        { id: `style-${type}`, position: { x: 40 + (index % 4) * 480, y: 48 + Math.floor(index / 4) * 760 } })) };
+      workflow = connectWorkflow(workflow, { fromNodeId: 'style-scene', fromPortId: 'scene', toNodeId: 'style-reference-render', toPortId: 'scene' });
+      return { ...project, workflow };
+    });
+  });
+  const cards = panel.locator('.workflow-canvas-card');
+  await expect(cards).toHaveCount(12);
+  const styles = await cards.evaluateAll(elements => elements.map(element => {
+    const card = getComputedStyle(element), title = getComputedStyle(element.querySelector('.workflow-canvas-node-heading strong')!);
+    return { width: card.width, borders: [card.borderTopWidth, card.borderRightWidth, card.borderBottomWidth, card.borderLeftWidth], shadow: card.boxShadow, font: title.fontFamily, titleSize: title.fontSize };
+  }));
+  for (const style of styles) {
+    expect(style.width).toBe('420px');
+    expect(style.borders).toEqual(['0px', '0px', '0px', '0px']);
+    expect(style.shadow).not.toBe('none');
+    expect(style.shadow).not.toContain('inset');
+    expect(style.font).toContain('Manrope');
+    expect(style.titleSize).toBe('14px');
+  }
+
+  const object = panel.locator('.workflow-type-object');
+  const settings = object.locator('details.workflow-node-settings');
+  await expect(settings).toHaveJSProperty('open', false);
+  await expect(object.getByLabel('Object image provider')).not.toBeVisible();
+  expect(await object.evaluate(element => {
+    const preview = element.querySelector('.workflow-object-preview')!;
+    const prompt = element.querySelector('.workflow-node-prompt')!;
+    const actions = element.querySelector('.workflow-node-actions')!;
+    const settings = element.querySelector('.workflow-node-settings')!;
+    const precedes = (first: Element, second: Element) => !!(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
+    return { previewBeforePrompt: precedes(preview, prompt), promptBeforeActions: precedes(prompt, actions), actionsBeforeSettings: precedes(actions, settings) };
+  })).toEqual({ previewBeforePrompt: true, promptBeforeActions: true, actionsBeforeSettings: true });
+
+  const prompt = object.getByLabel('Object prompt', { exact: true });
+  await prompt.fill('A simple low-poly tree with a wide canopy and a short trunk. '.repeat(40));
+  const promptStyle = await prompt.evaluate(element => {
+    const style = getComputedStyle(element), scrollbar = getComputedStyle(element, '::-webkit-scrollbar');
+    return { font: style.fontFamily, size: style.fontSize, border: style.borderTopWidth, overflow: style.overflowY, scrolls: element.scrollHeight > element.clientHeight, themedScrollbar: style.scrollbarWidth === 'thin' || style.scrollbarColor !== 'auto' || (parseFloat(scrollbar.width) > 0 && parseFloat(scrollbar.width) <= 8) };
+  });
+  expect(promptStyle).toMatchObject({ font: expect.stringContaining('Manrope'), size: '12px', border: '0px', overflow: 'auto', scrolls: true, themedScrollbar: true });
+  expect(await object.locator('.workflow-inline-controls').evaluate(element => ({ overflow: getComputedStyle(element).overflowY, scrolls: element.scrollHeight > element.clientHeight }))).toEqual({ overflow: 'visible', scrolls: false });
+  const promptLabel = await object.locator('.workflow-node-prompt-heading').boundingBox();
+  const optimize = await object.getByRole('button', { name: 'Optimize', exact: true }).boundingBox();
+  expect(optimize!.y).toBeGreaterThanOrEqual(promptLabel!.y);
+  expect(optimize!.y + optimize!.height).toBeLessThanOrEqual(promptLabel!.y + promptLabel!.height + 1);
+
+  await setNodeSettings(object, true);
+  await expect(object.getByLabel('Object image provider')).toBeVisible();
+  await object.getByLabel('Object image provider').selectOption('flux');
+  await setNodeSettings(object, false);
+  await object.locator('.workflow-canvas-node-heading strong').click();
+  await expect(object).toHaveClass(/selected/);
+  expect(await object.evaluate(element => {
+    const style = getComputedStyle(element);
+    return { border: style.borderTopWidth, outline: style.outlineWidth, shadow: style.boxShadow };
+  })).toMatchObject({ border: '0px', outline: '0px', shadow: expect.not.stringContaining('inset') });
+  await page.screenshot({ path: info.outputPath('borderless-object-node.png'), fullPage: true });
+});
+
+test('saved generations keep recovery enabled while fields are locked and closed Settings unmounted', async ({ page }) => {
+  await page.goto('/#editor');
+  await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false');
+  await page.getByLabel('View 1 type', { exact: true }).selectOption('workflows');
+  const panel = page.getByRole('region', { name: 'Workflow editor', exact: true });
+  await page.evaluate(async () => {
+    const storePath = '/src/core/store.ts', workflowPath = '/src/core/workflow.ts';
+    const { studio } = await import(storePath), { createWorkflow, createWorkflowNode, beginWorkflowNode } = await import(workflowPath);
+    studio.editWorkflowProject((project: any) => {
+      let workflow = { ...createWorkflow('recovery-style-fixture'), nodes: [
+        createWorkflowNode('object', { prompt: 'A low-poly tree' }, { id: 'recover-object', position: { x: 40, y: 80 } }),
+        createWorkflowNode('ai-generation', { prompt: 'A gray city scene' }, { id: 'recover-video', position: { x: 520, y: 80 } }),
+      ] };
+      for (const [nodeId, kind] of [['recover-object', 'concept'], ['recover-video', 'generation']]) {
+        workflow = beginWorkflowNode(workflow, nodeId, { jobId: `${nodeId}-job`, kind, configRevision: 1, inputRevisionIds: [], startedAt: new Date().toISOString() });
+      }
+      return { ...project, workflow };
+    });
+  });
+  const object = panel.locator('.workflow-type-object'), video = panel.locator('.workflow-type-ai-generation');
+  await expect(object.getByRole('button', { name: 'Resume saved request', exact: true })).toBeEnabled();
+  await expect(video.getByRole('button', { name: 'Resume saved run', exact: true })).toBeEnabled();
+  await expect(object.getByLabel('Object prompt', { exact: true })).toBeDisabled();
+  await expect(video.getByLabel('Workflow video prompt', { exact: true })).toBeDisabled();
+  await expect(object.getByLabel('Object image provider')).toHaveCount(0);
+  await expect(video.getByLabel('Workflow video model')).toHaveCount(0);
+  await setNodeSettings(object);
+  await setNodeSettings(video);
+  await expect(object.getByLabel('Object image provider')).toBeDisabled();
+  await expect(video.getByLabel('Workflow video model')).toBeDisabled();
+  await expect(object.getByRole('button', { name: 'Resume saved request', exact: true })).toBeEnabled();
+  await expect(video.getByRole('button', { name: 'Resume saved run', exact: true })).toBeEnabled();
+  await setNodeSettings(object, false);
+  await setNodeSettings(video, false);
+  await expect(object.locator('.workflow-node-settings-body')).toHaveCount(0);
+  await expect(video.locator('.workflow-node-settings-body')).toHaveCount(0);
 });
 
 test('adding, selecting and deleting nodes preserves canvas pan and zoom', async ({ page }) => {

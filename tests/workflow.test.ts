@@ -112,6 +112,20 @@ describe('typed reusable workflow graph', () => {
     expect(graph.nodes.find(node => node.id === 'generation')?.revisions).toEqual(original.nodes.find(node => node.id === 'generation')?.revisions);
     expect(graph.nodes.find(node => node.id === 'render')?.status).toBe('completed');
   });
+  it('places repeated variations outside the source and occupied neighbouring cards', () => {
+    let graph = addWorkflowNode(createWorkflow(), createWorkflowNode('object', {}, { id: 'source', position: { x: 40, y: 80 } }));
+    graph = addWorkflowNode(graph, createWorkflowNode('object', {}, { id: 'neighbour', position: { x: 520, y: 80 } }));
+    for (const id of ['first-variation', 'second-variation']) {
+      const before = graph;
+      graph = branchWorkflowNode(graph, 'source', { id });
+      const placed = graph.nodes.find(node => node.id === id)!.position!;
+      for (const node of before.nodes) {
+        const existing = node.position!;
+        expect(Math.abs(placed.x - existing.x) >= 420 || Math.abs(placed.y - existing.y) >= 750).toBe(true);
+      }
+      expect(graph.nodes.filter(node => node.id !== id)).toEqual(before.nodes);
+    }
+  });
   it('records immutable configuration revisions and does not lose old output on failure', () => {
     let graph = completeBranches(); graph = updateWorkflowNode(graph, 'generation', { prompt: 'Different prompt' });
     graph = completeWorkflowNode(graph, 'generation', videoOutputs('generated-video', 'new-output'), { revisionId: 'generation-v2' });

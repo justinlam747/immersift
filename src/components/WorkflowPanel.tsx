@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { Camera, Copy, GitBranch, Import, Play, Plus, Trash2, Workflow, X } from 'lucide-react';
+import { Camera, Copy, GitBranch, Import, MoreHorizontal, Play, Plus, Trash2, Workflow, X } from 'lucide-react';
 import { api, assetUrl, type Capabilities } from '../core/api';
 import { studio, useStudioFields } from '../core/store';
 import { sceneSignature } from '../core/proposals';
@@ -7,9 +7,8 @@ import { saveCurrentProject } from '../core/projectSession';
 import { addTakeBranch, importCameraBlocks, previewWorkflowMotion, runWorkflowNode, synchronizeWorkflow } from '../core/workflowSession';
 import { isSceneCamera, sceneCameras } from '../core/project';
 import { addWorkflowNode, branchWorkflowNode, connectWorkflow, createWorkflowNode, currentWorkflowRevision, deleteWorkflowNode, disconnectWorkflow, renameWorkflowNode, updateWorkflowNode, workflowPortsCompatible, WORKFLOW_NODE_LABELS as labels, WORKFLOW_NODE_TYPES, type WorkflowGraph, type WorkflowNodeType } from '../core/workflow';
-import WorkflowNodeSettings from './WorkflowNodeSettings';
-import CameraTakeThumbnail from './CameraTakeThumbnail';
-import WorkflowNodeMedia from './WorkflowNodeMedia';
+import WorkflowAdvancedNode from './WorkflowAdvancedNode';
+import WorkflowNodeIdentity from './WorkflowNodeIdentity';
 import WorkflowVideo from './WorkflowVideo';
 import CompositionDuration from './CompositionDuration';
 import { createWorkflowMedia, downloadWorkflowOutput, type CreationAction } from '../core/workflowCreation';
@@ -25,6 +24,7 @@ export default function WorkflowPanel({ onClose, onReferenceCreated }: { onClose
   const [selected, setSelected] = useState<string>(), [layout, setLayout] = useState<'cards' | 'canvas'>('canvas'), [addType, setAddType] = useState<WorkflowNodeType>('reference-render');
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [capabilities, setCapabilities] = useState<Capabilities>();
   const [connection, setConnection] = useState('');
+  const [detailsId, setDetailsId] = useState<string>();
   const [importing, setImporting] = useState(false), [blockIds, setBlockIds] = useState<string[]>([]);
   const [seconds, setSeconds] = useState(5), [elapsed, setElapsed] = useState<number | null>(null);
   const [advanced, setAdvanced] = useState(false);
@@ -55,11 +55,11 @@ export default function WorkflowPanel({ onClose, onReferenceCreated }: { onClose
   useEffect(() => () => {
     void saveCurrentProject().catch(error => studio.patch({ status: `Autosave failed: ${error.message}` }));
   }, []);
-  const node = graph?.nodes.find(node => node.id === selected);
+  const node = graph?.nodes.find(node => node.id === detailsId);
   const locked = busy || s.phoneControl || s.exporting || !!s.preview || elapsed !== null;
   const pending = graph?.nodes.some(node => node.execution) ?? false;
   const editingLocked = locked || pending;
-  const previewSignature = useMemo(() => sceneSignature(s.project), [s.project]);
+  const previewSignature = useMemo(() => graph?.nodes.some(value => value.type === 'camera-take') ? sceneSignature(s.project) : s.project.id, [s.project, graph?.nodes]);
   function change(operation: (graph: WorkflowGraph) => WorkflowGraph) {
     setError('');
     if (pending) { setError('Resume the saved generation before editing workflow settings.'); return false; }
@@ -87,12 +87,13 @@ export default function WorkflowPanel({ onClose, onReferenceCreated }: { onClose
     catch (error) { setError((error as Error).message); }
     finally { setBusy(false); }
   }
-  async function createReferenceScene(assetId: string) {
-    if (editingLocked || !node || node.type !== 'reference') return;
+  async function createReferenceScene(assetId: string, sourceNodeId: string) {
+    const source = studio.get().project.workflow?.nodes.find(value => value.id === sourceNodeId);
+    if (editingLocked || !source || source.type !== 'reference') return;
     const projectId = s.project.id;
     setBusy(true); setError('');
     try {
-      const created = await sceneKnowledgeSession.createReferenceScene(assetId, node.id);
+      const created = await sceneKnowledgeSession.createReferenceScene(assetId, source.id);
       if (studio.get().project.id !== projectId) return;
       if (created) (onReferenceCreated ?? onClose)();
       else setError(sceneKnowledgeSession.get().error || 'Finish the current scene operation and try again.');
@@ -107,6 +108,7 @@ export default function WorkflowPanel({ onClose, onReferenceCreated }: { onClose
     if ((value.type === 'take' || value.type === 'camera-take') && s.project.cameraTakes?.some(take => take.id === value.config.takeId)) studio.deleteCameraTake(value.config.takeId, true);
     else change(graph => deleteWorkflowNode(graph, id, true));
     setSelected(undefined);
+    if (detailsId === id) setDetailsId(undefined);
   }
   function stopCapture() {
     const recording = capture.current;
@@ -134,10 +136,10 @@ export default function WorkflowPanel({ onClose, onReferenceCreated }: { onClose
     capture.current = { project, started, timer }; setElapsed(0); setMenu(undefined);
     studio.patch({ time: 0, playing: true, loop: false });
   }
-  const actions: CreativeNodeActions = { project: s.project, disabled: editingLocked, busy: locked, capabilities, change, run: id => void run(id), create: (id, action) => void create(id, action), download: id => void download(id), report: setError };
+  const actions: CreativeNodeActions = { project: s.project, disabled: editingLocked, busy: locked, capabilities, change, run: id => void run(id), create: (id, action) => void create(id, action), download: id => void download(id), report: setError, onConfigure: id => { setSelected(id); setDetailsId(id); setConnection(''); }, renderAdvanced: value => <WorkflowAdvancedNode node={value} project={s.project} disabled={editingLocked} busy={locked} capabilities={capabilities} previewSignature={previewSignature} change={change} onRun={(id, force) => void run(id, force)} onCreateReferenceScene={createReferenceScene} /> };
   function add(type = addType) {
     if (editingLocked) return;
-    const newNode = createWorkflowNode(type, type === 'character' ? { objectId: s.project.objects.find(object => object.kind === 'humanoid' && !object.hidden)?.id ?? 'humanoid' } : {}, { position: menu?.position ?? { x: 300 * ((graph?.nodes.length ?? 0) % 4), y: 240 * Math.floor((graph?.nodes.length ?? 0) / 4) } });
+    const newNode = createWorkflowNode(type, type === 'character' ? { objectId: s.project.objects.find(object => object.kind === 'humanoid' && !object.hidden)?.id ?? 'humanoid' } : {}, { position: menu?.position ?? { x: 480 * ((graph?.nodes.length ?? 0) % 4), y: 860 * Math.floor((graph?.nodes.length ?? 0) / 4) } });
     if (change(graph => addWorkflowNode(graph, newNode))) { setSelected(newNode.id); setMenu(undefined); }
   }
   function branch(id: string) {
@@ -166,6 +168,7 @@ export default function WorkflowPanel({ onClose, onReferenceCreated }: { onClose
     } catch (error) { setError((error as Error).message); }
   }
   const revision = node ? currentWorkflowRevision(node) : undefined;
+  const selectedTake = node && (node.type === 'camera-take' || node.type === 'take') ? s.project.cameraTakes?.find(take => take.id === node.config.takeId) : undefined;
   const inputConnections = node ? graph!.connections.filter(edge => edge.toNodeId === node.id) : [];
   const candidates = node ? node.inputs.flatMap(port => graph!.nodes.filter(source => source.id !== node.id).flatMap(source => source.outputs.filter(output => workflowPortsCompatible(output.type, port.type)).map(output => ({ key: `${source.id}/${output.id}/${port.id}`, label: `${source.label} → ${port.label}`, value: { fromNodeId: source.id, fromPortId: output.id, toNodeId: node.id, toPortId: port.id } })))) : [];
   return <section ref={panelRef} className={`workflow-panel ${node ? 'has-detail' : ''} ${advanced ? 'advanced-open' : ''}`} aria-label="Workflow editor">
@@ -186,12 +189,8 @@ export default function WorkflowPanel({ onClose, onReferenceCreated }: { onClose
       {layout === 'canvas' && graph ? <Suspense fallback={<p>Loading canvas…</p>}><WorkflowCanvas onAddMenu={openMenu} graph={graph} takes={s.project.cameraTakes} selected={selected} disabled={editingLocked} actions={actions} onDelete={remove} onDisconnect={id => change(graph => disconnectWorkflow(graph, id))} onSelect={setSelected} onConnect={value => change(graph => connectWorkflow(graph, value))} onMove={(id, position) => change(graph => ({ ...graph, nodes: graph.nodes.map(node => node.id === id ? { ...node, position } : node) }))} /></Suspense> : <div className="workflow-cards" tabIndex={0} aria-label="Workflow list" onContextMenu={event => { if (!(event.target as HTMLElement).closest('input, textarea')) { event.preventDefault(); openMenu({ x: event.clientX, y: event.clientY, position: { x: 0, y: 0 } }); } }} onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) { event.preventDefault(); const bounds = event.currentTarget.getBoundingClientRect(); openMenu({ x: bounds.x + 20, y: bounds.y + 20, position: { x: 0, y: 0 } }); } }}>
         {!s.project.cameraTakes?.length && <div className="workflow-empty"><Camera size={30} /><h3>Start with a camera take</h3><p>Record handheld or POV movement using Phone mapping, or save your current scene camera. Create a reference branch to reuse it for different video styles.</p><button className="button secondary" onClick={onClose}>Compose and record a shot</button></div>}
     {graph?.nodes.map(value => {
-          const take = value.type === 'camera-take' ? s.project.cameraTakes?.find(take => take.id === value.config.takeId) : undefined;
-
-          const count = take ? graph.nodes.filter(node => node.type === 'ai-generation' && node.revisions.some(revision => Object.values(revision.inputRevisionIds).flat().some(id => graph.nodes.some(render => render.type === 'reference-render' && render.revisions.some(revision => revision.id === id && revision.inputOutputs?.camera?.some(output => output.type === 'camera-trajectory' && output.takeId === take.id)))))).length : 0;
-          return <article className={`workflow-card ${selected === value.id ? 'selected' : ''}`} key={value.id}>
-            <button className="workflow-card-heading" aria-label={`Edit ${value.label}`} onClick={() => { setSelected(value.id); setConnection(''); }}><small>{labels[value.type]}</small><strong>{take?.name ?? value.label}</strong><span className={`workflow-status ${value.status}`}>{value.status === 'completed' ? 'Ready' : value.status === 'pending' ? 'Not run' : value.status}</span></button>
-            {take && <><div className="workflow-take-image"><CameraTakeThumbnail take={take} project={s.project} signature={previewSignature} /></div><p className="workflow-card-meta">{take.duration.toFixed(1)}s · {take.recording.source} camera · {new Date(take.createdAt).toLocaleDateString()}<br />{take.referenceAssetIds?.length ?? 0} references · {count} generation branches</p><label className="sr-only" htmlFor={`take-name-${take.id}`}>Take name</label><input id={`take-name-${take.id}`} aria-label={`Rename ${take.name}`} defaultValue={take.name} key={take.name} disabled={editingLocked} onBlur={event => { if (event.target.value.trim()) studio.renameCameraTake(take.id, event.target.value); }} /><div className="workflow-card-actions"><button disabled={editingLocked} onClick={() => { studio.previewCameraTake(take.id); onClose(); }}><Play size={14} />Preview</button><button disabled={editingLocked} onClick={() => studio.selectCameraTake(take.id)}>{s.project.selectedCameraTakeId === take.id ? 'Selected' : 'Select'}</button><button aria-label={`Duplicate ${take.name}`} disabled={editingLocked} onClick={() => studio.duplicateCameraTake(take.id)}><Copy size={14} /></button><button disabled={editingLocked} onClick={() => referenceBranch(take.id)}><GitBranch size={14} />Reference branch</button></div></>}
+          return <article className={`workflow-card workflow-type-${value.type} ${selected === value.id ? 'selected' : ''}`} key={value.id}>
+            <header className="workflow-card-heading-row"><button className="workflow-card-heading" aria-label={`Edit ${value.label}`} onClick={() => setSelected(value.id)}><WorkflowNodeIdentity node={value} /></button><button className="icon-button" aria-label={`More ${value.label} options`} onClick={() => { setSelected(value.id); setDetailsId(value.id); setConnection(''); }}><MoreHorizontal size={16} /></button><button className="icon-button" aria-label={`Delete ${value.label}`} disabled={editingLocked} onClick={() => remove(value.id)}><Trash2 size={16} /></button></header>
             <WorkflowCreativeNode node={value} actions={actions} />
             <div className="workflow-card-links">{graph.connections.filter(edge => edge.toNodeId === value.id).map(edge => <button key={edge.id} onClick={() => setSelected(edge.fromNodeId)}>← {graph.nodes.find(node => node.id === edge.fromNodeId)?.label}</button>)}</div>
             {value.error && <p className="inline-error">{value.error.message}</p>}
@@ -199,11 +198,11 @@ export default function WorkflowPanel({ onClose, onReferenceCreated }: { onClose
         })}
       </div>}
     </div>
-    {node && !['take', 'generated', 'object', 'video-output'].includes(node.type) && <aside className="workflow-detail" aria-label="Node settings"><header><h3>{node.label}</h3><button className="icon-button" aria-label="Close node settings" onClick={() => setSelected(undefined)}><X size={16} /></button></header><label className="field-label">Node name<input aria-label="Node name" defaultValue={node.label} key={node.id} disabled={editingLocked} onBlur={event => { if (event.target.value.trim()) change(graph => renameWorkflowNode(graph, node.id, event.target.value)); }} /></label><WorkflowNodeSettings key={node.id} node={node} project={s.project} disabled={editingLocked} change={change} onCreateReferenceScene={createReferenceScene} />
-      <WorkflowNodeMedia node={node} takes={s.project.cameraTakes} />
-      {node.type === 'camera-take' && <button className="button secondary" disabled={editingLocked || !s.project.cameraTakes?.some(take => take.id === node.config.takeId)} onClick={() => referenceBranch(node.config.takeId)}><GitBranch size={14} />Reference branch</button>}
+    {node && <aside className="workflow-detail" aria-label="Node settings"><header><h3>{node.label}</h3><button className="icon-button" aria-label="Close node settings" onClick={() => setDetailsId(undefined)}><X size={16} /></button></header><label className="field-label">Node name<input aria-label="Node name" defaultValue={node.label} key={node.id} disabled={editingLocked} onBlur={event => { if (event.target.value.trim()) change(graph => renameWorkflowNode(graph, node.id, event.target.value)); }} /></label>
+      {selectedTake && <label className="field-label">Take name<input aria-label={`Rename ${selectedTake.name}`} defaultValue={selectedTake.name} key={selectedTake.id} disabled={editingLocked} onBlur={event => { if (event.target.value.trim()) studio.renameCameraTake(selectedTake.id, event.target.value); }} /></label>}
+      {selectedTake && <div className="workflow-card-actions"><button disabled={editingLocked} onClick={() => { studio.previewCameraTake(selectedTake.id); onClose(); }}><Play size={16} />Preview</button><button disabled={editingLocked} onClick={() => studio.selectCameraTake(selectedTake.id)}>{s.project.selectedCameraTakeId === selectedTake.id ? 'Selected' : 'Select'}</button><button aria-label={`Duplicate ${node.label}`} disabled={editingLocked} onClick={() => studio.duplicateCameraTake(selectedTake.id)}><Copy size={16} /></button><button disabled={editingLocked} onClick={() => referenceBranch(selectedTake.id)}><GitBranch size={16} />Reference branch</button></div>}
       <section className="workflow-connections"><h4>Inputs</h4>{inputConnections.map(edge => <div key={edge.id}><span>{graph!.nodes.find(node => node.id === edge.fromNodeId)?.label} → {node.inputs.find(port => port.id === edge.toPortId)?.label}</span><button aria-label="Disconnect input" className="text-link" disabled={editingLocked} onClick={() => change(graph => disconnectWorkflow(graph, edge.id))}>Disconnect</button></div>)}{node.inputs.length > 0 && <><select aria-label="Connect workflow input" value={connection} disabled={editingLocked} onChange={event => setConnection(event.target.value)}><option value="">Choose a compatible node</option>{candidates.map(candidate => <option key={candidate.key} value={candidate.key}>{candidate.label}</option>)}</select><button className="button secondary" disabled={editingLocked || !connection} onClick={() => { const candidate = candidates.find(candidate => candidate.key === connection); if (candidate) change(graph => connectWorkflow(graph, candidate.value)); setConnection(''); }}>Connect input</button></>}</section>
-      <div className="workflow-run"><button className="button primary" disabled={locked || node.type === 'ai-generation' && !capabilities?.fal || node.type === 'text-to-motion' && node.config.model === 'fal-ai/hunyuan-motion' && !capabilities?.hunyuanMotion} onClick={() => void run(node.id, node.status === 'completed')}>{busy || node.status === 'running' ? 'Resume saved run' : node.type === 'reference-render' ? 'Render reference' : node.type === 'ai-generation' ? node.revisions.length ? 'Regenerate video' : 'Generate video' : node.type === 'text-to-motion' ? 'Prepare motion' : node.type === 'video-output' ? 'Join videos' : node.type === 'output' ? 'Compare branches' : 'Preview node'}</button><button className="button secondary" disabled={editingLocked} onClick={() => branch(node.id)}><GitBranch size={14} />Branch</button><button className="button secondary" disabled={editingLocked} onClick={() => { const referenced = graph!.connections.some(edge => edge.fromNodeId === node.id); if (!referenced || window.confirm('Delete this node and disconnect its dependent branches? Saved media files remain available.')) { if (node.type === 'camera-take' && s.project.cameraTakes?.some(take => take.id === node.config.takeId)) studio.deleteCameraTake(node.config.takeId, true); else change(graph => deleteWorkflowNode(graph, node.id, true)); setSelected(undefined); } }}><Trash2 size={14} />Delete node</button></div>
+      <div className="workflow-run"><button className="button secondary" disabled={editingLocked} onClick={() => branch(node.id)}><GitBranch size={16} />Branch</button><button className="button secondary" disabled={editingLocked} onClick={() => remove(node.id)}><Trash2 size={16} />Delete node</button></div>
       {pending && <p className="workflow-error">A saved generation is awaiting recovery. Resume its run to keep the same provider request.</p>}
       {node.type === 'text-to-motion' && revision?.outputs.some(output => output.type === 'motion') && <button className="button secondary" disabled={editingLocked} onClick={() => { try { const preview = previewWorkflowMotion(studio.get().project, node.id); studio.patch({ preview, time: 0, playing: true, loop: true }); onClose(); } catch (error) { setError((error as Error).message); } }}>Preview on humanoid</button>}
       {node.type === 'ai-generation' && capabilities && !capabilities.fal && <p className="inline-error">Configure fal on the server to generate video.</p>}

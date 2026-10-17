@@ -88,7 +88,7 @@ export async function createWorkflowMedia(nodeId: string, action: CreationAction
       if (job.duration !== take.duration) assetId = (await api.assembleWorkflowVideo({ assetIds: [assetId], trimDurations: [take.duration], fps: 30, aspectRatio: value.config.aspectRatio })).id;
       clearExecution();
       const siblingCount = current().workflow!.nodes.filter(node => node.type === 'generated' && node.config.sourceTakeId === take.id).length;
-      const generated = createWorkflowNode('generated', { assetId, duration: take.duration, sourceTakeId: take.id }, { id: `generated_${request.jobId}`.slice(0, 80), label: `Generated · ${value.label}`.slice(0, 120), position: { x: (value.position?.x ?? 0) + 440 + siblingCount * 400, y: (value.position?.y ?? 0) + 40 } });
+      const generated = createWorkflowNode('generated', { assetId, duration: take.duration, sourceTakeId: take.id }, { id: `generated_${request.jobId}`.slice(0, 80), label: `Generated · ${value.label}`.slice(0, 120), position: { x: (value.position?.x ?? 0) + 480 + siblingCount * 480, y: (value.position?.y ?? 0) + 40 } });
       edit(graph => {
         if (graph.nodes.some(node => node.id === generated.id)) return graph;
         let next = addWorkflowNode(graph, generated);
