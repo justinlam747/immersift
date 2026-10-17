@@ -52,6 +52,8 @@ Browser tests use installed Edge and an isolated preview on port 4176. They inte
 
 ## Edit the page
 
+Below the centered home hero, `public/scroll-showcase.js` uses GSAP and ScrollTrigger to pin a floating product-image collage, gather the cards, and slide a white invitation panel into view. Scroll reverses the sequence. Reduced motion and missing animation libraries use a static, readable layout. The invitation returns focus to the existing signup form. Visual reference: https://www.awwwards.com/inspiration/scroll-animation-made-with-gsap-1.
+
 The second page, `/features.html`, recreates a sticky feature rail with unnumbered labels and scrolling product images. Open it directly; the home header only shows the brand. `public/features.css` defines the layout; `public/features.js` uses the installed GSAP and ScrollTrigger packages for the active marker and image reveals. Keyboard links, direct section anchors and reduced motion are supported. The build serves both libraries locally from `/vendor/`.
 
 - Hero headline and email signup: `public/index.html`.

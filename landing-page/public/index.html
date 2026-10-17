@@ -15,6 +15,9 @@
   <link rel="apple-touch-icon" href="/branding/immersive-touch-icon.png" sizes="180x180">
   <link rel="stylesheet" href="/styles.css">
   <script src="/app.js" defer></script>
+  <script src="/vendor/gsap.min.js" defer></script>
+  <script src="/vendor/ScrollTrigger.min.js" defer></script>
+  <script src="/scroll-showcase.js" defer></script>
 </head>
 <body class="home-page">
   <a class="skip-link" href="#main">Skip to content</a>
@@ -43,5 +46,22 @@
       </div>
     </div>
   </main>
+  <section class="scroll-showcase showcase-static" aria-label="Explore Immersive">
+    <div class="showcase-stage">
+      <div class="showcase-collage" aria-hidden="true">
+        <p class="showcase-name">Immersive</p>
+        <img class="showcase-card card-one" src="/showcase/scene-editor.png" alt="" width="640" height="400" loading="lazy">
+        <img class="showcase-card card-two" src="/showcase/phone-camera.png" alt="" width="640" height="400" loading="lazy">
+        <img class="showcase-card card-three" src="/showcase/cinematic-scene.png" alt="" width="640" height="400" loading="lazy">
+        <img class="showcase-card card-four" src="/showcase/project-workflow.png" alt="" width="640" height="400" loading="lazy">
+        <img class="showcase-card card-five" src="/showcase/timeline.png" alt="" width="640" height="400" loading="lazy">
+      </div>
+      <div class="showcase-end">
+        <p class="showcase-eyebrow">Your imagination. In motion.</p>
+        <h2>Make it<br>Immersive.</h2>
+        <a class="showcase-action" href="#waitlist">Join waitlist <span aria-hidden="true">↗</span></a>
+      </div>
+    </div>
+  </section>
 </body>
 </html>

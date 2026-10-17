@@ -65,3 +65,29 @@ h1 { font-size: clamp(40px, 6.7vw, 88px); font-weight: 500; letter-spacing: -.05
 .home-page .header { position: absolute; top: 0; left: 0; right: 0; }
 .home-page .hero { min-height: 100svh; padding: 24px; }
 .home-page h1 { margin: 0; }
+.home-page { display: block; }
+.scroll-showcase { --showcase-dark: oklch(.13 0 0); --showcase-light: oklch(1 0 0); background: var(--showcase-dark); }
+.showcase-stage { position: relative; height: 100svh; min-height: 480px; overflow: hidden; }
+.showcase-collage { position: absolute; inset: 0; display: grid; place-items: center; }
+.showcase-name { color: var(--showcase-light); font-size: clamp(52px, 14vw, 210px); font-weight: 500; letter-spacing: -.07em; }
+.showcase-card { position: absolute; width: clamp(150px, 25vw, 380px); height: auto; aspect-ratio: 16 / 10; object-fit: cover; border-radius: 5px; box-shadow: 0 24px 80px oklch(0 0 0 / .3); }
+.card-one { left: 7%; top: 14%; transform: rotate(-8deg); }
+.card-two { right: 6%; top: 12%; transform: rotate(9deg); }
+.card-three { left: 36%; top: 32%; z-index: 2; transform: rotate(-3deg); }
+.card-four { left: 13%; bottom: 12%; transform: rotate(6deg); }
+.card-five { right: 9%; bottom: 10%; transform: rotate(-7deg); }
+.showcase-end { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 25px; padding: 40px 24px; text-align: center; background: var(--showcase-light); border-radius: 24px 24px 0 0; transform: translateY(100%); }
+.showcase-eyebrow { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
+.showcase-end h2 { font-size: clamp(54px, 8vw, 120px); font-weight: 400; line-height: .95; letter-spacing: -.065em; }
+.showcase-action { display: inline-flex; align-items: center; gap: 28px; padding: 15px 22px; border-radius: 8px; background: var(--accent); color: var(--showcase-light); font-size: 13px; }
+.showcase-static .showcase-stage { height: auto; }
+.showcase-static .showcase-collage { position: relative; min-height: 75svh; }
+.showcase-static .showcase-end { position: relative; transform: none; min-height: 75svh; }
+@media (max-width: 600px) {
+  .showcase-card { width: 42vw; }
+  .card-one { left: -5%; top: 18%; }
+  .card-two { right: -6%; top: 12%; }
+  .card-three { left: 28%; top: 36%; }
+  .card-four { left: -3%; bottom: 18%; }
+  .card-five { right: -4%; bottom: 12%; }
+}
