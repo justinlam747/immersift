@@ -29,7 +29,7 @@ h1, h2, p { margin: 0; }
 h1 { font-size: clamp(40px, 6.7vw, 88px); font-weight: 500; letter-spacing: -.055em; line-height: 1.06; margin: 25px 0 23px; text-wrap: balance; }
 .signup-panel { width: 100%; max-width: 465px; margin: 31px auto 0; }
 .email-row { display: flex; align-items: stretch; gap: 8px; }
-.email-field { position: relative; flex: 1; min-width: 0; border: 1px solid #e5e7eb; border-radius: 9px; background: #f7f8fa; box-shadow: inset 0 1px 2px #20202003; }
+.email-field { position: relative; flex: 1; min-width: 0; border: 1px solid #e5e7eb; border-radius: 9px; background: #fff; box-shadow: inset 0 1px 2px #20202003; }
 #email { min-width: 0; width: 100%; height: 46px; padding: 10px 14px; border: 0; border-radius: 9px; background: transparent; color: #202020; font-size: 16px; }
 #email:focus-visible { outline: none; }
 #email::placeholder { color: #8993a2; }
