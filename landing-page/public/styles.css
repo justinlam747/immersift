@@ -1,5 +1,8 @@
+@font-face { font-family: 'Caros'; font-style: normal; font-weight: 400; font-display: swap; src: url('/fonts/caros-regular.woff') format('woff'); }
+@font-face { font-family: 'Caros'; font-style: normal; font-weight: 500; font-display: swap; src: url('/fonts/caros-medium.woff') format('woff'); }
+@font-face { font-family: 'Caros'; font-style: normal; font-weight: 600; font-display: swap; src: url('/fonts/caros-bold.woff') format('woff'); }
 :root {
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Helvetica, Arial, sans-serif;
+  font-family: 'Caros', -apple-system, BlinkMacSystemFont, sans-serif;
   color: #202020;
   background: #fff;
   font-synthesis: none;

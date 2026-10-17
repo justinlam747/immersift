@@ -48,7 +48,9 @@ test('single-screen waitlist shows the email form immediately on desktop and mob
     const logo = page.getByRole('link', { name: 'Immersive home' });
     await expect(logo).toContainText('Immersive');
     await expect.poll(() => logo.locator('img').evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
-    expect(await page.locator('body').evaluate(el => getComputedStyle(el).fontFamily)).toMatch(/-apple-system|BlinkMacSystemFont|SF Pro/);
+    await page.evaluate(() => document.fonts.ready);
+    expect(await page.locator('body').evaluate(el => getComputedStyle(el).fontFamily)).toMatch(/^Caros/);
+    expect(await page.evaluate(() => document.fonts.check('500 20px Caros'))).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight), `Single screen at ${viewport.width}×${viewport.height}`).toBeLessThanOrEqual(2);
     await expect(page.getByLabel('Your email address')).toBeInViewport();
