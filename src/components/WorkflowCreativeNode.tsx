@@ -12,11 +12,13 @@ import { studio } from '../core/store';
 import { compositionTakeSource } from '../core/workflowSession';
 import { WorkflowEmptyPreview, WorkflowNodeSettingsDisclosure } from './WorkflowNodePrimitives';
 import WorkflowPromptInput from './WorkflowPromptInput';
+import WorkflowVideoMotionNode from './WorkflowVideoMotionNode';
 
 export interface CreativeNodeActions {
   project: Project; disabled: boolean; busy: boolean; capabilities?: Capabilities;
   change: (operation: (graph: WorkflowGraph) => WorkflowGraph) => unknown;
-  run: (id: string) => void; create: (id: string, action: CreationAction) => void;
+  run: (id: string, force?: boolean) => void; create: (id: string, action: CreationAction) => void;
+  openScene?: () => void;
   download: (id: string) => void; report: (message: string) => void;
   renderAdvanced?: (node: WorkflowNode) => ReactNode;
   onConfigure?: (id: string) => void;
@@ -75,6 +77,7 @@ export default function WorkflowCreativeNode({ node, actions }: { node: Workflow
       </WorkflowNodeSettingsDisclosure>
     </div>;
   }
+  if (node.type === 'video-to-motion') return <WorkflowVideoMotionNode node={node} actions={actions} />;
   if (node.type === 'generated') return <div className="workflow-inline-controls nodrag nopan nowheel"><div className="workflow-node-preview">{hasVideo ? <WorkflowNodeMedia node={node} /> : <WorkflowEmptyPreview icon={<Film size={30} strokeWidth={1} />}>Video preview</WorkflowEmptyPreview>}</div><p className="workflow-node-note">{node.config.duration.toFixed(1)}s · Connect Next clip to another Generated node or Final Output.</p></div>;
   if (node.type === 'object') return <div className="workflow-inline-controls workflow-object-controls nodrag nopan nowheel" onKeyDown={event => event.stopPropagation()}>
     <div className="workflow-node-preview workflow-object-preview">{node.config.modelAssetId ? <ObjectModelPreview tone="dark" model={{ kind: 'box', modelAssetId: node.config.modelAssetId }} /> : node.config.sourceAssetId ? <img src={assetUrl(node.config.sourceAssetId)} alt={`${node.label} concept`} /> : <div className="workflow-object-skeleton workflow-node-preview-empty"><Box size={48} strokeWidth={.7} /><span>Object preview</span></div>}{node.config.modelAssetId && <a className="icon-button workflow-object-download workflow-media-download" href={assetUrl(node.config.modelAssetId, true)} download aria-label="Download 3D object" title="Download 3D object"><Download size={16} /></a>}</div>

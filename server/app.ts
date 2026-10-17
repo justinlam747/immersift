@@ -79,6 +79,11 @@ export async function createApp(options: { dataDir?: string; providers?: (store:
     if (!Buffer.isBuffer(req.body)) throw new AppError(400, 'INVALID_SCENE_VIDEO', 'Upload an MP4, MOV or WebM scene video.');
     res.status(201).json(await saveSceneVideo(store, req.body));
   });
+  app.post('/api/motion-reference', express.raw({ type: ['video/*', 'application/octet-stream'], limit: '50mb' }), async (req, res) => {
+    if (!Buffer.isBuffer(req.body)) throw new AppError(400, 'INVALID_SCENE_VIDEO', 'Upload an MP4, MOV or WebM reference video.');
+    const result = await saveSceneVideo(store, req.body, { minDuration: .5, maxDuration: 10, sampleFrames: false });
+    res.status(201).json(result.asset);
+  });
   const assetUpload = express.raw({ type: ['image/*', 'video/*', 'application/octet-stream'], limit: '50mb' });
   const guideUpload = express.raw({ type: ['video/*', 'application/octet-stream'], limit: '100mb' });
   app.post('/api/assets', (req, res, next) => (req.query.role === 'guide' ? guideUpload : assetUpload)(req, res, next), async (req, res) => {

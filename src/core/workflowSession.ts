@@ -3,10 +3,11 @@ import { compositionSnapshot, createCameraTakeFromClip, previewCameraTake, type 
 import { insertClip } from './clips';
 import { preparedMotion, type PreparedMotion } from './preparedMotion';
 import { MAX_COMPOSITION_DURATION } from './composition';
-import { CAMERA_ID, clipTimelineTime, isSceneCamera, sample, translateObject, uid, validateProject, type Project, type Vec3 } from './project';
+import { CAMERA_ID, clipTimelineTime, isSceneCamera, relativePosition, sample, translateObject, uid, validateProject, type Project, type Vec3 } from './project';
 import { sceneSignature } from './proposals';
 import { studio } from './store';
 import { exportGuide } from '../scene/guideExport';
+import { extractVideoMotion } from '../scene/videoMotion';
 import { addWorkflowNode, beginWorkflowNode, completeWorkflowNode, connectWorkflow, createWorkflow, createWorkflowNode, currentWorkflowRevision, failWorkflowNode, mergeWorkflowReferences, updateWorkflowNode, workflowExecutionOrder, workflowGenerationReferences, workflowInputs, type WorkflowGraph, type WorkflowNode, type WorkflowOutput, type WorkflowSceneSnapshot } from './workflow';
 import { DEFAULT_VIDEO_MODEL, videoDurationValid, type VideoModelId } from './videoModels';
 
@@ -87,6 +88,7 @@ export interface WorkflowServices {
   generate: typeof api.generate; job: typeof api.job; motion: typeof api.generateMotion; motionJob: typeof api.motionJob;
   save: typeof api.saveProject; wait: () => Promise<void>;
   assemble: typeof api.assembleWorkflowVideo;
+  videoMotion: (project: Project, nodeId: string, videoAssetId: string, objectId: string) => Promise<import('./project').AnimationAsset>;
 }
 
 /** Resolve the recorded camera over the frozen complete scene, including every actor and prop. */
@@ -103,7 +105,7 @@ export function compositionTakeSource(project: Project, take: CameraTake): { pro
   source.velocities = source.velocities?.filter(track => track.objectId !== CAMERA_ID);
   return { project: validateProject(source), start };
 }
-const defaults: WorkflowServices = { render: exportGuide, upload: api.upload, frame: api.guideFrame, generate: api.generate, job: api.job, motion: api.generateMotion, motionJob: api.motionJob, save: api.saveProject, assemble: api.assembleWorkflowVideo, wait: () => new Promise(resolve => setTimeout(resolve, 2000)) };
+const defaults: WorkflowServices = { videoMotion: extractVideoMotion, render: exportGuide, upload: api.upload, frame: api.guideFrame, generate: api.generate, job: api.job, motion: api.generateMotion, motionJob: api.motionJob, save: api.saveProject, assemble: api.assembleWorkflowVideo, wait: () => new Promise(resolve => setTimeout(resolve, 2000)) };
 const running = new Set<string>();
 
 function sceneFromInput(inputs: Record<string, WorkflowOutput[]>): WorkflowSceneSnapshot {
@@ -121,10 +123,31 @@ export function previewWorkflowMotion(project: Project, nodeId: string): Project
   const output = node && currentWorkflowRevision(node)?.outputs.find(output => output.type === 'motion');
   if (output?.type !== 'motion') throw new Error('Prepare this motion before previewing it.');
   const character = graph.connections.filter(edge => edge.fromNodeId === nodeId).map(edge => graph.nodes.find(node => node.id === edge.toNodeId)).find(node => node?.type === 'character');
-  const objectId = character?.type === 'character' ? character.config.objectId : project.objects.find(object => object.kind === 'humanoid' && !object.hidden)?.id;
+  const objectId = node?.type === 'video-to-motion' ? node.config.objectId : character?.type === 'character' ? character.config.objectId : project.objects.find(object => object.kind === 'humanoid' && !object.hidden)?.id;
   if (!objectId) throw new Error('Add a humanoid to preview this motion.');
   const source = { ...project, duration: Math.max(project.duration, output.animation.duration), tracks: project.tracks.filter(track => track.objectId !== objectId), clips: project.clips?.filter(clip => clip.objectId !== objectId), velocities: project.velocities?.filter(track => track.objectId !== objectId) };
-  return insertClip(source, output.animation, objectId, 0);
+  return insertClip(source, node?.type === 'video-to-motion' ? inPlaceVideoMotion(output.animation, project, objectId, 0) : output.animation, objectId, 0);
+}
+
+/** Freeze placement at insertion time; video landmarks supply rotation, never scene translation. */
+export function inPlaceVideoMotion(animation: import('./project').AnimationAsset, project: Project, objectId: string, time: number) {
+  const tracks = animation.tracks.filter(track => track.target !== 'model' && !(track.target === 'hips' && track.channel === 'position'));
+  for (const [target, channel] of [['model', 'position'], ['model', 'rotation'], ['model', 'scale'], ['hips', 'position']] as const) {
+    const sampled = sample(project, target, channel, time, objectId);
+    const value = target === 'model' && channel === 'position' ? relativePosition(project, objectId, sampled) : sampled;
+    tracks.push({ objectId, target, channel, keys: [0, animation.duration].map(time => ({ id: uid(), time, value: [...value] as Vec3, ease: 'linear' })) });
+  }
+  return { ...animation, tracks };
+}
+
+export function addWorkflowVideoMotion(nodeId: string): string {
+  const editor = studio.get(), project = editor.project, node = project.workflow?.nodes.find(node => node.id === nodeId);
+  if (editor.phoneControl || editor.preview || editor.exporting || editor.playing) throw new Error('Finish playback or capture before adding motion.');
+  const output = node && currentWorkflowRevision(node)?.outputs.find(output => output.type === 'motion');
+  if (node?.type !== 'video-to-motion' || node.status !== 'completed' || output?.type !== 'motion') throw new Error('Extract this video motion first.');
+  if (!project.objects.some(object => object.id === node.config.objectId && object.kind === 'humanoid' && !object.hidden)) throw new Error('Choose an available humanoid.');
+  const start = Math.max(editor.time, ...project.clips?.filter(clip => clip.objectId === node.config.objectId).map(clip => clip.start + clip.duration) ?? []);
+  return studio.recordPhoneTake(inPlaceVideoMotion(output.animation, project, node.config.objectId, start), start, project, node.config.objectId);
 }
 
 export function referenceProject(project: Project, graph: WorkflowGraph, node: Extract<WorkflowNode, { type: 'reference-render' }>): Project {
@@ -156,8 +179,10 @@ export function referenceProject(project: Project, graph: WorkflowGraph, node: E
   for (const edge of graph.connections.filter(edge => edge.toNodeId === node.id && edge.toPortId === 'characters')) {
     const character = graph.nodes.find(value => value.id === edge.fromNodeId);
     if (character?.type !== 'character') continue;
-    const motion = motionForCharacter(graph, character.id);
+    let motion = motionForCharacter(graph, character.id);
     if (motion) {
+      const motionSource = graph.connections.find(edge => edge.toNodeId === character.id && edge.toPortId === 'motion')?.fromNodeId;
+      if (graph.nodes.find(node => node.id === motionSource)?.type === 'video-to-motion') motion = inPlaceVideoMotion(motion, result, character.config.objectId, 0);
       result.tracks = result.tracks.filter(track => track.objectId !== character.config.objectId);
       result.clips = result.clips?.filter(clip => clip.objectId !== character.config.objectId);
       result = insertClip(result, motion, character.config.objectId, 0);
@@ -256,6 +281,11 @@ export async function runWorkflowNode(targetId: string, options: { force?: boole
           if (!project.objects.some(object => object.id === node.config.objectId && object.kind === 'humanoid' && !object.hidden)) throw new Error('Select an available humanoid for this Character node.');
           change(value => beginWorkflowNode(value, id));
           output = [{ portId: 'character', type: 'character', objectId: node.config.objectId }];
+        } else if (node.type === 'video-to-motion') {
+          if (!node.config.videoAssetId) throw new Error('Upload a reference video before extracting motion.');
+          change(value => beginWorkflowNode(value, id));
+          const animation = await services.videoMotion(project, id, node.config.videoAssetId, node.config.objectId);
+          output = [{ portId: 'motion', type: 'motion', animation }];
         } else if (node.type === 'text-to-motion') {
           const jobId = pendingJobId ?? uid();
           snapshot = pendingExecution?.projectSnapshot ?? workflowSceneSnapshot(project);
