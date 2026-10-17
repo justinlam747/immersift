@@ -1,21 +1,5 @@
-import { put, head } from '@vercel/blob';
 import { createSignup } from '../lib/waitlist.mjs';
-
-export function createSaveSignup(storage = { put, head }) {
-  return async (pathname, record) => {
-    try {
-      await storage.put(pathname, JSON.stringify(record), {
-        access: 'private', addRandomSuffix: false, allowOverwrite: false, contentType: 'application/json',
-      });
-    } catch (cause) {
-      // SDK errors do not expose a stable "already exists" error class.
-      // Confirm the record after a failed create, including ambiguous retries.
-      try { if ((await storage.head(pathname)).pathname === pathname) return; }
-      catch { /* Missing/unreachable records must remain failures. */ }
-      throw cause;
-    }
-  };
-}
+import { createSaveSignup } from '../lib/supabase.mjs';
 
 const signup = createSignup({ save: createSaveSignup() });
 

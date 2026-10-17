@@ -1,22 +1,24 @@
-import { get, list } from '@vercel/blob';
 import { writeFile } from 'node:fs/promises';
-import { WAITLIST_PREFIX } from '../lib/waitlist.mjs';
+import { createWaitlistClient, WAITLIST_TABLE } from '../lib/supabase.mjs';
 
-// Local owner operation. There is deliberately no public listing/export API.
+// Owner-only export. There is no public endpoint that lists emails.
+const client = createWaitlistClient();
 const rows = [];
 let cursor;
 do {
-  const page = await list({ prefix: WAITLIST_PREFIX, cursor, limit: 1000 });
-  for (const blob of page.blobs) {
-    const result = await get(blob.url, { access: 'private' });
-    if (!result || result.statusCode !== 200) throw new Error('Could not read a signup; export was not written.');
-    rows.push(await new Response(result.stream).json());
-  }
-  cursor = page.hasMore ? page.cursor : undefined;
+  let query = client.from(WAITLIST_TABLE)
+    .select('id,user_email,user_registered,consent_version,verified_at')
+    .order('id').limit(1000);
+  if (cursor) query = query.gt('id', cursor);
+  const { data, error } = await query.abortSignal(AbortSignal.timeout(20000));
+  if (error) throw new Error('Could not read the waitlist; export was not written.');
+  rows.push(...data);
+  cursor = data.length ? data.at(-1).id : undefined;
 } while (cursor);
-rows.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-// Prefix formula characters to keep CSV fields safe when opened in a spreadsheet.
-const cell = value => `"${String(value).replace(/^[=+@-]/, "'$&").replaceAll('"', '""')}"`;
-const csv = ['email,createdAt,consentVersion,source', ...rows.map(row => [row.email, row.createdAt, row.consentVersion, row.source].map(cell).join(','))].join('\r\n');
+rows.sort((a, b) => a.user_registered.localeCompare(b.user_registered));
+const cell = value => `"${String(value ?? '').replace(/^[=+@-]/, "'$&").replaceAll('"', '""')}"`;
+const csv = ['email,userRegistered,consentVersion,verifiedAt', ...rows.map(row =>
+  [row.user_email, row.user_registered, row.consent_version, row.verified_at].map(cell).join(','),
+)].join('\r\n');
 await writeFile(new URL('../waitlist.csv', import.meta.url), csv + '\r\n', { mode: 0o600 });
 console.log(`Exported ${rows.length} signups to waitlist.csv. Keep this file private.`);

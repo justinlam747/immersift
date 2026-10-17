@@ -1,26 +1,30 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createSignup } from '../lib/waitlist.mjs';
-import { createHandler, createSaveSignup } from '../api/waitlist.js';
+import { createHandler } from '../api/waitlist.js';
+import { createWaitlistClient, createSaveSignup } from '../lib/supabase.mjs';
 
 const valid = { email: 'creator@example.com', consent: true, website: '' };
 test('persists a private-ready record with normalized email and dated consent', async () => {
   const writes = [];
   const signup = createSignup({ save: async (...args) => writes.push(args), now: () => new Date('2026-10-13T12:00:00Z') });
   assert.equal((await signup({ ...valid, email: '  Creator@Example.com  ' })).status, 200);
-  assert.match(writes[0][0], /^waitlist\/[a-f0-9]{64}\.json$/);
-  assert.deepEqual(writes[0][1], { email: valid.email, createdAt: '2026-10-13T12:00:00.000Z', consentVersion: 'demo-waitlist-submit-v2', source: 'immersift-landing' });
+  assert.deepEqual(writes[0][0], { email: valid.email, createdAt: '2026-10-13T12:00:00.000Z', consentVersion: 'demo-waitlist-submit-v2' });
 });
 test('retries and concurrent submissions keep only the original signup', async () => {
   const saved = new Map();
-  const signup = createSignup({ save: createSaveSignup({
-    put: async (path, raw, options) => {
-      assert.equal(options.access, 'private'); assert.equal(options.allowOverwrite, false); assert.equal(options.addRandomSuffix, false);
-      if (saved.has(path)) throw new Error('Exists');
-      saved.set(path, JSON.parse(raw));
-    },
-    head: async path => { if (!saved.has(path)) throw new Error('Missing'); return { pathname: path }; },
-  }) });
+  const client = createWaitlistClient({ SUPABASE_URL: 'https://example.supabase.co', SUPABASE_SECRET_KEY: 'sb_secret_test' }, {
+    global: { fetch: async (url, options) => {
+      assert.equal(new URL(url).pathname, '/rest/v1/users');
+      assert.equal(new URL(url).searchParams.get('on_conflict'), 'user_email');
+      assert.match(new Headers(options.headers).get('prefer'), /resolution=ignore-duplicates/);
+      const row = JSON.parse(options.body);
+      assert.deepEqual(Object.keys(row).sort(), ['consent_version', 'user_email', 'user_registered']);
+      if (!saved.has(row.user_email)) saved.set(row.user_email, row);
+      return new Response(null, { status: 201 });
+    } },
+  });
+  const signup = createSignup({ save: createSaveSignup(() => client) });
   const results = await Promise.all([signup(valid), signup({ ...valid, email: 'CREATOR@example.com' }), signup(valid)]);
   assert.ok(results.every(result => result.status === 200));
   assert.equal(saved.size, 1);
@@ -35,10 +39,26 @@ test('validation, consent and bot rejection never write storage', async () => {
   assert.equal(writes, 0);
 });
 test('unconfigured or failing storage cannot report success or expose provider details', async () => {
-  const signup = createSignup({ save: createSaveSignup({ put: async () => { throw new Error('secret token provider detail'); }, head: async () => { throw new Error('Unavailable'); } }) });
+  const signup = createSignup({ save: createSaveSignup(() => { throw new Error('secret token provider detail'); }) });
   const result = await signup(valid);
   assert.equal(result.status, 503);
   assert.equal(result.body.ok, false);
+  assert.ok(!JSON.stringify(result).includes('secret'));
+});
+
+test('public keys and missing configuration fail closed', async () => {
+  for (const env of [{}, { SUPABASE_URL: 'https://example.supabase.co', SUPABASE_SECRET_KEY: 'sb_publishable_test' }]) {
+    const signup = createSignup({ save: createSaveSignup(() => createWaitlistClient(env)) });
+    assert.equal((await signup(valid)).status, 503);
+  }
+});
+
+test('database errors cannot become successful signups or expose provider details', async () => {
+  const client = createWaitlistClient({ SUPABASE_URL: 'https://example.supabase.co', SUPABASE_SECRET_KEY: 'sb_secret_test' }, {
+    global: { fetch: async () => new Response(JSON.stringify({ message: 'secret provider detail', code: '42501' }), { status: 403, headers: { 'Content-Type': 'application/json' } }) },
+  });
+  const result = await createSignup({ save: createSaveSignup(() => client) })(valid);
+  assert.equal(result.status, 503);
   assert.ok(!JSON.stringify(result).includes('secret'));
 });
 

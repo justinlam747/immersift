@@ -1,37 +1,35 @@
-# Immersive demo waitlist
+# Immersive waitlist
 
-A standalone landing page for Vercel. This folder is its own project; deploying it does not expose the editor, its API keys, saved scenes, or local server. It has a static frontend and one Node.js signup function with durable **private** Vercel Blob storage.
+Standalone landing site with a server-side signup endpoint and a private Supabase `public.users` table. The editor and its provider keys are not deployed with this folder.
 
-## Deploy to Vercel
+## Production setup
 
-1. Import this Git repository into Vercel as a new project. Set **Root Directory** to `landing-page`, **Framework Preset** to Other, **Build Command** to `npm run build`, and **Output Directory** to `dist`. `vercel.json` already declares these defaults.
-2. In the project's **Storage** tab, create a **Blob** store with **Private** access. Connect it to the project for Production. Use a separate store for Preview/Development if you want to keep test signups out of the real waitlist. Keep the default environment variable names. The SDK supports Vercel's connected-store OIDC credentials and the `BLOB_READ_WRITE_TOKEN` fallback.
-3. Redeploy after connecting storage so the function receives its credentials. Submit a test signup on the deployed page and confirm a JSON record appears in the store's `waitlist/` folder. Repeat the same email: there should still be one record. Remove the test record through the storage dashboard.
-4. Add your domain in Vercel's project settings when ready. Check Deployment Protection settings so intended public visitors can reach the production landing page.
+Target project: `https://vfrlfzmzvgwerqtjavzn.supabase.co`.
 
-Alternatively, deploy from this folder with the Vercel CLI using `npx vercel`, connect the private store in the dashboard, then run `npx vercel --prod`. The source folder and API must be deployed together; uploading only `dist` will not collect signups.
+1. In the target project's SQL Editor, first inspect whether `public.users` already exists. If it does, compare its columns, permissions and policies before changing anything. Otherwise run `database/users.sql` once. This creates the approved users schema, enables RLS, removes public/browser-role access and grants only SELECT/INSERT to the server role. It does not modify `auth.users`.
+2. In Vercel, import this repository with Root Directory `landing-page`, Build Command `npm run build`, and Output Directory `dist`. Deploy the API along with the static site.
+3. Set **server-only Production environment variables** `SUPABASE_URL` to the target URL and `SUPABASE_SECRET_KEY` to the project's secret API key (`sb_secret_...`). A legacy service-role key is also accepted. Never use a publishable/anon key here or put secrets in `public/`, Git, chat, or frontend variables. Enter the secret directly in the hosting provider's environment settings.
+4. Redeploy after setting the environment. Submit one test signup through the deployed form, then repeat it. Confirm exactly one row exists in Supabase and the original timestamp/consent version are unchanged. Check failure/retry behavior before sharing the page publicly.
 
-Official setup references: [Vercel project configuration](https://vercel.com/docs/project-configuration/vercel-json), [Blob store setup and authentication](https://vercel.com/docs/vercel-blob/using-blob-sdk).
+Local code/tests do not prove that the production schema or hosting environment is configured. There is no automatic database mutation in the build, and no automatic migration from any earlier Vercel Blob records. Preserve and migrate old signups separately if that store was used.
 
-No Vercel account was connected or deployed by the local build. Storage usage is subject to your Vercel plan. The page requires no app/provider keys.
+## Approved schema and privacy
 
-## How signups work
+`public.users` contains `id` (generated UUID), optional `user_login`, unique required `user_email`, optional `user_url`, `user_registered` (timestamp with timezone), `user_status` (default 0), optional `display_name`, required `consent_version`, and nullable `verified_at`. There is no `user_nicename`, password or activation-token column. Signup only supplies the normalized email, registration time and consent version; the remaining defaults apply.
 
-Submitting the “Join waitlist” form requests a demo invitation. The form posts email, this invitation request, and a hidden honeypot field to `/api/waitlist`. The function validates inputs and origin, bounds input size, and creates `waitlist/<sha256-of-normalized-email>.json` in private storage. Email addresses never appear in filenames, public responses, browser storage, or server logs. Case variants and retries return the same confirmation without overwriting the original record. The success screen appears only after a successful write or a confirmed existing record. Storage failures return a retryable error.
+RLS is enabled with no public policies. `anon` and `authenticated` have no table privileges. Only the server credential writes signups. The unique email constraint plus conflict-ignore insert handles retries and concurrent requests without replacing the original row. The form reports success only after the database confirms the operation, and returns the same confirmation for duplicates. Database errors and keys are never returned to visitors. Email addresses are not written to browser storage or server logs by this code.
 
-Records contain email, signup date, consent version, and source. New records use `demo-waitlist-submit-v2` to distinguish the Join waitlist submission from the earlier checkbox flow; existing records remain unchanged. There is no public listing/export endpoint, no automatic invitation email, and no claimed demo date. Invite people manually after exporting. Delete a subscriber's record in the private store when they request removal; honor removal requests received by reply to demo invitation emails.
+The signup requests a demo invitation, not a login account. Email format is validated, but ownership is **not verified**; `verified_at` remains null. Supabase Auth or a dedicated verification flow should handle future passwords and verification tokens. Before public promotion, configure rate limiting for POST `/api/waitlist`, provide clear signup/privacy wording and a removal process. Origin checks and the honeypot do not stop determined automated abuse.
 
-The honeypot and origin checks reduce simple form abuse; they do not verify email ownership or prevent determined automated signups. Before promoting the page broadly, configure Vercel Firewall rate limiting for POST `/api/waitlist` appropriate to your audience. Add email verification if you need a confirmed-address mailing list. Do not use an in-memory limiter in a serverless function as a durable limit.
+## Owner-only export
 
-## Export your waitlist
-
-From this folder, install dependencies with `npm ci`. Copy `.env.example` to `.env.local` and put the **private store's** read-write token there locally (never commit it). Then:
+Copy `.env.example` to ignored `.env.local`, then enter a server secret locally. Use a separate development project for local writes whenever possible.
 
 ```powershell
 npm run export:waitlist
 ```
 
-This owner-only local script reads all pages of private records and writes `waitlist.csv`, ordered by signup date. The export is ignored by Git. It escapes CSV cells and neutralizes spreadsheet formulas. Keep the token and CSV private. Individual records can also be inspected/downloaded in Vercel's Storage dashboard. Exporting does not send emails or remove records.
+The script reads the private table in pages and writes ignored `waitlist.csv`, sorted by registration time. Formula-like CSV values are neutralized. Keep this export private. There is no public listing/export endpoint. Use the Supabase dashboard for owner-managed removal requests; the signup server credential intentionally lacks DELETE privileges.
 
 ## Local preview and validation
 
@@ -40,7 +38,7 @@ npm ci
 npm run dev
 ```
 
-Open `http://127.0.0.1:4175`. Without Blob credentials, local form submissions deliberately show a storage error. For real local writes use a separate development store, run `npm run build`, then `node --env-file=.env.local scripts/preview.mjs`. Never put Blob credentials in `public/` or a frontend variable. The preview serves `dist/` and applies the production security headers; rebuild after editing source files.
+Open `http://127.0.0.1:4175`. Rebuild after source changes. For local storage writes, run `npm run build`, then `node --env-file=.env.local scripts/preview.mjs`. Missing configuration deliberately produces a retryable storage error rather than a false success.
 
 ```powershell
 npm test
@@ -48,7 +46,7 @@ npm run build
 npm run test:browser
 ```
 
-Browser tests use installed Edge and an isolated preview on port 4176. They intercept the signup endpoint and do not write real waitlist records. Tests cover a single-screen hero at desktop and mobile sizes, the email box and submit button staying in view, logo loading, the absence of supporting copy, native email validation, pending submissions, persistence failures, and retries. Unit tests cover record creation, deduplication, validation, and HTTP guards. A real production storage smoke test is still required after connecting your Vercel store.
+Unit tests exercise signup validation, the Supabase request contract, failure handling, deduplication, and the SQL schema in an embedded PostgreSQL engine (PGlite). They verify UUID defaults, first-record preservation, RLS enablement and denied browser-role access without using the production database. Browser tests use Edge on port 4176, mock signup requests and do not store real emails. Production configuration and a real write must still be verified separately.
 
 ## Edit the page
 
