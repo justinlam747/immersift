@@ -13,16 +13,41 @@ for (const width of [1440, 390]) test(`centers editor loading and clears it when
     await expect(editor).toHaveAttribute('aria-busy', 'true');
     await expect(loading).toBeVisible();
     await expect(loading).toHaveCSS('font-size', '0px');
-    expect(await loading.evaluate(element => getComputedStyle(element, '::before').backgroundImage)).toContain('editor-loading-blocks.svg');
+    const spinner = await loading.evaluate(element => {
+      const style = getComputedStyle(element, '::before');
+      return { width: style.width, height: style.height, borderWidth: style.borderTopWidth, radius: style.borderRadius, image: style.backgroundImage };
+    });
+    expect(spinner).toEqual({ width: '16px', height: '16px', borderWidth: '2px', radius: '50%', image: 'none' });
     const position = await loading.evaluate(element => {
       const range = document.createRange(); range.selectNodeContents(element);
       const text = range.getBoundingClientRect(), viewport = element.parentElement!.getBoundingClientRect();
-      return { x: Math.abs(text.x + text.width / 2 - viewport.x - viewport.width / 2), y: Math.abs(text.y + text.height / 2 - viewport.y - viewport.height / 2), animation: getComputedStyle(element, '::before').animationName };
+      const ring = getComputedStyle(element, '::before'), diameter = parseFloat(ring.height) + parseFloat(ring.borderTopWidth) + parseFloat(ring.borderBottomWidth);
+      return { x: Math.abs(text.x + text.width / 2 - viewport.x - viewport.width / 2), y: Math.abs(text.y + text.height / 2 - diameter / 2 - viewport.y - viewport.height / 2), animation: ring.animationName };
     });
-    expect(position.x).toBeLessThan(2); expect(Math.abs(position.y - 32)).toBeLessThan(2);
+    expect(position.x).toBeLessThan(2); expect(position.y).toBeLessThan(2);
     expect(position.animation).toBe('none');
   } finally { release(); }
   await expect(editor).toHaveAttribute('aria-busy', 'false');
+  await expect(loading).toHaveCount(0);
+});
+
+test('uses the same animated ring while the editor module loads', async ({ page }, info) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/src/Editor.tsx*', async route => { await gate; await route.continue(); });
+  await page.goto('/#editor', { waitUntil: 'domcontentloaded' });
+  const loading = page.getByRole('status').filter({ hasText: 'Loading editor…' });
+  try {
+    await expect(loading).toBeVisible();
+    const spinner = await loading.evaluate(element => {
+      const style = getComputedStyle(element, '::before');
+      return { width: style.width, height: style.height, animation: style.animationName, duration: style.animationDuration };
+    });
+    expect(spinner).toEqual({ width: '16px', height: '16px', animation: 'loading-spin', duration: '0.8s' });
+    await page.screenshot({ path: info.outputPath('editor-spinner.png') });
+  } finally { release(); }
+  await expect(page.getByRole('region', { name: 'Scene editor', exact: true })).toHaveAttribute('aria-busy', 'false', { timeout: 20000 });
   await expect(loading).toHaveCount(0);
 });
 
