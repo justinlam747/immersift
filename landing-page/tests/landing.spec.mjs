@@ -203,6 +203,7 @@ test('invalid email blocks signup and the page has no smooth scrolling', async (
 });
 
 test('policy links support keyboard navigation and work without the animation library', async ({ page }) => {
+  await page.route('**/api/waitlist', route => route.fulfill({ json: { ok: true } }));
   await page.goto('/');
   const terms = page.getByRole('link', { name: 'Terms of Use', exact: true });
   await terms.focus();
@@ -217,6 +218,51 @@ test('policy links support keyboard navigation and work without the animation li
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Terms of Use');
   await page.getByRole('link', { name: 'Back to waitlist' }).click();
   await expect(page.getByRole('button', { name: 'Join waitlist' })).toBeVisible();
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await fillSignup(page);
+  await page.getByRole('button', { name: 'Join waitlist' }).click();
+  await expect(page.locator('#signup-success')).toBeVisible();
+  await expect(page.locator('.signup-confirmation')).toHaveCSS('opacity', '1');
+  await expect(page.locator('.hero-word').first()).toHaveCSS('transform', 'none');
+});
+
+test('text motion starts after loading and settles without moving the layout', async ({ page }) => {
+  let release;
+  const fontsReady = new Promise(resolve => { release = resolve; });
+  await page.route('**/fonts/*.woff', async route => { await fontsReady; await route.continue(); });
+  await page.route('**/api/waitlist', route => route.fulfill({ json: { ok: true } }));
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await expect(page.locator('.page-loader')).toBeVisible();
+  await expect(page.locator('.hero-word').first()).toHaveCSS('opacity', '1');
+  await page.evaluate(() => {
+    window.textMotion = {};
+    document.addEventListener('immersive:page-ready', () => {
+      window.textMotion.introOpacity = getComputedStyle(document.querySelector('.hero-word')).opacity;
+      window.textMotion.heading = document.querySelector('h1').getBoundingClientRect().toJSON();
+    }, { once: true });
+    const success = document.querySelector('#signup-success');
+    new MutationObserver(() => {
+      if (!success.hidden) window.textMotion.successOpacity = getComputedStyle(document.querySelector('.signup-confirmation')).opacity;
+    }).observe(success, { attributes: true, attributeFilter: ['hidden'] });
+  });
+  release();
+  await expect(page.locator('html')).not.toHaveClass(/is-loading/);
+  expect(await page.evaluate(() => window.textMotion.introOpacity)).toBe('0');
+  await expect.poll(() => page.locator('.hero-word').evaluateAll(words => words.every(word =>
+    getComputedStyle(word).opacity === '1' && getComputedStyle(word).transform === 'none'
+  ))).toBe(true);
+  await fillSignup(page);
+  await page.getByRole('button', { name: 'Join waitlist' }).click();
+  await expect(page.locator('#signup-success')).toBeVisible();
+  expect(await page.evaluate(() => window.textMotion.successOpacity)).toBe('0');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(page.locator('.signup-confirmation')).toHaveCSS('opacity', '1');
+  await expect(page.locator('.signup-confirmation')).toHaveCSS('transform', 'none');
+  expect(await page.locator('h1').evaluate(heading => heading.getBoundingClientRect().toJSON())).toEqual(await page.evaluate(() => window.textMotion.heading));
+  await page.getByRole('button', { name: 'Use another email' }).click();
+  await expect(page.locator('.email-row')).toHaveCSS('opacity', '1');
+  await expect(page.locator('.email-row')).toHaveCSS('transform', 'none');
 });
 
 test('DitherVeil mounts locally, responds to the pointer and unmounts for reduced motion', async ({ page }) => {

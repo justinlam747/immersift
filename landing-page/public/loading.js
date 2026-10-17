@@ -4,8 +4,10 @@
   const visual = new Promise(resolve => { resolveVisual = resolve; });
   document.addEventListener('immersive:visual-ready', resolveVisual, { once: true });
   const reveal = () => {
+    if (!document.documentElement.classList.contains('is-loading')) return;
     document.documentElement.classList.remove('is-loading');
     clearTimeout(timeout);
+    document.dispatchEvent(new Event('immersive:page-ready'));
   };
   // Never trap visitors when a font, image or renderer fails.
   const timeout = setTimeout(reveal, 6000);

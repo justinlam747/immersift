@@ -20,11 +20,36 @@ email.addEventListener('focus', clearError);
 email.addEventListener('pointerdown', clearError);
 email.addEventListener('keydown', clearError);
 const motion = window.gsap?.matchMedia();
-motion?.add('(prefers-reduced-motion: no-preference)', () => {
+const formText = [...form.querySelectorAll('.email-row, .signup-notice, .policy-note')];
+const successText = [...success.children];
+let introPlayed = false;
+let animateSignup = () => {};
+motion?.add('(prefers-reduced-motion: no-preference)', context => {
   const gsap = window.gsap;
-  gsap.from(['.email-row', '.signup-notice', '#waitlist-form .policy-note'], {
-    y: 10, opacity: 0, duration: .6, stagger: .08, ease: 'power3.out', clearProps: 'all',
+  const settled = { y: 0, opacity: 1, ease: 'power3.out', clearProps: 'transform,opacity' };
+  context.add('intro', () => {
+    if (introPlayed) return;
+    introPlayed = true;
+    gsap.timeline()
+      .fromTo('.hero-word', { y: 12, opacity: 0 }, { ...settled, duration: .65, stagger: .045 })
+      .fromTo(form.hidden ? successText : formText, { y: 6, opacity: 0 }, { ...settled, duration: .4, stagger: .06 }, .2);
   });
+  context.add('showSignup', () => {
+    // A quick retry can interrupt an entrance; always start from a clean state.
+    gsap.killTweensOf([...formText, ...successText]);
+    gsap.set([...formText, ...successText], { clearProps: 'transform,opacity' });
+    gsap.fromTo(form.hidden ? successText : formText, { y: 6, opacity: 0 }, { ...settled, duration: .35, stagger: .045 });
+  });
+  animateSignup = context.showSignup;
+  if (document.documentElement.classList.contains('is-loading')) {
+    document.addEventListener('immersive:page-ready', context.intro, { once: true });
+  } else {
+    context.intro();
+  }
+  return () => {
+    document.removeEventListener('immersive:page-ready', context.intro);
+    animateSignup = () => {};
+  };
 });
 
 form.addEventListener('submit', async event => {
@@ -54,6 +79,7 @@ form.addEventListener('submit', async event => {
     form.hidden = true;
     success.hidden = false;
     success.focus();
+    animateSignup();
   } catch {
     showError('Please try again.');
   } finally {
@@ -68,4 +94,5 @@ document.querySelector('#another-email').addEventListener('click', () => {
   form.hidden = false;
   clearError();
   document.querySelector('#email').focus();
+  animateSignup();
 });

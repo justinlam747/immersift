@@ -558,3 +558,7 @@ The one-hand capture path now uses ARKit camera pose for world placement; the ea
 ## Renderer resource ownership - 2026-10-16
 
 - Scope shared rigid geometry to one renderer or owned scene and release it after its final prop closes. A global pool can retain disposal listeners from temporary preview and export renderers for as long as an editor prop survives. Keep deformable vertex data and selection materials private; verify that closing a preview disposes its geometry while editor geometry remains usable. See [geometry leases](../src/scene/primitiveGeometry.ts) and [ownership checks](../tests/prop-geometry.test.ts).
+
+## Landing page entrance motion - 2026-10-17
+
+- Start entrance animations when the loading veil clears so delayed fonts cannot consume the motion while content is hidden. Register delayed GSAP callbacks with the reduced-motion context so changing that preference restores visible text even during an animation. Verify delayed loading, preference changes and unchanged layout through the browser. See [loading readiness](../landing-page/public/loading.js), [text motion](../landing-page/public/app.js) and [browser checks](../landing-page/tests/landing.spec.mjs).
