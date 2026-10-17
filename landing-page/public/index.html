@@ -32,8 +32,8 @@
         <form id="waitlist-form" action="/api/waitlist" method="post" novalidate>
           <label class="sr-only" for="email">Your email address</label>
           <div class="email-row">
-            <input id="email" name="email" type="email" placeholder="Enter your email" autocomplete="email" inputmode="email" maxlength="254" required aria-describedby="form-status">
-            <button type="submit"><span id="submit-label">Join waitlist</span></button>
+            <div class="email-field"><input id="email" name="email" type="email" placeholder="Enter your email" autocomplete="email" inputmode="email" maxlength="254" required aria-describedby="form-status"><span class="email-icon" aria-hidden="true">@</span></div>
+            <button type="submit"><span id="submit-label">Join waitlist</span><svg class="join-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M7 10h6m-2.5-2.5L13 10l-2.5 2.5"/></svg></button>
           </div>
           <label class="signup-consent" for="consent">
             <span class="consent-control"><input id="consent" name="consent" type="checkbox" required><span class="consent-box" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none"><path d="m4 8 2.5 2.5L12 5" /></svg></span></span>

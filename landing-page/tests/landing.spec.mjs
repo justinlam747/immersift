@@ -25,7 +25,7 @@ test('single-screen waitlist shows the email form immediately on desktop and mob
     expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight), `Hero fits at ${viewport.width}×${viewport.height}`).toBeLessThanOrEqual(2);
     await expect(page.getByLabel('Your email address')).toBeInViewport();
     await expect(page.getByRole('button', { name: 'Join waitlist' })).toBeInViewport();
-    await expect(page.getByRole('button', { name: 'Join waitlist' })).toHaveCSS('border-radius', '13px');
+    await expect(page.getByRole('button', { name: 'Join waitlist' })).toHaveCSS('border-radius', '9px');
     await expect(page.getByLabel('Your email address')).toHaveCSS('font-size', '16px');
     await expect(page.locator('.header-note, .eyebrow, .hero-description, .consent, .signup-note, .footer')).toHaveCount(0);
   }
