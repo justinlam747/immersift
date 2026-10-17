@@ -1,7 +1,6 @@
 # immersift
 
 - Landing site: use Caros for the standalone `landing-page` website, per user direction. Keep white surfaces and monochrome controls. The separate Features page uses a sticky, unnumbered left rail beside scrolling product screenshots, a slim active marker, and locally served GSAP/ScrollTrigger for reveals. Respect reduced motion for scroll navigation, marker movement and image reveals. Keep the editor's typography conventions separate.
-- Landing scroll showcase: keep the centered signup hero first. Below it, a dark image collage gathers into a stack before a white invitation panel slides upward. Gate pinned GSAP motion behind the motion preference, provide a static fallback, and keep offscreen invitation links inert until revealed.
 
 A mobile-first videography editor. Use the user's direction: white surfaces throughout, including the home sidebar, rounded corners, one font and minimal persistent controls. Use orange as the only interface accent; do not use its logo.
 
