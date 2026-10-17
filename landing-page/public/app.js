@@ -3,6 +3,12 @@ const status = document.querySelector('#form-status');
 const submit = form.querySelector('button[type=submit]');
 const submitLabel = document.querySelector('#submit-label');
 const success = document.querySelector('#signup-success');
+const email = document.querySelector('#email');
+const consent = document.querySelector('#consent');
+form.addEventListener('input', () => {
+  email.removeAttribute('aria-invalid');
+  status.textContent = '';
+});
 const motion = window.gsap?.matchMedia();
 motion?.add('(prefers-reduced-motion: no-preference)', context => {
   const gsap = window.gsap;
@@ -19,7 +25,18 @@ motion?.add('(prefers-reduced-motion: no-preference)', context => {
 
 form.addEventListener('submit', async event => {
   event.preventDefault();
-  if (submit.disabled || !form.reportValidity()) return;
+  if (submit.disabled) return;
+  if (!email.validity.valid) {
+    status.textContent = 'Enter a valid email address.';
+    email.setAttribute('aria-invalid', 'true');
+    email.focus();
+    return;
+  }
+  if (!consent.checked) {
+    status.textContent = 'Please agree to receive your demo invitation.';
+    consent.focus();
+    return;
+  }
   submit.disabled = true;
   submitLabel.textContent = 'Saving your spot…';
   form.setAttribute('aria-busy', 'true');

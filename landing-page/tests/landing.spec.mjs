@@ -96,6 +96,10 @@ test('invalid email blocks signup and the page has no smooth scrolling', async (
   expect(await page.evaluate(() => getComputedStyle(document.documentElement).scrollBehavior)).toBe('auto');
   await page.getByLabel('Your email address').fill('invalid-email'); await page.getByRole('button', { name: 'Join waitlist' }).click();
   expect(calls).toBe(0); await expect(page.getByText('You’re on the list.')).toBeHidden();
+  await expect(page.locator('#waitlist-form')).toHaveAttribute('novalidate', '');
+  await expect(page.locator('#email')).toHaveCSS('outline-style', 'none');
+  await expect(page.locator('#email')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('#form-status')).toHaveText('Enter a valid email address.');
 });
 
 test('custom checkbox supports keyboard input, reduced motion and a missing animation library', async ({ page }) => {
