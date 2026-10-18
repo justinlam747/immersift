@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Focus, X } from 'lucide-react';
+import { Focus, Save, Trash2, X } from 'lucide-react';
 import { api } from '../core/api';
 import { BONES, getSceneCamera, objectPosition, relativePosition, type Channel, type Vec3, sample } from '../core/project';
 import { clipPreview } from '../core/clips';
@@ -47,15 +47,15 @@ export default function Inspector({ onClose }: { onClose: () => void }) {
   }
   const value = transformValue();
   return <aside className="inspector" aria-label="Pose controls">
-    <div className="inspector-heading"><h2>{camera?.name ?? (object?.kind === 'humanoid' ? 'Pose' : object?.name ?? 'Object')}</h2><button className="icon-button center-object" title="Center view on this object" onClick={() => void centerView()}><Focus size={15} />Center view</button><button className="icon-button" aria-label="Close pose controls" onClick={onClose}><X size={18} /></button></div>
+    <div className="inspector-heading"><h2>{camera?.name ?? (object?.kind === 'humanoid' ? 'Pose' : object?.name ?? 'Object')}</h2><button className="icon-button center-object" aria-label="Center view" title="Center view on this object" onClick={() => void centerView()}><Focus size={16} /></button><button className="icon-button" aria-label="Close pose controls" title="Close pose controls" onClick={onClose}><X size={18} /></button></div>
     {object?.kind === 'humanoid' && <label className="joint-select-label"><span className="sr-only">Selected joint</span><select aria-label="Selected joint" value={s.selected} onChange={e => studio.select(e.target.value, e.target.value === 'model' ? 'position' : 'rotation')}><option value="model">World</option>{BONES.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}
-    {objectPositionEdit && <div className="transform-row">{globalMove ? 'Global position' : 'Animation position'}</div>}
+    <div className="transform-row inspector-channel">{objectPositionEdit ? globalMove ? 'Global position' : 'Animation position' : s.channel === 'position' ? 'Position' : s.channel === 'rotation' ? 'Rotation' : 'Scale'}</div>
     <div className="axis-fields">{value.map((v, i) => <AxisInput key={`${s.selected}:${s.channel}:${s.positionMode}:${i}`} axis={i} value={v} channel={s.channel} onCommit={n => { const updated = [...transformValue()] as Vec3; updated[i] = n; studio.setTransformValue(updated); }} />)}</div>
-    {isCamera && <div className="panel-actions"><button className="button secondary" onClick={() => changeCameraView(s.camera === 'shot' ? 'orbit' : 'shot')}>{s.camera === 'shot' ? 'Open scene view' : 'Open camera view'}</button><button className="button danger-text" onClick={() => studio.removeObject(s.objectId)}>Delete camera</button></div>}
+    {isCamera && <div className="panel-actions"><button className="button secondary" onClick={() => changeCameraView(s.camera === 'shot' ? 'orbit' : 'shot')}>{s.camera === 'shot' ? 'Open scene view' : 'Open camera view'}</button><button className="button danger-text inspector-action-icon" aria-label="Delete camera" title="Delete camera" onClick={() => studio.removeObject(s.objectId)}><Trash2 size={16} /></button></div>}
     {isCamera && <CameraRelativeControls key={s.objectId} cameraId={s.objectId} />}
     {s.selected === 'model' && object && <section className="object-details" key={object.id} aria-label="Object details"><h3>Object details</h3>
       <ObjectFields object={object} onChange={studio.object} />
-      <div className="panel-actions"><button className="button secondary" aria-label="Save object" disabled={busy} onClick={saveObject}>Save</button><button className="button danger-text" aria-label="Delete object" onClick={() => studio.removeObject()}>Delete</button></div>
+      <div className="panel-actions"><button className="button secondary inspector-action-icon" aria-label="Save object" title="Save object to library" disabled={busy} onClick={saveObject}><Save size={16} /></button><button className="button danger-text inspector-action-icon" aria-label="Delete object" title="Delete object" onClick={() => studio.removeObject()}><Trash2 size={16} /></button></div>
       {error && <p role="alert" className="inline-error">{error}</p>}
     </section>}
   </aside>;

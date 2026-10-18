@@ -40,16 +40,17 @@
 .workflow-panel :is(input, textarea, select, button, a, summary):focus-visible { box-shadow: 0 0 0 2px var(--focus); }
 .workflow-node-prompt { display: grid; gap: 8px; }
 .workflow-node-prompt-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.workflow-node-prompt-heading .text-link { display: inline-flex; align-items: center; gap: 5px; padding: 0; font-size: 11px; line-height: 1.5; }
 .workflow-node-prompt-heading .field-label { gap: 0; }
 .workflow-node-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .workflow-node-actions > * { flex: 1; min-width: 0; }
+.workflow-node-actions .button { white-space: normal; text-align: center; }
+.workflow-node-actions .button > svg { flex: 0 0 auto; }
 .workflow-object-actions { flex-wrap: nowrap; }
-.workflow-object-actions .button { white-space: nowrap; }
 .workflow-node-note, .workflow-capture-summary, .workflow-card-meta { margin: 0; color: var(--muted); font-size: 11px; font-weight: 400; line-height: 1.5; overflow-wrap: anywhere; }
 .workflow-capture-summary { text-align: center; }
 .workflow-node-settings { min-width: 0; color: var(--muted); font-size: 11px; }
-.workflow-node-settings > summary { display: flex; align-items: center; gap: 6px; min-height: 28px; padding: 0; border-radius: 6px; list-style: none; cursor: pointer; }
+.workflow-node-settings > summary { display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 8px; margin: 0 -8px; border-radius: 10px; list-style: none; cursor: pointer; }
+.workflow-node-settings > summary:hover { color: var(--text); background: var(--workflow-surface); }
 .workflow-node-settings > summary::-webkit-details-marker { display: none; }
 .workflow-node-settings > summary > svg:last-child { margin-left: auto; }
 .workflow-node-settings[open] > summary > svg:last-child { transform: rotate(180deg); }
@@ -96,12 +97,17 @@
 .workflow-card-actions { margin-top: 12px; }
 .workflow-card-links { display: flex; flex-wrap: wrap; gap: 8px; }
 .workflow-card-links:empty { display: none; }
-.workflow-card-links button { padding: 0; color: var(--muted); font-size: 11px; background: none; }
+.workflow-card-links button { display: inline-flex; align-items: center; gap: 6px; padding: 4px 0; color: var(--muted); font-size: 11px; background: none; }
+.workflow-card-links button > svg { flex: 0 0 auto; }
 .workflow-detail { flex: 0 0 340px; overflow: auto; padding: 72px 20px 20px; background: var(--panel); box-shadow: -12px 0 32px -24px var(--text); }
+.workflow-detail > :is(.field-label, section, .workflow-run, .workflow-history, .inline-error, .workflow-error) { margin-top: 20px; }
+.workflow-detail > header + .field-label { margin-top: 0; }
 .workflow-detail > header { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
 .workflow-detail h3 { margin: 0; font-size: 14px; font-weight: 650; }
 .workflow-detail h4 { font-size: 12px; font-weight: 650; }
-.workflow-connections > div { display: grid; gap: 6px; margin-bottom: 12px; font-size: 11px; }
+.workflow-connections > div { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; font-size: 11px; }
+.workflow-connections > div > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.workflow-panel .workflow-utility-action { flex: 0 0 32px; width: 32px; height: 32px; padding: 0; border-radius: 10px; }
 .workflow-connections > button { margin-top: 8px; }
 .workflow-run { margin-top: 16px; }
 .workflow-run > .primary { width: 100%; }
@@ -110,6 +116,7 @@
 .workflow-history summary { cursor: pointer; font-size: 11px; }
 .workflow-history article { display: grid; gap: 12px; padding: 16px 0; font-size: 12px; }
 .workflow-history video, .workflow-comparison video { width: 100%; border-radius: 14px; }
+.workflow-history-media { position: relative; }
 .workflow-comparison figure { margin: 16px 0; }
 .workflow-comparison figcaption { font-size: 11px; margin-bottom: 8px; }
 .workflow-images { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -172,6 +179,7 @@
   .workflow-add { width: 100%; }
   .workflow-add select { flex: 1 1 100%; }
   .workflow-panel :is(.button, input, select, .workflow-node-settings > summary) { min-height: 44px; }
+  .workflow-panel .workflow-utility-action { flex-basis: 40px; width: 40px; height: 40px; }
   :is(.workflow-canvas-node-heading, .workflow-card-heading-row) .icon-button { width: 32px; height: 36px; flex-basis: 32px; }
 }
 .workflow-upload-button { position: relative; cursor: pointer; }

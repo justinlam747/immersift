@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { COMPOSITION_DURATIONS, compositionRulerTicks } from '../core/composition';
-import { ArrowLeft, Diamond, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, Diamond, DiamondPlus, Timer, Trash2 } from 'lucide-react';
 import { BONES, clipSceneTime, getSceneCamera, hasTarget, motionSceneTime, type Channel, type Track, type Keyframe } from '../core/project';
 import { studio, useStudioFields } from '../core/store';
 import AnimationTimeline from './AnimationTimeline';
@@ -80,9 +80,9 @@ export default function Timeline({ collapsed = false, onOpenKeys }: { collapsed?
     <div className="clip-breadcrumb"><button onClick={() => { studio.patch({ editingClip: null, positionMode: 'global', selectedKey: null, selectedVelocityKey: null, timelineMode: 'keys', selectionActive: false }); setView('blocks'); }}><ArrowLeft size={14} />All blocks</button><strong>{clip?.name ?? 'Manual keyframes'}</strong><span>{clip ? 'Edits affect this block only' : 'Scene keys'}</span></div>
     {s.timelineMode === 'value' ? <ValueTimeline /> : s.timelineMode === 'velocity' ? <VelocityTimeline /> : <><div className="timeline-toolbar">
       <TimelineTransport keyTimes={keyTimes} duration={duration} offset={offset} />
-      <div className="timeline-actions"><button className="button key-button" aria-label="Add key" title="Add key" onClick={studio.addKey} disabled={!hasTarget(s.project, s.objectId) || s.playing}><Plus size={15} /><span>Add key</span></button></div>
+      <div className="timeline-actions"><button className="button key-button timeline-icon-action" aria-label="Add key" title="Add key at the playhead" onClick={studio.addKey} disabled={!hasTarget(s.project, s.objectId) || s.playing}><DiamondPlus size={17} /></button></div>
       <TimelineModeSelect />
-      {!clip && <label className="duration-label">Duration <select aria-label="Timeline duration" value={s.project.duration} onChange={e => studio.duration(Number(e.target.value))}>{COMPOSITION_DURATIONS.map(n => <option key={n} value={n}>{n} s</option>)}</select></label>}
+      {!clip && <label className="duration-label" title="Timeline duration"><Timer size={15} aria-hidden="true" /><select aria-label="Timeline duration" value={s.project.duration} onChange={e => studio.duration(Number(e.target.value))}>{COMPOSITION_DURATIONS.map(n => <option key={n} value={n}>{n} s</option>)}</select></label>}
     </div>
     <div className="timeline-content"><div className="timeline-tracks">
       <div className="timeline-ruler"><div className="ruler-label">{clip ? 'Keyframes' : <TimelineObjectSelect />}</div><div className="ruler-ticks">{compositionRulerTicks(duration).map(time => <span key={time} style={{ left: `${time / duration * 100}%` }}>{time}<small>s</small></span>)}</div></div>

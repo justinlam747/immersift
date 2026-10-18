@@ -1,7 +1,9 @@
-.assistant-panel.director-panel { display: flex; flex-direction: column; overflow: hidden; padding: 60px 18px 12px; gap: 0; }
+.assistant-panel.director-panel { display: flex; flex-direction: column; overflow: hidden; padding: 60px 20px 20px; gap: 0; }
+.director-panel .panel-heading h2 { font-size: 16px; letter-spacing: -.4px; }
+.director-heading-actions .icon-button { width: 32px; height: 32px; border-radius: var(--control-radius, 12px); }
 .director-drop-hint { position: absolute; inset: 0; z-index: 10; display: grid; place-items: center; background: var(--panel); color: var(--accent); opacity: .94; pointer-events: none; font-size: 14px; }
 .director-references { flex: 0 0 auto; display: grid; gap: 8px; margin-bottom: 12px; min-width: 0; }
-.director-attach { display: inline-flex; align-items: center; gap: 6px; justify-self: start; min-height: 32px; font-size: 11px; color: var(--muted); cursor: pointer; }
+.director-attach { display: inline-flex; align-items: center; gap: 6px; justify-self: start; min-height: var(--control-height, 36px); font-size: 12px; color: var(--muted); cursor: pointer; }
 .director-attach > svg, .director-mic > svg { width: 16px; height: 16px; flex-shrink: 0; }
 .director-attach input { position: absolute; width: 1px; height: 1px; padding: 0; opacity: 0; }
 .director-attach:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
@@ -15,20 +17,23 @@
 .director-reference-remove:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 @media (hover: none) { .director-references .director-reference-strip .director-reference-remove { width: 24px; height: 24px; opacity: 1; pointer-events: auto; } }
 @media (prefers-reduced-motion: no-preference) { .director-reference-remove { transition: opacity .16s ease; } }
-.director-quality { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--muted); font-size: 10px; }
-.director-quality select { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px; }
+.director-quality { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--muted); font-size: 11px; }
+.director-quality select { flex: 1; min-width: 100px; min-height: var(--control-height, 36px); background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: var(--control-radius, 12px); padding: 8px 10px; font-size: 12px; }
+.director-quality > span { flex-basis: 100%; }
 .director-panel .panel-heading { margin-bottom: 12px; }
 .director-panel .panel-heading > div:first-child { display: flex; align-items: baseline; gap: 8px; flex-direction: row-reverse; }
 .director-panel .panel-heading { flex: 0 0 auto; }
 .director-panel .eyebrow { display: flex; align-items: center; gap: 5px; }
 .director-heading-actions { display: flex; gap: 2px; }
-.director-context { display: flex; align-items: center; gap: 6px; padding: 0; }
-.director-context button { border: 0; background: var(--raised); padding: 9px 12px; min-height: 36px; border-radius: 12px; display: inline-flex; align-items: center; gap: 7px; font-size: 11px; color: var(--text); }
+.director-context { display: flex; align-items: center; gap: 8px; padding: 0; }
+.director-context button { border: 0; background: var(--raised); padding: 8px 10px; min-height: var(--control-height, 36px); border-radius: var(--control-radius, 12px); display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: 12px; color: var(--text); }
+.director-context button:first-child { flex: 1; }
+.director-context button[aria-label="Clear placement point"] { flex: 0 0 var(--control-height, 36px); padding: 0; }
 .director-context button.is-picking { background: var(--accent); color: var(--panel); }
 .director-target { flex: 0 0 auto; display: grid; gap: 8px; margin-bottom: 0; }
 .director-target label { display: grid; gap: 8px; color: var(--muted); font-size: 11px; }
-.director-target select { width: 100%; min-width: 0; min-height: 36px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--text); font: inherit; }
-.director-target .button { justify-self: start; min-height: 28px; padding: 5px 9px; font-size: 10px; }
+.director-target select { width: 100%; min-width: 0; min-height: var(--control-height, 36px); padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--control-radius, 12px); background: var(--panel); color: var(--text); font: inherit; font-size: 12px; }
+.director-target .button { justify-self: start; min-height: var(--control-height, 36px); padding: 8px 10px; font-size: 12px; }
 .director-messages { flex: 1; min-height: 80px; overflow-y: auto; overscroll-behavior: contain; padding: 12px 2px; }
 .director-messages { scrollbar-width: none; }
 .director-messages::-webkit-scrollbar { display: none; }
@@ -37,33 +42,34 @@
   @keyframes director-message-in { from { opacity: 0; } to { opacity: 1; } }
 }
 .director-welcome { padding: 12px 3px; }
-.director-welcome h3 { font-size: 17px; margin: 0 0 6px; letter-spacing: -.5px; }
+.director-welcome h3 { font-size: 14px; margin: 0 0 8px; letter-spacing: -.25px; }
 .director-welcome p { color: var(--muted); line-height: 1.5; font-size: 12px; margin: 0; }
-.director-examples { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
-.director-examples button { padding: 7px 10px; min-height: 32px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); font-size: 11px; color: var(--muted); }
+.director-examples { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.director-examples button { padding: 8px 10px; min-height: var(--control-height, 36px); border: 0; border-radius: var(--control-radius, 12px); background: var(--control-bg, var(--raised)); font-size: 12px; color: var(--text); }
 .director-message { margin: 0 0 18px; max-width: 100%; }
-.director-message > span { font-size: 10px; font-weight: 700; color: var(--muted); }
+.director-message > span { font-size: 11px; font-weight: 650; color: var(--muted); }
 .director-message p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 5px 0 0; font-size: 12px; line-height: 1.7; color: var(--text); }
 .director-message.user { margin-left: 22px; padding: 10px 13px; background: var(--raised); border-radius: 12px 12px 2px 12px; }
-.director-response-meta { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-top: 8px; color: var(--muted); font-size: 10px; }
+.director-response-meta { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-top: 8px; color: var(--muted); font-size: 11px; }
 .director-response-meta time { flex-shrink: 0; font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: no-preference) {
   .director-message p.director-shine { background: linear-gradient(110deg, var(--muted) 35%, var(--text) 50%, var(--muted) 65%); background-size: 250% 100%; background-clip: text; -webkit-background-clip: text; color: transparent; animation: director-shine 2s linear infinite; }
   @keyframes director-shine { from { background-position: 150% 0; } to { background-position: -50% 0; } }
 }
 .director-thinking { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 11px; }
-.director-composer { flex: 0 0 auto; background: var(--bg); border: 1px solid var(--line); border-radius: 16px; padding: 20px; }
+.director-composer { flex: 0 0 auto; background: var(--bg); border: 1px solid var(--line); border-radius: 20px; padding: 20px; }
 .director-composer:focus-within { border-color: var(--faint); }
 .director-composer textarea { display: block; width: 100%; resize: none; min-height: 64px; max-height: 150px; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 12px; line-height: 1.6; padding: 0; }
 .director-composer textarea:focus-visible { outline: none; box-shadow: none; }
 .director-composer textarea::placeholder { color: var(--faint); }
 .director-composer-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; }
-.director-mic { border: 0; display: flex; align-items: center; gap: 6px; min-height: 36px; background: var(--raised); color: var(--muted); padding: 8px 0; border-radius: 12px; font-size: 11px; }
+.director-mic { border: 0; display: flex; align-items: center; justify-content: center; gap: 6px; width: var(--control-height, 36px); height: var(--control-height, 36px); background: var(--control-bg, var(--raised)); color: var(--muted); padding: 0; border-radius: var(--control-radius, 12px); font-size: 12px; }
 .director-mic.is-on { background: var(--raised); color: var(--mint); }
 .director-send { border: 0; width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; background: var(--accent); color: var(--panel); }
-.director-stop { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 8px 12px; border-radius: 12px; background: var(--accent); color: var(--panel); font-size: 11px; font-weight: 600; flex-shrink: 0; }
+.director-stop { display: inline-flex; align-items: center; justify-content: center; width: var(--control-height, 36px); height: var(--control-height, 36px); padding: 0; border-radius: var(--control-radius, 12px); background: var(--accent); color: var(--panel); font-size: 12px; font-weight: 600; flex-shrink: 0; }
 .director-panel button:disabled { opacity: .45; cursor: not-allowed; }
-.director-config { padding: 10px 0; color: var(--muted); }
+.director-config { padding: 10px 0; color: var(--muted); font-size: 11px; line-height: 1.6; }
+.director-references .panel-copy { font-size: 11px; line-height: 1.6; }
 .director-dock { position: fixed; z-index: 45; top: 80px; right: 20px; display: flex; border: 1px solid var(--line); border-radius: 24px; background: var(--panel); box-shadow: 0 5px 22px oklch(29% .022 83 / .07); }
 .director-dock button { display: flex; align-items: center; gap: 7px; padding: 11px 13px; border: 0; background: transparent; font-size: 11px; color: var(--muted); }
 .director-voice-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
@@ -73,8 +79,19 @@
 @media (max-width: 700px) { .assistant-panel.director-panel { max-height: 65dvh; height: 65dvh; padding: 14px 18px; overflow-y: auto; } .director-welcome { padding-top: 4px; } .director-examples { margin-top: 10px; } .director-dock { top: 70px; right: 10px; } }
 
 .director-options { margin-top: 8px; font-size: 11px; color: var(--muted); }
-.director-options > summary { width: fit-content; padding: 6px 0; cursor: pointer; }
-.director-options-content { display: grid; gap: 10px; padding: 8px 0 10px; }
+.director-options > summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: var(--control-height, 36px); padding: 6px 0; cursor: pointer; list-style: none; }
+.director-options > summary::-webkit-details-marker { display: none; }
+.director-options > summary::after { content: '+'; color: var(--muted); font-size: 16px; }
+.director-options[open] > summary::after { content: '−'; }
+.director-options-content { display: grid; gap: 16px; padding: 8px 0 12px; }
+.director-options-content > label:not(.director-quality) { display: grid; gap: 8px; }
+.director-options-content textarea { width: 100%; min-height: 88px; padding: 10px; border: 1px solid var(--line); border-radius: var(--control-radius, 12px); background: var(--panel); color: var(--text); font-size: 12px; line-height: 1.6; }
 .director-composer { max-height: 55%; overflow-y: auto; }
-.director-composer-actions .director-mic { margin-right: auto; }
+.director-composer-actions .director-mic { margin-right: 0; }
+.director-voice-status { flex: 1; min-width: 0; color: var(--muted); font-size: 11px; text-transform: capitalize; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.director-composer-actions .director-mic > .director-voice-spinner { animation: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .director-composer-actions .director-mic > .director-voice-spinner { animation: director-voice-spin 1s linear infinite; }
+  @keyframes director-voice-spin { to { transform: rotate(360deg); } }
+}
 .director-composer-actions .director-send { flex-shrink: 0; }

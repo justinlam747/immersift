@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Diamond, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { Diamond, DiamondPlus, RotateCcw, Trash2 } from 'lucide-react';
 import { BONES, clipSceneTime, clipSourceTime, defaultValue, getSceneCamera, motionSceneTime, motionTime, sampleTrack, type Channel, type Keyframe } from '../core/project';
 import { type Axis, type HandleSide } from '../core/valueGraph';
 import { studio, useStudioFields } from '../core/store';
@@ -81,7 +81,7 @@ export default function ValueTimeline() {
   ].map(property => [`${property.target}:${property.channel}`, property])).values()];
   return <>
     <div className="timeline-toolbar"><TimelineTransport keyTimes={keys.map(key => toScene(key.time) - offset)} duration={duration} offset={offset} />
-      <div className="timeline-actions"><button className="button key-button" aria-label="Add key" title="Add key" disabled={s.playing} onClick={studio.addKey}><Plus size={15} /><span>Add key</span></button></div><TimelineModeSelect />
+      <div className="timeline-actions"><button className="button key-button timeline-icon-action" aria-label="Add key" title="Add key at the playhead" disabled={s.playing} onClick={studio.addKey}><DiamondPlus size={17} /></button></div><TimelineModeSelect />
     </div>
     <div className="value-property-bar">
       {!clip && <TimelineObjectSelect />}
@@ -131,6 +131,6 @@ export default function ValueTimeline() {
       <Field key={`${selected.id}-time`} label="Time" value={toScene(selected.time) - offset} onCommit={value => studio.updateValueKey(selected.id, offset + value, axis, selected.value[axis])} />
       <Field key={`${selected.id}-${axis}`} label="Value" value={selected.value[axis]} onCommit={value => studio.updateValueKey(selected.id, toScene(selected.time), axis, value)} />
       <button className="icon-button" aria-label="Reset value handles" title="Restore this axis's original interpolation" onClick={() => studio.resetValueHandles(selected.id, axis)}><RotateCcw size={14} /></button>
-    </>}<button className="icon-button" aria-label="Delete selected keyframe" disabled={!selected} onClick={studio.deleteKey}><Trash2 size={15} /></button></div></div>
+    </>}<button className="icon-button" aria-label="Delete selected keyframe" title="Delete selected keyframe" disabled={!selected} onClick={studio.deleteKey}><Trash2 size={15} /></button></div></div>
   </>;
 }

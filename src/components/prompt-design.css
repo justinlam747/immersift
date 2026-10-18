@@ -1,0 +1,26 @@
+.output-prompt-field .output-section-title,
+.workflow-node-prompt-heading { min-height: 32px; }
+.output-prompt-field .output-section-title > div,
+.workflow-node-prompt-heading > .field-label { min-width: 0; flex: 1; }
+.output-prompt-field .output-prompt-optimize,
+.workflow-node-prompt-heading .prompt-icon-action {
+  position: static; display: inline-flex; flex: 0 0 32px; align-items: center; justify-content: center;
+  width: 32px; height: 32px; min-height: 32px; padding: 0; border: 0; border-radius: 10px;
+  color: var(--muted); background: transparent;
+}
+.output-prompt-field .output-prompt-optimize:hover:not(:disabled),
+.workflow-node-prompt-heading .prompt-icon-action:hover:not(:disabled) { color: var(--text); background: var(--raised); }
+.output-prompt-field .output-prompt-optimize:focus-visible,
+.workflow-node-prompt-heading .prompt-icon-action:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; box-shadow: none; }
+.output-prompt-field .output-prompt-optimize:disabled { opacity: .4; }
+.output-sidebar .output-prompt-field .output-prompt-input textarea,
+.output-direction-panel .output-prompt-field .output-prompt-input textarea { padding: 12px; font-size: 12px; line-height: 1.6; }
+.prompt-icon-action svg { flex: 0 0 auto; }
+@media (prefers-reduced-motion: no-preference) {
+  .prompt-action-spinner { animation: prompt-action-spin 1s linear infinite; }
+  @keyframes prompt-action-spin { to { transform: rotate(360deg); } }
+}
+@media (pointer: coarse) {
+  .output-prompt-field .output-prompt-optimize,
+  .workflow-node-prompt-heading .prompt-icon-action { flex-basis: 40px; width: 40px; height: 40px; min-height: 40px; }
+}

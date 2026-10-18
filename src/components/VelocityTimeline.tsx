@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Diamond, Plus, Trash2 } from 'lucide-react';
+import { Diamond, DiamondPlus, Trash2 } from 'lucide-react';
 import { clipTimelineSceneTime, clipTimelineTime } from '../core/project';
 import { MAX_SPEED, velocityAt, type VelocityKey } from '../core/velocity';
 import { studio, useStudioFields } from '../core/store';
@@ -58,7 +58,7 @@ export default function VelocityTimeline() {
   return <>
     <div className="timeline-toolbar">
       <TimelineTransport keyTimes={keys.map(key => key.time)} duration={duration} offset={offset} velocity />
-      <div className="timeline-actions"><button className="button key-button" aria-label="Add velocity key" disabled={s.playing} onClick={studio.addVelocityKey}><Plus size={15} /><span>Add key</span></button></div>
+      <div className="timeline-actions"><button className="button key-button timeline-icon-action" aria-label="Add velocity key" title="Add velocity key at the playhead" disabled={s.playing} onClick={studio.addVelocityKey}><DiamondPlus size={17} /></button></div>
       <TimelineModeSelect />
     </div>
     <div className="timeline-content velocity-content"><div className="timeline-tracks">
@@ -103,7 +103,7 @@ export default function VelocityTimeline() {
         <NumberField key={`${selected.id}-time`} label="Time" value={selected.time} max={duration} step={1 / 30} onCommit={value => studio.updateVelocityKey(selected.id, offset + value, selected.speed)} />
         <NumberField key={`${selected.id}-speed`} label="Speed" value={selected.speed} max={MAX_SPEED} step={.1} onCommit={value => studio.updateVelocityKey(selected.id, offset + selected.time, value)} />
       </>}
-        <button className="icon-button" aria-label="Delete selected velocity keyframe" disabled={!selected} onClick={studio.deleteVelocityKey}><Trash2 size={15} /></button>
+        <button className="icon-button" aria-label="Delete selected velocity keyframe" title="Delete selected velocity keyframe" disabled={!selected} onClick={studio.deleteVelocityKey}><Trash2 size={15} /></button>
       </div>
     </div>
   </>;
