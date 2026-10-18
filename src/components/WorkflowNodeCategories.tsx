@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight, Plus, X } from 'lucide-react';
 import { WORKFLOW_NODE_LABELS, type WorkflowNodeType } from '../core/workflow';
@@ -10,8 +10,8 @@ const groups = [
   { label: 'Output', types: ['video-output', 'output'] },
 ] as const satisfies readonly { label: string; types: readonly WorkflowNodeType[] }[];
 
-export default function WorkflowNodeCategories({ disabled, onAdd, recording }: {
-  disabled: boolean; onAdd: (type: WorkflowNodeType) => void; recording: ReactNode;
+export default function WorkflowNodeCategories({ disabled, onAdd }: {
+  disabled: boolean; onAdd: (type: WorkflowNodeType) => void;
 }) {
   const [active, setActive] = useState<string>();
   const [placement, setPlacement] = useState({ left: 0, top: 0, inline: false });
@@ -92,7 +92,6 @@ export default function WorkflowNodeCategories({ disabled, onAdd, recording }: {
       <header>{placement.inline ? <button type="button" className="workflow-flyout-back" aria-label="Back to node categories" onClick={close}><ChevronLeft size={15} />{group.label}</button>
         : <><h3>{group.label}</h3><button type="button" className="icon-button" aria-label={`Close ${group.label} nodes`} onClick={close}><X size={15} /></button></>}</header>
       <div className="workflow-flyout-actions">
-        {group.label === 'Motion' && recording}
         {group.types.map(type => <button type="button" key={type} className="button secondary" disabled={disabled} onClick={() => onAdd(type)}><Plus size={14} />{WORKFLOW_NODE_LABELS[type]}</button>)}
       </div>
     </section>, host)}

@@ -10,10 +10,12 @@ async function openWorkflow(page: Page) {
 
 test('hovering categories opens one adjacent list and lets the pointer enter it', async ({ page }, info) => {
   const panel = await openWorkflow(page), menu = await workflowMenu(panel);
+  await expect(menu.getByRole('button', { name: 'Workflow tools', exact: true })).toHaveCount(0);
+  await expect(menu.getByRole('button', { name: 'Record take', exact: true })).toHaveCount(0);
   await expect(menu.locator('.workflow-node-flyout')).toHaveCount(0);
   for (const [name, actions] of [
     ['Scene', ['Reference', 'Object', 'Character']],
-    ['Motion', ['Record take', 'Text to Motion', 'Video to Motion']],
+    ['Motion', ['Text to Motion', 'Video to Motion']],
     ['Video', ['Reference Render', 'Generate Video']],
     ['Output', ['Final Output', 'Compare Outputs']],
   ] as const) {
@@ -79,8 +81,8 @@ test.describe('narrow touch screen', () => {
     await page.screenshot({ path: info.outputPath('node-category-touch.png') });
     await menu.getByRole('button', { name: 'Final Output', exact: true }).tap();
     await expect(panel.locator('.workflow-type-video-output')).toHaveCount(1);
-    menu = await workflowMenu(panel, true);
-    await expect(menu.getByLabel('New workflow node', { exact: true })).toBeVisible();
+    menu = await workflowMenu(panel);
+    await expect(menu.getByLabel('New workflow node', { exact: true })).toHaveCount(0);
     await menu.press('Escape'); await expect(menu).toHaveCount(0);
   });
 });
