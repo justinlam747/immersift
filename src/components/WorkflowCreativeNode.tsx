@@ -1,5 +1,5 @@
 import { useId, useState, type ReactNode } from 'react';
-import { Box, Download, Film, Sparkles } from 'lucide-react';
+import { ArrowUp, Box, Download, Film, LoaderCircle, Sparkles } from 'lucide-react';
 import { api, assetUrl, type Capabilities } from '../core/api';
 import type { Project } from '../core/project';
 import { currentWorkflowRevision, updateWorkflowNode, workflowVideoConnections, workflowSequenceNodes, type WorkflowGraph, type WorkflowNode } from '../core/workflow';
@@ -13,6 +13,7 @@ import { compositionTakeSource } from '../core/workflowSession';
 import { WorkflowEmptyPreview, WorkflowNodeSettingsDisclosure } from './WorkflowNodePrimitives';
 import WorkflowPromptInput from './WorkflowPromptInput';
 import WorkflowVideoMotionNode from './WorkflowVideoMotionNode';
+import './prompt-design.css';
 
 export interface CreativeNodeActions {
   project: Project; disabled: boolean; busy: boolean; capabilities?: Capabilities;
@@ -53,7 +54,7 @@ export default function WorkflowCreativeNode({ node, actions }: { node: Workflow
     finally { setOptimizing(false); }
   }
   const prompt = node.type === 'take' || node.type === 'object' ? <div className="workflow-node-prompt">
-    <div className="workflow-node-prompt-heading"><label className="field-label" htmlFor={promptId}>Prompt</label><button className="text-link" disabled={disabled || optimizing || !node.config.prompt.trim() || !capabilities?.gemini} onClick={() => void optimize()}><Sparkles size={12} />{optimizing ? 'Optimizing…' : 'Optimize'}</button></div>
+    <div className="workflow-node-prompt-heading"><label className="field-label" htmlFor={promptId}>Prompt</label><button className="icon-button prompt-icon-action" aria-label={optimizing ? 'Optimizing…' : 'Optimize'} title={`Optimize ${node.label.toLowerCase()} prompt`} aria-busy={optimizing} disabled={disabled || optimizing || !node.config.prompt.trim() || !capabilities?.gemini} onClick={() => void optimize()}>{optimizing ? <LoaderCircle size={16} className="prompt-action-spinner" aria-hidden="true" /> : <Sparkles size={16} aria-hidden="true" />}</button><span className="sr-only" role="status">{optimizing ? 'Optimizing prompt…' : ''}</span></div>
     <WorkflowPromptInput key={`${project.id}:${node.id}`} id={promptId} aria-label={`${node.label} prompt`} maxLength={4000} value={node.config.prompt} disabled={disabled || optimizing} placeholder={node.type === 'take' ? 'Describe the scene, look and motion…' : 'Describe the object, materials and details…'} onCommit={prompt => update({ prompt })} />
   </div> : null;
   const recovery = node.execution && <button className="button primary" disabled={actions.busy} onClick={() => actions.create(node.id, 'resume')}>Resume saved request</button>;
@@ -96,7 +97,7 @@ export default function WorkflowCreativeNode({ node, actions }: { node: Workflow
         <label className="field-label">File name<input aria-label={`${node.label} file name`} value={node.config.fileName ?? 'Final output'} maxLength={120} disabled={disabled} onChange={event => update({ fileName: event.target.value || 'Final output' })} /></label>
         <div className="workflow-setting-row"><label className="field-label">Quality<select aria-label={`${node.label} quality`} value={node.config.quality ?? 'high'} disabled={disabled} onChange={event => update({ quality: event.target.value })}><option value="high">High</option><option value="standard">Standard</option></select></label><label className="field-label">Format<select aria-label={`${node.label} format`} value={node.config.format ?? 'mp4'} disabled={disabled} onChange={event => update({ format: event.target.value })}><option value="mp4">MP4</option><option value="webm">WebM</option></select></label></div>
         <div className="workflow-setting-row"><label className="field-label">Aspect ratio<select aria-label={`${node.label} aspect ratio`} value={node.config.aspectRatio} disabled={disabled} onChange={event => update({ aspectRatio: event.target.value })}><option value="16:9">16:9 · Landscape</option><option value="9:16">9:16 · Portrait</option></select></label><label className="field-label">Frame rate<select aria-label={`${node.label} frame rate`} value={node.config.fps} disabled={disabled} onChange={event => update({ fps: +event.target.value })}><option value={24}>24 FPS</option><option value={30}>30 FPS</option></select></label></div>
-        {connections.length > 1 && <details className="workflow-sequence-list"><summary>Reorder connected sequences</summary>{connections.map((edge, index) => <div key={edge.id}><span>{project.workflow!.nodes.find(value => value.id === edge.fromNodeId)?.label}</span><button className="text-link" aria-label={`Move sequence ${index + 1} earlier`} disabled={disabled || index === 0} onClick={() => { const order = connections.map(edge => edge.id); [order[index - 1], order[index]] = [order[index], order[index - 1]]; update({ clipOrder: order }); }}>↑</button></div>)}</details>}
+        {connections.length > 1 && <details className="workflow-sequence-list"><summary>Reorder connected sequences</summary>{connections.map((edge, index) => <div key={edge.id}><span>{project.workflow!.nodes.find(value => value.id === edge.fromNodeId)?.label}</span><button className="icon-button workflow-utility-action" aria-label={`Move sequence ${index + 1} earlier`} title={`Move sequence ${index + 1} earlier`} disabled={disabled || index === 0} onClick={() => { const order = connections.map(edge => edge.id); [order[index - 1], order[index]] = [order[index], order[index - 1]]; update({ clipOrder: order }); }}><ArrowUp size={16} aria-hidden="true" /></button></div>)}</details>}
       </WorkflowNodeSettingsDisclosure>
     </div>;
   }

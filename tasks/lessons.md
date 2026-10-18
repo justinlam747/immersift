@@ -599,3 +599,8 @@ The one-hand capture path now uses ARKit camera pose for world placement; the ea
 ## Reproducible performance comparisons - 2026-10-17
 
 - Preserve the untouched production bundle before optimizing, and validate synthetic projects against the same schema as saved scenes before timing them. Run before/after browser workloads serially with matching settings, then report CPU microbenchmarks separately from viewport FPS and physical phone latency; a faster hot path does not establish an end-to-end improvement. See [production benchmark](../scripts/performance.ts), [validated timeline fixture](../scripts/performanceTimeline.ts) and [sampler microbenchmarks](../scripts/performanceCpu.ts).
+
+## Shared controls and timeline clarity - 2026-10-17
+
+- Converting a secondary action to an icon must preserve its accessible name, tooltip, disabled state and visible asynchronous feedback. Keep voice connection status beside the compact microphone control; verify prompt drafts and existing actions at desktop and mobile widths. See [Director controls](../src/components/DirectorPanel.tsx), [prompt utilities](../src/components/OutputPromptField.tsx) and [design browser checks](../tests/browser/design-consistency.spec.ts).
+- Improve timeline readability within the existing time geometry: truncate clip names and hide secondary duration labels when space is tight, rather than imposing a visual minimum width that misrepresents short clips. Verify proportional block width and an unchanged project after overview, keyframe, value and velocity navigation. See [animation blocks](../src/components/AnimationTimeline.tsx), [timeline styling](../src/components/timeline-design.css) and [design browser checks](../tests/browser/design-consistency.spec.ts).

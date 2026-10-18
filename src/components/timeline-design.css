@@ -1,0 +1,74 @@
+.timeline-panel .timeline-panel-title { font-size: 12px; font-weight: 600; }
+.timeline-panel .timeline-mini-transport { font-size: 11px; }
+.timeline-panel .timeline-toolbar { gap: 10px; border-bottom: 0; }
+.timeline-panel .transport { flex: 0 0 auto; gap: 3px; }
+.timeline-panel .transport .icon-button { width: 32px; height: 36px; border-radius: 10px; }
+.timeline-panel .timecode { padding-inline: 8px; font-size: 12px; }
+.timeline-panel .timecode span { font-size: 11px; color: var(--muted); }
+.timeline-panel .timeline-actions { gap: 6px; }
+.timeline-panel .timeline-icon-action { display: grid; place-items: center; flex: 0 0 36px; width: 36px; min-width: 36px; height: 36px; min-height: 36px; padding: 0; border-radius: 12px; }
+.timeline-panel .timeline-mode-switch, .timeline-panel .duration-label select { min-height: 36px; font-size: 11px; }
+.timeline-panel .duration-label { gap: 6px; }
+.timeline-panel .duration-label > svg { flex-shrink: 0; }
+.timeline-panel .ruler-label { font-size: 11px; font-weight: 600; }
+.timeline-panel .ruler-label select { font-size: 11px; height: 28px; }
+.timeline-panel .lane-label { font-size: 11px; }
+.timeline-panel .lane-label > svg { flex-shrink: 0; }
+.timeline-panel .track-dot { background: var(--faint); }
+.timeline-panel .clip-lane.is-selected .lane-label, .timeline-panel .lane-selected .lane-label { color: var(--text); font-weight: 600; }
+.timeline-panel .clip-lane.is-selected .lane-label > svg { color: var(--muted); }
+.timeline-panel .clip-track-hint { font-size: 11px; }
+.timeline-panel .animation-block { container-type: inline-size; container-name: animation-clip; background: var(--panel); border-color: var(--line); }
+.timeline-panel .animation-block:hover { border-color: var(--faint); }
+.timeline-panel .animation-block.is-selected { border-color: var(--muted); box-shadow: inset 0 0 0 1px var(--muted); }
+.clip-block-label { position: absolute; inset: 0 13px; display: flex; align-items: center; gap: 12px; min-width: 0; overflow: hidden; color: var(--text); font-size: 11px; font-weight: 600; pointer-events: none; }
+.clip-block-label > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.clip-block-label > small { flex-shrink: 0; margin-left: auto; color: var(--muted); font-size: 10px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.timeline-panel .clip-edge::after { width: 2px; background: var(--muted); opacity: .45; }
+.timeline-panel .animation-block:hover .clip-edge::after, .timeline-panel .animation-block.is-selected .clip-edge::after { opacity: 1; }
+.timeline-panel .clip-breadcrumb { gap: 10px; padding: 4px 12px 6px; border-bottom: 0; font-size: 11px; }
+.timeline-panel .clip-breadcrumb button { flex-shrink: 0; min-height: 30px; border-radius: 10px; background: var(--raised); }
+.timeline-panel .clip-breadcrumb strong { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
+.timeline-panel .clip-breadcrumb > span { flex-shrink: 0; font-size: 11px; }
+.timeline-panel .timeline-footer { min-height: 38px; gap: 10px; font-size: 11px; }
+.timeline-panel .timeline-footer > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.timeline-panel .timeline-footer .key-options { flex-shrink: 0; gap: 8px; }
+.timeline-panel .timeline-footer .button { gap: 6px; min-height: 30px; padding: 5px 9px; border-radius: 10px; font-size: 11px; }
+.timeline-panel .timeline-footer .icon-button { width: 32px; height: 32px; border-radius: 10px; }
+.timeline-panel .value-property-bar { gap: 8px; padding: 4px 16px 8px; border-bottom: 0; font-size: 11px; }
+.timeline-panel .value-property-bar select { min-height: 30px; font-size: 11px; }
+.timeline-panel .value-axes { border-color: var(--line); background: var(--panel); }
+.timeline-panel .value-axes button { font-size: 11px; }
+.timeline-panel .value-axes button[aria-pressed="true"] { color: var(--text); }
+.timeline-panel .velocity-lane-label, .timeline-panel .velocity-empty { font-size: 11px; }
+.timeline-panel .value-footer input, .timeline-panel .velocity-footer input { min-height: 30px; font-size: 11px; }
+
+@container animation-clip (max-width: 160px) {
+  .clip-block-label > small { display: none; }
+}
+
+@container timeline (max-width: 700px) {
+  .timeline-panel .timeline-toolbar { flex-wrap: wrap; gap: 6px; padding-inline: 8px; }
+  .timeline-panel .transport { gap: 0; }
+  .timeline-panel .transport .icon-button { width: 28px; }
+  .timeline-panel .timecode { padding-inline: 5px; }
+  .timeline-panel .play-button { width: 34px; height: 34px; }
+  .timeline-panel .timeline-icon-action { flex-basis: 34px; width: 34px; min-width: 34px; height: 34px; min-height: 34px; padding: 0; }
+  .timeline-panel .timeline-mode-switch, .timeline-panel .duration-label select { min-height: 34px; }
+  .timeline-panel .lane-label, .timeline-panel .ruler-label { font-size: 11px; }
+  .timeline-panel .timeline-footer { gap: 8px; padding-inline: 8px; }
+  .timeline-panel .timeline-footer .key-options { gap: 6px; }
+  .timeline-panel .block-timeline .timeline-footer > span { max-width: none; }
+  .timeline-panel .clip-breadcrumb { padding-inline: 8px; gap: 8px; }
+  .timeline-panel .value-property-bar { flex-wrap: wrap; gap: 6px; padding-inline: 8px; }
+  .timeline-panel .value-property-bar select { flex: 1 1 100px; max-width: none; width: 100px; }
+  .timeline-panel .value-property-bar > span { font-size: 11px; }
+  .timeline-panel .value-footer > span, .timeline-panel .velocity-footer > span { font-size: 11px; }
+  .clip-block-label { gap: 8px; }
+  .clip-block-label > small { display: none; }
+}
+
+@container timeline (max-width: 420px) {
+  .timeline-panel .ruler-ticks > span:nth-child(even):not(:last-child) { font-size: 0; }
+  .timeline-panel .ruler-ticks > span:nth-child(even):not(:last-child) small { display: none; }
+}

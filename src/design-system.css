@@ -1,0 +1,57 @@
+:root {
+  --control-radius: 12px;
+  --control-height: 36px;
+  --control-bg: oklch(97.5% .002 85);
+  --control-hover: oklch(95% .003 85);
+}
+
+.secondary { background: var(--control-bg); }
+.secondary:not(:disabled):hover { background: var(--control-hover); }
+.icon-button:not(:disabled):hover { background: var(--control-bg); }
+select { border-radius: var(--control-radius); }
+@supports (appearance: base-select) {
+  select::picker(select) { font-size: 12px; }
+  select option:hover, select option:focus-visible { background: var(--control-bg); }
+  select option:checked { background: var(--control-bg); }
+}
+.dropdown-menu button { min-height: var(--control-height); font-size: 12px; }
+.dropdown-menu button:hover, .dropdown-menu button:focus-visible, .scene-menu > button:not(:disabled):hover { background: var(--control-bg); }
+.scene-menu > button { min-height: 38px; }
+.menu-render-distance input { min-height: var(--control-height); border-radius: var(--control-radius); font-size: 12px; }
+.project-search, .project-sort .dropdown-trigger { min-height: 40px; border-radius: var(--control-radius); }
+.project-search input, .project-sort .dropdown-trigger { font-size: 12px; }
+.project-card-copy p, .project-card-copy time { line-height: 1.5; }
+
+.inspector { padding: 16px; }
+.inspector-heading { gap: 8px; margin-bottom: 14px; }
+.inspector-heading h2 { font-size: 14px; line-height: 1.4; }
+.inspector-heading .icon-button { width: 32px; height: 32px; border-radius: 10px; }
+.inspector-heading .center-object { width: 32px; padding: 0; }
+.joint-select-label { margin-bottom: 14px; }
+.joint-select-label select { min-height: 38px; padding: 8px 10px; border-radius: var(--control-radius); line-height: 1.5; }
+.inspector-channel { margin: 0 0 8px; font-size: 11px; font-weight: 600; }
+.inspector .axis-fields { gap: 8px; }
+.inspector .axis-input { min-height: 38px; padding: 9px 8px; border-radius: 10px; background: var(--control-bg); }
+.inspector .axis-input input { font-size: 12px; }
+.inspector .axis-input > span, .inspector .axis-input small { font-size: 10px; }
+.inspector .object-details { gap: 12px; margin-top: 18px; }
+.inspector .object-details h3 { font-size: 12px; }
+.inspector .object-details .field-label { grid-template-columns: 42px minmax(0, 1fr); font-size: 11px; }
+.inspector .object-details .field-label input { min-height: 38px; padding: 8px 10px; border-radius: var(--control-radius); font-size: 12px; }
+.inspector .object-details .dimension-fields { gap: 8px; font-size: 11px; }
+.inspector .object-details .dimension-fields input { min-height: 38px; height: 38px; border-radius: var(--control-radius); padding: 8px 22px 8px 10px; font-size: 12px; }
+.inspector .object-details .dimension-fields small { bottom: 11px; }
+.inspector .object-details .panel-actions { justify-content: flex-end; gap: 8px; }
+.inspector .panel-actions .inspector-action-icon,
+.inspector .object-details .panel-actions .inspector-action-icon { flex: 0 0 36px; width: 36px; min-height: 36px; padding: 0; border-radius: 10px; }
+.inspector > .panel-actions { margin-top: 14px; }
+.inspector > .panel-actions > .button { min-height: 36px; font-size: 12px; }
+.inspector .camera-relative-controls { gap: 12px; padding-top: 16px; margin-top: 16px; }
+.inspector .camera-relative-controls h3 { font-size: 12px; }
+.inspector .camera-relative-controls input, .inspector .camera-relative-controls select { font-size: 12px; }
+.inspector .camera-relative-controls .button { min-height: 36px; font-size: 12px; }
+@media (max-width: 700px) {
+  .inspector { padding: 14px; }
+  .inspector-heading { margin-bottom: 12px; }
+  .project-search input, .project-sort .dropdown-trigger { font-size: 11px; }
+}
