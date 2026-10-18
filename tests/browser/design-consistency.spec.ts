@@ -45,7 +45,7 @@ for (const width of [1440, 390]) test(`timeline overview and drill-down stay cle
   expect(Math.abs(short.width - rail.width * .05)).toBeLessThan(1);
 });
 
-for (const width of [1440, 390]) test(`sidebars and icon-led prompt controls preserve drafts at ${width}px`, async ({ page }, info) => {
+for (const width of [1440, 390]) test(`sidebars preserve drafts without retired Output controls at ${width}px`, async ({ page }, info) => {
   await page.setViewportSize({ width, height: 1000 });
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   await ready(page);
@@ -61,17 +61,8 @@ for (const width of [1440, 390]) test(`sidebars and icon-led prompt controls pre
   await page.getByRole('button', { name: 'Director', exact: true }).click();
   await page.getByRole('button', { name: 'Director', exact: true }).click();
   await expect(draft).toHaveValue('Frame a slow push-in toward the character.');
-  await page.getByRole('button', { name: 'Output', exact: true }).click();
-  const output = page.getByRole('complementary', { name: 'Output workflow', exact: true });
-  const prompt = output.getByRole('textbox', { name: 'Video instructions', exact: true });
-  await prompt.fill('Warm afternoon light.');
-  const optimize = output.getByRole('button', { name: 'Optimize video direction prompt', exact: true });
-  await expect(optimize.locator('svg')).toHaveCount(1);
-  await expect(optimize).toHaveAttribute('title', /Optimize/);
-  await page.screenshot({ path: info.outputPath('output-sidebar.png') });
-  await page.getByRole('button', { name: 'Close Output', exact: true }).click();
-  await page.getByRole('button', { name: 'Output', exact: true }).click();
-  await expect(prompt).toHaveValue('Warm afternoon light.');
+  await expect(page.getByRole('button', { name: 'Output', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('complementary', { name: 'Output workflow', exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect(errors).toEqual([]);
 });

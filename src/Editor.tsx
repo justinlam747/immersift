@@ -15,6 +15,7 @@ import Inspector from './components/Inspector';
 import DirectorPanel from './components/DirectorPanel';
 import PhoneCameraPanel from './components/PhoneCameraPanel';
 import OutputPage from './components/OutputPage';
+import { OUTPUT_SIDEBAR_ENABLED } from './core/releaseFeatures';
 import { MIN_RENDER_DISTANCE, MAX_RENDER_DISTANCE } from './core/renderDistance';
 
 function hasStoredOutput() {
@@ -137,7 +138,7 @@ export default function Editor({ onHome, onOutput, onOutputClose, outputOpen = f
       <div ref={setToolsHost} className="header-transform-tools" />
       <div className="header-actions">
         <button className={`icon-button editor-workflow ${workflowOpen ? 'is-on' : ''}`} aria-label="Shot workflow" title="Workflows" aria-expanded={workflowOpen} onClick={() => { setWorkflowRequest(value => value + 1); setSidePanel(null); studio.patch({ preview: null, playing: false, directorPicking: false }); }}><Workflow size={17} /></button>
-        <button className={`icon-button editor-output ${outputOpen ? 'is-on' : ''}`} aria-label="Output" title="Output" aria-expanded={outputOpen} onClick={onOutput}><Download size={16} /></button>
+        {OUTPUT_SIDEBAR_ENABLED && <button className={`icon-button editor-output ${outputOpen ? 'is-on' : ''}`} aria-label="Output" title="Output" aria-expanded={outputOpen} onClick={onOutput}><Download size={16} /></button>}
         <button className={`icon-button ${sidePanel === 'phone' ? 'is-on' : ''}`} aria-label="Phone mapping" title="Pair phones for camera tracking and POV navigation" aria-expanded={sidePanel === 'phone'} onClick={() => toggleSide('phone')}><Smartphone size={19} /></button>
         <button className={`icon-button ${sidePanel === 'director' ? 'is-on' : ''}`} aria-label="Director" title="Talk to Director" aria-expanded={sidePanel === 'director'} disabled={s.phoneControl} onClick={() => toggleSide('director')}><Mic size={18} /></button>
         <div className="menu-wrap" ref={menuRef} inert={s.phoneControl}>

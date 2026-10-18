@@ -4,6 +4,7 @@ import { api, type ProjectSummary } from '../core/api';
 import { createProject, deleteSavedProject, openSavedProject, openSceneFile } from '../core/projectSession';
 import { SCENE_FILE_ACCEPT } from '../core/sceneFile';
 import { studio } from '../core/store';
+import { OUTPUT_SIDEBAR_ENABLED } from '../core/releaseFeatures';
 import ProjectNameDialog from './ProjectNameDialog';
 import ProjectPreviewImage from './ProjectPreviewImage';
 import DropdownMenu from './DropdownMenu';
@@ -87,7 +88,7 @@ export default function HomePage({ onOpen, onOutput }: { onOpen: () => void; onO
             <div className="project-art"><ProjectPreviewImage project={project} /><span className="project-kind">{project.hasMotion ? <Film size={12} /> : <Shapes size={12} />}{project.hasMotion ? 'Animation' : 'Scene'}</span><span className="project-duration">{project.duration.toFixed(0).padStart(2, '0')} SEC</span><span className="project-open" aria-hidden="true"><ArrowRight size={20} /></span></div>
             <div className="project-card-copy"><div><h3 title={project.name}>{project.name}</h3><p>{project.objectCount} {project.objectCount === 1 ? 'object' : 'objects'}<span>·</span>{project.hasMotion ? 'Animated scene' : 'Composition'}</p></div><time dateTime={project.updatedAt} title={new Date(project.updatedAt).toLocaleString()}>{opening === project.id ? 'Opening…' : date(project.updatedAt)}</time></div>
           </button><DropdownMenu className="project-card-menu" label={`Project actions for ${project.name}`} disabled={!!opening} items={[
-            { label: 'Output', icon: <Film size={15} />, onSelect: () => { void open(project.id, 'output'); } },
+            ...(OUTPUT_SIDEBAR_ENABLED ? [{ label: 'Output', icon: <Film size={15} />, onSelect: () => { void open(project.id, 'output'); } }] : []),
             { label: 'Delete', icon: <Trash2 size={15} />, danger: true, onSelect: () => setDeleting(project) },
           ]}><MoreHorizontal size={20} /></DropdownMenu></article>)}</div> : !error && <div className="projects-empty"><span className="empty-folder"><FolderOpen size={34} strokeWidth={1.3} /></span><h3>{query ? 'No matching projects' : collection === 'animated' ? 'A little movement goes a long way' : 'Your first take starts here'}</h3><p>{query ? 'Try another project name.' : collection === 'animated' ? 'Add motion to a scene and find it here.' : 'Create a project to start composing your scene.'}</p><button className="button secondary" onClick={() => query ? setQuery('') : collection === 'animated' ? setCollection('all') : setCreating(true)}>{query ? 'Clear search' : collection === 'animated' ? 'View all projects' : 'Create a project'}{!query && collection !== 'animated' && <Plus size={16} />}</button></div>}
         </section>

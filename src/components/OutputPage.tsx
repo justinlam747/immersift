@@ -4,6 +4,7 @@ import { Download, ExternalLink, RotateCw, Trash2, Upload, X } from 'lucide-reac
 import { DEFAULT_VIDEO_MODEL, DEFAULT_VIDEO_RESOLUTION, VIDEO_MODELS, estimateVideoCost, formatVideoCost, videoDurationValid, videoModel, type VideoModelId, type VideoResolution } from '../core/videoModels';
 import { api, assetUrl, type Capabilities } from '../core/api';
 import { studio, useStudioFields } from '../core/store';
+import { OUTPUT_SIDEBAR_ENABLED } from '../core/releaseFeatures';
 import type { Generation, Project } from '../core/project';
 import { sceneSignature, videoReferences } from '../core/proposals';
 import { guideViewSignature } from '../scene/guideExport';
@@ -104,7 +105,7 @@ export default function OutputPage({ open, onClose, onOpen, floatingHost }: { op
   const baselineDisabled = active || uploading || promptBusy || s.phoneControl;
   const baselineControls = <><p className="output-note">Prepare a guide to optimize or create images.</p><button className="button secondary" disabled={locked || !visibleObjects || !capabilities?.videoExport} onClick={() => void prepare()}><RotateCw size={14} />{stale ? 'Update motion guide' : 'Prepare motion guide'}</button>{currentGuide && <p className="output-note" role="status">Motion guide ready. Reused until your scene changes.</p>}{sameProject && session?.stage === 'failed' && session.mode === 'prepare' && <button className="text-link" disabled={locked} onClick={() => void prepare()}>Retry preparation</button>}</>;
   const promptField = <OutputPromptField target="video" title={<h3>Direction</h3>} value={draft.prompt} onChange={value => updateDraft({ prompt: value })} configured={!!capabilities?.gemini} disabled={active || uploading || s.phoneControl} optimizeDisabled={!currentGuide} onBusyChange={setPromptBusy} />;
-  const panel = open && <aside className="output-sidebar" aria-label="Output workflow">
+  const panel = OUTPUT_SIDEBAR_ENABLED && open && <aside className="output-sidebar" aria-label="Output workflow">
     <header className="output-sidebar-heading"><h2 ref={heading} tabIndex={-1}>Output</h2><button className="icon-button" aria-label="Close Output" title="Close Output" onClick={onClose}><X size={18} /></button></header>
     <div className="output-sidebar-scroll">
       <section className="output-direction-panel" aria-label="Direction and references">
@@ -143,5 +144,5 @@ export default function OutputPage({ open, onClose, onOpen, floatingHost }: { op
       {previousOutput && <section className="output-results" aria-label="Recent results"><div className="output-section-title"><h3>{active && sameProject ? 'Previous video' : 'Recent result'}</h3><span className="output-note">Ready</span></div><p className="output-note">{earlierResult ? 'Generated from an earlier composition.' : 'Generated from your saved composition.'}</p><div><a className="button secondary" href={assetUrl(previousOutput)} target="_blank" rel="noreferrer"><ExternalLink size={14} />Open</a><a className="button secondary" href={assetUrl(previousOutput, true)} download><Download size={14} />Download video</a></div></section>}
     </div>
   </aside>;
-  return <>{panel}{!open && session && floatingHost && createPortal(<OutputProgress session={session} floating onOpen={onOpen} />, floatingHost)}</>;
+  return <>{panel}{!open && session && floatingHost && createPortal(<OutputProgress session={session} floating onOpen={OUTPUT_SIDEBAR_ENABLED ? onOpen : undefined} />, floatingHost)}</>;
 }
