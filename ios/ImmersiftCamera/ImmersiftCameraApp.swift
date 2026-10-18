@@ -5,7 +5,7 @@ import AVFoundation
 import VisionKit
 
 @main
-struct CompositionCameraApp: App {
+struct ImmersiftCameraApp: App {
     @StateObject private var controller = MotionController()
     @Environment(\.scenePhase) private var phase
 
@@ -1038,7 +1038,7 @@ private struct CameraPairingCode: Decodable {
     static func parse(_ text: String) throws -> CameraPairingCode {
         guard text.utf8.count <= 1024, let data = text.data(using: .utf8),
               let value = try? JSONDecoder().decode(Self.self, from: data),
-              value.type == "composition-camera", value.version == 1,
+              value.type == "immersift-camera", value.version == 1,
               value.code.utf8.count == 8, value.code.utf8.allSatisfy({ (48...57).contains($0) }),
               value.expiresAt.isFinite, value.expiresAt > 0, value.expiresAt <= 9_007_199_254_740_991,
               value.expiresAt.rounded() == value.expiresAt,

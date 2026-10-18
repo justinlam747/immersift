@@ -5,7 +5,7 @@ describe('phone QR pairing', () => {
   const pairing = { id: 'private-editor-session-token', code: '12345678', addresses: ['192.168.2.20:3003', '169.254.20.144:3003'], expiresAt: 2000 };
   it('encodes only the selected local address, temporary code, version and expiration', () => {
     const payload = phonePairingCode(pairing, pairing.addresses[1], 1000);
-    expect(phonePairingCodeSchema.parse(JSON.parse(payload))).toEqual({ type: 'composition-camera', version: 1,
+    expect(phonePairingCodeSchema.parse(JSON.parse(payload))).toEqual({ type: 'immersift-camera', version: 1,
       address: '169.254.20.144:3003', code: '12345678', expiresAt: 2000 });
     expect(payload).not.toContain(pairing.id);
     expect(payload).not.toContain(pairing.addresses[0]);

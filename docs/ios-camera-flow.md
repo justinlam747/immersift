@@ -1,6 +1,6 @@
 # Native camera flow
 
-The landscape iPhone app in `ios/CompositionCamera.xcodeproj` implements the
+The landscape iPhone app in `ios/ImmersiftCamera.xcodeproj` implements the
 pairing, camera, and review layout developed in `public/ios-layout.html`.
 The HTML remains a simulated design sandbox; the native app uses the real
 phone bridge, ARKit tracking, and desktop-rendered scene preview.
@@ -111,7 +111,7 @@ have thin neutral tracks and outlined thumbs, and the footer holds a centered
 64-point red record circle without an empty status row. Actionable notices appear
 above the footer without moving it. Scroll indicators stay hidden. Camera/POV,
 alignment, mode-specific settings and capture locks continue using confirmed
-desktop state. Rebuild `ios/CompositionCamera.xcodeproj` in Xcode to install changes;
+desktop state. Rebuild `ios/ImmersiftCamera.xcodeproj` in Xcode to install changes;
 the HTML preview does not update an installed native app.
 
 ## Review

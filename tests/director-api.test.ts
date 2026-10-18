@@ -18,8 +18,8 @@ function decision(proposal: DirectorProposal, project: Project, action = 'approv
 
 describe('director backend', () => {
   let directory: string;
-  beforeEach(async () => { directory = await mkdtemp(path.join(os.tmpdir(), 'composition-director-test-')); });
-  afterEach(async () => { if (path.resolve(directory).startsWith(path.join(os.tmpdir(), 'composition-director-test-'))) await rm(directory, { recursive: true, force: true }); });
+  beforeEach(async () => { directory = await mkdtemp(path.join(os.tmpdir(), 'immersift-director-test-')); });
+  afterEach(async () => { if (path.resolve(directory).startsWith(path.join(os.tmpdir(), 'immersift-director-test-'))) await rm(directory, { recursive: true, force: true }); });
   it('clarifies, proposes, requires approval, and never saves an unaccepted project', async () => {
     const context = await createApp({ dataDir: directory, providers: mockProviders }); const body = input();
     const clarification = await request(context.app).post('/api/director/turns').send({ ...body, context: { ...body.context, placement: null } }).expect(200);

@@ -278,7 +278,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
                 }
                 // All signaling uses the native paired socket. The document has no
                 // external resources; a secure origin enables the WebRTC APIs.
-                self.webView.loadHTMLString(html, baseURL: URL(string: "https://composition.invalid"))
+                self.webView.loadHTMLString(html, baseURL: URL(string: "https://immersift.invalid"))
                 self.receiverVisible = true
                 self.open(endpoint)
             }
@@ -311,7 +311,7 @@ final class MotionController: NSObject, ObservableObject, ARSessionDelegate, WKN
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         let url = navigationAction.request.url
-        decisionHandler(url?.scheme == "about" || url?.host == "composition.invalid" ? .allow : .cancel)
+        decisionHandler(url?.scheme == "about" || url?.host == "immersift.invalid" ? .allow : .cancel)
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {

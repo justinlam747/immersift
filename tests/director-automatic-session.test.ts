@@ -23,6 +23,23 @@ function proposal(actions: DirectorAction[]): DirectorProposal {
 function session() { const session = new DirectorSession(mocks.current.project.id); session.setActive(true); return session; }
 function ready(plan: DirectorProposal): DirectorExecution { return { id: plan.id, proposal: { ...plan, status: 'approved' }, status: 'ready', animations: {} }; }
 
+it('resumes a pending request saved by main before branch integration', async () => {
+  const plan = proposal([{ kind: 'camera_pose', position: [0, 2, 5], rotation: [0, 0, 0] }]);
+  const running: DirectorExecution = { ...ready(plan), status: 'running' };
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => key === 'immersift-director-execution'
+      ? JSON.stringify({ projectId: plan.projectId, sessionId: plan.sessionId, executionId: running.id }) : null,
+    setItem: vi.fn(), removeItem: vi.fn(),
+  });
+  mocks.execution.mockResolvedValue(running);
+  const s = new DirectorSession(plan.projectId);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(mocks.execution).toHaveBeenCalledWith(running.id);
+  expect(s.id).toBe(plan.sessionId);
+  expect(s.get().execution).toEqual(running);
+  s.setActive(false);
+});
+
 it('stops planning, ignores a late proposal, and accepts another query', async () => {
   let release!: (value: unknown) => void;
   mocks.turn.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
