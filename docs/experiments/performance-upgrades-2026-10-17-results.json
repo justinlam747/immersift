@@ -1,0 +1,1861 @@
+{
+  "date": "2026-10-17 America/Toronto",
+  "baselineCommit": "59eb90d",
+  "branch": "codex/performance-upgrades",
+  "machine": {
+    "os": "win32",
+    "architecture": "x64",
+    "cpu": "AMD Ryzen AI 7 350 w/ Radeon 860M",
+    "node": "v24.14.1"
+  },
+  "methodology": "Serial production builds; baseline bundle preserved before source edits. Three repetitions of two-second quick-mode samples per case. CPU microbenchmarks separate from app FPS.",
+  "medians": [
+    {
+      "case": "humanoids/1/idle",
+      "before": {
+        "viewportFps": 0,
+        "p95ViewportFrameMs": null,
+        "mainThreadBusyPercent": 3.0870018091012996,
+        "scriptPercent": 0.5068502025889192,
+        "heapMB": 11.935230255126953,
+        "receivedJpegFps": null
+      },
+      "after": {
+        "viewportFps": 0,
+        "p95ViewportFrameMs": null,
+        "mainThreadBusyPercent": 3.056396372026516,
+        "scriptPercent": 0.4483216351342466,
+        "heapMB": 11.930644989013672,
+        "receivedJpegFps": null
+      }
+    },
+    {
+      "case": "humanoids/1/playback",
+      "before": {
+        "viewportFps": 59.97900734689233,
+        "p95ViewportFrameMs": 16.800000000000182,
+        "mainThreadBusyPercent": 17.07701752371365,
+        "scriptPercent": 7.744186394730414,
+        "heapMB": 16.892189025878906,
+        "receivedJpegFps": null
+      },
+      "after": {
+        "viewportFps": 59.94305409824936,
+        "p95ViewportFrameMs": 16.800000000000182,
+        "mainThreadBusyPercent": 16.87789092937753,
+        "scriptPercent": 7.802579379877604,
+        "heapMB": 15.060489654541016,
+        "receivedJpegFps": null
+      }
+    },
+    {
+      "case": "humanoids/8/idle",
+      "before": {
+        "viewportFps": 0,
+        "p95ViewportFrameMs": null,
+        "mainThreadBusyPercent": 2.8340780223965476,
+        "scriptPercent": 0.47656438361637743,
+        "heapMB": 13.675823211669922,
+        "receivedJpegFps": null
+      },
+      "after": {
+        "viewportFps": 0,
+        "p95ViewportFrameMs": null,
+        "mainThreadBusyPercent": 3.0952157916489935,
+        "scriptPercent": 0.5039522934486707,
+        "heapMB": 13.667484283447266,
+        "receivedJpegFps": null
+      }
+    },
+    {
+      "case": "humanoids/8/playback",
+      "before": {
+        "viewportFps": 59.98200539873791,
+        "p95ViewportFrameMs": 16.800000000000182,
+        "mainThreadBusyPercent": 22.35701179758737,
+        "scriptPercent": 13.077578100169863,
+        "heapMB": 15.983089447021484,
+        "receivedJpegFps": null
+      },
+      "after": {
+        "viewportFps": 59.976009596340184,
+        "p95ViewportFrameMs": 16.800000000000182,
+        "mainThreadBusyPercent": 23.07395054598586,
+        "scriptPercent": 13.219362536686067,
+        "heapMB": 16.69170379638672,
+        "receivedJpegFps": null
+      }
+    },
+    {
+      "case": "humanoids/24/idle",
+      "before": {
+        "viewportFps": 0,
+        "p95ViewportFrameMs": null,
+        "mainThreadBusyPercent": 3.088146927317732,
+        "scriptPercent": 0.49981424642335687,
+        "heapMB": 26.87472915649414,
+        "receivedJpegFps": null
+      },
+      "after": {
+        "viewportFps": 0,
+        "p95ViewportFrameMs": null,
+        "mainThreadBusyPercent": 2.9719833686050245,
+        "scriptPercent": 0.49018142243666485,
+        "heapMB": 18.36736297607422,
+        "receivedJpegFps": null
+      }
+    },
+    {
+      "case": "humanoids/24/playback",
+      "before": {
+        "viewportFps": 59.994000600118774,
+        "p95ViewportFrameMs": 16.800000000000182,
+        "mainThreadBusyPercent": 37.96873135056575,
+        "scriptPercent": 27.135168715261432,
+        "heapMB": 25.827579498291016,
+        "receivedJpegFps": null
+      },
+      "after": {
+        "viewportFps": 59.916117436303445,
+        "p95ViewportFrameMs": 16.800000000000182,
+        "mainThreadBusyPercent": 35.677152672950164,
+        "scriptPercent": 25.038668082814798,
+        "heapMB": 23.895050048828125,
+        "receivedJpegFps": null
+      }
+    },
+    {
+      "case": "gaussian-environment/8/idle",
+      "before": {
+        "viewportFps": 59.95503372506356,
+        "p95ViewportFrameMs": 16.800000000000182,
+        "mainThreadBusyPercent": 19.039761009204195,
+        "scriptPercent": 13.884904492360937,
+        "heapMB": 20.032665252685547,
+        "receivedJpegFps": null
+      },
+      "after": {
+        "viewportFps": 59.973012144356304,
+        "p95ViewportFrameMs": 16.899999999999636,
+        "mainThreadBusyPercent": 12.212923195229738,
+        "scriptPercent": 8.888937600953193,
+        "heapMB": 21.136985778808594,
+        "receivedJpegFps": null
+      }
+    },
+    {
+      "case": "gaussian-environment/8/playback",
+      "before": {
+        "viewportFps": 59.98200539838047,
+        "p95ViewportFrameMs": 16.899999999999636,
+        "mainThreadBusyPercent": 32.80460359707496,
+        "scriptPercent": 19.39351647535742,
+        "heapMB": 19.923763275146484,
+        "receivedJpegFps": null
+      },
+      "after": {
+        "viewportFps": 60.457679624623125,
+        "p95ViewportFrameMs": 16.899999999999636,
+        "mainThreadBusyPercent": 24.10939622877039,
+        "scriptPercent": 13.77971921234835,
+        "heapMB": 21.776592254638672,
+        "receivedJpegFps": null
+      }
+    },
+    {
+      "case": "synthetic-phone-jpeg/8/connected-unaligned",
+      "before": {
+        "viewportFps": 59.99100135051258,
+        "p95ViewportFrameMs": 16.800000000000182,
+        "mainThreadBusyPercent": 24.75784406049621,
+        "scriptPercent": 16.62085696819189,
+        "heapMB": 18.303787231445312,
+        "receivedJpegFps": 5.984652358946186
+      },
+      "after": {
+        "viewportFps": 59.99999999982118,
+        "p95ViewportFrameMs": 16.800000000000182,
+        "mainThreadBusyPercent": 18.78015701067351,
+        "scriptPercent": 12.653836878529399,
+        "heapMB": 14.920795440673828,
+        "receivedJpegFps": 5.979085160077207
+      }
+    },
+    {
+      "case": "synthetic-phone-jpeg/8/aligned",
+      "before": {
+        "viewportFps": 59.979007347785775,
+        "p95ViewportFrameMs": 16.800000000000182,
+        "mainThreadBusyPercent": 21.660323064202974,
+        "scriptPercent": 14.922558794659812,
+        "heapMB": 19.735103607177734,
+        "receivedJpegFps": 5.989365880873695
+      },
+      "after": {
+        "viewportFps": 60.37622873163996,
+        "p95ViewportFrameMs": 16.800000000000182,
+        "mainThreadBusyPercent": 17.446697310538077,
+        "scriptPercent": 12.028382220553365,
+        "heapMB": 20.01795196533203,
+        "receivedJpegFps": 5.984443439346929
+      }
+    },
+    {
+      "case": "synthetic-phone-jpeg/8/released",
+      "before": {
+        "viewportFps": 60.388281678894025,
+        "p95ViewportFrameMs": 16.80000000000109,
+        "mainThreadBusyPercent": 19.58999106394544,
+        "scriptPercent": 13.435224545640095,
+        "heapMB": 18.411727905273438,
+        "receivedJpegFps": 5.9834438109861905
+      },
+      "after": {
+        "viewportFps": 59.95203836912601,
+        "p95ViewportFrameMs": 16.80000000000109,
+        "mainThreadBusyPercent": 18.246085586470493,
+        "scriptPercent": 12.3109565710055,
+        "heapMB": 18.95108413696289,
+        "receivedJpegFps": 5.988421387271157
+      }
+    }
+  ],
+  "tracking": {
+    "runtime": "v24.14.1",
+    "platform": "win32/x64",
+    "byteDecode": {
+      "method": "5 warmups; median of 5 trials of 40 iterations; synthetic binary payloads",
+      "results": [
+        {
+          "bytes": 81920,
+          "beforeMs": 4.356864999999999,
+          "afterMs": 0.08612249999999903,
+          "speedup": 50.589160788412414
+        },
+        {
+          "bytes": 204800,
+          "beforeMs": 10.223745000000003,
+          "afterMs": 0.7231750000000033,
+          "speedup": 14.13730424862579
+        },
+        {
+          "bytes": 307200,
+          "beforeMs": 18.366807500000004,
+          "afterMs": 0.5623474999999871,
+          "speedup": 32.660956970557216
+        }
+      ]
+    },
+    "liveRGB": {
+      "method": "Deterministic Image-construction counts, 30 source frames and 4 consumers. No pixel decode timing.",
+      "sourceFrames": 30,
+      "consumers": 4,
+      "beforeDecodes": 120,
+      "afterDecodes": 30,
+      "reductionPercent": 75
+    },
+    "caveat": "Node byte conversion microbenchmarks and synthetic request counts, not browser end-to-end tracking latency.",
+    "sink": 237568000
+  },
+  "timeline": {
+    "workload": {
+      "objectCount": 16,
+      "tracks": 96,
+      "keysPerTrack": 120,
+      "totalKeys": 11520,
+      "retimed": true
+    },
+    "eager": {
+      "convertedKeys": 11520,
+      "medianMs": 22.937
+    },
+    "visible": {
+      "convertedKeys": 240,
+      "medianMs": 0.404
+    },
+    "collapsedOrBlockOrVideo": {
+      "convertedKeys": 0,
+      "medianMs": 0
+    },
+    "checksum": 1.2940836646303069
+  },
+  "cpu": {
+    "node": "v24.14.1",
+    "cpu": "AMD Ryzen AI 7 350 w/ Radeon 860M              ",
+    "date": "2026-10-18T01:31:03.181Z",
+    "scope": "warm single-process CPU microbenchmarks; no renderer/FPS guarantee",
+    "sink": 1308780.0924768988,
+    "results": [
+      {
+        "name": "rotation-route",
+        "points": 64,
+        "iterations": 10000,
+        "rounds": 7,
+        "compileMs": 1.498199999999997,
+        "baselineMs": 107.21789999999993,
+        "optimizedMs": 8.903999999999996,
+        "baselineUsPerSample": 10.721789999999993,
+        "optimizedUsPerSample": 0.8903999999999996,
+        "speedup": 12.041543126684633,
+        "reductionPercent": 91.69541653026221,
+        "before": [
+          107.21789999999993,
+          107.59789999999998,
+          107.37490000000003,
+          106.95980000000009,
+          107.10080000000005,
+          112.93639999999982,
+          106.23030000000017
+        ],
+        "after": [
+          9.1644,
+          8.596300000000042,
+          9.045200000000023,
+          8.729000000000042,
+          8.903999999999996,
+          9.014400000000023,
+          8.881700000000137
+        ]
+      },
+      {
+        "name": "rotation-route",
+        "points": 1024,
+        "iterations": 2000,
+        "rounds": 7,
+        "compileMs": 0.4095999999999549,
+        "baselineMs": 356.4712000000004,
+        "optimizedMs": 2.188799999999901,
+        "baselineUsPerSample": 178.2356000000002,
+        "optimizedUsPerSample": 1.0943999999999505,
+        "speedup": 162.8614766081947,
+        "reductionPercent": 99.38598125178137,
+        "before": [
+          449.55139999999983,
+          345.3463999999999,
+          337.8924999999999,
+          335.6464000000001,
+          356.4712000000004,
+          414.1836000000003,
+          386.3181999999997
+        ],
+        "after": [
+          2.882300000000214,
+          2.188799999999901,
+          2.093699999999899,
+          2.077700000000277,
+          2.356800000000021,
+          2.1480000000001382,
+          2.2541000000001077
+        ]
+      },
+      {
+        "name": "rotation-route",
+        "points": 4096,
+        "iterations": 500,
+        "rounds": 7,
+        "compileMs": 1.3542999999999665,
+        "baselineMs": 414.1738999999998,
+        "optimizedMs": 0.8036999999994805,
+        "baselineUsPerSample": 828.3477999999996,
+        "optimizedUsPerSample": 1.607399999998961,
+        "speedup": 515.3339554563488,
+        "reductionPercent": 99.8059510751403,
+        "before": [
+          425.10189999999966,
+          380.1899000000003,
+          414.1738999999998,
+          433.9444999999996,
+          403.0460000000003,
+          413.9249,
+          451.0538999999999
+        ],
+        "after": [
+          0.7685999999994237,
+          0.6373999999996158,
+          1.2885000000005675,
+          0.8576999999995678,
+          0.9258000000008906,
+          0.8036999999994805,
+          0.7454000000007
+        ]
+      },
+      {
+        "name": "joint-adapter-apply",
+        "iterations": 500000,
+        "rounds": 7,
+        "baselineMs": 208.65049999999974,
+        "optimizedMs": 117.47969999999987,
+        "baselineUsPerSample": 0.4173009999999995,
+        "optimizedUsPerSample": 0.23495939999999974,
+        "speedup": 1.776055778147203,
+        "reductionPercent": 43.69546202860764,
+        "before": [
+          208.12950000000092,
+          196.3726000000006,
+          208.65049999999974,
+          199.6380999999983,
+          222.33940000000075,
+          211.8838999999989,
+          221.9421000000002
+        ],
+        "after": [
+          115.92460000000028,
+          117.47969999999987,
+          112.07099999999991,
+          117.97170000000006,
+          123.05240000000049,
+          116.57400000000052,
+          143.93349999999919
+        ]
+      }
+    ]
+  },
+  "browser": {
+    "before": {
+      "measuredAt": "2026-10-18T01:27:23.218Z",
+      "browser": "155.0.4283.45",
+      "mode": "production",
+      "sampleMs": 2000,
+      "repetitions": 3,
+      "viewport": [
+        1440,
+        1000
+      ],
+      "deviceScaleFactor": 1,
+      "limitations": [
+        "Gaussian fixture contains 357 synthetic splats; it does not measure dense real-world environments.",
+        "Phone input is a local WebSocket sender targeting 30 Hz (actual sentPoseHz is recorded) with JPEG previews; it does not measure physical iPhone tracking, Wi-Fi, decoding or motion-to-photon latency."
+      ],
+      "results": [
+        {
+          "run": 1,
+          "scenario": "humanoids",
+          "humanoids": 1,
+          "mode": "idle",
+          "rafFps": 240.67508863178162,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 0,
+          "p95ViewportFrameMs": null,
+          "drawCalls": 0,
+          "colorClears": 0,
+          "home": {
+            "jsTransferBytes": 313134,
+            "domContentLoadedMs": 246.7000000178814
+          },
+          "mainThreadBusyPercent": 3.0870018091012996,
+          "scriptPercent": 0.5068502025889192,
+          "heapMB": 12.81515121459961
+        },
+        {
+          "run": 1,
+          "scenario": "humanoids",
+          "humanoids": 1,
+          "mode": "playback",
+          "rafFps": 240.0558965913061,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 59.889204970804016,
+          "p95ViewportFrameMs": 16.800000000000182,
+          "drawCalls": 720,
+          "colorClears": 240,
+          "home": {
+            "jsTransferBytes": 313134,
+            "domContentLoadedMs": 246.7000000178814
+          },
+          "mainThreadBusyPercent": 17.247473564565553,
+          "scriptPercent": 7.627985956922142,
+          "heapMB": 10.615787506103516
+        },
+        {
+          "run": 1,
+          "scenario": "humanoids",
+          "humanoids": 8,
+          "mode": "idle",
+          "rafFps": 240.4999999992832,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 0,
+          "p95ViewportFrameMs": null,
+          "drawCalls": 0,
+          "colorClears": 0,
+          "home": {
+            "jsTransferBytes": 313134,
+            "domContentLoadedMs": 211
+          },
+          "mainThreadBusyPercent": 2.8340780223965476,
+          "scriptPercent": 0.47656438361637743,
+          "heapMB": 13.675823211669922
+        },
+        {
+          "run": 1,
+          "scenario": "humanoids",
+          "humanoids": 8,
+          "mode": "playback",
+          "rafFps": 240.42787163994112,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 59.98200539873791,
+          "p95ViewportFrameMs": 16.800000000000182,
+          "drawCalls": 4080,
+          "colorClears": 240,
+          "home": {
+            "jsTransferBytes": 313134,
+            "domContentLoadedMs": 211
+          },
+          "mainThreadBusyPercent": 22.35701179758737,
+          "scriptPercent": 13.077578100169863,
+          "heapMB": 15.983089447021484
+        },
+        {
+          "run": 1,
+          "scenario": "humanoids",
+          "humanoids": 24,
+          "mode": "idle",
+          "rafFps": 240.8193854637729,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 0,
+          "p95ViewportFrameMs": null,
+          "drawCalls": 0,
+          "colorClears": 0,
+          "home": {
+            "jsTransferBytes": 313134,
+            "domContentLoadedMs": 230.2000000178814
+          },
+          "mainThreadBusyPercent": 3.088146927317732,
+          "scriptPercent": 0.49981424642335687,
+          "heapMB": 28.44036865234375
+        },
+        {
+          "run": 1,
+          "scenario": "humanoids",
+          "humanoids": 24,
+          "mode": "playback",
+          "rafFps": 239.44013996500874,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 59.985003749062734,
+          "p95ViewportFrameMs": 16.800000000000182,
+          "drawCalls": 11760,
+          "colorClears": 240,
+          "home": {
+            "jsTransferBytes": 313134,
+            "domContentLoadedMs": 230.2000000178814
+          },
+          "mainThreadBusyPercent": 33.61839362776327,
+          "scriptPercent": 23.92309862033124,
+          "heapMB": 25.827579498291016
+        },
+        {
+          "run": 2,
+          "scenario": "humanoids",
+          "humanoids": 1,
+          "mode": "idle",
+          "rafFps": 240.59099530654478,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 0,
+          "p95ViewportFrameMs": null,
+          "drawCalls": 0,
+          "colorClears": 0,
+          "home": {
+            "jsTransferBytes": 313134,
+            "domContentLoadedMs": 238.69999998807907
+          },
+          "mainThreadBusyPercent": 2.72654594314314,
+          "scriptPercent": 0.4229076909836485,
+          "heapMB": 11.935230255126953
+        },
+        {
+          "run": 2,
+          "scenario": "humanoids",
+          "humanoids": 1,
+          "mode": "playback",
+          "rafFps": 240.41585444879343,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 59.97900734689233,
+          "p95ViewportFrameMs": 16.800000000000182,
+          "drawCalls": 720,
+          "colorClears": 240,
+          "home": {
+            "jsTransferBytes": 313134,
+            "domContentLoadedMs": 238.69999998807907
+          },
+          "mainThreadBusyPercent": 17.07701752371365,
+          "scriptPercent": 7.835613430024413,
+          "heapMB": 16.938186645507812
+        },
+        {
+          "run": 2,
+          "scenario": "humanoids",
+          "humanoids": 8,
+          "mode": "idle",
+          "rafFps": 240.59099530797647,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 0,
+          "p95ViewportFrameMs": null,
+          "drawCalls": 0,
+          "colorClears": 0,
+          "home": {
+            "jsTransferBytes": 313134,
+            "domContentLoadedMs": 1722.800000011921
+          },
+          "mainThreadBusyPercent": 2.79011310849061,
+          "scriptPercent": 0.45364005905890564,
+          "heapMB": 18.789386749267578
+        },
+        {
+          "run": 2,
+          "scenario": "humanoids",
+          "humanoids": 8,
+          "mode": "playback",
+          "rafFps": 240.46393041115488,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 59.991001349976266,
+          "p95ViewportFrameMs": 16.800000000000182,
+          "drawCalls": 4080,
+          "colorClears": 240,
+          "home": {
+            "jsTransferBytes": 313134,
+            "domContentLoadedMs": 1722.800000011921
+          },
+          "mainThreadBusyPercent": 22.172875176192424,
+          "scriptPercent": 13.056389746363568,
+          "heapMB": 17.670799255371094
+        },
+        {
+          "run": 2,
+          "scenario": "humanoids",
+          "humanoids": 24,
+          "mode": "idle",
+          "rafFps": 240.73519128958148,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 0,
+          "p95ViewportFrameMs": null,
+          "drawCalls": 0,
+          "colorClears": 0,
+          "home": {
+            "jsTransferBytes": 313134,
+            "domContentLoadedMs": 297.19999998807907
+          },
+          "mainThreadBusyPercent": 2.709392390808416,
+          "scriptPercent": 0.4612368145977674,
+          "heapMB": 18.444210052490234
+        },
+        {
+          "run": 2,
+          "scenario": "humanoids",
+          "humanoids": 24,
+          "mode": "playback",
+          "rafFps": 236.97630237046914,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 59.994000600118774,
+          "p95ViewportFrameMs": 16.800000000000182,
+          "drawCalls": 11760,
+          "colorClears": 240,
+          "home": {
+            "jsTransferBytes": 313134,
+            "domContentLoadedMs": 297.19999998807907
+          },
+          "mainThreadBusyPercent": 37.96873135056575,
+          "scriptPercent": 27.135168715261432,
+          "heapMB": 27.7340087890625
+        },
+        {
+          "run": 3,
+          "scenario": "humanoids",
+          "humanoids": 1,
+          "mode": "idle",
+          "rafFps": 240.85548670725782,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 0,
+          "p95ViewportFrameMs": null,
+          "drawCalls": 0,
+          "colorClears": 0,
+          "home": {
+            "jsTransferBytes": 313134,
+            "domContentLoadedMs": 360.30000001192093
+          },
+          "mainThreadBusyPercent": 3.92418047095399,
+          "scriptPercent": 0.5326664152200136,
+          "heapMB": 11.932025909423828
+        },
+        {
+          "run": 3,
+          "scenario": "humanoids",
+          "humanoids": 1,
+          "mode": "playback",
+          "rafFps": 240.46393041043842,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 59.99100134979752,
+          "p95ViewportFrameMs": 16.800000000000182,
+          "drawCalls": 720,
+          "colorClears": 240,
+          "home": {
+            "jsTransferBytes": 313134,
+            "domContentLoadedMs": 360.30000001192093
+          },
+          "mainThreadBusyPercent": 16.968939201070505,
+          "scriptPercent": 7.744186394730414,
+          "heapMB": 16.892189025878906
+        },
+        {
+          "run": 3,
+          "scenario": "humanoids",
+          "humanoids": 8,
+          "mode": "idle",
+          "rafFps": 239.9760023990449,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 0,
+          "p95ViewportFrameMs": null,
+          "drawCalls": 0,
+          "colorClears": 0,
+          "home": {
+            "jsTransferBytes": 313134,
+            "domContentLoadedMs": 287.7999999821186
+          },
+          "mainThreadBusyPercent": 2.9124454056741294,
+          "scriptPercent": 0.4824369581731232,
+          "heapMB": 13.155715942382812
+        },
+        {
+          "run": 3,
+          "scenario": "humanoids",
+          "humanoids": 8,
+          "mode": "playback",
+          "rafFps": 239.70037453040828,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 59.92509363260207,
+          "p95ViewportFrameMs": 16.800000000000182,
+          "drawCalls": 4080,
+          "colorClears": 240,
+          "home": {
+            "jsTransferBytes": 313134,
+            "domContentLoadedMs": 287.7999999821186
+          },
+          "mainThreadBusyPercent": 25.049523858004154,
+          "scriptPercent": 14.368824475905303,
+          "heapMB": 14.994453430175781
+        },
+        {
+          "run": 3,
+          "scenario": "humanoids",
+          "humanoids": 24,
+          "mode": "idle",
+          "rafFps": 240.42787163994112,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 0,
+          "p95ViewportFrameMs": null,
+          "drawCalls": 0,
+          "colorClears": 0,
+          "home": {
+            "jsTransferBytes": 313134,
+            "domContentLoadedMs": 284.30000001192093
+          },
+          "mainThreadBusyPercent": 3.5912442993817995,
+          "scriptPercent": 0.5670648344907815,
+          "heapMB": 26.87472915649414
+        },
+        {
+          "run": 3,
+          "scenario": "humanoids",
+          "humanoids": 24,
+          "mode": "playback",
+          "rafFps": 231.07251584637282,
+          "p95RafGapMs": 4.400000000000546,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 60.38828167907367,
+          "p95ViewportFrameMs": 16.800000000000182,
+          "drawCalls": 11858,
+          "colorClears": 242,
+          "home": {
+            "jsTransferBytes": 313134,
+            "domContentLoadedMs": 284.30000001192093
+          },
+          "mainThreadBusyPercent": 46.024181238649724,
+          "scriptPercent": 33.42236294554001,
+          "heapMB": 19.57823944091797
+        },
+        {
+          "run": 1,
+          "scenario": "gaussian-environment",
+          "humanoids": 8,
+          "syntheticSplats": 357,
+          "mode": "idle",
+          "rafFps": 240.31976018129643,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 59.95503372506356,
+          "p95ViewportFrameMs": 16.800000000000182,
+          "drawCalls": 3960,
+          "colorClears": 240,
+          "home": {
+            "jsTransferBytes": 313134,
+            "domContentLoadedMs": 2666.4000000059605
+          },
+          "mainThreadBusyPercent": 19.952998664370476,
+          "scriptPercent": 14.794210973977389,
+          "heapMB": 20.032665252685547
+        },
+        {
+          "run": 1,
+          "scenario": "gaussian-environment",
+          "humanoids": 8,
+          "syntheticSplats": 357,
+          "mode": "playback",
+          "rafFps": 239.4281715485354,
+          "p95RafGapMs": 4.300000000001091,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 59.98200539838047,
+          "p95ViewportFrameMs": 16.899999999999636,
+          "drawCalls": 3960,
+          "colorClears": 240,
+          "home": {
+            "jsTransferBytes": 313134,
+            "domContentLoadedMs": 2666.4000000059605
+          },
+          "mainThreadBusyPercent": 32.80460359707496,
+          "scriptPercent": 19.39351647535742,
+          "heapMB": 18.441364288330078
+        },
+        {
+          "run": 1,
+          "scenario": "synthetic-phone-jpeg",
+          "humanoids": 8,
+          "mode": "connected-unaligned",
+          "rafFps": 240.25974026188624,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 60.43956044010028,
+          "p95ViewportFrameMs": 16.800000000000182,
+          "drawCalls": 4114,
+          "colorClears": 363,
+          "sentPoseHz": 27.376313814145163,
+          "receivedJpegFps": 5.973013923086218,
+          "p95JpegGapMs": 169.59260000000359,
+          "home": {
+            "jsTransferBytes": 313134,
+            "domContentLoadedMs": 344.2000000178814
+          },
+          "mainThreadBusyPercent": 24.75784406049621,
+          "scriptPercent": 16.62085696819189,
+          "heapMB": 20.284679412841797
+        },
+        {
+          "run": 1,
+          "scenario": "synthetic-phone-jpeg",
+          "humanoids": 8,
+          "mode": "aligned",
+          "rafFps": 240.41585445237465,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 59.979007347785775,
+          "p95ViewportFrameMs": 16.800000000000182,
+          "drawCalls": 4200,
+          "colorClears": 360,
+          "sentPoseHz": 27.95037411074391,
+          "receivedJpegFps": 5.989365880873695,
+          "p95JpegGapMs": 169.199099999998,
+          "home": {
+            "jsTransferBytes": 313134,
+            "domContentLoadedMs": 344.2000000178814
+          },
+          "mainThreadBusyPercent": 21.3327736603489,
+          "scriptPercent": 14.753105860532761,
+          "heapMB": 19.735103607177734
+        },
+        {
+          "run": 1,
+          "scenario": "synthetic-phone-jpeg",
+          "humanoids": 8,
+          "mode": "released",
+          "rafFps": 240.055896591306,
+          "p95RafGapMs": 4.300000000001091,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 60.388281678894025,
+          "p95ViewportFrameMs": 16.799999999999272,
+          "drawCalls": 4235,
+          "colorClears": 363,
+          "sentPoseHz": 28.392590829096925,
+          "receivedJpegFps": 5.977387542967773,
+          "p95JpegGapMs": 170.33439999999246,
+          "home": {
+            "jsTransferBytes": 313134,
+            "domContentLoadedMs": 344.2000000178814
+          },
+          "mainThreadBusyPercent": 19.58999106394544,
+          "scriptPercent": 13.435224545640095,
+          "heapMB": 18.411727905273438
+        },
+        {
+          "run": 2,
+          "scenario": "gaussian-environment",
+          "humanoids": 8,
+          "syntheticSplats": 357,
+          "mode": "idle",
+          "rafFps": 240.21174590491415,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 59.92808629644428,
+          "p95ViewportFrameMs": 16.900000000000546,
+          "drawCalls": 3960,
+          "colorClears": 240,
+          "home": {
+            "jsTransferBytes": 313134,
+            "domContentLoadedMs": 1141.7000000178814
+          },
+          "mainThreadBusyPercent": 18.998139629755816,
+          "scriptPercent": 13.642963342907052,
+          "heapMB": 16.32483673095703
+        },
+        {
+          "run": 2,
+          "scenario": "gaussian-environment",
+          "humanoids": 8,
+          "syntheticSplats": 357,
+          "mode": "playback",
+          "rafFps": 240.50696073121776,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 59.877251634328076,
+          "p95ViewportFrameMs": 16.900000000000546,
+          "drawCalls": 3960,
+          "colorClears": 240,
+          "home": {
+            "jsTransferBytes": 313134,
+            "domContentLoadedMs": 1141.7000000178814
+          },
+          "mainThreadBusyPercent": 34.442649354198856,
+          "scriptPercent": 20.43315440327678,
+          "heapMB": 23.055198669433594
+        },
+        {
+          "run": 2,
+          "scenario": "synthetic-phone-jpeg",
+          "humanoids": 8,
+          "mode": "connected-unaligned",
+          "rafFps": 239.96400540205033,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 59.99100135051258,
+          "p95ViewportFrameMs": 16.800000000000182,
+          "drawCalls": 4080,
+          "colorClears": 360,
+          "sentPoseHz": 28.435323855822084,
+          "receivedJpegFps": 5.986383969646755,
+          "p95JpegGapMs": 171.7283000000025,
+          "home": {
+            "jsTransferBytes": 313134,
+            "domContentLoadedMs": 1541.800000011921
+          },
+          "mainThreadBusyPercent": 26.697027610635903,
+          "scriptPercent": 17.93021771975364,
+          "heapMB": 18.303787231445312
+        },
+        {
+          "run": 2,
+          "scenario": "synthetic-phone-jpeg",
+          "humanoids": 8,
+          "mode": "aligned",
+          "rafFps": 240.439890028926,
+          "p95RafGapMs": 4.300000000001091,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 59.98500374942021,
+          "p95ViewportFrameMs": 16.80000000000109,
+          "drawCalls": 4200,
+          "colorClears": 360,
+          "sentPoseHz": 28.45634796194191,
+          "receivedJpegFps": 5.990810097250928,
+          "p95JpegGapMs": 170.7057000000059,
+          "home": {
+            "jsTransferBytes": 313134,
+            "domContentLoadedMs": 1541.800000011921
+          },
+          "mainThreadBusyPercent": 21.660323064202974,
+          "scriptPercent": 14.922558794659812,
+          "heapMB": 19.376270294189453
+        },
+        {
+          "run": 2,
+          "scenario": "synthetic-phone-jpeg",
+          "humanoids": 8,
+          "mode": "released",
+          "rafFps": 240.3437765481089,
+          "p95RafGapMs": 4.300000000001091,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 60.46070054536627,
+          "p95ViewportFrameMs": 16.80000000000109,
+          "drawCalls": 4235,
+          "colorClears": 363,
+          "sentPoseHz": 28.421358102184406,
+          "receivedJpegFps": 5.9834438109861905,
+          "p95JpegGapMs": 168.31380000000354,
+          "home": {
+            "jsTransferBytes": 313134,
+            "domContentLoadedMs": 1541.800000011921
+          },
+          "mainThreadBusyPercent": 16.75568701406341,
+          "scriptPercent": 11.53568077132731,
+          "heapMB": 18.022506713867188
+        },
+        {
+          "run": 3,
+          "scenario": "gaussian-environment",
+          "humanoids": 8,
+          "syntheticSplats": 357,
+          "mode": "idle",
+          "rafFps": 239.92802159423678,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 59.982005398559195,
+          "p95ViewportFrameMs": 16.800000000000182,
+          "drawCalls": 3960,
+          "colorClears": 240,
+          "home": {
+            "jsTransferBytes": 313134,
+            "domContentLoadedMs": 844.5999999940395
+          },
+          "mainThreadBusyPercent": 19.039761009204195,
+          "scriptPercent": 13.884904492360937,
+          "heapMB": 21.780746459960938
+        },
+        {
+          "run": 3,
+          "scenario": "gaussian-environment",
+          "humanoids": 8,
+          "syntheticSplats": 357,
+          "mode": "playback",
+          "rafFps": 238.98805059675794,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 59.99700014981371,
+          "p95ViewportFrameMs": 16.899999999999636,
+          "drawCalls": 3960,
+          "colorClears": 240,
+          "home": {
+            "jsTransferBytes": 313134,
+            "domContentLoadedMs": 844.5999999940395
+          },
+          "mainThreadBusyPercent": 31.91100109360987,
+          "scriptPercent": 18.750617482473363,
+          "heapMB": 19.923763275146484
+        },
+        {
+          "run": 3,
+          "scenario": "synthetic-phone-jpeg",
+          "humanoids": 8,
+          "mode": "connected-unaligned",
+          "rafFps": 240.35578652951492,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 59.96402158740497,
+          "p95ViewportFrameMs": 16.800000000000182,
+          "drawCalls": 4080,
+          "colorClears": 360,
+          "sentPoseHz": 28.427098704994386,
+          "receivedJpegFps": 5.984652358946186,
+          "p95JpegGapMs": 171.49430000000575,
+          "home": {
+            "jsTransferBytes": 313134,
+            "domContentLoadedMs": 623.4000000059605
+          },
+          "mainThreadBusyPercent": 23.84864016198859,
+          "scriptPercent": 15.804818542637989,
+          "heapMB": 15.02292251586914
+        },
+        {
+          "run": 3,
+          "scenario": "synthetic-phone-jpeg",
+          "humanoids": 8,
+          "mode": "aligned",
+          "rafFps": 240.5069607305024,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 59.877251634149985,
+          "p95ViewportFrameMs": 16.800000000000182,
+          "drawCalls": 4200,
+          "colorClears": 360,
+          "sentPoseHz": 28.40372557192459,
+          "receivedJpegFps": 5.979731699352545,
+          "p95JpegGapMs": 170.02909999999974,
+          "home": {
+            "jsTransferBytes": 313134,
+            "domContentLoadedMs": 623.4000000059605
+          },
+          "mainThreadBusyPercent": 21.96739152622898,
+          "scriptPercent": 15.118157006693082,
+          "heapMB": 20.312641143798828
+        },
+        {
+          "run": 3,
+          "scenario": "synthetic-phone-jpeg",
+          "humanoids": 8,
+          "mode": "released",
+          "rafFps": 240.03193772144323,
+          "p95RafGapMs": 4.300000000001091,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 60.382254603523144,
+          "p95ViewportFrameMs": 16.80000000000109,
+          "drawCalls": 4235,
+          "colorClears": 363,
+          "sentPoseHz": 28.37368037514684,
+          "receivedJpegFps": 6.471190260998402,
+          "p95JpegGapMs": 168.78109999999288,
+          "home": {
+            "jsTransferBytes": 313134,
+            "domContentLoadedMs": 623.4000000059605
+          },
+          "mainThreadBusyPercent": 24.517050093138273,
+          "scriptPercent": 16.80199750720275,
+          "heapMB": 19.36901092529297
+        }
+      ]
+    },
+    "after": {
+      "measuredAt": "2026-10-18T01:34:07.901Z",
+      "browser": "155.0.4283.45",
+      "mode": "production",
+      "sampleMs": 2000,
+      "repetitions": 3,
+      "viewport": [
+        1440,
+        1000
+      ],
+      "deviceScaleFactor": 1,
+      "limitations": [
+        "Gaussian fixture contains 357 synthetic splats; it does not measure dense real-world environments.",
+        "Phone input is a local WebSocket sender targeting 30 Hz (actual sentPoseHz is recorded) with JPEG previews; it does not measure physical iPhone tracking, Wi-Fi, decoding or motion-to-photon latency."
+      ],
+      "results": [
+        {
+          "run": 1,
+          "scenario": "humanoids",
+          "humanoids": 1,
+          "mode": "idle",
+          "rafFps": 240.6510559709936,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 0,
+          "p95ViewportFrameMs": null,
+          "drawCalls": 0,
+          "colorClears": 0,
+          "home": {
+            "jsTransferBytes": 313403,
+            "domContentLoadedMs": 1245.800000011921
+          },
+          "mainThreadBusyPercent": 2.9503527465934876,
+          "scriptPercent": 0.47639946697507224,
+          "heapMB": 12.760017395019531
+        },
+        {
+          "run": 1,
+          "scenario": "humanoids",
+          "humanoids": 1,
+          "mode": "playback",
+          "rafFps": 240.24773987384845,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 59.93706608079379,
+          "p95ViewportFrameMs": 16.800000000000182,
+          "drawCalls": 720,
+          "colorClears": 240,
+          "home": {
+            "jsTransferBytes": 313403,
+            "domContentLoadedMs": 1245.800000011921
+          },
+          "mainThreadBusyPercent": 16.87789092937753,
+          "scriptPercent": 7.802579379877604,
+          "heapMB": 15.696819305419922
+        },
+        {
+          "run": 1,
+          "scenario": "humanoids",
+          "humanoids": 8,
+          "mode": "idle",
+          "rafFps": 240.6871067604941,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 0,
+          "p95ViewportFrameMs": null,
+          "drawCalls": 0,
+          "colorClears": 0,
+          "home": {
+            "jsTransferBytes": 313403,
+            "domContentLoadedMs": 2251.5
+          },
+          "mainThreadBusyPercent": 2.7747789776519998,
+          "scriptPercent": 0.47329539394638964,
+          "heapMB": 13.582447052001953
+        },
+        {
+          "run": 1,
+          "scenario": "humanoids",
+          "humanoids": 8,
+          "mode": "playback",
+          "rafFps": 239.9280215935219,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 59.98200539838047,
+          "p95ViewportFrameMs": 16.800000000000182,
+          "drawCalls": 4080,
+          "colorClears": 240,
+          "home": {
+            "jsTransferBytes": 313403,
+            "domContentLoadedMs": 2251.5
+          },
+          "mainThreadBusyPercent": 23.174060411383643,
+          "scriptPercent": 13.257224438133042,
+          "heapMB": 18.395893096923828
+        },
+        {
+          "run": 1,
+          "scenario": "humanoids",
+          "humanoids": 24,
+          "mode": "idle",
+          "rafFps": 240.7111466240512,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 0,
+          "p95ViewportFrameMs": null,
+          "drawCalls": 0,
+          "colorClears": 0,
+          "home": {
+            "jsTransferBytes": 313403,
+            "domContentLoadedMs": 530.8000000119209
+          },
+          "mainThreadBusyPercent": 2.966593595958629,
+          "scriptPercent": 0.4803118037396163,
+          "heapMB": 18.36736297607422
+        },
+        {
+          "run": 1,
+          "scenario": "humanoids",
+          "humanoids": 24,
+          "mode": "playback",
+          "rafFps": 240.0439165599668,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 59.8862161895967,
+          "p95ViewportFrameMs": 16.800000000000182,
+          "drawCalls": 11760,
+          "colorClears": 240,
+          "home": {
+            "jsTransferBytes": 313403,
+            "domContentLoadedMs": 530.8000000119209
+          },
+          "mainThreadBusyPercent": 31.77339926070843,
+          "scriptPercent": 22.200256545245185,
+          "heapMB": 17.51980972290039
+        },
+        {
+          "run": 2,
+          "scenario": "humanoids",
+          "humanoids": 1,
+          "mode": "idle",
+          "rafFps": 240.69912609095167,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 0,
+          "p95ViewportFrameMs": null,
+          "drawCalls": 0,
+          "colorClears": 0,
+          "home": {
+            "jsTransferBytes": 313403,
+            "domContentLoadedMs": 239.7999999821186
+          },
+          "mainThreadBusyPercent": 3.0858625157055615,
+          "scriptPercent": 0.4483216351342466,
+          "heapMB": 11.930644989013672
+        },
+        {
+          "run": 2,
+          "scenario": "humanoids",
+          "humanoids": 1,
+          "mode": "playback",
+          "rafFps": 240.2717418438162,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 59.94305409824936,
+          "p95ViewportFrameMs": 16.800000000000182,
+          "drawCalls": 720,
+          "colorClears": 240,
+          "home": {
+            "jsTransferBytes": 313403,
+            "domContentLoadedMs": 239.7999999821186
+          },
+          "mainThreadBusyPercent": 16.255841610951745,
+          "scriptPercent": 7.4974658083322705,
+          "heapMB": 15.060489654541016
+        },
+        {
+          "run": 2,
+          "scenario": "humanoids",
+          "humanoids": 8,
+          "mode": "idle",
+          "rafFps": 240.61501597658878,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 0,
+          "p95ViewportFrameMs": null,
+          "drawCalls": 0,
+          "colorClears": 0,
+          "home": {
+            "jsTransferBytes": 313403,
+            "domContentLoadedMs": 2055.2000000178814
+          },
+          "mainThreadBusyPercent": 3.0952157916489935,
+          "scriptPercent": 0.5039522934486707,
+          "heapMB": 13.667484283447266
+        },
+        {
+          "run": 2,
+          "scenario": "humanoids",
+          "humanoids": 8,
+          "mode": "playback",
+          "rafFps": 239.90403838536074,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 59.976009596340184,
+          "p95ViewportFrameMs": 16.800000000000182,
+          "drawCalls": 4080,
+          "colorClears": 240,
+          "home": {
+            "jsTransferBytes": 313403,
+            "domContentLoadedMs": 2055.2000000178814
+          },
+          "mainThreadBusyPercent": 21.675802959660782,
+          "scriptPercent": 12.644975521499003,
+          "heapMB": 16.69170379638672
+        },
+        {
+          "run": 2,
+          "scenario": "humanoids",
+          "humanoids": 24,
+          "mode": "idle",
+          "rafFps": 240.5429683629779,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 0,
+          "p95ViewportFrameMs": null,
+          "drawCalls": 0,
+          "colorClears": 0,
+          "home": {
+            "jsTransferBytes": 313403,
+            "domContentLoadedMs": 288.5
+          },
+          "mainThreadBusyPercent": 2.9719833686050245,
+          "scriptPercent": 0.49018142243666485,
+          "heapMB": 25.65728759765625
+        },
+        {
+          "run": 2,
+          "scenario": "humanoids",
+          "humanoids": 24,
+          "mode": "playback",
+          "rafFps": 239.66446974521378,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 59.916117436303445,
+          "p95ViewportFrameMs": 16.800000000000182,
+          "drawCalls": 11760,
+          "colorClears": 240,
+          "home": {
+            "jsTransferBytes": 313403,
+            "domContentLoadedMs": 288.5
+          },
+          "mainThreadBusyPercent": 35.677152672950164,
+          "scriptPercent": 25.038668082814798,
+          "heapMB": 23.895050048828125
+        },
+        {
+          "run": 3,
+          "scenario": "humanoids",
+          "humanoids": 1,
+          "mode": "idle",
+          "rafFps": 240.67508863178162,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 0,
+          "p95ViewportFrameMs": null,
+          "drawCalls": 0,
+          "colorClears": 0,
+          "home": {
+            "jsTransferBytes": 313403,
+            "domContentLoadedMs": 242.80000001192093
+          },
+          "mainThreadBusyPercent": 3.056396372026516,
+          "scriptPercent": 0.44035912569681207,
+          "heapMB": 11.928245544433594
+        },
+        {
+          "run": 3,
+          "scenario": "humanoids",
+          "humanoids": 1,
+          "mode": "playback",
+          "rafFps": 240.43989002749313,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 59.985003749062734,
+          "p95ViewportFrameMs": 16.800000000000182,
+          "drawCalls": 720,
+          "colorClears": 240,
+          "home": {
+            "jsTransferBytes": 313403,
+            "domContentLoadedMs": 242.80000001192093
+          },
+          "mainThreadBusyPercent": 18.889427909551376,
+          "scriptPercent": 8.384165970459652,
+          "heapMB": 14.949962615966797
+        },
+        {
+          "run": 3,
+          "scenario": "humanoids",
+          "humanoids": 8,
+          "mode": "idle",
+          "rafFps": 240.8073541167066,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 0,
+          "p95ViewportFrameMs": null,
+          "drawCalls": 0,
+          "colorClears": 0,
+          "home": {
+            "jsTransferBytes": 313403,
+            "domContentLoadedMs": 371.30000001192093
+          },
+          "mainThreadBusyPercent": 3.4539870811910256,
+          "scriptPercent": 0.5356882731213417,
+          "heapMB": 14.62247085571289
+        },
+        {
+          "run": 3,
+          "scenario": "humanoids",
+          "humanoids": 8,
+          "mode": "playback",
+          "rafFps": 239.17711090028465,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 59.91910920257653,
+          "p95ViewportFrameMs": 16.800000000000182,
+          "drawCalls": 4080,
+          "colorClears": 240,
+          "home": {
+            "jsTransferBytes": 313403,
+            "domContentLoadedMs": 371.30000001192093
+          },
+          "mainThreadBusyPercent": 23.07395054598586,
+          "scriptPercent": 13.219362536686067,
+          "heapMB": 13.47406005859375
+        },
+        {
+          "run": 3,
+          "scenario": "humanoids",
+          "humanoids": 24,
+          "mode": "idle",
+          "rafFps": 240.67508863249796,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 0,
+          "p95ViewportFrameMs": null,
+          "drawCalls": 0,
+          "colorClears": 0,
+          "home": {
+            "jsTransferBytes": 313403,
+            "domContentLoadedMs": 1341.5999999940395
+          },
+          "mainThreadBusyPercent": 4.002950381764729,
+          "scriptPercent": 0.6107090883733185,
+          "heapMB": 17.744705200195312
+        },
+        {
+          "run": 3,
+          "scenario": "humanoids",
+          "humanoids": 24,
+          "mode": "playback",
+          "rafFps": 238.36889710801142,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 59.96701814038023,
+          "p95ViewportFrameMs": 16.899999999999636,
+          "drawCalls": 11760,
+          "colorClears": 240,
+          "home": {
+            "jsTransferBytes": 313403,
+            "domContentLoadedMs": 1341.5999999940395
+          },
+          "mainThreadBusyPercent": 37.01693396735167,
+          "scriptPercent": 26.289377448133173,
+          "heapMB": 29.22873306274414
+        },
+        {
+          "run": 1,
+          "scenario": "gaussian-environment",
+          "humanoids": 8,
+          "syntheticSplats": 357,
+          "mode": "idle",
+          "rafFps": 240.13979031595738,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 59.910134798159845,
+          "p95ViewportFrameMs": 16.800000000000182,
+          "drawCalls": 3960,
+          "colorClears": 240,
+          "home": {
+            "jsTransferBytes": 313403,
+            "domContentLoadedMs": 342.80000001192093
+          },
+          "mainThreadBusyPercent": 12.212923195229738,
+          "scriptPercent": 8.888937600953193,
+          "heapMB": 21.136985778808594
+        },
+        {
+          "run": 1,
+          "scenario": "gaussian-environment",
+          "humanoids": 8,
+          "syntheticSplats": 357,
+          "mode": "playback",
+          "rafFps": 239.2726909421787,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 59.94305409824936,
+          "p95ViewportFrameMs": 16.899999999999636,
+          "drawCalls": 3960,
+          "colorClears": 240,
+          "home": {
+            "jsTransferBytes": 313403,
+            "domContentLoadedMs": 342.80000001192093
+          },
+          "mainThreadBusyPercent": 26.1719522859988,
+          "scriptPercent": 14.977137318043562,
+          "heapMB": 21.776592254638672
+        },
+        {
+          "run": 1,
+          "scenario": "synthetic-phone-jpeg",
+          "humanoids": 8,
+          "mode": "connected-unaligned",
+          "rafFps": 240.5549733008273,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 59.88920497116032,
+          "p95ViewportFrameMs": 16.800000000000182,
+          "drawCalls": 4080,
+          "colorClears": 360,
+          "sentPoseHz": 28.383711932290804,
+          "receivedJpegFps": 5.9755183015349065,
+          "p95JpegGapMs": 169.65549999999348,
+          "home": {
+            "jsTransferBytes": 313403,
+            "domContentLoadedMs": 320.80000001192093
+          },
+          "mainThreadBusyPercent": 20.82966087943376,
+          "scriptPercent": 13.705847144287228,
+          "heapMB": 14.611690521240234
+        },
+        {
+          "run": 1,
+          "scenario": "synthetic-phone-jpeg",
+          "humanoids": 8,
+          "mode": "aligned",
+          "rafFps": 240.36779771269076,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 59.96701814038023,
+          "p95ViewportFrameMs": 16.800000000000182,
+          "drawCalls": 4200,
+          "colorClears": 360,
+          "sentPoseHz": 28.4491045523205,
+          "receivedJpegFps": 5.989285168909579,
+          "p95JpegGapMs": 167.8347000000067,
+          "home": {
+            "jsTransferBytes": 313403,
+            "domContentLoadedMs": 320.80000001192093
+          },
+          "mainThreadBusyPercent": 18.206778074258487,
+          "scriptPercent": 12.561128141915102,
+          "heapMB": 19.673946380615234
+        },
+        {
+          "run": 1,
+          "scenario": "synthetic-phone-jpeg",
+          "humanoids": 8,
+          "mode": "released",
+          "rafFps": 240.09184386614317,
+          "p95RafGapMs": 4.300000000001091,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 59.89817310589851,
+          "p95ViewportFrameMs": 16.80000000000109,
+          "drawCalls": 4200,
+          "colorClears": 360,
+          "sentPoseHz": 28.901532478944983,
+          "receivedJpegFps": 5.979627409436893,
+          "p95JpegGapMs": 173.86509999999544,
+          "home": {
+            "jsTransferBytes": 313403,
+            "domContentLoadedMs": 320.80000001192093
+          },
+          "mainThreadBusyPercent": 18.246085586470493,
+          "scriptPercent": 12.3109565710055,
+          "heapMB": 18.6131591796875
+        },
+        {
+          "run": 2,
+          "scenario": "gaussian-environment",
+          "humanoids": 8,
+          "syntheticSplats": 357,
+          "mode": "idle",
+          "rafFps": 240.39182367862819,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 59.973012144356304,
+          "p95ViewportFrameMs": 16.90000000000009,
+          "drawCalls": 3960,
+          "colorClears": 240,
+          "home": {
+            "jsTransferBytes": 313403,
+            "domContentLoadedMs": 275.80000001192093
+          },
+          "mainThreadBusyPercent": 11.343765712473953,
+          "scriptPercent": 8.332917660997639,
+          "heapMB": 20.222328186035156
+        },
+        {
+          "run": 2,
+          "scenario": "gaussian-environment",
+          "humanoids": 8,
+          "syntheticSplats": 357,
+          "mode": "playback",
+          "rafFps": 239.33246727433453,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 60.457679624623125,
+          "p95ViewportFrameMs": 16.899999999999636,
+          "drawCalls": 3993,
+          "colorClears": 242,
+          "home": {
+            "jsTransferBytes": 313403,
+            "domContentLoadedMs": 275.80000001192093
+          },
+          "mainThreadBusyPercent": 22.92690658804362,
+          "scriptPercent": 13.154700756319517,
+          "heapMB": 20.53287124633789
+        },
+        {
+          "run": 2,
+          "scenario": "synthetic-phone-jpeg",
+          "humanoids": 8,
+          "mode": "connected-unaligned",
+          "rafFps": 240.4999999992832,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 59.99999999982118,
+          "p95ViewportFrameMs": 16.800000000000182,
+          "drawCalls": 4080,
+          "colorClears": 360,
+          "sentPoseHz": 28.93589252997714,
+          "receivedJpegFps": 5.986736385512511,
+          "p95JpegGapMs": 168.80889999998908,
+          "home": {
+            "jsTransferBytes": 313403,
+            "domContentLoadedMs": 277.89999997615814
+          },
+          "mainThreadBusyPercent": 17.494091839455507,
+          "scriptPercent": 11.619606761171356,
+          "heapMB": 14.920795440673828
+        },
+        {
+          "run": 2,
+          "scenario": "synthetic-phone-jpeg",
+          "humanoids": 8,
+          "mode": "aligned",
+          "rafFps": 240.29574861081622,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 60.44861867340699,
+          "p95ViewportFrameMs": 16.800000000000182,
+          "drawCalls": 4235,
+          "colorClears": 363,
+          "sentPoseHz": 28.426106336897913,
+          "receivedJpegFps": 5.984443439346929,
+          "p95JpegGapMs": 168.93640000000596,
+          "home": {
+            "jsTransferBytes": 313403,
+            "domContentLoadedMs": 277.89999997615814
+          },
+          "mainThreadBusyPercent": 17.446697310538077,
+          "scriptPercent": 12.028382220553365,
+          "heapMB": 20.030216217041016
+        },
+        {
+          "run": 2,
+          "scenario": "synthetic-phone-jpeg",
+          "humanoids": 8,
+          "mode": "released",
+          "rafFps": 240.30775379624674,
+          "p95RafGapMs": 4.300000000001091,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 59.95203836912601,
+          "p95ViewportFrameMs": 16.80000000000109,
+          "drawCalls": 4200,
+          "colorClears": 360,
+          "sentPoseHz": 28.445001589538,
+          "receivedJpegFps": 5.988421387271157,
+          "p95JpegGapMs": 170.55430000000342,
+          "home": {
+            "jsTransferBytes": 313403,
+            "domContentLoadedMs": 277.89999997615814
+          },
+          "mainThreadBusyPercent": 20.27889076478568,
+          "scriptPercent": 13.657243719322166,
+          "heapMB": 18.965717315673828
+        },
+        {
+          "run": 3,
+          "scenario": "gaussian-environment",
+          "humanoids": 8,
+          "syntheticSplats": 357,
+          "mode": "idle",
+          "rafFps": 240.17576271961272,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 60.418435112418166,
+          "p95ViewportFrameMs": 16.899999999999636,
+          "drawCalls": 3993,
+          "colorClears": 242,
+          "home": {
+            "jsTransferBytes": 313403,
+            "domContentLoadedMs": 605.1999999880791
+          },
+          "mainThreadBusyPercent": 12.404181635845136,
+          "scriptPercent": 9.194727225189089,
+          "heapMB": 22.551681518554688
+        },
+        {
+          "run": 3,
+          "scenario": "gaussian-environment",
+          "humanoids": 8,
+          "syntheticSplats": 357,
+          "mode": "playback",
+          "rafFps": 238.91637926725647,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 60.47883240865698,
+          "p95ViewportFrameMs": 16.900000000000546,
+          "drawCalls": 3993,
+          "colorClears": 242,
+          "home": {
+            "jsTransferBytes": 313403,
+            "domContentLoadedMs": 605.1999999880791
+          },
+          "mainThreadBusyPercent": 24.10939622877039,
+          "scriptPercent": 13.77971921234835,
+          "heapMB": 22.912857055664062
+        },
+        {
+          "run": 3,
+          "scenario": "synthetic-phone-jpeg",
+          "humanoids": 8,
+          "mode": "connected-unaligned",
+          "rafFps": 240.19975031496963,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 60.42446941395286,
+          "p95ViewportFrameMs": 16.800000000000182,
+          "drawCalls": 4114,
+          "colorClears": 363,
+          "sentPoseHz": 28.898911607039835,
+          "receivedJpegFps": 5.979085160077207,
+          "p95JpegGapMs": 169.77670000000217,
+          "home": {
+            "jsTransferBytes": 313403,
+            "domContentLoadedMs": 288.7000000178814
+          },
+          "mainThreadBusyPercent": 18.78015701067351,
+          "scriptPercent": 12.653836878529399,
+          "heapMB": 14.968990325927734
+        },
+        {
+          "run": 3,
+          "scenario": "synthetic-phone-jpeg",
+          "humanoids": 8,
+          "mode": "aligned",
+          "rafFps": 240.50696073264845,
+          "p95RafGapMs": 4.300000000000182,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 60.37622873163996,
+          "p95ViewportFrameMs": 16.800000000000182,
+          "drawCalls": 4235,
+          "colorClears": 363,
+          "sentPoseHz": 28.883340189201398,
+          "receivedJpegFps": 5.975863487420979,
+          "p95JpegGapMs": 168.27999999999884,
+          "home": {
+            "jsTransferBytes": 313403,
+            "domContentLoadedMs": 288.7000000178814
+          },
+          "mainThreadBusyPercent": 16.966173624861693,
+          "scriptPercent": 11.753975692270714,
+          "heapMB": 20.01795196533203
+        },
+        {
+          "run": 3,
+          "scenario": "synthetic-phone-jpeg",
+          "humanoids": 8,
+          "mode": "released",
+          "rafFps": 240.3437765466772,
+          "p95RafGapMs": 4.300000000001091,
+          "rafGapsOver33Ms": 0,
+          "viewportFps": 59.961025333890355,
+          "p95ViewportFrameMs": 16.80000000000109,
+          "drawCalls": 4200,
+          "colorClears": 360,
+          "sentPoseHz": 28.951708549800056,
+          "receivedJpegFps": 5.990008665475874,
+          "p95JpegGapMs": 167.82149999999092,
+          "home": {
+            "jsTransferBytes": 313403,
+            "domContentLoadedMs": 288.7000000178814
+          },
+          "mainThreadBusyPercent": 16.46997807637583,
+          "scriptPercent": 11.34542582958346,
+          "heapMB": 18.95108413696289
+        }
+      ]
+    }
+  },
+  "validation": {
+    "unit": {
+      "files": 158,
+      "passed": 1402
+    },
+    "build": "passed",
+    "browser": {
+      "finalRelevantPassed": 29,
+      "initialRun": {
+        "passed": 28,
+        "failed": 6
+      },
+      "baselineComparison": {
+        "passed": 1,
+        "failed": 5
+      },
+      "baselineFailures": [
+        "timeline-navigation: long object names / 1440px and 390px; ambiguous global Camera option locator",
+        "timeline-theme: themed dropdowns / 1440px, 1000px, 390px; outline-color mismatch"
+      ],
+      "regressionFixed": "A new phone feed mount waits for its first published image timestamp before adopting retained shared pixels."
+    },
+    "productionTimingScope": "Recorded before final incoming-RGB feed freshness guard. Synthetic phone mode sends poses and receives outgoing scene JPEG previews, and does not exercise incoming RGB feed adoption."
+  }
+}

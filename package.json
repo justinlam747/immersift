@@ -15,7 +15,10 @@
     "dev:server": "tsx watch server/index.ts",
     "start": "tsx server/index.ts",
     "perception:setup": "powershell -NoProfile -ExecutionPolicy Bypass -File perception/setup.ps1",
-    "perception:start": "powershell -NoProfile -ExecutionPolicy Bypass -File perception/run.ps1"
+    "perception:start": "powershell -NoProfile -ExecutionPolicy Bypass -File perception/run.ps1",
+    "test:performance:cpu": "tsx scripts/performanceCpu.ts",
+    "test:performance:tracking": "tsx scripts/performanceTracking.ts",
+    "test:performance:timeline": "tsx scripts/performanceTimeline.ts"
   },
   "dependencies": {
     "@fal-ai/client": "^1.10.1",

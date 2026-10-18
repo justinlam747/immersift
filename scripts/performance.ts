@@ -14,7 +14,10 @@ const quick = process.argv.includes('--quick');
 const specialOnly = process.argv.includes('--special-only');
 const ordinaryOnly = process.argv.includes('--ordinary-only');
 if (specialOnly && ordinaryOnly) throw new Error('Choose either --special-only or --ordinary-only.');
-const repetitions = quick ? 1 : 3, sampleMs = quick ? 2000 : 4000;
+const repetitions = Number(process.env.PERF_REPETITIONS ?? (quick ? 1 : 3));
+const sampleMs = Number(process.env.PERF_SAMPLE_MS ?? (quick ? 2000 : 4000));
+if (!Number.isInteger(repetitions) || repetitions < 1 || repetitions > 10) throw new Error('PERF_REPETITIONS must be an integer from 1 to 10.');
+if (!Number.isInteger(sampleMs) || sampleMs < 1000 || sampleMs > 30000) throw new Error('PERF_SAMPLE_MS must be an integer from 1000 to 30000.');
 const output = process.env.PERF_OUTPUT || 'test-results-performance/report.json';
 const children: ChildProcess[] = [];
 const closedChildren = new WeakSet<ChildProcess>();
@@ -220,9 +223,10 @@ try {
       try {
         const page = phoneScene.page;
         await page.getByRole('button', { name: 'Camera view', exact: true }).click();
+        const pairingResponse = page.waitForResponse(response => response.url().endsWith('/api/phone/session') && response.request().method() === 'POST' && response.ok());
         await page.getByRole('button', { name: 'Phone mapping', exact: true }).click();
-        await page.getByRole('button', { name: 'Pair iPhone', exact: true }).click();
-        const code = await page.locator('.phone-pairing strong').innerText();
+        const { code } = await (await pairingResponse).json() as { code: string };
+        await page.getByRole('combobox', { name: 'Phone role', exact: true }).selectOption('camera');
         phone = new WebSocket(`ws://127.0.0.1:${phonePort}/phone?code=${code}`); await once(phone, 'open');
         let sequence = 0, previews = 0, previousPreview: number | undefined;
         const previewGaps: number[] = [];
@@ -232,19 +236,21 @@ try {
           if (previousPreview !== undefined) previewGaps.push(now - previousPreview);
           previousPreview = now;
         });
+        // A synthetic socket has no WebRTC peer; explicitly benchmark the retained JPEG transport.
+        phone.send(JSON.stringify({ type: 'settings', preview: { mode: 'jpeg' } }));
         phone.send(JSON.stringify({ type: 'preview-ready', version: 1 }));
         timer = setInterval(() => {
           if (phone?.readyState === WebSocket.OPEN) phone.send(JSON.stringify({ type: 'pose', version: 1, seq: ++sequence, time: sequence / 30,
             tracking: 'normal', position: [Math.sin(sequence / 30) * .1, 0, 0], quaternion: [0, 0, 0, 1] }));
         }, 1000 / 30);
-        await expect(page.getByText('Tracking ready', { exact: true })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Set starting pose', exact: true })).toBeEnabled();
         await expect.poll(() => previews).toBeGreaterThan(0);
         for (const mode of ['connected-unaligned', 'aligned', 'released']) {
           if (mode === 'aligned') {
             await page.getByRole('button', { name: 'Set starting pose', exact: true }).click();
-            await expect(page.getByRole('button', { name: 'Return to editing', exact: true })).toBeVisible();
+            await expect(page.getByRole('button', { name: 'Release phone control', exact: true })).toBeVisible();
           }
-          if (mode === 'released') await page.getByRole('button', { name: 'Return to editing', exact: true }).click();
+          if (mode === 'released') await page.getByRole('button', { name: 'Release phone control', exact: true }).click();
           await page.waitForTimeout(500);
           const previewStart = previews, gapStart = previewGaps.length, poseStart = sequence;
           const before = await metrics(phoneScene), timing = await measure(page, sampleMs), after = await metrics(phoneScene);
