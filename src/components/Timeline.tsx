@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { COMPOSITION_DURATIONS, compositionRulerTicks } from '../core/composition';
 import { ArrowLeft, Diamond, Plus, Trash2 } from 'lucide-react';
-import { BONES, clipSceneTime, getSceneCamera, hasTarget, motionSceneTime, type Channel, type Track, type Keyframe } from '../core/project';
+import { BONES, getSceneCamera, hasTarget, type Channel, type Track, type Keyframe } from '../core/project';
 import { studio, useStudioFields } from '../core/store';
 import AnimationTimeline from './AnimationTimeline';
+import { prepareTimelineKeyframes } from '../core/timelineKeyframes';
 import VelocityTimeline from './VelocityTimeline';
 import TimelineTransport from './TimelineTransport';
 import TimelineModeSelect from './TimelineModeSelect';
@@ -56,26 +57,29 @@ export default function Timeline({ collapsed = false, onOpenKeys }: { collapsed?
   const showBlocks = !clip && (view === 'blocks' || view === 'auto' && !!(s.project.clips?.length || (!s.project.tracks.length && !camera)));
   useEffect(() => { if (!showBlocks) onOpenKeys?.(); }, [showBlocks, onOpenKeys]);
   const duration = clip?.duration ?? s.project.duration, offset = clip?.start ?? 0;
-  const tracks = useMemo(() => graphMode ? [] : clip ? clip.tracks.map(track => ({ ...track,
-    keys: track.keys.map(key => ({ ...key, time: clipSceneTime(clip, key.time) - clip.start })).filter(key => key.time >= -1e-8 && key.time <= duration + 1e-8) }))
-    : s.project.tracks.map(track => ({ ...track, keys: track.keys.map(key => ({ ...key, time: motionSceneTime(s.project, key.time, track.objectId) })) })), [s.project, clip, duration, graphMode]);
+  const lanes = useMemo(() => {
+    const selectedBone = s.selected === 'model' ? 'chest' : s.selected;
+    const boneName = BONES.find(b => b.id === selectedBone)?.name ?? 'Chest';
+    return clip ? clip.tracks.map(track => ({ target: track.target, channel: track.channel,
+      label: track.target === 'model' ? track.channel[0].toUpperCase() + track.channel.slice(1) : BONES.find(bone => bone.id === track.target)?.name ?? track.target })) : [
+      { target: 'model', channel: 'position' as const, label: 'Position' },
+      { target: 'model', channel: 'rotation' as const, label: 'Rotation' },
+      ...(camera ? [] : [{ target: 'model', channel: 'scale' as const, label: 'Scale' }]),
+      ...(s.project.objects.find(o => o.id === s.objectId)?.kind === 'humanoid' ? [{ target: selectedBone, channel: 'rotation' as const, label: boneName }] : []),
+    ];
+  }, [clip, camera, s.project.objects, s.objectId, s.selected]);
+  const keyframesActive = !collapsed && !graphMode && !showBlocks && s.workflowPlaybackDuration === undefined;
+  const { tracks, keyTimes, findSelectedKey } = useMemo(() => prepareTimelineKeyframes(s.project, {
+    active: keyframesActive, objectId: s.objectId, clip, lanes, selected: s.selected, channel: s.channel,
+  }), [s.project, keyframesActive, s.objectId, clip, lanes, s.selected, s.channel]);
+  const selectedKey = findSelectedKey(s.selectedKey);
   if (collapsed) return null;
   if (s.workflowPlaybackDuration !== undefined) return <section className="timeline" aria-label="Workflow video timeline">
     <div className="timeline-toolbar"><TimelineTransport keyTimes={[]} duration={s.workflowPlaybackDuration} offset={0} /></div>
     <TimelinePlayhead duration={s.workflowPlaybackDuration} />
   </section>;
   if (showBlocks) return <AnimationTimeline onManual={() => { studio.patch({ positionMode: 'keyframe' }); setView('keys'); }} />;
-  const selectedBone = s.selected === 'model' ? 'chest' : s.selected;
-  const boneName = BONES.find(b => b.id === selectedBone)?.name ?? 'Chest';
-  const lanes: { target: string; channel: Channel; label: string }[] = clip ? tracks.map(track => ({ target: track.target, channel: track.channel,
-    label: track.target === 'model' ? track.channel[0].toUpperCase() + track.channel.slice(1) : BONES.find(bone => bone.id === track.target)?.name ?? track.target })) : [
-    { target: 'model', channel: 'position', label: 'Position' },
-    { target: 'model', channel: 'rotation', label: 'Rotation' },
-    ...(camera ? [] : [{ target: 'model', channel: 'scale' as const, label: 'Scale' }]),
-    ...(s.project.objects.find(o => o.id === s.objectId)?.kind === 'humanoid' ? [{ target: selectedBone, channel: 'rotation' as const, label: boneName }] : []),
-  ];
-  const selectedKey = tracks.flatMap(t => t.keys).find(k => k.id === s.selectedKey);
-  const keyTimes = [...new Set(tracks.filter(t => t.objectId === s.objectId && t.target === s.selected && t.channel === s.channel).flatMap(t => t.keys.map(k => k.time)))].sort((a, b) => a - b);
+
   return <section className={`timeline${clip ? ' clip-keyframe-editor' : ''}${graphMode ? ' velocity-timeline' : ''}`} aria-label={clip ? `${clip.name} keyframes` : camera ? `${camera.name} animation timeline` : 'Model animation timeline'} style={{ '--timeline-duration': duration } as CSSProperties}>
     <div className="clip-breadcrumb"><button onClick={() => { studio.patch({ editingClip: null, positionMode: 'global', selectedKey: null, selectedVelocityKey: null, timelineMode: 'keys', selectionActive: false }); setView('blocks'); }}><ArrowLeft size={14} />All blocks</button><strong>{clip?.name ?? 'Manual keyframes'}</strong><span>{clip ? 'Edits affect this block only' : 'Scene keys'}</span></div>
     {s.timelineMode === 'value' ? <ValueTimeline /> : s.timelineMode === 'velocity' ? <VelocityTimeline /> : <><div className="timeline-toolbar">
