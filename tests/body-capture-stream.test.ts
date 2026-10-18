@@ -3,11 +3,12 @@ import type { PhoneCameraController } from '../src/scene/phoneCamera';
 import { bodyPoseFixture } from './fixtures/bodyPose';
 
 const mocks = vi.hoisted(() => ({
-  stream: { request: vi.fn(), current: vi.fn(), reset: vi.fn() },
+  stream: { request: vi.fn(), current: vi.fn() },
+  images: { forEpoch: vi.fn(), dispose: vi.fn() },
   tracker: { request: vi.fn(), current: vi.fn() },
   shared: { forEpoch: vi.fn(), dispose: vi.fn() },
 }));
-vi.mock('../src/scene/handImageStream', () => ({ createHandImageStream: () => mocks.stream }));
+vi.mock('../src/scene/sharedHandImageStream', () => ({ acquireHandImageStream: () => mocks.images }));
 vi.mock('../src/scene/sharedForearmTracker', () => ({ acquireForearmTracker: () => mocks.shared }));
 import { startBodyCaptureStream } from '../src/scene/bodyCaptureStream';
 
@@ -18,6 +19,7 @@ beforeEach(() => {
   vi.stubGlobal('requestAnimationFrame', vi.fn((callback: FrameRequestCallback) => { pending = callback; return 1; }));
   vi.stubGlobal('cancelAnimationFrame', vi.fn(() => { pending = undefined; }));
   mocks.shared.forEpoch.mockReturnValue(mocks.tracker);
+  mocks.images.forEpoch.mockReturnValue(mocks.stream);
   mocks.stream.current.mockImplementation(() => ({ image: {}, source: { key: `rgb-${sourceTime}`, time: sourceTime } }));
   mocks.tracker.current.mockImplementation(() => ({ body: { ...bodyPoseFixture(), key: `body-${sourceTime}`, time: sourceTime } }));
   controller = { handDebug: () => ({ sensorEpoch: epoch, sensors: { videoAgeMs: age,
@@ -39,7 +41,8 @@ describe('session-owned body processing', () => {
     expect(capture.resetSource).toHaveBeenCalledOnce(); expect(capture.observe).toHaveBeenCalledTimes(2);
     stop(); stop();
     expect(mocks.shared.dispose).toHaveBeenCalledOnce(); expect(pending).toBeUndefined();
-    expect(mocks.stream.reset).toHaveBeenCalledTimes(3);
+    expect(mocks.images.forEpoch).toHaveBeenCalledWith(1); expect(mocks.images.forEpoch).toHaveBeenLastCalledWith(2);
+    expect(mocks.images.dispose).toHaveBeenCalledOnce();
   });
 
   it('honors a stop during the interruption check before reading a reset source or scheduling again', () => {
@@ -48,7 +51,8 @@ describe('session-owned body processing', () => {
     stop = startBodyCaptureStream(controller, capture);
     advance();
     expect(capture.resetSource).not.toHaveBeenCalled(); expect(capture.observe).not.toHaveBeenCalled();
-    expect(mocks.shared.forEpoch).not.toHaveBeenCalled(); expect(mocks.stream.request).not.toHaveBeenCalled();
+    expect(mocks.shared.forEpoch).not.toHaveBeenCalled(); expect(mocks.images.forEpoch).not.toHaveBeenCalled();
+    expect(mocks.stream.request).not.toHaveBeenCalled(); expect(mocks.images.dispose).toHaveBeenCalledOnce();
     expect(mocks.shared.dispose).toHaveBeenCalledOnce(); expect(pending).toBeUndefined();
   });
 });

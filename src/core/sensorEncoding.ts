@@ -1,6 +1,8 @@
 /** Dependency-free image/map decoding shared by validation, fusion and the inspector. */
 export function decodeSensorBytes(base64: string): Uint8Array {
-  return Uint8Array.from(atob(base64), character => character.charCodeAt(0));
+  const decoded = atob(base64), bytes = new Uint8Array(decoded.length);
+  for (let index = 0; index < decoded.length; index++) bytes[index] = decoded.charCodeAt(index);
+  return bytes;
 }
 
 export function decodeSensorDepth(depth: { width: number; height: number; metres: string; confidence: string }) {

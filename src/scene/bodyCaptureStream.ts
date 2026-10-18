@@ -1,6 +1,6 @@
 import type { BodyPoseObservation } from '../core/bodyPose';
 import type { PhoneCameraController } from './phoneCamera';
-import { createHandImageStream } from './handImageStream';
+import { acquireHandImageStream } from './sharedHandImageStream';
 import { acquireForearmTracker } from './sharedForearmTracker';
 
 export interface BodyCaptureStreamCallbacks {
@@ -11,7 +11,7 @@ export interface BodyCaptureStreamCallbacks {
 
 /** The capture session owns inference, independently of any visible camera feed. */
 export function startBodyCaptureStream(controller: PhoneCameraController, capture: BodyCaptureStreamCallbacks) {
-  const stream = createHandImageStream(), shared = acquireForearmTracker(controller);
+  const images = acquireHandImageStream(controller), shared = acquireForearmTracker(controller);
   let frame = 0, closed = false, epoch = -1, observedKey = '';
   function advance() {
     if (closed) return;
@@ -22,8 +22,9 @@ export function startBodyCaptureStream(controller: PhoneCameraController, captur
     if (epoch !== debug.sensorEpoch) {
       if (epoch !== -1) capture.resetSource();
       if (closed) return;
-      epoch = debug.sensorEpoch; stream.reset(); observedKey = '';
+      epoch = debug.sensorEpoch; observedKey = '';
     }
+    const stream = images.forEpoch(epoch);
     if (sensor) stream.request({ key: `${epoch}:${sensor.seq}:${sensor.time}`, seq: sensor.seq, time: sensor.time, rgb: sensor.rgb });
     const image = stream.current(), tracker = shared.forEpoch(epoch);
     const age = debug.sensors.videoAgeMs ?? debug.sensors.frameAgeMs ?? Infinity;
@@ -38,6 +39,6 @@ export function startBodyCaptureStream(controller: PhoneCameraController, captur
   frame = requestAnimationFrame(advance);
   return () => {
     if (closed) return;
-    closed = true; cancelAnimationFrame(frame); shared.dispose(); stream.reset();
+    closed = true; cancelAnimationFrame(frame); shared.dispose(); images.dispose();
   };
 }

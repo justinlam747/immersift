@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { createHandImageStream } from './handImageStream';
+import { acquireHandImageStream } from './sharedHandImageStream';
 import { drawHandLandmarks, selectHandLandmarks } from './handLandmarks';
 import { drawForearms, selectForearmOverlay } from './forearmOverlay';
 import { drawBodyLandmarks } from './bodyLandmarks';
@@ -11,11 +11,12 @@ export default function PhoneFeed({ controller }: { controller?: PhoneCameraCont
   const canvas = useRef<HTMLCanvasElement>(null);
   const [status, setStatus] = useState('Connect your iPhone from Phone mapping');
   useEffect(() => {
-    const stream = createHandImageStream();
+    let images: ReturnType<typeof acquireHandImageStream> | undefined;
     let tracking: ReturnType<typeof acquireForearmTracker> | undefined;
+    let firstSourceTime: number | undefined;
     let frame = 0, epoch = -1, renderedKey = '', displayedStatus = '', wasConnected = false;
     const clear = () => {
-      stream.reset(); renderedKey = ''; tracking?.dispose(); tracking = undefined;
+      images?.dispose(); images = undefined; firstSourceTime = undefined; renderedKey = ''; tracking?.dispose(); tracking = undefined;
       const surface = canvas.current;
       surface?.getContext('2d')?.clearRect(0, 0, surface.width, surface.height);
     };
@@ -27,8 +28,16 @@ export default function PhoneFeed({ controller }: { controller?: PhoneCameraCont
       const sensor = connected ? debug?.sensors.video ?? debug?.sensors.frame : undefined;
       // Embedded legacy hands retain native identities; overlay the controller's
       // resolved, selected detector packet instead, paired by capture timestamp.
-      if (sensor) stream.request({ key: `${epoch}:${sensor.seq}:${sensor.time}`, seq: sensor.seq, time: sensor.time, rgb: sensor.rgb });
-      const image = stream.current(), surface = canvas.current, context = surface?.getContext('2d');
+      const stream = controller && connected ? (images ??= acquireHandImageStream(controller)).forEpoch(epoch) : undefined;
+      if (sensor) {
+        firstSourceTime ??= sensor.time;
+        stream?.request({ key: `${epoch}:${sensor.seq}:${sensor.time}`, seq: sensor.seq, time: sensor.time, rgb: sensor.rgb });
+      }
+      const decoded = stream?.current();
+      // A remounted view must see a published capture before adopting a shared image.
+      // Existing views keep their last complete RGB when the source expires.
+      const image = decoded && firstSourceTime !== undefined && decoded.source.time >= firstSourceTime ? decoded : undefined;
+      const surface = canvas.current, context = surface?.getContext('2d');
       const age = debug?.sensors.video ? debug.sensors.videoAgeMs : debug?.sensors.frameAgeMs;
       const handsEnabled = connected && phone?.handTracking && !phone.paused;
       const bodyEnabled = connected && phone?.bodyTracking;
