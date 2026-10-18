@@ -184,7 +184,34 @@ function pointOnRotationPath(path: Vec3[], progress: number): { index: number; v
   }
   return { index: path.length - 2, value: [...path[path.length - 1]] };
 }
-export function sampleTrack(track: Track | undefined, time: number, fallback: Vec3): Vec3 {
+// Rotation routes are immutable during playback. Compile their geometry once,
+// while mutable authoring paths continue through pointOnRotationPath above.
+function compileRotationPath(path: Vec3[]) {
+  const rotations = path.map(toQuaternion), lengths = new Float64Array(path.length - 1), distances = new Float64Array(path.length), segments: number[] = [];
+  for (let index = 1; index < path.length; index++) {
+    lengths[index - 1] = rotations[index - 1].angleTo(rotations[index]);
+    distances[index] = distances[index - 1] + lengths[index - 1];
+    if (lengths[index - 1] > 1e-9) segments.push(index - 1);
+  }
+  const total = distances[path.length - 1], rotation = new Quaternion();
+  return (progress: number): Vec3 => {
+    if (progress <= 0) return [...path[0]];
+    if (progress >= 1) return [...path[path.length - 1]];
+    const distance = total * progress;
+    // Index only nondegenerate segments, including routes with long held spans.
+    let low = 0, high = segments.length;
+    while (low < high) {
+      const middle = (low + high) >>> 1;
+      if (distances[segments[middle] + 1] < distance) low = middle + 1; else high = middle;
+    }
+    if (low === segments.length) return [...path[path.length - 1]];
+    const index = segments[low], t = (distance - distances[index]) / lengths[index];
+    const reference = path[index].map((value, axis) => MathUtils.lerp(value, path[index + 1][axis], t)) as Vec3;
+    return unwrapRotation(fromQuaternion(rotation.copy(rotations[index]).slerp(rotations[index + 1], t)), reference);
+  };
+}
+
+function sampleTrackAt(track: Track | undefined, time: number, fallback: Vec3, paths?: ReadonlyMap<Vec3[], (progress: number) => Vec3>): Vec3 {
   if (!track?.keys.length) return [...fallback];
   const keys = track.keys;
   if (time <= keys[0].time) return [...keys[0].value];
@@ -202,13 +229,28 @@ export function sampleTrack(track: Track | undefined, time: number, fallback: Ve
   const a = keys[next - 1], b = keys[next];
   let t = (time - a.time) / (b.time - a.time);
   t = easeProgress(a.ease, t, a.easePower);
-  const route = track.channel === 'rotation' && b.rotationPath ? pointOnRotationPath(b.rotationPath, t).value : undefined;
+  const path = track.channel === 'rotation' ? b.rotationPath : undefined;
+  const route = path ? paths?.get(path)?.(t) ?? pointOnRotationPath(path, t).value : undefined;
   // Numeric rotation keys retain their signed angles: 0 -> 360 is a full turn.
   return a.value.map((v, i) => {
     const progress = valueProgress(a, b, i as Axis, time);
     return progress === undefined ? route?.[i] ?? MathUtils.lerp(v, b.value[i], t) : MathUtils.lerp(v, b.value[i], progress);
   }) as Vec3;
 }
+export function sampleTrack(track: Track | undefined, time: number, fallback: Vec3): Vec3 {
+  return sampleTrackAt(track, time, fallback);
+}
+
+/** Compile one immutable track; recreate after editing its keyframes or routes. */
+export function createTrackSampler(track: Track) {
+  let paths: Map<Vec3[], (progress: number) => Vec3> | undefined;
+  if (track.channel === 'rotation') for (const key of track.keys) if (key.rotationPath) {
+    paths ??= new Map();
+    if (!paths.has(key.rotationPath)) paths.set(key.rotationPath, compileRotationPath(key.rotationPath));
+  }
+  return (time: number, fallback: Vec3): Vec3 => sampleTrackAt(track, time, fallback, paths);
+}
+
 export function easeProgress(ease: Ease, t: number, power = 2) {
   const exponent = Math.max(.25, Math.min(4, Number.isFinite(power) ? power : 2));
   return ease === 'smooth' ? t * t * (3 - 2 * t) : ease === 'ease-in' ? t ** exponent : ease === 'ease-out' ? 1 - (1 - t) ** exponent : t;

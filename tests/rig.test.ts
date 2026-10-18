@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 import { Bone, Box3, Group, Quaternion, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { BONES, defaultValue, makeProject, sample, toQuaternion } from '../src/core/project';
+import { BONES, defaultValue, makeProject, sample, toQuaternion, type Vec3 } from '../src/core/project';
 import { createJointAdapter } from '../src/scene/rigAdapter';
 import { buildMannequin } from '../src/scene/mannequin';
 import { gizmoSizeForPart } from '../src/scene/gizmoSize';
@@ -90,6 +90,26 @@ describe('imported humanoid', () => {
     const edited = bone.quaternion.clone();
     adapter.apply(adapter.read());
     expect(bone.quaternion.angleTo(edited)).toBeLessThan(.00001);
+  });
+
+  it('keeps reused pose conversions isolated across adapters, inputs and repeated reads', () => {
+    const group = new Group(); group.rotation.set(.4, -.3, .8);
+    const first = new Bone(), second = new Bone(); first.rotation.set(-.5, .4, .2); second.rotation.set(.7, -.2, -.9);
+    group.add(first, second); group.updateMatrixWorld(true);
+    const a = createJointAdapter(first, [5, 10, 15]), b = createJointAdapter(second, [-10, 20, -30]);
+    const values: Vec3[] = [[35, -45, 90], [-720, 95, 540], [0, -90, 180], [15, 30, -60]];
+    const inputs = structuredClone(values);
+    for (const value of values) {
+      a.apply(value); const pose = first.quaternion.clone(), read = a.read();
+      b.apply([-value[0], value[1] / 2, value[2] + 10]);
+      a.apply(a.read());
+      expect(first.quaternion.angleTo(pose)).toBeLessThan(.00001);
+      expect(toQuaternion(read).angleTo(toQuaternion(value))).toBeLessThan(.00001);
+      expect(toQuaternion(b.read()).angleTo(toQuaternion([-value[0], value[1] / 2, value[2] + 10]))).toBeLessThan(.00001);
+      read[0] = 999;
+      expect(toQuaternion(a.read()).angleTo(toQuaternion(value))).toBeLessThan(.00001);
+    }
+    expect(values).toEqual(inputs);
   });
 
   it('sizes gizmos to body parts and retains a usable touch minimum', () => {

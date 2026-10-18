@@ -107,3 +107,68 @@ describe('keyframe interval lookup', () => {
     }
   });
 });
+
+
+describe('compiled rotation routes', () => {
+  function routedProject(path: Vec3[]): Project {
+    const project = makeProject(), track = linearTrack(HUMANOID_ID, 'head', 'rotation');
+    track.keys[0].value = [...path[0]];
+    track.keys[1].value = [...path[path.length - 1]];
+    track.keys[1].rotationPath = path;
+    project.tracks = [track];
+    return project;
+  }
+  function expectRouteParity(project: Project, times: number[]) {
+    const scene = createSceneSampler(project);
+    for (const time of times) {
+      const expected = sample(project, 'head', 'rotation', time), actual = scene(time)('head', 'rotation');
+      actual.forEach((value, axis) => expect(value, `axis ${axis} at ${time}`).toBeCloseTo(expected[axis], 7));
+    }
+  }
+
+  it('preserves dense routed rotations through forward playback, backward seeks, holds and eased value handles', () => {
+    const path = Array.from({ length: 513 }, (_, index) => [Math.sin(index / 13) * 40, index * 3, Math.cos(index / 17) * 25] as Vec3);
+    const project = routedProject(path), track = project.tracks[0];
+    track.keys[0].ease = 'ease-in'; track.keys[0].easePower = 3;
+    track.keys[0].valueHandles = { out: [.8, null, .2] };
+    track.keys[1].valueHandles = { in: [.1, .7, null] };
+    const times = Array.from({ length: 121 }, (_, index) => index / 30);
+    expectRouteParity(project, [-1, ...times, ...times.reverse(), 4, 6]);
+    project.tracks = [];
+    project.clips = [{ id: 'route', name: 'Route', source: 'edited', objectId: HUMANOID_ID, start: 1, duration: 2, sourceDuration: 4, sourceStart: .5, sourceEnd: 3.5, tracks: [track],
+      velocityKeys: [{ id: 'slow', time: 0, speed: 0 }, { id: 'fast', time: 4, speed: 2 }] }];
+    expectRouteParity(project, [0, 1, 1.1, 2, 3, 5, 2.5, 1.3, 1]);
+  });
+
+  it('retains full turns and the existing zero-length segment behavior', () => {
+    const times = [-1, 0, .01, .5, 1, 2, 3, 3.99, 4, 5];
+    for (const path of [
+      [[0, 0, 0], [0, 90, 0], [0, 90, 0], [0, 180, 0], [0, 360, 0], [0, 540, 0], [0, 720, 0]],
+      [[0, 0, 0], [0, 0, 0], [0, 0, 0]],
+      [[0, 0, 0], [0, 360, 0], [0, 720, 0]],
+      [[0, 0, 0], [0, 0, 0], [0, 90, 0], [0, 90, 0]],
+    ] as Vec3[][]) expectRouteParity(routedProject(path), times);
+  });
+
+  it('bounds route reads after compilation rather than rebuilding all 4096 points per frame', () => {
+    let reads = 0;
+    const path = new Proxy(Array.from({ length: 4096 }, (_, index) => [Math.sin(index) * 5, index / 4, 0] as Vec3), {
+      get(target, key, receiver) { if (typeof key === 'string' && /^\d+$/.test(key)) reads++; return Reflect.get(target, key, receiver); },
+    });
+    const project = routedProject(path), scene = createSceneSampler(project);
+    reads = 0;
+    for (const time of [.1, 2.5, 1, 3.8]) scene(time)('head', 'rotation');
+    expect(reads).toBeLessThan(40);
+  });
+
+  it('keeps mutable authoring samples fresh and rebuilds compiled routes after an edit', () => {
+    const project = routedProject([[0, 0, 0], [0, 90, 0], [0, 180, 0]]);
+    const before = sample(project, 'head', 'rotation', 1);
+    const previous = createSceneSampler(project)(1)('head', 'rotation');
+    previous[0] = 999;
+    project.tracks[0].keys[1].rotationPath![1] = [45, -90, 30];
+    expect(sample(project, 'head', 'rotation', 1)).not.toEqual(before);
+    expectRouteParity(project, [.1, 1, 2, 3]);
+    expect(project.tracks[0].keys[1].rotationPath![0]).toEqual([0, 0, 0]);
+  });
+});

@@ -1,10 +1,11 @@
 import {
-  CAMERA_ID, HUMANOID_ID, clipSourceTime, defaultValue, sampleTrack, trackId,
+  CAMERA_ID, HUMANOID_ID, clipSourceTime, defaultValue, createTrackSampler, trackId,
   type AnimationClip, type Channel, type Project, type SceneObject, type ShotCamera, type Track, type Vec3,
 } from './project';
 import { velocityTime, type VelocityTrack } from './velocity';
 
-type TrackIndex = Map<string, Map<string, Track>>;
+type TrackSampler = ReturnType<typeof createTrackSampler>;
+type TrackIndex = Map<string, Map<string, TrackSampler>>;
 interface IndexedClip { clip: AnimationClip; tracks: TrackIndex }
 export type FrameSampler = (target: string, channel: Channel, objectId?: string) => Vec3;
 export type SceneSampler = (time: number) => FrameSampler;
@@ -15,7 +16,7 @@ function indexTracks(tracks: Track[]): TrackIndex {
     let objectTracks = index.get(track.objectId);
     if (!objectTracks) index.set(track.objectId, objectTracks = new Map());
     const id = trackId(track.target, track.channel);
-    if (!objectTracks.has(id)) objectTracks.set(id, track);
+    if (!objectTracks.has(id)) objectTracks.set(id, createTrackSampler(track));
   }
   return index;
 }
@@ -48,7 +49,7 @@ export function createSceneSampler(project: Project): SceneSampler {
   for (const objectClips of clips.values()) objectClips.sort((a, b) => a.clip.start - b.clip.start);
 
   return time => {
-    const frames = new Map<string, { tracks: Map<string, Track> | undefined; sourceTime: number }>();
+    const frames = new Map<string, { tracks: Map<string, TrackSampler> | undefined; sourceTime: number }>();
     return (target, channel, objectId = HUMANOID_ID) => {
       let frame = frames.get(objectId);
       if (!frame) {
@@ -66,7 +67,8 @@ export function createSceneSampler(project: Project): SceneSampler {
       const cameraValue = target === 'model' && channel !== 'scale' ? cameras.get(objectId)?.[channel] : undefined;
       const fallback = cameraValue ?? (channel === 'rotation' ? object?.pose?.[target] : undefined)
         ?? (target === 'model' && object ? object[channel] : defaultValue(target, channel));
-      const value = sampleTrack(frame.tracks?.get(trackId(target, channel)), frame.sourceTime, fallback);
+      const sampler = frame.tracks?.get(trackId(target, channel));
+      const value = sampler ? sampler(frame.sourceTime, fallback) : [...fallback] as Vec3;
       return target === 'model' && channel === 'position' && object?.globalPosition
         ? value.map((v, axis) => v + object.globalPosition![axis]) as Vec3 : value;
     };
