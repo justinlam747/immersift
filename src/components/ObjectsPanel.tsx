@@ -48,7 +48,7 @@ export default function ObjectsPanel({ onClose }: { onClose: () => void }) {
     finally { setSaving(false); }
   }
   return <aside className="assistant-panel objects-panel" aria-label="Scene objects" inert={s.phoneControl}>
-    <div className="panel-heading"><h2>Objects</h2><button className="icon-button" aria-label="Close objects panel" onClick={onClose}><X size={18} /></button></div>
+    <div className="panel-heading"><h2>Objects</h2><button className="icon-button" aria-label="Close objects panel" title="Close objects panel" onClick={onClose}><X size={18} /></button></div>
     <section className="objects-preview" aria-label="Object preview">
       <div className="objects-preview-heading"><span>Preview</span><Rotate3D size={14} aria-label="Drag a model to orbit" /></div>
       <div className="objects-preview-content" ref={setPreviewTarget}>
@@ -78,7 +78,7 @@ export default function ObjectsPanel({ onClose }: { onClose: () => void }) {
           {object && <button className="objects-save" disabled={saving} onClick={() => void save()}><Save size={13} />{saving ? 'Saving...' : 'Save to library'}</button>}
         </fieldset>}
         {!objects.length && !cameras.length && <p className="panel-copy">Your scene is empty. Add an object below.</p>}
-        <div className="objects-add"><label className="field-label">Add to scene<select aria-label="New object type" value={newKind} onChange={event => setNewKind(event.target.value as typeof newKind)}><option value="box">Box</option><option value="humanoid">Humanoid</option><option value="camera">Camera</option></select></label><button className="button secondary" disabled={blocked || (newKind === 'camera' ? cameras.length >= MAX_SCENE_CAMERAS : full)} onClick={() => { if (newKind === 'camera') { if (s.project.camera) studio.addSceneCamera(); else studio.addCamera(); } else if (newKind === 'humanoid') { const count = objects.filter(object => object.kind === 'humanoid').length; studio.spawn({ ...makeObject('humanoid'), id: uid(), name: `Mannequin ${count + 1}`, position: [count * 1.5, 0, 0] }); } else studio.addBox(); }}><Plus size={15} />Add {newKind}</button></div>
+        <div className="objects-add"><label className="field-label">Add to scene<select aria-label="New object type" value={newKind} onChange={event => setNewKind(event.target.value as typeof newKind)}><option value="box">Box</option><option value="humanoid">Humanoid</option><option value="camera">Camera</option></select></label><button className="button secondary" aria-label={`Add ${newKind}`} title={`Add ${newKind}`} disabled={blocked || (newKind === 'camera' ? cameras.length >= MAX_SCENE_CAMERAS : full)} onClick={() => { if (newKind === 'camera') { if (s.project.camera) studio.addSceneCamera(); else studio.addCamera(); } else if (newKind === 'humanoid') { const count = objects.filter(object => object.kind === 'humanoid').length; studio.spawn({ ...makeObject('humanoid'), id: uid(), name: `Mannequin ${count + 1}`, position: [count * 1.5, 0, 0] }); } else studio.addBox(); }}><Plus size={16} /></button></div>
         {full && <p className="panel-copy">Scene limit reached. Remove an object to add another.</p>}
       </section>}
       {section === 'library' && <section className="objects-library" aria-label="Saved objects">

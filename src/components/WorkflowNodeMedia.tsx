@@ -1,3 +1,4 @@
+import { Download } from 'lucide-react';
 import { assetUrl } from '../core/api';
 import type { CameraTake } from '../core/cameraTakes';
 import { currentWorkflowRevision, type WorkflowNode } from '../core/workflow';
@@ -11,5 +12,6 @@ export default function WorkflowNodeMedia({ node, takes }: { node: WorkflowNode;
   const assetId = video && (video.type === 'reference-video' || video.type === 'generated-video') ? video.assetId : take?.referenceAssetIds?.at(-1);
   if (!assetId) return null;
   const format = video && (video.type === 'reference-video' || video.type === 'generated-video') ? video.format : 'mp4';
-  return <div className="workflow-node-media nodrag nopan nowheel"><WorkflowVideo className="workflow-node-video" preload="metadata" src={assetUrl(assetId)} aria-label={`${node.label} preview`} onClick={event => event.stopPropagation()} /><a className="text-link workflow-node-download" href={assetUrl(assetId, true)} download onClick={event => event.stopPropagation()} aria-label={`Download ${node.label} ${format.toUpperCase()}`}>Download {format.toUpperCase()}</a></div>;
+  const downloadLabel = `Download ${node.label} ${format.toUpperCase()}`;
+  return <div className="workflow-node-media nodrag nopan nowheel"><WorkflowVideo className="workflow-node-video" preload="metadata" src={assetUrl(assetId)} aria-label={`${node.label} preview`} onClick={event => event.stopPropagation()} /><a className="icon-button workflow-node-download workflow-media-download" href={assetUrl(assetId, true)} download onClick={event => event.stopPropagation()} aria-label={downloadLabel} title={downloadLabel}><Download size={16} /></a></div>;
 }

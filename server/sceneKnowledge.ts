@@ -48,7 +48,8 @@ export async function analyzeSceneKnowledge(store: FileStore, knowledge: SceneKn
 }
 
 /** Normalize a bounded clip for playback and expose the actual stills available for conditioning. */
-export async function saveSceneVideo(store: FileStore, bytes: Buffer): Promise<SceneVideoUpload> {
+export async function saveSceneVideo(store: FileStore, bytes: Buffer, options: { minDuration?: number; maxDuration?: number; sampleFrames?: boolean } = {}): Promise<SceneVideoUpload> {
+  const maxDuration = options.maxDuration ?? 60;
   if (!ffmpeg) throw new AppError(503, 'ENCODER_MISSING', 'The video encoder is unavailable. Reinstall server dependencies.');
   if (!bytes.length || bytes.length > 50_000_000) throw new AppError(400, 'INVALID_SCENE_VIDEO', 'Choose a scene video under 50 MB.');
   const format = bytes.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3])) ? 'matroska' : bytes.toString('ascii', 4, 8) === 'ftyp' ? 'mov' : undefined;
@@ -57,7 +58,7 @@ export async function saveSceneVideo(store: FileStore, bytes: Buffer): Promise<S
   await writeFile(input, bytes);
   try {
     await execute(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-protocol_whitelist', 'file,pipe', '-f', format, '-i', input,
-      '-map', '0:v:0', '-an', '-t', '61', '-vf', 'scale=1280:1280:force_original_aspect_ratio=decrease:force_divisible_by=2,fps=24',
+      '-map', '0:v:0', '-an', '-t', String(maxDuration + 1), '-vf', 'scale=1280:1280:force_original_aspect_ratio=decrease:force_divisible_by=2,fps=24',
       '-c:v', 'libx264', '-preset', 'fast', '-crf', '20', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', output],
     { timeout: 90_000, windowsHide: true, maxBuffer: 1024 * 1024 });
     let probe = '';
@@ -65,12 +66,12 @@ export async function saveSceneVideo(store: FileStore, bytes: Buffer): Promise<S
     catch (error) { probe = String((error as { stderr?: string }).stderr ?? ''); }
     const match = probe.match(/Duration: (\d+):(\d+):(\d+\.\d+)/);
     const duration = match ? +match[1] * 3600 + +match[2] * 60 + +match[3] : 0;
-    if (!duration || duration > 60) throw new AppError(400, 'SCENE_VIDEO_DURATION', 'Choose a scene video up to 60 seconds long.');
+    if (!duration || duration < (options.minDuration ?? 0) || duration > maxDuration) throw new AppError(400, 'SCENE_VIDEO_DURATION', `Choose a video between ${options.minDuration ?? 0} and ${maxDuration} seconds long.`);
     const normalized = await readFile(output);
     if (normalized.length > 50_000_000) throw new AppError(400, 'INVALID_SCENE_VIDEO', 'The normalized video exceeds 50 MB. Choose a shorter clip.');
     const times = [...new Set([0, Math.round(duration * .5 * 24) / 24, Math.floor(duration * .9 * 24) / 24])];
     const frames = [];
-    for (const time of times) {
+    for (const time of options.sampleFrames === false ? [] : times) {
       const { stdout } = await execute(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-protocol_whitelist', 'file,pipe', '-ss', String(time), '-i', output,
         '-map', '0:v:0', '-frames:v', '1', '-f', 'image2pipe', '-c:v', 'png', 'pipe:1'],
       { encoding: 'buffer', timeout: 30000, windowsHide: true, maxBuffer: 10_000_000 });
@@ -81,6 +82,6 @@ export async function saveSceneVideo(store: FileStore, bytes: Buffer): Promise<S
     return { asset, frames };
   } catch (error) {
     if (error instanceof AppError) throw error;
-    throw new AppError(400, 'INVALID_SCENE_VIDEO', 'The scene video could not be decoded. Choose an MP4, MOV or WebM clip under 50 MB and 60 seconds.');
+    throw new AppError(400, 'INVALID_SCENE_VIDEO', `The video could not be decoded. Choose an MP4, MOV or WebM clip under 50 MB and ${maxDuration} seconds.`);
   } finally { await Promise.allSettled([unlink(input), unlink(output)]); }
 }

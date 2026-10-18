@@ -92,7 +92,7 @@ kbd { font: inherit; font-size: 11px; padding: 3px 6px; border: 1px solid var(--
 .viewport-shading button[aria-pressed="true"] { color: var(--accent); font-weight: 700; }
 .viewport-shading-note { position: absolute; z-index: 3; bottom: calc(var(--timeline-overlay-height, 0px) + 76px); left: 12px; max-width: min(320px, calc(100% - 24px)); padding: 6px 10px; border-radius: 8px; background: var(--panel); color: var(--muted); font-size: 10px; pointer-events: none; }
 .editor-loading, #root > div > p[role="status"] { position: absolute; inset: 0; z-index: 4; display: grid; place-content: center; justify-items: center; gap: 0; margin: 0; background: var(--panel); font-size: 0; line-height: 0; pointer-events: none; }
-.editor-loading::before, #root > div > p[role="status"]::before { content: ''; width: 72px; height: 64px; background: url('/editor-loading-blocks.svg') center / contain no-repeat; }
+.editor-loading::before, #root > div > p[role="status"]::before { content: ''; width: 16px; height: 16px; border: 2px solid var(--line); border-top-color: var(--text); border-radius: 50%; }
 .viewport-tools, .camera-switch { display: flex; flex-direction: row; padding: 3px; border: 1px solid var(--line); border-radius: 11px; background: var(--panel); gap: 2px; box-shadow: 0 3px 10px oklch(25% .01 90 / .025); }
 .viewport-tools button { width: 32px; height: 32px; display: grid; place-items: center; color: var(--muted); border-radius: 8px; }
 .viewport-tools button:hover { background: var(--raised); }
@@ -280,6 +280,7 @@ kbd { font: inherit; font-size: 11px; padding: 3px 6px; border: 1px solid var(--
   .keyframe { height: 26px; top: 0; }
 }
 @media (prefers-reduced-motion: no-preference) {
+  .editor-loading::before, #root > div > p[role="status"]::before { animation: loading-spin .8s linear infinite; }
   .lucide-loader-circle, .spin { animation: loading-spin .9s linear infinite; transform-origin: center; }
   @keyframes loading-spin { to { transform: rotate(360deg); } }
   .scene-menu, .inspector, .modal { animation: arrive .16s ease-out; }

@@ -141,7 +141,7 @@ export const sceneKnowledgeSession = {
       const currentSource = () => {
         if (!workflowNodeId) return currentKnowledge().sources.find(source => source.id === sourceId);
         const node = studio.get().project.workflow?.nodes.find(node => node.id === workflowNodeId);
-        return node?.type === 'reference' && node.config.assetIds.includes(sourceId) ? { enabled: true, kind: 'image' as const, assetId: sourceId } : undefined;
+        return node?.type === 'reference' && node.config.assetIds.includes(sourceId) ? { enabled: true, kind: 'image' as const, assetId: sourceId, description: node.config.description } : undefined;
       };
       const source = currentSource();
       if (!source?.enabled || source.kind !== 'image') throw new Error('Choose an enabled photo to create a reference scene.');
@@ -156,11 +156,13 @@ export const sceneKnowledgeSession = {
       }
       await save(id);
       if (!sameProject(id, token)) return;
-      const result = referenceScenePlanSchema.safeParse(await api.createReferenceScene(source.assetId));
+      const description = 'description' in source ? source.description : '';
+      const result = referenceScenePlanSchema.safeParse(await api.createReferenceScene(source.assetId, description));
       if (!result.success) throw new Error('The scene reference was invalid. Your scene has not changed; try again.');
       if (!sameProject(id, token)) return;
       const latest = currentSource();
       if (!latest?.enabled || latest.kind !== 'image' || latest.assetId !== source.assetId) throw new Error('The reference changed while creating the scene. Choose the current photo and try again.');
+      if (('description' in latest ? latest.description : '') !== description) throw new Error('The reference description changed while creating the scene. Try again with the current description.');
       const objects = studio.addReferenceScene(result.data, source.assetId);
       const pendingSave = { projectId: id, sourceId, workflowNodeId, objectIds: objects.map(object => object.id) };
       pendingReferenceSave = pendingSave;

@@ -1,5 +1,5 @@
 import type { ViewportFeedId, ViewportFeedPane } from './viewportFeeds';
-export type ViewLayout = { kind: 'view'; key: string; view: ViewportFeedId } | { kind: 'split'; key: string; axis: 'x' | 'y'; ratio: number; first: ViewLayout; second: ViewLayout };
+export type ViewLayout = { kind: 'view'; key: string; view: ViewportFeedId; cameraId?: string } | { kind: 'split'; key: string; axis: 'x' | 'y'; ratio: number; first: ViewLayout; second: ViewLayout };
 export interface LayoutPane extends ViewportFeedPane { key: string }
 export interface LayoutDivider { key: string; axis: 'x' | 'y'; ratio: number; x: number; y: number; width: number; height: number }
 export function layoutGeometry(root: ViewLayout, width = 1, height = 1) {
@@ -19,7 +19,7 @@ export function updateLayout(root: ViewLayout, key: string, change: (node: ViewL
 }
 export function splitLayout(root: ViewLayout, key: string, axis: 'x' | 'y', ratio: number, newKey: string): ViewLayout {
   if (layoutGeometry(root).panes.length >= 8) return root;
-  return updateLayout(root, key, node => node.kind === 'split' ? node : { kind: 'split', key: `split-${newKey}`, axis, ratio: Math.max(.2, Math.min(.8, ratio)), first: node, second: { kind: 'view', key: newKey, view: node.view } });
+  return updateLayout(root, key, node => node.kind === 'split' ? node : { kind: 'split', key: `split-${newKey}`, axis, ratio: Math.max(.2, Math.min(.8, ratio)), first: node, second: { ...node, key: newKey } });
 }
 export function closeLayout(root: ViewLayout, key: string): ViewLayout {
   if (root.kind === 'view') return root;

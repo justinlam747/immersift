@@ -1,5 +1,5 @@
 import { useRef, type CSSProperties } from 'react';
-import { Box, Camera, Diamond, Play, Pause, Repeat2, Scissors, Trash2, UserRound } from 'lucide-react';
+import { Box, Camera, Diamond, Play, Pause, Repeat2, Scissors, Timer, Trash2, UserRound } from 'lucide-react';
 import { validateAnimation } from '../core/clips';
 import { isSceneCamera, motionSceneTime, sceneCameras, type AnimationClip } from '../core/project';
 import { studio, useStudio, useStudioFields } from '../core/store';
@@ -28,13 +28,14 @@ function ClipBlock({ clip, duration }: { clip: AnimationClip; duration: number }
   }
   function up() { if (drag.current?.active) studio.end(); drag.current = null; }
   const events = { onPointerMove: move, onPointerUp: up, onPointerCancel: up, onLostPointerCapture: up };
-  return <div className={`animation-block${s.selectedClip === clip.id ? ' is-selected' : ''}`} role="button" tabIndex={0} aria-label={`${clip.name} animation block`} aria-pressed={s.selectedClip === clip.id}
+  return <div className={`animation-block${s.selectedClip === clip.id ? ' is-selected' : ''}`} role="button" tabIndex={0} aria-label={`${clip.name} animation block`} aria-pressed={s.selectedClip === clip.id} title={`${clip.name} · ${clip.duration.toFixed(2)} s. Drag to move; drag an edge to stretch; double-click for keyframes.`}
     style={{ left: `${clip.start / duration * 100}%`, width: `${clip.duration / duration * 100}%` }}
     onPointerDown={event => down(event, 'move')} {...events} onDoubleClick={() => studio.selectClip(clip.id, true)}
     onKeyDown={event => {
       if (event.key === 'Enter') { event.preventDefault(); studio.selectClip(clip.id, true); }
       if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); studio.selectClip(clip.id); studio.transformClip(clip.id, clip.start + (event.key === 'ArrowRight' ? 1 : -1) / 30, clip.duration); }
     }}>
+    <span className="clip-block-label" aria-hidden="true"><span>{clip.name}</span><small>{clip.duration.toFixed(2)} s</small></span>
     <button className="clip-edge left" aria-label={`Resize start of ${clip.name}`} title="Drag to stretch" onPointerDown={event => down(event, 'left')} {...events} />
     <button className="clip-edge right" aria-label={`Resize end of ${clip.name}`} title="Drag to stretch" onPointerDown={event => down(event, 'right')} {...events} />
   </div>;
@@ -45,7 +46,7 @@ function SplitClipButton() {
     const clip = value.project.clips?.find(item => item.id === value.selectedClip);
     return !!clip && value.time > clip.start && value.time < clip.start + clip.duration;
   });
-  return <button className="button secondary" disabled={!splittable} onClick={studio.splitClip}><Scissors size={14} />Split</button>;
+  return <button className="button secondary timeline-icon-action" aria-label="Split" title="Split selected block at the playhead" disabled={!splittable} onClick={studio.splitClip}><Scissors size={16} /></button>;
 }
 
 export default function AnimationTimeline({ onManual }: { onManual: (id: string) => void }) {
@@ -55,11 +56,13 @@ export default function AnimationTimeline({ onManual }: { onManual: (id: string)
   objects.push(...sceneCameras(s.project).map(camera => ({ id: camera.id, name: camera.name, icon: Camera })));
   return <section className="timeline block-timeline" aria-label="Animation blocks timeline" style={{ '--timeline-duration': s.project.duration } as CSSProperties}>
     <div className="timeline-toolbar">
-      <button className="play-button" aria-label={s.playing ? 'Pause timeline' : 'Play timeline'} onClick={studio.togglePlay}>{s.playing ? <Pause size={17} /> : <Play size={17} fill="currentColor" />}</button>
-      <TimelineTimecode duration={s.project.duration} />
-      <button className={`icon-button ${s.loop ? 'is-on' : ''}`} aria-label="Loop timeline" aria-pressed={s.loop} title="Loop timeline" onClick={() => studio.patch({ loop: !s.loop })}><Repeat2 size={17} /></button>
+      <div className="transport">
+        <button className="play-button" aria-label={s.playing ? 'Pause timeline' : 'Play timeline'} title="Play / pause (Space)" onClick={studio.togglePlay}>{s.playing ? <Pause size={17} /> : <Play size={17} fill="currentColor" />}</button>
+        <TimelineTimecode duration={s.project.duration} />
+        <button className={`icon-button ${s.loop ? 'is-on' : ''}`} aria-label="Loop timeline" aria-pressed={s.loop} title="Loop timeline" onClick={() => studio.patch({ loop: !s.loop })}><Repeat2 size={17} /></button>
+      </div>
       <div className="timeline-actions"><SplitClipButton /></div>
-      <label className="duration-label">Duration <select aria-label="Timeline duration" value={s.project.duration} onChange={event => studio.duration(Number(event.target.value))}>{Array.from({ length: 9 }, (_, i) => <option key={i} value={i + 2}>{i + 2}s</option>)}</select></label>
+      <label className="duration-label" title="Timeline duration"><Timer size={15} aria-hidden="true" /><select aria-label="Timeline duration" value={s.project.duration} onChange={event => studio.duration(Number(event.target.value))}>{Array.from({ length: 9 }, (_, i) => <option key={i} value={i + 2}>{i + 2}s</option>)}</select></label>
     </div>
     <div className="timeline-content"><div className="timeline-tracks">
       <div className="timeline-ruler"><div className="ruler-label">Objects</div><div className="ruler-ticks">{Array.from({ length: s.project.duration + 1 }, (_, i) => <span key={i} style={{ left: `${i / s.project.duration * 100}%` }}>{i}<small>s</small></span>)}</div></div>
@@ -90,8 +93,8 @@ export default function AnimationTimeline({ onManual }: { onManual: (id: string)
       <TimelinePlayhead duration={s.project.duration} />
     </div>
     </div>
-    <div className="timeline-footer"><span title="Drag blocks to move; drag edges to change speed; double-click for keyframes">{selected ? `${selected.name} · ${selected.source === 'prepared' ? 'Prepared animation' : selected.source === 'ai' ? 'AI generated' : 'Edited animation'}` : 'Select a block to edit'}</span>
-      <div className="key-options"><button className="button" disabled={!selected} onClick={() => selected && studio.selectClip(selected.id, true)}>Edit keyframes</button><button className="icon-button" aria-label="Delete animation block" disabled={!selected} onClick={studio.deleteClip}><Trash2 size={16} /></button></div>
+    <div className="timeline-footer"><span title="Drag blocks to move; drag edges to change speed; double-click for keyframes">{selected ? `${selected.name} · ${selected.source === 'prepared' ? 'Prepared animation' : selected.source === 'ai' ? 'AI generated' : 'Edited animation'}` : 'Select a block · double-click for keyframes'}</span>
+      <div className="key-options"><button className="button" title="Open selected block keyframes" disabled={!selected} onClick={() => selected && studio.selectClip(selected.id, true)}><Diamond size={14} />Edit keyframes</button><button className="icon-button" aria-label="Delete animation block" title="Delete selected animation block" disabled={!selected} onClick={studio.deleteClip}><Trash2 size={16} /></button></div>
     </div>
   </section>;
 }

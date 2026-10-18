@@ -3,6 +3,7 @@ import { ChevronDown, ChevronUp, Film, Pause, Play, Repeat2 } from 'lucide-react
 import { studio, useStudioFields } from '../core/store';
 import Timeline from './Timeline';
 import { TimelineTimecode } from './TimelineClock';
+import './timeline-design.css';
 
 const MIN_HEIGHT = 180;
 

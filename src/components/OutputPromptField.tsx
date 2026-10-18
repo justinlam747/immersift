@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Sparkles } from 'lucide-react';
+import { LoaderCircle, Sparkles } from 'lucide-react';
 import { api } from '../core/api';
 import type { PromptTarget } from '../core/outputPrompts';
 import { studio, useStudioFields } from '../core/store';
 import ProgressStatus from './ProgressStatus';
+import './prompt-design.css';
 
 export default function OutputPromptField({ target, title, value, onChange, configured, disabled, optimizeDisabled = false, context = '', children, onBusyChange }: {
   target: PromptTarget; title: ReactNode; value: string; onChange: (value: string) => void;
@@ -13,6 +14,7 @@ export default function OutputPromptField({ target, title, value, onChange, conf
   const request = useRef<AbortController | null>(null);
   const original = useRef('');
   const name = target === 'video' ? 'video direction' : 'visual baseline';
+  const optimizeLabel = `${optimizedPrompt ? 'Reoptimize' : 'Optimize'} ${name} prompt`;
   useEffect(() => { onBusyChange?.(busy); return () => onBusyChange?.(false); }, [busy, onBusyChange]);
   useEffect(() => {
     request.current?.abort(); request.current = null; setBusy(false); setOptimizedPrompt(''); setError('');
@@ -32,12 +34,11 @@ export default function OutputPromptField({ target, title, value, onChange, conf
     finally { if (request.current === controller) { request.current = null; setBusy(false); } }
   }
   return <div className="output-prompt-field">
-    <div className="output-section-title"><div>{title}</div></div>
+    <div className="output-section-title"><div>{title}</div><button className="output-prompt-optimize prompt-icon-action" aria-label={optimizeLabel} title={busy ? 'Optimizing prompt…' : optimizeLabel} aria-busy={busy} disabled={disabled || optimizeDisabled || busy || !configured || !(value.trim() || context.trim())} onClick={() => void optimize()}>{busy ? <LoaderCircle size={16} className="prompt-action-spinner" aria-hidden="true" /> : <Sparkles size={16} aria-hidden="true" />}</button></div>
     {children}
     <label className="sr-only" htmlFor={`output-${target}-prompt`}>{target === 'video' ? 'Video instructions' : 'Image prompt'}</label>
     <div className="output-prompt-input">
       <textarea id={`output-${target}-prompt`} rows={7} maxLength={4000} value={value} disabled={disabled || busy} onChange={event => onChange(event.target.value)} placeholder={target === 'video' ? 'Describe the video and visual style you have in mind…' : 'Describe a character, setting or style…'} />
-      <button className="output-prompt-optimize" aria-label={`${optimizedPrompt ? 'Reoptimize' : 'Optimize'} ${name} prompt`} disabled={disabled || optimizeDisabled || busy || !configured || !(value.trim() || context.trim())} onClick={() => void optimize()}><Sparkles size={14} />{busy ? 'Optimizing…' : optimizedPrompt ? 'Reoptimize' : 'Optimize'}</button>
     </div>
     {!configured && <p className="output-note">Connect Gemini on the server to optimize prompts.</p>}
     {busy && <ProgressStatus label="Optimizing direction…" />}

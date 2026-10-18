@@ -143,8 +143,8 @@ export function buildMannequin(asset: THREE.Group, custom?: { assetId: string; r
     root, bones, meshes, renderMeshes, markers, helper, assetId: custom?.assetId,
     povBody,
     handRetarget: createHandRetargeter(bones),
-    retargetBody(observation: BodyPoseObservation): Record<string, Vec3> | undefined {
-      const changed = bodyRetarget.apply(observation);
+    retargetBody(observation: BodyPoseObservation, options?: { allowUpperBody?: boolean }): Record<string, Vec3> | undefined {
+      const changed = bodyRetarget.apply(observation, options);
       return changed ? Object.fromEntries(changed.map(id => [id, adapters.get(id)!.read()])) : undefined;
     },
     appearance,

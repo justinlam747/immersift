@@ -22,3 +22,14 @@ it('limits divisions and clamps divider movement so every view stays usable', ()
   expect(layoutGeometry(tree).panes).toHaveLength(8);
   expect(layoutGeometry(tree).dividers.every(divider => divider.ratio === .8)).toBe(true);
 });
+
+it('keeps each editor pane camera association when splitting, switching and closing views', () => {
+  const initial: ViewLayout = { kind: 'view', key: 'editor', view: 'editor', cameraId: 'camera-a' };
+  const split = splitLayout(initial, 'editor', 'x', .5, 'second');
+  if (split.kind !== 'split') throw new Error('Expected split');
+  expect(split.first).toEqual(initial);
+  expect(split.second).toEqual({ ...initial, key: 'second' });
+  const switched = updateLayout(split, 'second', node => node.kind === 'view' ? { ...node, view: 'camera:camera-b', cameraId: 'camera-b' } : node);
+  expect(switched.kind === 'split' && switched.first).toEqual(initial);
+  expect(closeLayout(switched, 'editor')).toEqual({ kind: 'view', key: 'second', view: 'camera:camera-b', cameraId: 'camera-b' });
+});

@@ -106,4 +106,16 @@ describe('Scene Knowledge API', () => {
     await request(app).get(`/api/assets/${uploaded.body.asset.id}/file`).set('Range', 'bytes=0-31').expect(206);
     await request(app).post('/api/scene-knowledge/video').set('Content-Type', 'video/mp4').send(Buffer.from('invalid')).expect(400);
   }, 30000);
+  it('stores bounded motion references without generating unused image frames', async () => {
+    const { app, store } = await context(), file = path.join(store.root, 'motion.mp4');
+    const generate = (duration: number) => promisify(execFile)(ffmpeg!, ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=64x48:rate=24', '-t', String(duration), '-an', '-c:v', 'libx264', file], { timeout: 30000, windowsHide: true });
+    await generate(2);
+    const uploaded = await request(app).post('/api/motion-reference').set('Content-Type', 'video/mp4').send(await readFile(file)).expect(201);
+    expect(uploaded.body).toMatchObject({ role: 'scene-video', mimeType: 'video/mp4', duration: 2 });
+    expect(await store.list('assets')).toHaveLength(1);
+    await request(app).get(`/api/assets/${uploaded.body.id}/file`).set('Range', 'bytes=0-31').expect(206);
+    await generate(11);
+    expect((await request(app).post('/api/motion-reference').set('Content-Type', 'video/mp4').send(await readFile(file)).expect(400)).body.error.code).toBe('SCENE_VIDEO_DURATION');
+    await request(app).post('/api/motion-reference').set('Content-Type', 'video/mp4').send(Buffer.from('invalid')).expect(400);
+  }, 30000);
 });

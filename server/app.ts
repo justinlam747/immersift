@@ -79,6 +79,11 @@ export async function createApp(options: { dataDir?: string; providers?: (store:
     if (!Buffer.isBuffer(req.body)) throw new AppError(400, 'INVALID_SCENE_VIDEO', 'Upload an MP4, MOV or WebM scene video.');
     res.status(201).json(await saveSceneVideo(store, req.body));
   });
+  app.post('/api/motion-reference', express.raw({ type: ['video/*', 'application/octet-stream'], limit: '50mb' }), async (req, res) => {
+    if (!Buffer.isBuffer(req.body)) throw new AppError(400, 'INVALID_SCENE_VIDEO', 'Upload an MP4, MOV or WebM reference video.');
+    const result = await saveSceneVideo(store, req.body, { minDuration: .5, maxDuration: 10, sampleFrames: false });
+    res.status(201).json(result.asset);
+  });
   const assetUpload = express.raw({ type: ['image/*', 'video/*', 'application/octet-stream'], limit: '50mb' });
   const guideUpload = express.raw({ type: ['video/*', 'application/octet-stream'], limit: '100mb' });
   app.post('/api/assets', (req, res, next) => (req.query.role === 'guide' ? guideUpload : assetUpload)(req, res, next), async (req, res) => {
@@ -118,9 +123,9 @@ export async function createApp(options: { dataDir?: string; providers?: (store:
     res.json(await (options.sceneAnalyzer ?? analyzeSceneKnowledge)(store, input.knowledge));
   });
   app.post('/api/scene-references', async (req, res) => {
-    const input = z.object({ assetId: z.string().refine(validId) }).strict().parse(req.body);
+    const input = z.object({ assetId: z.string().refine(validId), description: z.string().max(1000).default('') }).strict().parse(req.body);
     validateReferenceImages([await store.requireAsset(input.assetId, 'reference')]);
-    const plan = referenceScenePlanSchema.safeParse(await (options.referenceScenePlanner ?? planReferenceScene)(store, input.assetId));
+    const plan = referenceScenePlanSchema.safeParse(await (options.referenceScenePlanner ?? planReferenceScene)(store, input.assetId, input.description));
     if (!plan.success) throw new AppError(502, 'INVALID_REFERENCE_SCENE', 'The scene reference was incomplete. Your scene has not changed; retry the request.');
     res.json(plan.data);
   });

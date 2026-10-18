@@ -45,7 +45,7 @@ describe('typed reusable workflow graph', () => {
     expect(() => updateWorkflowNode(graph, 'joined', { clipOrder: ['gen-edge', 'gen-edge'] })).toThrow('only once');
   });
   it('creates versioned node types with stable IDs and explicit ports', () => {
-    expect(WORKFLOW_NODE_TYPES).toHaveLength(12);
+    expect(WORKFLOW_NODE_TYPES).toHaveLength(13);
     for (const type of WORKFLOW_NODE_TYPES) {
       const node = createWorkflowNode(type, {}, { id: `node-${type}` });
       expect(node).toMatchObject({ type, configVersion: 1, configRevision: 1, status: 'pending', revisions: [], dependencies: [] });
@@ -111,6 +111,20 @@ describe('typed reusable workflow graph', () => {
     expect(node.revisions[0].inputRevisionIds).toEqual({ reference: ['render-v1'] });
     expect(graph.nodes.find(node => node.id === 'generation')?.revisions).toEqual(original.nodes.find(node => node.id === 'generation')?.revisions);
     expect(graph.nodes.find(node => node.id === 'render')?.status).toBe('completed');
+  });
+  it('places repeated variations outside the source and occupied neighbouring cards', () => {
+    let graph = addWorkflowNode(createWorkflow(), createWorkflowNode('object', {}, { id: 'source', position: { x: 40, y: 80 } }));
+    graph = addWorkflowNode(graph, createWorkflowNode('object', {}, { id: 'neighbour', position: { x: 520, y: 80 } }));
+    for (const id of ['first-variation', 'second-variation']) {
+      const before = graph;
+      graph = branchWorkflowNode(graph, 'source', { id });
+      const placed = graph.nodes.find(node => node.id === id)!.position!;
+      for (const node of before.nodes) {
+        const existing = node.position!;
+        expect(Math.abs(placed.x - existing.x) >= 420 || Math.abs(placed.y - existing.y) >= 750).toBe(true);
+      }
+      expect(graph.nodes.filter(node => node.id !== id)).toEqual(before.nodes);
+    }
   });
   it('records immutable configuration revisions and does not lose old output on failure', () => {
     let graph = completeBranches(); graph = updateWorkflowNode(graph, 'generation', { prompt: 'Different prompt' });

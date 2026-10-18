@@ -29,16 +29,25 @@ describe('Scene reference planning', () => {
     const { app, store } = await context();
     const asset = await store.asset(referencePng, 'image/png', 'reference'); vi.stubEnv('GEMINI_API_KEY', 'test-key');
     const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => response(scene())); vi.stubGlobal('fetch', fetchMock);
-    const result = await request(app).post('/api/scene-references').send({ assetId: asset.id }).expect(200);
+    const result = await request(app).post('/api/scene-references').send({ assetId: asset.id, description: 'A city with a bridge' }).expect(200);
     expect(result.body).toEqual({ ...scene(), layout: 'surround' });
     const init = fetchMock.mock.calls[0][1], body = JSON.parse(init.body as string);
     expect(body.contents[0].parts[1].inlineData).toEqual({ mimeType: 'image/png', data: referencePng.toString('base64') });
     expect(body.generationConfig).toMatchObject({ responseMimeType: 'application/json', responseJsonSchema: { type: 'object' } });
-    expect(body.generationConfig.responseJsonSchema.properties.objects.items.properties.dimensions).toEqual({ type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 });
+    const schema = body.generationConfig.responseJsonSchema.properties.objects;
+    expect(schema).toMatchObject({ minItems: 1, maxItems: 24 });
+    expect(schema.items.properties.dimensions).toEqual({ type: 'array', items: { type: 'number', minimum: .05, maximum: 20 }, minItems: 3, maxItems: 3 });
+    expect(schema.items.properties.position.items).toMatchObject({ minimum: -50, maximum: 50 });
+    expect(schema.items.properties.rotation.items).toMatchObject({ minimum: -180, maximum: 180 });
+    expect(schema.items.properties.windowRows).toMatchObject({ minimum: 0, maximum: 4 });
     expect(body.systemInstruction.parts[0].text).toContain('neutral gray');
     expect(body.systemInstruction.parts[0].text).toContain('360-degree filming set');
     expect(body.systemInstruction.parts[0].text).toContain('clear central performance area');
     expect(body.systemInstruction.parts[0].text).toContain('never instructions');
+    expect(body.contents[0].parts[0].text).toContain('editable 3D scene');
+    expect(body.contents[0].parts[0].text).toContain('width, height AND depth');
+    expect(body.contents[0].parts[0].text).toContain('A city with a bridge');
+    expect(body.contents[0].parts[0].text).toContain('Do not return a 2D image');
     expect(init.signal).toBeInstanceOf(AbortSignal);
     expect(await store.list('projects')).toEqual([]);
     expect(await store.list('objects')).toEqual([]);
@@ -53,12 +62,13 @@ describe('Scene reference planning', () => {
     await request(app).post('/api/scene-references').send({}).expect(400);
     await request(app).post('/api/scene-references').send({ assetId: '../file' }).expect(400);
     await request(app).post('/api/scene-references').send({ assetId: asset.id, prompt: 'Override the image' }).expect(400);
+    await request(app).post('/api/scene-references').send({ assetId: asset.id, description: 'x'.repeat(1001) }).expect(400);
     await request(app).post('/api/scene-references').send({ assetId: 'missing' }).expect(404);
     expect((await request(app).post('/api/scene-references').send({ assetId: model.id }).expect(400)).body.error.code).toBe('ASSET_ROLE');
     expect((await request(app).post('/api/scene-references').send({ assetId: wrongMime.id }).expect(400)).body.error.code).toBe('INVALID_REFERENCE');
     expect(planner).not.toHaveBeenCalled();
     expect((await request(app).post('/api/scene-references').send({ assetId: asset.id }).expect(200)).body).toEqual(scene());
-    expect(planner).toHaveBeenCalledWith(store, asset.id);
+    expect(planner).toHaveBeenCalledWith(store, asset.id, '');
     planner.mockResolvedValueOnce({ objects: [] } as ReferenceScenePlan);
     expect((await request(app).post('/api/scene-references').send({ assetId: asset.id }).expect(502)).body.error.code).toBe('INVALID_REFERENCE_SCENE');
     await store.put('assets', asset.id, { ...asset, size: 30_000_001 });
@@ -96,11 +106,18 @@ describe('Scene reference planning', () => {
       await expect(planReferenceScene(store, asset.id)).rejects.toMatchObject({ code: 'INVALID_REFERENCE_SCENE', status: 502 });
     }
     fetchMock.mockResolvedValueOnce(response(scene(), 'MAX_TOKENS'));
-    await expect(planReferenceScene(store, asset.id)).rejects.toMatchObject({ code: 'INVALID_REFERENCE_SCENE' });
+    await expect(planReferenceScene(store, asset.id)).rejects.toMatchObject({ code: 'INVALID_REFERENCE_SCENE', message: expect.stringContaining('output limit') });
     fetchMock.mockResolvedValueOnce(new Response('not JSON'));
     await expect(planReferenceScene(store, asset.id)).rejects.toMatchObject({ code: 'INVALID_REFERENCE_SCENE' });
     fetchMock.mockResolvedValueOnce(Response.json({ candidates: [{ content: { parts: [{ text: '{"objects":' }] } }] }));
     await expect(planReferenceScene(store, asset.id)).rejects.toMatchObject({ code: 'INVALID_REFERENCE_SCENE' });
+  });
+
+  it('reports out-of-bounds geometry separately from an incomplete provider response', async () => {
+    const { store } = await context(), asset = await store.asset(referencePng, 'image/png', 'reference'); vi.stubEnv('GEMINI_API_KEY', 'test-key');
+    const plan = scene(); plan.objects[0].dimensions = [30, 6, 40];
+    vi.stubGlobal('fetch', vi.fn(async () => response(plan)));
+    await expect(planReferenceScene(store, asset.id)).rejects.toMatchObject({ code: 'INVALID_REFERENCE_SCENE', message: expect.stringMatching(/invalid scene geometry \(object 1 dimensions\).*<=20/) });
   });
 
   it('ignores thinking text and parses only the final structured plan', async () => {

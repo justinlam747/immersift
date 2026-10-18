@@ -1,0 +1,45 @@
+import { Activity, Boxes, Film, GitCompareArrows, Play, UserRound } from 'lucide-react';
+import { assetUrl, type Capabilities } from '../core/api';
+import type { Project } from '../core/project';
+import { currentWorkflowRevision, type WorkflowGraph, type WorkflowNode } from '../core/workflow';
+import WorkflowNodeMedia from './WorkflowNodeMedia';
+import WorkflowNodeSettings from './WorkflowNodeSettings';
+import { WorkflowEmptyPreview } from './WorkflowNodePrimitives';
+import WorkflowVideo from './WorkflowVideo';
+import CameraTakeThumbnail from './CameraTakeThumbnail';
+
+interface Props {
+  node: WorkflowNode;
+  project: Project;
+  disabled: boolean;
+  busy?: boolean;
+  capabilities?: Capabilities;
+  change: (operation: (graph: WorkflowGraph) => WorkflowGraph) => void;
+  onRun: (id: string, force?: boolean) => void;
+  onCreateReferenceScene?: (assetId: string, nodeId: string) => Promise<void>;
+  previewSignature?: string;
+}
+
+export default function WorkflowAdvancedNode({ node, project, disabled, busy = false, capabilities, change, onRun, onCreateReferenceScene, previewSignature }: Props) {
+  const revision = currentWorkflowRevision(node);
+  const comparison = revision?.outputs.find(output => output.type === 'comparison');
+  const hasVideo = revision?.outputs.some(output => output.type === 'reference-video' || output.type === 'generated-video') || node.type === 'camera-take' && project.cameraTakes?.some(take => take.id === node.config.takeId && take.referenceAssetIds?.length);
+  const blockedVideo = node.type === 'ai-generation' && !capabilities?.fal;
+  const blockedMotion = node.type === 'text-to-motion' && node.config.model === 'fal-ai/hunyuan-motion' && !capabilities?.hunyuanMotion;
+  const recovering = !!node.execution || node.status === 'running';
+  const label = recovering ? 'Resume saved run' : node.type === 'reference-render' ? 'Render reference' : node.type === 'ai-generation' ? node.revisions.length ? 'Regenerate video' : 'Generate video' : node.type === 'text-to-motion' ? 'Prepare motion' : node.type === 'output' ? 'Compare branches' : 'Preview node';
+  const emptyIcon = node.type === 'scene' ? <Boxes size={24} /> : node.type === 'character' ? <UserRound size={24} /> : node.type === 'text-to-motion' ? <Activity size={24} /> : node.type === 'output' ? <GitCompareArrows size={24} /> : <Film size={24} />;
+  const emptyLabel = node.type === 'scene' ? 'Current scene and environment' : node.type === 'character' ? project.objects.find(object => object.id === node.config.objectId)?.name ?? 'Select a humanoid' : node.type === 'text-to-motion' ? 'Prepare a motion for your humanoid' : node.type === 'output' ? 'Compare reference and generated videos' : node.type === 'reference-render' ? 'Render your scene as a reference' : node.type === 'camera-take' ? 'Choose a recorded camera take' : 'Your generated video appears here';
+  const take = node.type === 'camera-take' ? project.cameraTakes?.find(take => take.id === node.config.takeId) : undefined;
+  const appearanceAsset = node.type === 'ai-generation' ? node.config.appearanceAssetIds[0] : undefined;
+  const primaryAction = (locallyBusy: boolean) => <div className="workflow-node-actions"><button type="button" className="button primary" disabled={locallyBusy || busy || blockedVideo || blockedMotion} onClick={() => onRun(node.id, node.status === 'completed')}><Play size={16} />{label}</button></div>;
+
+  return <div className="workflow-inline-controls workflow-advanced-node nodrag nopan nowheel" onKeyDown={event => event.stopPropagation()}>
+    {node.type !== 'reference' && <>
+      {hasVideo ? <div className="workflow-node-preview"><WorkflowNodeMedia node={node} takes={project.cameraTakes} /></div> : take ? <div className="workflow-node-preview workflow-take-image"><CameraTakeThumbnail take={take} project={project} signature={previewSignature ?? project.id} /></div> : appearanceAsset ? <div className="workflow-node-preview"><img src={assetUrl(appearanceAsset)} alt={`${node.label} appearance reference`} loading="lazy" decoding="async" /></div> : comparison?.type === 'comparison' ? <div className="workflow-node-preview workflow-comparison-preview">{comparison.referenceAssetId && <WorkflowVideo preload="none" src={assetUrl(comparison.referenceAssetId)} aria-label={`${node.label} reference preview`} />}{(comparison.selectedAssetId ?? comparison.outputAssetIds[0]) && <WorkflowVideo preload="none" src={assetUrl(comparison.selectedAssetId ?? comparison.outputAssetIds[0])} aria-label={`${node.label} result preview`} />}</div> : <div className="workflow-node-preview"><WorkflowEmptyPreview icon={emptyIcon}>{emptyLabel}</WorkflowEmptyPreview></div>}
+    </>}
+    <WorkflowNodeSettings key={node.id} node={node} project={project} disabled={disabled} change={change} onCreateReferenceScene={onCreateReferenceScene} primaryAction={node.type !== 'reference' ? primaryAction : undefined} />
+    {blockedVideo && capabilities && <p className="workflow-node-note inline-error">Configure fal on the server to generate video.</p>}
+    {blockedMotion && capabilities && <p className="workflow-node-note inline-error">Choose an existing clip or configure Hunyuan Motion on the server.</p>}
+  </div>;
+}

@@ -139,6 +139,49 @@ describe('full body landmark retargeting', () => {
     } finally { model.dispose(); }
   });
 
+  it.each([false, true])('maps cropped upper-body motion on the %s imported rig without moving hidden hips or legs', async imported => {
+    const model = await rig(imported), observation = bodyPoseFixture(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), .4));
+    try {
+      const hidden = ['hips', 'thigh.L', 'shin.L', 'foot.L', 'thigh.R', 'shin.R', 'foot.R', 'finger.index.1.L'];
+      for (const id of hidden) model.setJointPose(id, [15, -20, 25]);
+      const before = localPose(model);
+      for (let index = 23; index < 33; index++) {
+        // A detector may confidently hallucinate geometry beyond the crop.
+        observation.landmarks[index].y = 1.2;
+        observation.worldLandmarks[index] = { x: 9, y: 9, z: 9, visibility: .95 };
+      }
+      expect(model.retargetBody(observation)).toBeUndefined();
+      const result = model.retargetBody(observation, { allowUpperBody: true })!;
+      expect(Object.keys(result).length).toBeLessThan(12);
+      expect(result.chest).toBeDefined(); expect(result.head).toBeDefined();
+      for (const [parent, child, start, end] of [
+        ['arm.L', 'forearm.L', 11, 13], ['forearm.L', 'hand.L', 13, 15],
+        ['arm.R', 'forearm.R', 12, 14], ['forearm.R', 'hand.R', 14, 16],
+      ] as const) expect(direction(model, parent, child).distanceTo(poseDirection(observation, start, end))).toBeLessThan(1e-5);
+      for (const id of hidden) {
+        expect(result[id]).toBeUndefined();
+        expect(model.bones.get(id)!.quaternion.clone().normalize().angleTo(before.get(id)!)).toBeLessThan(1e-7);
+      }
+      const shoulder = modelPoint(model, model.bones.get('arm.L')!).sub(modelPoint(model, model.bones.get('arm.R')!)).normalize();
+      expect(shoulder.dot(poseDirection(observation, 12, 11))).toBeGreaterThan(.99);
+    } finally { model.dispose(); }
+  });
+
+  it('keeps partial capture gated by visible noncollapsed shoulders', async () => {
+    const model = await rig(), observation = bodyPoseFixture();
+    try {
+      observation.landmarks[23].visibility = .1;
+      expect(model.retargetBody(observation, { allowUpperBody: true })!['arm.L']).toBeDefined();
+      const before = localPose(model);
+      observation.landmarks[11].visibility = .1;
+      expect(model.retargetBody(observation, { allowUpperBody: true })).toBeUndefined();
+      observation.landmarks[11].visibility = .95;
+      observation.worldLandmarks[11] = { ...observation.worldLandmarks[12] };
+      expect(model.retargetBody(observation, { allowUpperBody: true })).toBeUndefined();
+      for (const [id, quaternion] of before) expect(model.bones.get(id)!.quaternion.clone().normalize().angleTo(quaternion)).toBeLessThan(1e-7);
+    } finally { model.dispose(); }
+  });
+
   it.each([
     (pose: BodyPoseObservation) => { pose.worldLandmarks = []; },
     (pose: BodyPoseObservation) => { pose.worldLandmarks[15].z = NaN; },

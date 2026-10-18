@@ -73,6 +73,7 @@ export function sceneAssetReferences(project: Project): { id: string; role: Asse
     if (node.type === 'generated') add(node.config.assetId, 'output');
     if (node.type === 'object') { add(node.config.sourceAssetId, 'reference'); add(node.config.modelAssetId, 'model'); }
     if (node.type === 'reference') node.config.assetIds.forEach(id => add(id, 'reference'));
+    if (node.type === 'video-to-motion') add(node.config.videoAssetId, 'scene-video');
     if (node.type === 'scene') snapshot(node.config.projectSnapshot);
     if (node.type === 'ai-generation') node.config.appearanceAssetIds.forEach(id => add(id, 'reference'));
     snapshot(node.execution?.projectSnapshot);
@@ -83,6 +84,7 @@ export function sceneAssetReferences(project: Project): { id: string; role: Asse
       if ('projectSnapshot' in revision.config) snapshot(revision.config.projectSnapshot);
       if ('appearanceAssetIds' in revision.config) revision.config.appearanceAssetIds.forEach(id => add(id, 'reference'));
       if ('assetIds' in revision.config) revision.config.assetIds.forEach(id => add(id, 'reference'));
+      if ('videoAssetId' in revision.config) add(revision.config.videoAssetId, 'scene-video');
       if ('firstFrameAssetId' in revision.config) add(revision.config.firstFrameAssetId, 'reference');
       if ('sourceAssetId' in revision.config) add(revision.config.sourceAssetId, 'reference');
       if ('modelAssetId' in revision.config) add(revision.config.modelAssetId, 'model');
