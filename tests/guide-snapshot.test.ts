@@ -3,6 +3,7 @@ import { Group, PerspectiveCamera, Quaternion, Vector4, type Scene, type WebGLRe
 import { CAMERA_ID, makeCamera, makeObject, makeProject, putKey, toQuaternion, type Project } from '../src/core/project';
 import { studio } from '../src/core/store';
 import { renderGuideSnapshot, sampleGuideScene, type GuideSceneObjects } from '../src/scene/guideScene';
+import { appendShot, createShotSequence, replaceShotComposition, trimShot } from '../src/core/shots';
 
 const fakes = vi.hoisted(() => ({ renders: [] as { position: number[]; camera: number[] }[], dispose: vi.fn(), lost: vi.fn(), encoderDispose: vi.fn(), finish: vi.fn(async () => new Blob(['frames'], { type: 'video/webm' })), ready: vi.fn(async () => {}), prepare: vi.fn(async () => {}) }));
 vi.mock('three', async importOriginal => {
@@ -22,7 +23,7 @@ vi.mock('three', async importOriginal => {
 vi.mock('../src/scene/skybox', () => ({ createSkyboxController: () => ({ ready: async () => {}, dispose: () => {} }) }));
 vi.mock('../src/scene/environment', () => ({ createEnvironmentController: (scene: Scene) => ({
   ready: fakes.ready, prepare: fakes.prepare, dispose: async () => {},
-  render: (_: unknown, camera: PerspectiveCamera) => { fakes.renders.push({ position: scene.children.find(child => child.type === 'Group')?.position.toArray() ?? [], camera: camera.position.toArray() }); },
+  render: (_: unknown, camera: PerspectiveCamera) => { fakes.renders.push({ position: scene.children.find(child => child.type === 'Group' && child.visible)?.position.toArray() ?? [], camera: camera.position.toArray() }); },
 }) }));
 vi.mock('../src/scene/guideEncoder', () => ({ createGuideEncoder: async () => ({ add: async () => {}, finish: fakes.finish, dispose: fakes.encoderDispose }) }));
 
@@ -60,7 +61,7 @@ describe('owned guide snapshots', () => {
     project = putKey(putKey(project, 'head', 'rotation', 0, [0, 0, 0], 'linear'), 'head', 'rotation', 2, [0, 90, 0], 'linear');
     project = putKey(putKey(project, 'model', 'position', 0, [0, 1, 5], 'linear', undefined, CAMERA_ID), 'model', 'position', 2, [0, 1, 3], 'linear', undefined, CAMERA_ID);
     const root = new Group(), setJointPose = vi.fn(), camera = new PerspectiveCamera();
-    const objects = { models: new Map([[project.objects[0].id, { root, bones: new Map([['head', {}]]), setJointPose }]]), props: new Map() } as unknown as GuideSceneObjects;
+    const objects = { models: new Map([[project.objects[0].id, { root, bones: new Map([['head', {}]]), setJointPose, setHipsOffset: vi.fn() }]]), props: new Map() } as unknown as GuideSceneObjects;
     const original = structuredClone(project);
     sampleGuideScene(project, 1, objects, camera);
     expect(root.position.toArray()).toEqual([1, 0, 0]); expect(root.scale.toArray()).toEqual([2, 2, 2]);
@@ -79,5 +80,42 @@ describe('owned guide snapshots', () => {
     const rejected = expect(work).rejects.toMatchObject({ name: 'AbortError' });
     controller.abort(); await rejected;
     expect(fakes.finish).not.toHaveBeenCalled(); expect(fakes.dispose).toHaveBeenCalledOnce(); expect(fakes.lost).toHaveBeenCalledOnce();
+  });
+
+  it('exports camera and character hard cuts using each trimmed shot source window', async () => {
+    vi.stubGlobal('VideoFrame', class { close() {} });
+    let source: Project = { ...makeProject(), objects: [makeObject('box')], camera: makeCamera() };
+    source = putKey(putKey(source, 'model', 'position', 0, [0, 0, 0], 'linear', undefined, source.objects[0].id), 'model', 'position', 5, [5, 0, 0], 'linear', undefined, source.objects[0].id);
+    source = putKey(putKey(source, 'model', 'position', 0, [0, 1, 5], 'linear', undefined, CAMERA_ID), 'model', 'position', 5, [5, 1, 5], 'linear', undefined, CAMERA_ID);
+    source = createShotSequence(source);
+    source = trimShot(source, source.shots![0].id, 1, 1.1);
+    source = appendShot(source);
+    const second = source.shots![1];
+    const composition = structuredClone(second.composition);
+    composition.tracks = [];
+    composition.camera!.position = [40, 2, 8]; composition.objects[0].position = [20, 0, 0];
+    source = replaceShotComposition(source, second.id, composition);
+    source = trimShot(source, second.id, 2, 2.1);
+    await renderGuideSnapshot(source, new PerspectiveCamera(), { fps: 30 });
+    expect(fakes.renders).toHaveLength(6);
+    expect(fakes.renders[0].position[0]).toBeCloseTo(1);
+    expect(fakes.renders[2].position[0]).toBeCloseTo(1 + 2 / 30);
+    expect(fakes.renders[2].camera[0]).toBeCloseTo(1 + 2 / 30);
+    expect(fakes.renders[3]).toEqual({ position: [20, 0, 0], camera: [40, 2, 8] });
+    expect(fakes.renders.at(-1)).toEqual({ position: [20, 0, 0], camera: [40, 2, 8] });
+  });
+
+  it('prepares objects found only in a later precomp and hides the outgoing shot objects', async () => {
+    vi.stubGlobal('VideoFrame', class { close() {} });
+    let source = createShotSequence({ ...makeProject(), objects: [makeObject('box')], camera: makeCamera() });
+    source = trimShot(source, source.shots![0].id, 0, .1);
+    source = appendShot(source);
+    const second = source.shots![1], composition = structuredClone(second.composition);
+    composition.objects = [{ ...makeObject('box'), id: 'second-prop', position: [9, 0, 0] }];
+    source = replaceShotComposition(source, second.id, composition);
+    source = trimShot(source, second.id, 0, .1);
+    await renderGuideSnapshot(source, new PerspectiveCamera(), { fps: 30 });
+    expect(fakes.renders.slice(0, 3).every(frame => frame.position[0] === 1.5)).toBe(true);
+    expect(fakes.renders.slice(3).map(frame => frame.position)).toEqual([[9, 0, 0], [9, 0, 0], [9, 0, 0]]);
   });
 });

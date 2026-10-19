@@ -28,6 +28,7 @@ import { editorPixelRatio, type PreviewQuality } from './editorResolution';
 import { createLiveCameraSmoothing } from './liveCameraSmoothing';
 import { createLiveHandObjects, createLivePovSmoothing, readPovHandFrame } from './livePovSmoothing';
 import { createSceneSampler } from '../core/sceneSampler';
+import { shotPlayback } from '../core/shots';
 import { createDesktopCameraDrafts } from './desktopCameraDrafts';
 import { applyHandIk } from './handIk';
 import { bodyCapture, registerBodyPoseSolver, registerBodyContactSampler } from './bodyCapture';
@@ -86,7 +87,7 @@ export default function Viewport({ active = true, toolsHost, workflowRequest = 0
   const [povTargetId, setPovTargetId] = useState('');
   const povTargetRef = useRef('');
   const focusPovInput = useRef<() => void>(() => {});
-  const state = useStudioFields('project', 'camera', 'phoneControl', 'selectionActive', 'objectId', 'preview', 'exporting', 'directorPicking', 'mode', 'cameraTargetEditing');
+  const state = useStudioFields('project', 'camera', 'phoneControl', 'selectionActive', 'objectId', 'preview', 'exporting', 'directorPicking', 'mode', 'cameraTargetEditing', 'playing');
   const bodyCaptureActive = useSyncExternalStore(bodyCapture.subscribe, () => bodyCapture.get().active);
   const mappings = usePhoneMappings();
   const liveMappings = mappings.filter(mapping => mapping.controller.get().aligned);
@@ -123,6 +124,12 @@ export default function Viewport({ active = true, toolsHost, workflowRequest = 0
     changeLayout(updateLayout(layout, first.key, node => node.kind === 'view' ? { ...node, view: first.id === 'workflows' ? 'editor' : 'workflows' } : node));
   }, [workflowRequest]);
   const allWorkflow = visibleFeeds.every(id => id === 'workflows');
+  useEffect(() => {
+    if (!state.playing || !state.project.shots?.length || !feedIdsRef.current) return;
+    const layout = viewLayoutRef.current ?? layoutFromFeeds(feedIdsRef.current);
+    const pane = layoutGeometry(layout).panes.find(pane => pane.id === 'editor' || pane.id.startsWith('camera:'));
+    if (pane && pane.id !== `camera:${CAMERA_ID}`) changeLayout(updateLayout(layout, pane.key, node => node.kind === 'view' ? { ...node, view: `camera:${CAMERA_ID}`, cameraId: CAMERA_ID } : node));
+  }, [state.playing, state.project.shots]);
   useEffect(() => { onWorkflowView?.(allWorkflow); }, [allWorkflow, onWorkflowView]);
   const switchMainView = (view: 'orbit' | 'shot', paneKey?: string) => {
     if (!feedIds && !paneKey) { void changeCameraView(view); return; }
@@ -294,6 +301,7 @@ export default function Viewport({ active = true, toolsHost, workflowRequest = 0
       modelLoads.set(id, { assetId, promise: load }); return load;
     }
     function syncObjects(project: Project, time: number) {
+      ({ project, time } = shotPlayback(project, time));
       syncCameras(project, time);
       if (sampledProject !== project) { sampledProject = project; sampleScene = createSceneSampler(project); }
       const pose = sampleScene(time);
@@ -801,7 +809,8 @@ export default function Viewport({ active = true, toolsHost, workflowRequest = 0
       const phoneReleased = wasPhoneControlled && !s.phoneControl;
       wasPhoneControlled = s.phoneControl;
       if (editSource !== s.project || editId !== s.editingClip) { editSource = s.project; editId = s.editingClip; editView = clipPreview(s.project, s.editingClip); }
-      const project = s.preview ?? editView ?? s.project;
+      const playback = shotPlayback(s.preview ?? editView ?? s.project, s.time);
+      const project = playback.project, sceneTime = playback.time;
       const mode = renderModeRef.current;
       const theme = mode === 'rendered' ? project.sceneTheme : undefined;
       const forceComposite = mode === 'rendered' && !!project.environment;
@@ -835,7 +844,7 @@ export default function Viewport({ active = true, toolsHost, workflowRequest = 0
         .map(mapping => `${mapping.id}:${mapping.controller.get().targetId}:${mapping.controller.get().locomotionTest.enabled}`).join(',');
       const poseChanged = phoneReleased || targets !== lastPhoneTargets || s.time !== lastTime || project !== lastProject;
       lastPhoneTargets = targets;
-      if (poseChanged && !dragging) { syncObjects(project, s.time); lastTime = s.time; lastProject = project; }
+      if (poseChanged && !dragging) { syncObjects(project, sceneTime); lastTime = s.time; lastProject = project; }
       const offlineModel = offlineId && models.get(offlineId);
       if (offlineModel && !controls.some(mapping => mapping.controller.get().targetId === offlineId)) {
         if (!desktopPov.pose() || poseChanged && !dragging) {
@@ -927,7 +936,7 @@ export default function Viewport({ active = true, toolsHost, workflowRequest = 0
         void environment.releaseView(renderer, view); optics.release(view); reviewCameras.delete(id);
       }
       shots.forEach((view, id) => {
-        view.applyLock(project, s.time, liveLockTarget(id, project));
+        view.applyLock(project, sceneTime, liveLockTarget(id, project));
         const editorView = feedIdsRef.current ? feedIdsRef.current.includes('editor') : !s.phoneControl && s.camera === 'orbit';
         view.show(isSceneCamera(project, id) && (!inShot || !!feedIdsRef.current?.includes('editor')) && !controls.length,
           isSceneCamera(project, id) && editorView && !s.exporting);
@@ -941,7 +950,7 @@ export default function Viewport({ active = true, toolsHost, workflowRequest = 0
       const liveSquish = new Map(bodyCapture.deformations().map(value => [value.objectId, value.pose]));
       props.forEach((prop, id) => {
         prop.highlight(!s.preview && s.selectionActive && s.objectId === id && !s.playing);
-        prop.deform(liveSquish.get(id) ?? sampleSquish(project, s.time, id));
+        prop.deform(liveSquish.get(id) ?? sampleSquish(project, sceneTime, id));
       });
       const selection = !s.phoneControl && (!inShot || !!feedIdsRef.current?.includes('editor')) && !s.preview && s.selectionActive && hasTarget(project, s.objectId) && !s.playing ? `${s.objectId}:${s.selected}:${s.cameraTargetEditing ? 'target' : 'object'}` : '';
       if (selection !== lastSelection) {
@@ -1038,7 +1047,7 @@ export default function Viewport({ active = true, toolsHost, workflowRequest = 0
             const state = mapping.controller.get();
             return state.connected && state.targetId === id && state.mode !== 'pov' && !state.lastTake && state.lensAvailable;
           });
-          const lens = setup ? setup.controller.get().lens : cameraLensAt(project, s.time, id);
+          const lens = setup ? setup.controller.get().lens : cameraLensAt(project, sceneTime, id);
           applyCameraLens(view, lens);
           return lens;
         }
@@ -1219,12 +1228,13 @@ export default function Viewport({ active = true, toolsHost, workflowRequest = 0
     const directorView = new THREE.PerspectiveCamera();
     const unregisterDirector = registerDirectorCapture(() => {
       const current = studio.get();
-      skybox.assertReady(current.project.environment ? undefined : current.project.skybox);
-      environment.assertReady(current.project.environment);
-      syncObjects(current.project, current.time);
-      if (current.project.objects.some(object => object.kind === 'box' && !object.hidden && !props.get(object.id)?.loaded)) throw new Error('Wait for object models to load before capturing the scene.');
-      current.project.objects.filter(object => object.kind === 'humanoid' && !object.hidden).forEach(object => models.get(object.id)?.appearance.assertReady());
-      const visibleHumanoidsReady = current.project.objects.filter(object => object.kind === 'humanoid' && !object.hidden).every(object => models.has(object.id));
+      const { project, time } = shotPlayback(current.project, current.time);
+      skybox.assertReady(project.environment ? undefined : project.skybox);
+      environment.assertReady(project.environment);
+      syncObjects(project, time);
+      if (project.objects.some(object => object.kind === 'box' && !object.hidden && !props.get(object.id)?.loaded)) throw new Error('Wait for object models to load before capturing the scene.');
+      project.objects.filter(object => object.kind === 'humanoid' && !object.hidden).forEach(object => models.get(object.id)?.appearance.assertReady());
+      const visibleHumanoidsReady = project.objects.filter(object => object.kind === 'humanoid' && !object.hidden).every(object => models.has(object.id));
       if (disposed || !visibleHumanoidsReady || dragging || current.exporting || current.phoneControl || !activeView.current) throw new Error('Finish loading, dragging or capture before asking the director.');
       directorRenderer ??= new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
       directorOptics ??= createCameraOpticsRenderer(directorRenderer);
@@ -1233,14 +1243,14 @@ export default function Viewport({ active = true, toolsHost, workflowRequest = 0
       const view = directorView.copy(current.camera === 'shot' ? selectedCamera().camera : camera); view.aspect = 16 / 9; view.updateProjectionMatrix();
       view.layers.disable(CAMERA_LOCK_GUIDE_LAYER);
       applyRenderDistance(view, current.renderDistance);
-      const lens = current.camera === 'shot' ? cameraLensAt(current.project, current.time, selectedCameraId()) : undefined;
+      const lens = current.camera === 'shot' ? cameraLensAt(project, time, selectedCameraId()) : undefined;
       const hidden = [grid, placement, transform.getHelper(), ...[...shots.values()].flatMap(view => [view.body, view.helper]), ...[...models.values()].flatMap(model => [model.helper, ...model.markers.values()])];
       const visible = hidden.map(object => object.visible);
       try {
-        syncObjects(current.project, current.time); hidden.forEach(object => { object.visible = false; }); models.forEach(model => model.highlightJoint(null));
+        syncObjects(project, time); hidden.forEach(object => { object.visible = false; }); models.forEach(model => model.highlightJoint(null));
         props.forEach(prop => prop.highlight(false));
-        applyCharacterLighting(sceneLights, current.project.characterLighting);
-        directorOptics.render(view, lens, () => environment.render(directorRenderer!, view, lens), current.project.sceneTheme, !!current.project.environment);
+        applyCharacterLighting(sceneLights, project.characterLighting);
+        directorOptics.render(view, lens, () => environment.render(directorRenderer!, view, lens), project.sceneTheme, !!project.environment);
         return { image: directorRenderer.domElement.toDataURL('image/jpeg', .75), view: { position: view.position.toArray() as Vec3, rotation: fromQuaternion(view.quaternion), fov: view.fov } };
       } finally {
         hidden.forEach((object, index) => { object.visible = visible[index]; });
@@ -1257,13 +1267,15 @@ export default function Viewport({ active = true, toolsHost, workflowRequest = 0
       const view = directorView.copy(studio.get().camera === 'shot' ? selectedCamera().camera : camera); view.aspect = 16 / 9; view.updateProjectionMatrix();
       view.layers.disable(CAMERA_LOCK_GUIDE_LAYER);
       const current = studio.get();
-      const lens = current.camera === 'shot' ? cameraLensAt(current.project, current.time, selectedCameraId()) : undefined;
+      const playback = shotPlayback(current.project, current.time);
+      const lens = current.camera === 'shot' ? cameraLensAt(playback.project, playback.time, selectedCameraId()) : undefined;
       applyRenderDistance(view, current.renderDistance);
       await environment.prepare(directorRenderer, view, lens);
     }, () => {
       const current = studio.get(), view = current.camera === 'shot' ? selectedCamera().camera : camera;
+      const playback = shotPlayback(current.project, current.time);
       return { view: { position: view.position.toArray() as Vec3, rotation: fromQuaternion(view.quaternion), fov: view.fov },
-        lens: current.camera === 'shot' ? cameraLensAt(current.project, current.time, selectedCameraId()) : undefined };
+        lens: current.camera === 'shot' ? cameraLensAt(playback.project, playback.time, selectedCameraId()) : undefined };
     });
     const unregisterSurfaceProbes = registerDirectorSurfaceProbes((snapshot, selectedId, capturedView) => {
       const current = studio.get();

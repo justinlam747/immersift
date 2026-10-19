@@ -6,6 +6,8 @@ import { cameraRecordingSchema, type CameraRecording } from './phoneSettings';
 import { interpolateMotionSample, type MotionSample } from './phoneMotion';
 import { CAMERA_ID, cameraLensAt, clipSourceTime, fromQuaternion, getSceneCamera, makeCamera, sampleTrack, toQuaternion, uid, unwrapRotation, validId, validateProject, type AnimationAsset, type AnimationClip, type Project, type ShotCamera, type Track, type Vec3 } from './project';
 import { cameraPoseAt } from './cameraPose';
+import { compositionSnapshot, type CompositionSnapshot } from './compositionSnapshot';
+export { compositionSnapshot, type CompositionSnapshot } from './compositionSnapshot';
 
 /** A saved world-space trajectory, independent of the editable scene timeline. */
 export interface CameraTake {
@@ -28,13 +30,6 @@ export interface CreateCameraTakeOptions {
   settings?: CameraRecording; trackingQuality?: CameraTake['recording']['trackingQuality'];
 }
 
-export type CompositionSnapshot = Omit<Project, 'workflow' | 'generation' | 'cameraTakes' | 'selectedCameraTakeId'>;
-export function compositionSnapshot(project: Project): CompositionSnapshot {
-  const { workflow: _workflow, generation: _generation, cameraTakes: _takes, selectedCameraTakeId: _selected, ...source } = project;
-  const copy = structuredClone(source);
-  copy.clips = copy.clips?.map(({ cameraTakeId: _take, ...clip }) => clip);
-  return copy;
-}
 
 const idSchema = z.string().refine(value => validId(value), 'Invalid persistent asset ID.');
 const vectorSchema = z.tuple([z.number().finite().min(-10000).max(10000), z.number().finite().min(-10000).max(10000), z.number().finite().min(-10000).max(10000)]);
@@ -73,7 +68,7 @@ export function validateCameraTakes(input: unknown, projectId: string): CameraTa
     if (take.recording.sampleCount !== take.samples.length) throw new Error('Invalid camera take sample count.');
     if (take.composition) {
       const source = take.composition.project;
-      if (!source || ['workflow', 'generation', 'cameraTakes', 'selectedCameraTakeId'].some(key => (source as unknown as Record<string, unknown>)[key] !== undefined)) throw new Error('A take snapshot must contain only composition data.');
+      if (!source || ['workflow', 'generation', 'cameraTakes', 'selectedCameraTakeId', 'shots'].some(key => (source as unknown as Record<string, unknown>)[key] !== undefined)) throw new Error('A take snapshot must contain only composition data.');
       take.composition.project = validateProject(source);
       if (source.id !== projectId || take.composition.start + take.duration > source.duration + 1e-6) throw new Error('Invalid composition take window.');
     }
@@ -177,7 +172,10 @@ export function previewCameraTake(project: Project, takeId: string): Project {
   const playback = take.playbackClip ?? { source: 'edited' as const, start: 0, duration: take.duration, sourceDuration: take.duration, sourceStart: 0, sourceEnd: take.duration, tracks: take.tracks };
   const clip = { ...structuredClone(playback), id: `preview_${take.id}`.slice(0, 80), objectId: CAMERA_ID, cameraTakeId: take.id, name: take.name,
     ...(take.lens ? { lens: { ...take.lens } } : {}) };
-  return validateProject({ ...project, duration: Math.max(project.duration, 2, take.duration), camera: { ...structuredClone(take.startingTransform), ...(take.lens ? { lens: { ...take.lens } } : {}) },
+  // An explicit saved take supplies the render camera. Sequence cameras must
+  // not silently mask that requested trajectory.
+  const { shots: _shots, ...source } = project;
+  return validateProject({ ...source, duration: Math.max(project.duration, 2, take.duration), camera: { ...structuredClone(take.startingTransform), ...(take.lens ? { lens: { ...take.lens } } : {}) },
     tracks: project.tracks.filter(track => track.objectId !== CAMERA_ID),
     clips: [...project.clips?.filter(value => value.objectId !== CAMERA_ID) ?? [], clip],
     velocities: project.velocities?.filter(value => value.objectId !== CAMERA_ID), selectedCameraTakeId: takeId });

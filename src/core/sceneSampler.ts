@@ -3,6 +3,7 @@ import {
   type AnimationClip, type Channel, type Project, type SceneObject, type ShotCamera, type Track, type Vec3,
 } from './project';
 import { velocityTime, type VelocityTrack } from './velocity';
+import { shotAt, shotPlayback } from './shots';
 
 type TrackSampler = ReturnType<typeof createTrackSampler>;
 type TrackIndex = Map<string, Map<string, TrackSampler>>;
@@ -35,6 +36,18 @@ function activeClip(clips: IndexedClip[] | undefined, time: number): IndexedClip
 
 /** Compile one immutable project snapshot; recreate after scene edits. */
 export function createSceneSampler(project: Project): SceneSampler {
+  if (project.shots?.length) {
+    let start = 0;
+    const samplers = new Map(project.shots.map(shot => {
+      const playback = shotPlayback(project, start);
+      start += shot.duration;
+      return [shot.id, createSceneSampler(playback.project)] as const;
+    }));
+    return time => {
+      const current = shotAt(project, time)!;
+      return samplers.get(current.shot.id)!(current.time);
+    };
+  }
   const objects = new Map<string, SceneObject>(project.objects.map(object => [object.id, object]));
   const cameras = new Map<string, ShotCamera>(project.cameras?.map(camera => [camera.id, camera]));
   if (project.camera) cameras.set(CAMERA_ID, project.camera);

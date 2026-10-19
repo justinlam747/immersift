@@ -48,7 +48,7 @@ for (const width of [1440, 390]) test(`long object names fit the keyframe ruler 
     await expect(selector).toHaveAttribute('title', object.name);
     await selector.click();
     await expect(page.getByRole('option', { name: object.name, exact: true })).toBeVisible();
-    await page.getByRole('option', { name: 'Camera', exact: true }).click();
+    await selector.selectOption(CAMERA_ID);
     await expect(selector).toHaveValue(CAMERA_ID);
     await selector.selectOption(object.id);
   }

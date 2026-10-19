@@ -1,6 +1,7 @@
 import { skinSettings } from './humanoidAppearance';
 import { sampleHumanoidPose, CAMERA_ID, sample, type Project, type SceneObject, type SceneCamera, type ShotCamera, type Vec3 } from './project';
 import { cameraPoseAt } from './cameraPose';
+import { shotPlayback } from './shots';
 
 export interface ProjectPreview {
   sceneTheme?: Project['sceneTheme'];
@@ -15,6 +16,7 @@ export interface ProjectPreview {
 
 // A small first-frame snapshot keeps full animation tracks out of the project list.
 export function projectPreview(project: Project, time = 0): ProjectPreview {
+  ({ project, time } = shotPlayback(project, time));
   return {
     ...(project.sceneTheme ? { sceneTheme: project.sceneTheme } : {}),
     ...(project.characterLighting ? { characterLighting: project.characterLighting } : {}),

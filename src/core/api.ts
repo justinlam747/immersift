@@ -1,4 +1,5 @@
 import type { SavedSet } from './sets';
+import { projectDocument } from './projectDocument';
 import type { VideoResolution, VideoModelId, VideoCostEstimate } from './videoModels';
 import type { ObjectJob, ObjectJobInput } from './objectGeneration';
 import type { CharacterJob, CharacterJobInput } from './characterGeneration';
@@ -29,6 +30,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 const json = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 const projectSaves = new Map<string, Promise<Project>>();
 function saveProject(project: Project) {
+  project = projectDocument(project);
   // Serialize writes from generation, reference tools and normal saves so an
   // older in-flight PUT cannot overwrite the scene saved before navigation.
   const id = project.id, init = { ...json(project), method: 'PUT' };
@@ -43,6 +45,7 @@ export const api = {
   assembleWorkflowVideo: (input: { assetIds: string[]; fps: 24 | 30; aspectRatio: '16:9' | '9:16'; quality?: 'standard' | 'high'; format?: 'mp4' | 'webm'; trimDurations?: number[] }, signal?: AbortSignal) => request<Asset>('/workflow/assemble', { ...json(input), signal }),
   importSceneFile: (file: File) => request<Project>('/scene-files/import', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file }),
   exportSceneFile: async (project: Project) => {
+    project = projectDocument(project);
     const response = await fetch('/api/scene-files/export', { ...json(project), signal: AbortSignal.timeout(180_000) });
     if (!response.ok) {
       const body = await response.json().catch(() => null);

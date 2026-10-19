@@ -57,6 +57,7 @@ export function sceneAssetReferences(project: Project): { id: string; role: Asse
     add(take.thumbnailAssetId, 'reference'); take.referenceAssetIds?.forEach(id => add(id, 'guide'));
     snapshot(take.composition?.project);
   }
+  for (const shot of project.shots ?? []) snapshot(shot.composition);
   function snapshot(value?: WorkflowSceneSnapshot) { if (value) sceneAssetReferences(value).forEach(ref => add(ref.id, ref.role)); }
   function output(value: WorkflowOutput) {
     if (value.type === 'reference-context') value.references.forEach(reference => reference.assetIds.forEach(id => add(id, 'reference')));
@@ -95,17 +96,31 @@ export function sceneAssetReferences(project: Project): { id: string; role: Asse
 
 export function portableScene(project: Project): Project {
   const copy = structuredClone(project);
+  const cleanSnapshot = (source?: WorkflowSceneSnapshot) => {
+    if (!source) return;
+    const run = source.sceneKnowledge?.run;
+    if (run) {
+      if (run.job?.status !== 'completed') delete source.sceneKnowledge!.run;
+      else { delete run.job.operationId; delete run.job.assets; }
+    }
+    source.shots?.forEach(shot => cleanSnapshot(shot.composition));
+  };
+  const cleanOutput = (output: WorkflowOutput) => { if (output.type === 'scene') cleanSnapshot(output.projectSnapshot); };
   // Provider jobs belong to the original workspace; a file never resumes them.
   if (copy.generation) { delete copy.generation.jobId; delete copy.generation.imageRequest; }
   for (const node of copy.workflow?.nodes ?? []) {
     delete node.jobId; delete node.execution;
     if (node.status === 'running') { node.status = node.revisions.length ? 'stale' : 'pending'; delete node.error; }
+    if ('projectSnapshot' in node.config) cleanSnapshot(node.config.projectSnapshot);
+    for (const revision of node.revisions) {
+      cleanSnapshot(revision.projectSnapshot);
+      if ('projectSnapshot' in revision.config) cleanSnapshot(revision.config.projectSnapshot);
+      revision.outputs.forEach(cleanOutput);
+      Object.values(revision.inputOutputs ?? {}).flat().forEach(cleanOutput);
+    }
   }
-  const run = copy.sceneKnowledge?.run;
-  if (run) {
-    if (run.job?.status !== 'completed') delete copy.sceneKnowledge!.run;
-    else { delete run.job.operationId; delete run.job.assets; }
-  }
+  cleanSnapshot(copy);
+  copy.cameraTakes?.forEach(take => cleanSnapshot(take.composition?.project));
   return copy;
 }
 
@@ -113,8 +128,9 @@ export function importedScene(project: Project): Project {
   const copy = portableScene(project);
   const current = copy.generation?.sourceSignature === sceneSignature(copy);
   copy.id = uid();
-  const rebindSnapshot = (value?: WorkflowSceneSnapshot) => { if (value) { value.id = copy.id; if (value.sceneKnowledge?.run?.job) value.sceneKnowledge.run.job.projectId = copy.id; } };
+  const rebindSnapshot = (value?: WorkflowSceneSnapshot) => { if (value) { value.id = copy.id; if (value.sceneKnowledge?.run?.job) value.sceneKnowledge.run.job.projectId = copy.id; value.shots?.forEach(shot => rebindSnapshot(shot.composition)); } };
   copy.cameraTakes?.forEach(take => { take.projectId = copy.id; rebindSnapshot(take.composition?.project); });
+  copy.shots?.forEach(shot => rebindSnapshot(shot.composition));
   if (copy.workflow) {
     copy.workflow.id = uid();
     const rebindOutput = (output: WorkflowOutput) => { if (output.type === 'scene') { output.sceneId = copy.id; rebindSnapshot(output.projectSnapshot); } };

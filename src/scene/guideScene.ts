@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { guideDimensions } from '../core/guideQuality';
 import { MAX_COMPOSITION_DURATION } from '../core/composition';
-import { CAMERA_ID, HUMANOID_DIMENSIONS, cameraLensAt, sample, toQuaternion, type Project, type Vec3 } from '../core/project';
+import { HUMANOID_DIMENSIONS, sample, toQuaternion, type Project, type SceneObject, type Vec3 } from '../core/project';
 import { applyCameraLens, createCameraOpticsRenderer } from './cameraOptics';
 import { createEnvironmentController } from './environment';
 import { createSkyboxController } from './skybox';
@@ -15,12 +15,14 @@ import { recordCanvas, type GuideExportOptions } from './guideExport';
 import { applyCharacterLighting } from './sceneTheme';
 import { cameraPoseAt } from '../core/cameraPose';
 import { sampleSquish } from '../core/squishyBall';
+import { shotAt, shotPlayback } from '../core/shots';
 
 export type GuideSceneObjects = { models: Map<string, Mannequin>; props: Map<string, ReturnType<typeof createProp>> };
 
 // This is the same canonical timeline sampler used by the editor. Every root,
 // rig, material and appearance controller passed here belongs to the export.
 export function sampleGuideScene(project: Project, time: number, { models, props }: GuideSceneObjects, camera: THREE.PerspectiveCamera) {
+  ({ project, time } = shotPlayback(project, time));
   for (const object of project.objects) {
     const model = object.kind === 'humanoid' ? models.get(object.id) : undefined;
     const root = model?.root ?? props.get(object.id)?.root;
@@ -33,6 +35,7 @@ export function sampleGuideScene(project: Project, time: number, { models, props
     if (model) {
       root.scale.multiply(new THREE.Vector3(...object.dimensions.map((value, index) => value / HUMANOID_DIMENSIONS[index]) as Vec3));
       for (const id of model.bones.keys()) model.setJointPose(id, sample(project, id, 'rotation', time, object.id));
+      model.setHipsOffset(sample(project, 'hips', 'position', time, object.id));
     }
   }
   if (project.camera) {
@@ -70,7 +73,13 @@ export async function renderGuideSnapshot(source: Project, fallbackCamera: THREE
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.1;
   const scene = new THREE.Scene(); scene.background = new THREE.Color('#ffffff'); scene.fog = new THREE.Fog('#ffffff', 6, 18);
-  const camera = project.camera ? new THREE.PerspectiveCamera(SHOT_FOV, SHOT_ASPECT, .05, 60) : fallback;
+  let shotStart = 0;
+  const sources = project.shots?.length ? project.shots.map(shot => {
+    const source = { key: shot.id, project: shotPlayback(project, shotStart).project };
+    shotStart += shot.duration;
+    return source;
+  }) : [{ key: '', project }];
+  const camera = sources.some(source => source.project.camera) ? new THREE.PerspectiveCamera(SHOT_FOV, SHOT_ASPECT, .05, 60) : fallback;
   if (options.aspectRatio) { camera.aspect = portrait ? 9 / 16 : 16 / 9; camera.updateProjectionMatrix(); }
   const optics = createCameraOpticsRenderer(renderer);
   const width = Math.min(outputWidth, Math.round(outputHeight * camera.aspect)), height = Math.min(outputHeight, Math.round(outputWidth / camera.aspect));
@@ -84,24 +93,37 @@ export async function renderGuideSnapshot(source: Project, fallbackCamera: THREE
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshStandardMaterial({ color: '#e6e4df', roughness: 1 }));
   ground.rotation.x = -Math.PI / 2; ground.position.y = -.015; ground.receiveShadow = true; scene.add(ground);
   const skybox = createSkyboxController(scene, ground), environment = createEnvironmentController(scene, ground);
-  const models = new Map<string, Mannequin>(), props = new Map<string, ReturnType<typeof createProp>>();
+  const models = new Set<Mannequin>(), props = new Set<ReturnType<typeof createProp>>();
+  const objectSets = new Map<string, GuideSceneObjects>();
+  const resources = new Map<string, { object: SceneObject; sets: GuideSceneObjects[] }>();
+  for (const source of sources) {
+    const set: GuideSceneObjects = { models: new Map(), props: new Map() };
+    objectSets.set(source.key, set);
+    for (const object of source.project.objects.filter(object => !object.hidden)) {
+      // Position and animation differ per shot. Identical rendered assets can
+      // share an owned instance because only one shot is drawn at a time.
+      const signature = JSON.stringify([object.id, object.kind, object.modelAssetId, object.dimensions, object.appearance, object.geometry, object.squishy]);
+      const resource = resources.get(signature);
+      if (resource) resource.sets.push(set);
+      else resources.set(signature, { object, sets: [set] });
+    }
+  }
   const propGeometry = createPrimitiveGeometryPool();
   let disposed = false;
-  const objects = project.objects.filter(object => !object.hidden);
-  const total = Math.max(1, objects.length + Number(!!project.skybox && !project.environment) + Number(!!project.environment));
+  const total = Math.max(1, resources.size + Number(!!project.skybox && !project.environment) + Number(!!project.environment));
   let completed = 0;
   const loaded = () => { if (!disposed) options.onProgress?.({ stage: 'loading', completed: ++completed, total }); };
   try {
     options.onProgress?.({ stage: 'loading', completed: 0, total });
-    const loading = objects.map(async object => {
+    const loading = [...resources.values()].map(async ({ object, sets }) => {
       if (object.kind === 'humanoid') {
         const model = await createMannequin(object.modelAssetId);
         if (disposed) { model.dispose(); return; }
-        models.set(object.id, model); scene.add(model.root);
+        models.add(model); sets.forEach(set => set.models.set(object.id, model)); scene.add(model.root);
         model.helper.visible = false; model.markers.forEach(marker => { marker.visible = false; });
         await model.appearance.ready(object.appearance);
       } else {
-        const prop = createProp(object, propGeometry); props.set(object.id, prop); scene.add(prop.root); await prop.ready;
+        const prop = createProp(object, propGeometry); props.add(prop); sets.forEach(set => set.props.set(object.id, prop)); scene.add(prop.root); await prop.ready;
       }
       loaded();
     });
@@ -113,19 +135,24 @@ export async function renderGuideSnapshot(source: Project, fallbackCamera: THREE
     options.onProgress?.({ stage: 'loading', completed: total, total });
     let preparedView = '';
     const sourceTime = (time: number) => Math.min(options.endTime ?? project.duration, (options.startTime ?? 0) + time);
+    const sampleFrame = (time: number) => {
+      const at = sourceTime(time), playback = shotPlayback(project, at);
+      models.forEach(model => { model.root.visible = false; }); props.forEach(prop => { prop.root.visible = false; });
+      sampleGuideScene(playback.project, playback.time, objectSets.get(shotAt(project, at)?.shot.id ?? '')!, camera);
+      applyCharacterLighting({ ambient, key: keyLight, rim }, playback.project.characterLighting);
+      return { lens: cameraPoseAt(playback.project, playback.time)?.lens, theme: playback.project.sceneTheme };
+    };
     const draw = (time: number) => {
-      sampleGuideScene(project, sourceTime(time), { models, props }, camera);
-      const lens = project.camera ? cameraLensAt(project, sourceTime(time), CAMERA_ID) : undefined;
-      optics.render(camera, lens, () => environment.render(renderer, camera, lens), project.sceneTheme, !!project.environment);
+      const { lens, theme } = sampleFrame(time);
+      optics.render(camera, lens, () => environment.render(renderer, camera, lens), theme, !!project.environment);
     };
     const drawFrame = async (time: number) => {
-      sampleGuideScene(project, sourceTime(time), { models, props }, camera);
-      const lens = project.camera ? cameraLensAt(project, sourceTime(time), CAMERA_ID) : undefined;
+      const { lens, theme } = sampleFrame(time);
       const view = [...camera.matrixWorld.elements, ...camera.projectionMatrix.elements].join(',');
       if (project.environment && preparedView !== view) {
         await awaitWithAbort(environment.prepare(renderer, camera, lens), options.signal); preparedView = view;
       }
-      options.signal?.throwIfAborted(); optics.render(camera, lens, () => environment.render(renderer, camera, lens), project.sceneTheme, !!project.environment);
+      options.signal?.throwIfAborted(); optics.render(camera, lens, () => environment.render(renderer, camera, lens), theme, !!project.environment);
     };
     const encoder = await createGuideEncoder(renderer.domElement, options.signal, options.fps);
     let blob: Blob;

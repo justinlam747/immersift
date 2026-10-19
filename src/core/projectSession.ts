@@ -8,9 +8,9 @@ export async function saveCurrentProject() {
   let project;
   do {
     studio.persistNow();
-    project = studio.get().project;
+    project = studio.projectDocument();
     await api.saveProject(project);
-  } while (studio.get().project.id === project.id && studio.get().project !== project);
+  } while (studio.get().project.id === project.id && studio.projectDocument() !== project);
   studio.patch({ status: 'Project saved with all object and asset references.' });
 }
 
@@ -48,7 +48,7 @@ export async function openSceneFile(file: File) {
 
 export async function saveSceneFile() {
   studio.persistNow();
-  const project = studio.get().project;
+  const project = studio.projectDocument();
   const blob = await api.exportSceneFile(project);
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');

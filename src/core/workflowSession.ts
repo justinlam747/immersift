@@ -14,7 +14,7 @@ import { DEFAULT_VIDEO_MODEL, videoDurationValid, type VideoModelId } from './vi
 
 /** Strip workspace state and take backlinks from a frozen render source. */
 export function workflowSceneSnapshot(project: Project): WorkflowSceneSnapshot {
-  return compositionSnapshot(project);
+  return { ...compositionSnapshot(project), ...(project.shots?.length ? { shots: structuredClone(project.shots) } : {}) };
 }
 
 function sceneInputSnapshot(project: Project): WorkflowSceneSnapshot {

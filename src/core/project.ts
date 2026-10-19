@@ -15,6 +15,7 @@ import { migrateLegacyCameraTakes, validateCameraTakes, type CameraTake } from '
 import { validateWorkflow, type WorkflowGraph } from './workflow';
 import { cameraLockSchema, type CameraLock } from './cameraLock';
 import { validateSquishyBall, validateSquishDeformation, type SquishyBallConfig, type SquishDeformation } from './squishyBall';
+import type { CompositionSnapshot } from './compositionSnapshot';
 
 export type Vec3 = [number, number, number];
 export type Channel = 'position' | 'rotation' | 'scale';
@@ -70,6 +71,12 @@ export interface Generation {
 }
 export interface ShotCamera { position: Vec3; rotation: Vec3; lens?: CameraLens; cameraLock?: CameraLock }
 export interface SceneCamera extends ShotCamera { id: string; name: string }
+export type ShotComposition = CompositionSnapshot;
+export interface ShotClip {
+  id: string; name: string; duration: number; sourceStart: number; sourceEnd: number;
+  cameraId?: string;
+  composition: ShotComposition;
+}
 export interface Project {
   sceneTheme?: SceneTheme;
   characterLighting?: CharacterLighting;
@@ -92,6 +99,7 @@ export interface Project {
   selectedCameraTakeId?: string;
   generation?: Generation;
   workflow?: WorkflowGraph;
+  shots?: ShotClip[];
 }
 export interface BoneDefinition { id: string; name: string; parent: string | null; offset: Vec3; rest: Vec3 }
 export const BONES: BoneDefinition[] = [
@@ -376,8 +384,28 @@ export function validateProject(input: unknown): Project {
   const p = structuredClone(input) as Project;
   const known = new Set([...BONES, ...FINGER_JOINTS].map(joint => joint.id));
   if (!p || p.version !== 2 || !validId(p.id) || p.rig !== 'take-one-mannequin-v1' || p.fps !== 30 || typeof p.name !== 'string' || p.name.length > 120 ||
-    !Number.isFinite(p.duration) || p.duration < 2 || p.duration > MAX_COMPOSITION_DURATION ||
+    !Number.isFinite(p.duration) || p.duration < (p.shots !== undefined ? 1 / 30 - 1e-8 : 2) || p.duration > MAX_COMPOSITION_DURATION ||
     !Array.isArray(p.objects) || p.objects.length > 32 || !Array.isArray(p.tracks) || p.tracks.length > 115 + MAX_SCENE_CAMERAS * 2) throw new Error('This file is not a compatible composition scene.');
+  if (p.shots !== undefined) {
+    if (!Array.isArray(p.shots) || !p.shots.length || p.shots.length > MAX_COMPOSITION_DURATION * 30) throw new Error('Invalid shot sequence.');
+    const ids = new Set<string>();
+    let duration = 0;
+    for (const shot of p.shots) {
+      if (!shot || !validId(shot.id) || ids.has(shot.id) || typeof shot.name !== 'string' || !shot.name.trim() || shot.name.length > 120 ||
+        ![shot.duration, shot.sourceStart, shot.sourceEnd].every(Number.isFinite) || shot.sourceStart < 0 || shot.duration < 1 / 30 - 1e-8 ||
+        Math.abs(shot.duration - (shot.sourceEnd - shot.sourceStart)) > 1e-8 ||
+        [shot.duration, shot.sourceStart, shot.sourceEnd].some(time => Math.abs(time * 30 - Math.round(time * 30)) > .0001)) throw new Error('Invalid shot source window.');
+      const source = shot.composition;
+      if (!source || ['shots', 'workflow', 'generation', 'cameraTakes', 'selectedCameraTakeId'].some(key => (source as unknown as Record<string, unknown>)[key] !== undefined)) throw new Error('A shot must contain only its composition.');
+      shot.composition = validateProject(source);
+      if (source.id !== p.id || shot.sourceEnd > source.duration + 1e-8) throw new Error('Invalid shot composition window.');
+      if (shot.cameraId !== undefined && (!validId(shot.cameraId) || !getSceneCamera(shot.composition, shot.cameraId))) throw new Error('Invalid shot camera reference.');
+      duration += shot.duration; ids.add(shot.id);
+    }
+    if (Math.abs(duration - p.duration) > 1e-8) throw new Error('The sequence duration must match its shots.');
+  }
+  // The retained scene is a source, independent of the trimmed master edit.
+  const animationDuration = p.shots ? MAX_COMPOSITION_DURATION : p.duration;
   if (p.camera !== undefined && (!p.camera || !validVec(p.camera.position) || !validVec(p.camera.rotation))) throw new Error('Invalid camera pose.');
   if (p.camera?.lens !== undefined) p.camera.lens = cameraLensSchema.parse(p.camera.lens);
   if (p.cameraTakes !== undefined) p.cameraTakes = validateCameraTakes(p.cameraTakes, p.id);
@@ -455,8 +483,8 @@ export function validateProject(input: unknown): Project {
     const ids = new Set<string>();
     for (const track of p.velocities) {
       if (!track || !(objects.has(track.objectId) || cameraIds.has(track.objectId)) || ids.has(track.objectId) || !Array.isArray(track.keys)) throw new Error('Invalid velocity track.');
-      if (track.duration !== undefined && (!Number.isFinite(track.duration) || track.duration <= 0 || track.duration > p.duration)) throw new Error('Invalid velocity duration.');
-      validateVelocityKeys(track.keys, track.duration ?? p.duration); ids.add(track.objectId);
+      if (track.duration !== undefined && (!Number.isFinite(track.duration) || track.duration <= 0 || track.duration > animationDuration)) throw new Error('Invalid velocity duration.');
+      validateVelocityKeys(track.keys, track.duration ?? animationDuration); ids.add(track.objectId);
     }
   }
   for (const track of p.tracks) {
@@ -469,7 +497,7 @@ export function validateProject(input: unknown): Project {
     let previous = -1;
     let previousValue: Vec3 | undefined;
     for (const key of [...track.keys].sort((a, b) => a.time - b.time)) {
-      if (!key || !validId(key.id) || seenKeys.has(key.id) || !Number.isFinite(key.time) || key.time < 0 || key.time > p.duration ||
+      if (!key || !validId(key.id) || seenKeys.has(key.id) || !Number.isFinite(key.time) || key.time < 0 || key.time > animationDuration ||
         Math.abs(key.time * 30 - Math.round(key.time * 30)) > .0001 || key.time <= previous || !['linear', 'smooth', 'ease-in', 'ease-out'].includes(key.ease) ||
         (key.easePower !== undefined && (!Number.isFinite(key.easePower) || key.easePower < .25 || key.easePower > 4)) ||
         !validVec(key.value) ||
@@ -494,7 +522,7 @@ export function validateProject(input: unknown): Project {
       if (clip?.cameraTakeId !== undefined && (!validId(clip.cameraTakeId) || !p.cameraTakes?.some(take => take.id === clip.cameraTakeId))) throw new Error('Invalid camera take reference.');
       if (!clip || !validId(clip.id) || ids.has(clip.id) || !hasTarget(p, clip.objectId) || typeof clip.name !== 'string' || !clip.name.trim() || clip.name.length > 120 ||
         !['prepared', 'ai', 'edited'].includes(clip.source) || !Number.isFinite(clip.start) || clip.start < 0 || !Number.isFinite(clip.duration) || clip.duration < 1 / 30 - 1e-8 ||
-        clip.start + clip.duration > p.duration + 1e-8 || Math.abs(clip.start * 30 - Math.round(clip.start * 30)) > .0001 || Math.abs(clip.duration * 30 - Math.round(clip.duration * 30)) > .0001 ||
+        clip.start + clip.duration > animationDuration + 1e-8 || Math.abs(clip.start * 30 - Math.round(clip.start * 30)) > .0001 || Math.abs(clip.duration * 30 - Math.round(clip.duration * 30)) > .0001 ||
         !Number.isFinite(clip.sourceDuration) || clip.sourceDuration < 1 / 30 || clip.sourceDuration > MAX_COMPOSITION_DURATION || !Number.isFinite(clip.sourceStart) || !Number.isFinite(clip.sourceEnd) ||
         clip.sourceStart < 0 || clip.sourceEnd > clip.sourceDuration + 1e-8 || clip.sourceEnd - clip.sourceStart < 1e-8 ||
         (ends.get(clip.objectId) ?? 0) > clip.start + 1e-8 || !Array.isArray(clip.tracks)) throw new Error('Invalid or overlapping animation blocks.');
@@ -507,7 +535,7 @@ export function validateProject(input: unknown): Project {
         if (!objects.get(clip.objectId)?.squishy) throw new Error('Squish deformation needs a squishy ball.');
         validateSquishDeformation(clip.deformation, clip.sourceDuration);
       }
-      validateProject({ ...p, workflow: undefined, cameraTakes: undefined, selectedCameraTakeId: undefined, clips: undefined, velocities: undefined, duration: Math.max(2, clip.sourceDuration), tracks: clip.tracks });
+      validateProject({ ...p, shots: undefined, workflow: undefined, cameraTakes: undefined, selectedCameraTakeId: undefined, clips: undefined, velocities: undefined, duration: Math.max(2, clip.sourceDuration), tracks: clip.tracks });
       validateVelocityKeys(clip.velocityKeys, clip.sourceDuration);
       if (clip.velocityWindow) {
         const { start, end, from, to } = clip.velocityWindow;

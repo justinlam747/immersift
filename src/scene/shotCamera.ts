@@ -4,6 +4,7 @@ import { cameraFollowOffset, cameraLockTarget, cameraPoseAt } from '../core/came
 import { resolveCameraLock } from '../core/cameraLock';
 import { applyCameraLens } from './cameraOptics';
 import { createCameraLockGuide } from './cameraLockGuide';
+import { shotPlayback } from '../core/shots';
 
 export const SHOT_ASPECT = 16 / 9;
 export const SHOT_FOV = 38;
@@ -41,6 +42,7 @@ export function createShotCamera(scene: THREE.Scene, objectId = CAMERA_ID) {
   scene.add(camera, body, helper);
   const lockGuide = createCameraLockGuide(scene, objectId);
   function sync(project: Project, time: number) {
+    ({ project, time } = shotPlayback(project, time));
     const pose = cameraPoseAt(project, time, objectId);
     if (!pose) { lockGuide.sync(project, time, camera); return; }
     applyCameraLens(camera, pose.lens);
@@ -50,6 +52,7 @@ export function createShotCamera(scene: THREE.Scene, objectId = CAMERA_ID) {
     lockGuide.sync(project, time, camera);
   }
   function applyLock(project: Project, time: number, targetOverride?: Vec3) {
+    ({ project, time } = shotPlayback(project, time));
     const lock = getSceneCamera(project, objectId)?.cameraLock;
     const target = lock && cameraLockTarget(project, time, lock);
     if (lock && target) {
