@@ -1,7 +1,12 @@
 import { z } from 'zod';
 
-export const promptTargetSchema = z.enum(['video', 'baseline', 'scene', 'take', 'object']);
+export const promptTargetSchema = z.enum(['video', 'baseline', 'scene', 'take', 'object', 'motion']);
 export type PromptTarget = z.infer<typeof promptTargetSchema>;
+export const motionPromptContextSchema = z.object({
+  objectId: z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/),
+  duration: z.number().finite().min(.5).max(10),
+}).strict();
+export type MotionPromptContext = z.infer<typeof motionPromptContextSchema>;
 export const refinedPromptSchema = z.object({
   prompt: z.string().trim().min(1).max(4000),
   intent: z.string().trim().min(1).max(500),

@@ -119,14 +119,34 @@ function motionForCharacter(graph: WorkflowGraph, nodeId: string) {
   return motion?.type === 'motion' ? motion.animation : undefined;
 }
 
+/** Explicit targets survive missing actors; older nodes retain their connected-character fallback. */
+export function workflowMotionCharacterId(project: Project, nodeId: string): string | undefined {
+  const graph = project.workflow;
+  if (!graph) return undefined;
+  const node = graph.nodes.find(node => node.id === nodeId);
+  if (node?.type !== 'text-to-motion' && node?.type !== 'video-to-motion') return undefined;
+  if (node.config.objectId !== undefined) return node.config.objectId;
+  const character = graph.connections.filter(edge => edge.fromNodeId === nodeId).map(edge => graph.nodes.find(node => node.id === edge.toNodeId)).find(node => node?.type === 'character');
+  return character?.type === 'character' ? character.config.objectId : project.objects.find(object => object.kind === 'humanoid' && !object.hidden)?.id;
+}
+
+function requireWorkflowMotionCharacter(project: Project, nodeId: string): string {
+  const objectId = workflowMotionCharacterId(project, nodeId);
+  if (!objectId || !project.objects.some(object => object.id === objectId && object.kind === 'humanoid' && !object.hidden)) throw new Error('Choose an available humanoid for this motion.');
+  return objectId;
+}
+
 export function previewWorkflowMotion(project: Project, nodeId: string): Project {
   const graph = project.workflow!, node = graph.nodes.find(node => node.id === nodeId);
   const output = node && currentWorkflowRevision(node)?.outputs.find(output => output.type === 'motion');
   if (output?.type !== 'motion') throw new Error('Prepare this motion before previewing it.');
-  const character = graph.connections.filter(edge => edge.fromNodeId === nodeId).map(edge => graph.nodes.find(node => node.id === edge.toNodeId)).find(node => node?.type === 'character');
-  const objectId = node?.type === 'video-to-motion' ? node.config.objectId : character?.type === 'character' ? character.config.objectId : project.objects.find(object => object.kind === 'humanoid' && !object.hidden)?.id;
-  if (!objectId) throw new Error('Add a humanoid to preview this motion.');
-  const source = { ...project, duration: Math.max(project.duration, output.animation.duration), tracks: project.tracks.filter(track => track.objectId !== objectId), clips: project.clips?.filter(clip => clip.objectId !== objectId), velocities: project.velocities?.filter(track => track.objectId !== objectId) };
+  const objectId = requireWorkflowMotionCharacter(project, nodeId);
+  // A standalone motion preview must not be masked by the main edit's shots.
+  const { shots: _shots, ...base } = project;
+  const tracks = project.tracks.filter(track => track.objectId !== objectId), clips = project.clips?.filter(clip => clip.objectId !== objectId), velocities = project.velocities?.filter(track => track.objectId !== objectId);
+  const duration = Math.max(2, project.duration, output.animation.duration, ...tracks.flatMap(track => track.keys.map(key => key.time)),
+    ...clips?.map(clip => clip.start + clip.duration) ?? [], ...velocities?.flatMap(track => [track.duration ?? 0, ...track.keys.map(key => key.time)]) ?? []);
+  const source = { ...base, duration, tracks, clips, velocities };
   return insertClip(source, node?.type === 'video-to-motion' ? inPlaceVideoMotion(output.animation, project, objectId, 0) : output.animation, objectId, 0);
 }
 
@@ -291,16 +311,15 @@ export async function runWorkflowNode(targetId: string, options: { force?: boole
         } else if (node.type === 'text-to-motion') {
           const jobId = pendingJobId ?? uid();
           snapshot = pendingExecution?.projectSnapshot ?? workflowSceneSnapshot(project);
+          const source = { ...snapshot, workflow: graph }, objectId = requireWorkflowMotionCharacter(source, id);
           change(value => beginWorkflowNode(value, id, node.config.model === 'prepared-clips' ? undefined : execution('motion', jobId, snapshot)));
           await services.save(current());
           let animation;
           if (node.config.model === 'prepared-clips') animation = preparedMotion((node.config.fallbackClipId ?? 'idle') as PreparedMotion, node.config.duration);
           else {
             if (!node.config.prompt.trim()) throw new Error('Describe the motion before generating.');
-            const character = graph.connections.filter(edge => edge.fromNodeId === id).map(edge => graph.nodes.find(node => node.id === edge.toNodeId)).find(node => node?.type === 'character');
-            const objectId = character?.type === 'character' ? character.config.objectId : project.objects.find(object => object.kind === 'humanoid' && !object.hidden)?.id;
             let job: MotionJob;
-            try { job = await services.motionJob(jobId); } catch (error) { if (!(error instanceof ApiError && error.status === 404)) throw error; job = await services.motion(project, node.config.prompt, node.config.duration, jobId, undefined, objectId); }
+            try { job = await services.motionJob(jobId); } catch (error) { if (!(error instanceof ApiError && error.status === 404)) throw error; job = await services.motion(snapshot, node.config.prompt, node.config.duration, jobId, undefined, objectId); }
             while (job.status === 'running') { await services.wait(); current(); job = await services.motionJob(job.id); }
             if (job.status === 'failed' || !job.animation) terminalFailure(job.error ?? 'Motion generation returned no animation.');
             animation = job.animation!;

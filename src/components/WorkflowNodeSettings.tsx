@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Box, ImagePlus, Trash2 } from 'lucide-react';
 import { api, assetUrl } from '../core/api';
-import { PREPARED_MOTIONS } from '../core/preparedMotion';
 import type { Project } from '../core/project';
 import { MAX_COMPOSITION_DURATION } from '../core/composition';
 import { DEFAULT_VIDEO_MODEL, VIDEO_MODELS, estimateVideoCost, formatVideoCost, videoDurationValid } from '../core/videoModels';
@@ -10,6 +9,7 @@ import { studio } from '../core/store';
 import WorkflowReferencePreview from './WorkflowReferencePreview';
 import { WorkflowEmptyPreview, WorkflowNodeSettingsDisclosure } from './WorkflowNodePrimitives';
 import WorkflowPromptInput from './WorkflowPromptInput';
+import WorkflowTextMotionSettings from './WorkflowTextMotionSettings';
 
 interface Props {
   node: WorkflowNode;
@@ -18,9 +18,10 @@ interface Props {
   change: (operation: (graph: WorkflowGraph) => WorkflowGraph) => void;
   onCreateReferenceScene?: (assetId: string, nodeId: string) => Promise<void>;
   primaryAction?: (locallyBusy: boolean) => ReactNode;
+  canOptimize?: boolean;
 }
 
-export default function WorkflowNodeSettings({ node, project, disabled, change, onCreateReferenceScene, primaryAction }: Props) {
+export default function WorkflowNodeSettings({ node, project, disabled, change, onCreateReferenceScene, primaryAction, canOptimize = false }: Props) {
   const [error, setError] = useState(''), [uploading, setUploading] = useState(false), [creatingReference, setCreatingReference] = useState(false);
   const mounted = useRef(true);
   const controlsDisabled = disabled || uploading || creatingReference;
@@ -71,11 +72,7 @@ export default function WorkflowNodeSettings({ node, project, disabled, change, 
       <label className="field-label">Humanoid<select disabled={controlsDisabled} aria-label="Humanoid" value={node.config.objectId} onChange={event => update({ objectId: event.target.value })}>{project.objects.filter(object => object.kind === 'humanoid' && !object.hidden).map(object => <option key={object.id} value={object.id}>{object.name}</option>)}</select></label>
       {settings(<p className="workflow-node-note">Connect a Motion node to animate this character independently.</p>)}
     </>}
-    {node.type === 'text-to-motion' && <>
-      <label className="field-label">Motion source<select disabled={controlsDisabled} aria-label="Motion source" value={node.config.model} onChange={event => update({ model: event.target.value })}><option value="prepared-clips">Existing animation clip · no provider needed</option><option value="fal-ai/hunyuan-motion">Hunyuan Motion · fal</option></select></label>
-      {node.config.model === 'prepared-clips' ? <label className="field-label">Existing clip<select disabled={controlsDisabled} aria-label="Existing clip" value={node.config.fallbackClipId ?? 'idle'} onChange={event => update({ fallbackClipId: event.target.value })}>{PREPARED_MOTIONS.map(clip => <option key={clip} value={clip}>{clip}</option>)}</select></label> : <label className="field-label workflow-node-prompt">Motion prompt<WorkflowPromptInput key={`${project.id}:${node.id}`} disabled={controlsDisabled} aria-label="Motion prompt" maxLength={4000} value={node.config.prompt} onCommit={prompt => update({ prompt })} placeholder="A person walks forward, stops and waves." /></label>}
-      {settings(number('Motion duration', node.config.duration, 'duration', .5, 10, .5))}
-    </>}
+    {node.type === 'text-to-motion' && <WorkflowTextMotionSettings node={node} project={project} disabled={controlsDisabled} canOptimize={canOptimize} onChange={update} primaryAction={primaryAction} />}
     {node.type === 'reference-render' && settings(<>
       <div className="workflow-setting-row"><label className="field-label">Framing<select disabled={controlsDisabled} aria-label="Reference framing" value={node.config.aspectRatio} onChange={event => update({ aspectRatio: event.target.value })}><option value="16:9">16:9 · Landscape</option><option value="9:16">9:16 · Portrait</option></select></label><label className="field-label">Frame rate<select disabled={controlsDisabled} aria-label="Reference frame rate" value={node.config.fps} onChange={event => update({ fps: +event.target.value })}><option value={24}>24 FPS</option><option value={30}>30 FPS</option></select></label></div>
       {number('Reference duration', node.config.duration, 'duration', 1 / 30, MAX_COMPOSITION_DURATION, 1 / 30)}

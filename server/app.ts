@@ -29,7 +29,7 @@ import { ImageJobs } from './imageJobs';
 import { MotionJobs } from './motionJobs';
 import type { ImageJob, SavedObject } from '../src/core/api';
 import type { PhoneRelay } from './phoneRelay';
-import { promptTargetSchema } from '../src/core/outputPrompts';
+import { motionPromptContextSchema, promptTargetSchema } from '../src/core/outputPrompts';
 import { Director } from './director';
 import { DirectorAssets } from './directorAssets';
 import { MAX_ENVIRONMENT_IMPORT_BYTES, environmentRequestSchema, validateEnvironmentInput } from '../src/core/environment';
@@ -150,8 +150,9 @@ export async function createApp(options: { dataDir?: string; providers?: (store:
   });
   app.get('/api/environment-mesh-jobs/:id', async (req, res) => res.json(await environmentMeshes.refresh(req.params.id)));
   app.post('/api/output-prompts', async (req, res) => {
-    const input = z.object({ project: z.unknown(), target: promptTargetSchema, prompt: z.string().trim().min(1).max(4000), previous: z.string().max(4000).optional() }).strict().parse(req.body);
-    res.json(await providers.refinePrompt(parseProject(JSON.stringify(input.project)), input.target, input.prompt, input.previous));
+    const input = z.object({ project: z.unknown(), target: promptTargetSchema, prompt: z.string().trim().min(1).max(4000), previous: z.string().max(4000).optional(), motion: motionPromptContextSchema.optional() }).strict().parse(req.body);
+    if (input.target === 'motion' && !input.motion) throw new AppError(400, 'MOTION_CONTEXT', 'Select a character and motion duration before optimizing.');
+    res.json(await providers.refinePrompt(parseProject(JSON.stringify(input.project)), input.target, input.prompt, input.previous, input.motion));
   });
   const requestSignal = (res: express.Response) => {
     const controller = new AbortController();

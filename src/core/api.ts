@@ -5,7 +5,7 @@ import type { ObjectJob, ObjectJobInput } from './objectGeneration';
 import type { CharacterJob, CharacterJobInput } from './characterGeneration';
 import type { Environment, EnvironmentMeshJob, EnvironmentJob, EnvironmentRequest } from './environment';
 import type { SceneKnowledge, SceneFact, SceneVideoUpload } from './sceneKnowledge';
-import type { PromptTarget, RefinedPrompt } from './outputPrompts';
+import type { MotionPromptContext, PromptTarget, RefinedPrompt } from './outputPrompts';
 import type { AnimationAsset, ImageRequest, Project, SceneObject } from './project';
 import type { ObjectSpec } from './proposals';
 import type { ProjectPreview } from './projectPreview';
@@ -94,6 +94,7 @@ export const api = {
   job: (id: string) => request<Job>(`/jobs/${id}`),
   guideFrame: (id: string, frame: 'first' | 'last' = 'first') => request<Asset>(`/assets/${id}/${frame}-frame`),
   refinePrompt: (project: Project, target: PromptTarget, prompt: string, previous?: string, signal?: AbortSignal) => request<RefinedPrompt>('/output-prompts', { ...json({ project, target, prompt, previous }), signal }),
+  refineMotionPrompt: (project: Project, prompt: string, motion: MotionPromptContext, signal?: AbortSignal) => request<RefinedPrompt>('/output-prompts', { ...json({ project, target: 'motion', prompt, motion }), signal }),
   generateImage: (projectId: string, imageRequest: ImageRequest) => request<ImageJob>('/image-jobs', json({ projectId, ...imageRequest })),
   imageJob: (id: string) => request<ImageJob>(`/image-jobs/${id}`),
   generateMotion: (project: Project, prompt: string, duration: number, id: string, signal?: AbortSignal, objectId?: string) => request<MotionJob>('/motion-jobs', { ...json({ project, prompt, duration, id, objectId }), ...(signal ? { signal } : {}) }),

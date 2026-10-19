@@ -5,7 +5,7 @@ import path from 'node:path';
 import request from 'supertest';
 import { createApp } from '../server/app';
 import { refineOutputPrompt } from '../server/promptRefinement';
-import { makeProject } from '../src/core/project';
+import { makeObject, makeProject } from '../src/core/project';
 import { sceneSignature } from '../src/core/proposals';
 import { makeSceneKnowledge } from '../src/core/sceneKnowledge';
 import { referencePng, mockProviders } from './fixtures/providers';
@@ -29,6 +29,48 @@ describe('Gemini output prompt refinement', () => {
     expect(body.systemInstruction.parts[0].text).toContain(target === 'object' ? 'one isolated static 3D object' : 'saved take controls every camera movement');
     expect(body.contents[0].parts).toHaveLength(1);
     expect(JSON.parse(body.contents[0].parts[0].text)).toMatchObject({ target, request: 'A ceramic mug' });
+  });
+  it('optimizes skeletal motion for the selected character and duration without a composition guide', async () => {
+    const project = makeProject();
+    project.duration = 6;
+    project.objects[0].name = 'Astronaut';
+    project.objects.push({ ...makeObject('humanoid'), id: 'other-actor', name: 'Other actor' }, { ...makeObject('humanoid'), id: 'hidden-actor', name: 'Hidden actor', hidden: true }, makeObject('box'));
+    const motion = { objectId: project.objects[0].id, duration: .5 };
+    const result = {
+      prompt: 'The astronaut keeps both feet planted, quickly waves the right hand once, and settles the hand back down over half a second.',
+      intent: 'Preserve the requested quick wave as a single full-body performance.',
+      qualities: { camera: '', distortion: '', quality: 'Stable foot contact and balanced weight shifts.', mood: 'Relaxed movement.', lighting: '', texture: '' },
+    };
+    const fetchMock = vi.fn().mockImplementation(async () => Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(result) }] } }] }));
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await refineOutputPrompt(context.store, project, 'motion', 'A quick wave', 'A previous wave', motion)).toEqual(result);
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body), instruction = body.systemInstruction.parts[0].text;
+    expect(instruction).toContain('skeletal animation');
+    expect(instruction).toContain('0.5–10 seconds');
+    expect(instruction).toContain('body mechanics');
+    expect(instruction).not.toContain('Local bank');
+    expect(instruction).not.toContain('composition frame is authoritative');
+    expect(body.contents[0].parts).toHaveLength(1);
+    expect(JSON.parse(body.contents[0].parts[0].text)).toEqual({ target: 'motion', request: 'A quick wave', previous: 'A previous wave', duration: .5, objects: [{ id: project.objects[0].id, name: 'Astronaut', kind: 'humanoid' }] });
+    expect(project.generation).toBeUndefined();
+    const productionRefinement = await createApp({ dataDir: directory, providers: store => ({ ...mockProviders(store), refinePrompt: (value, target, prompt, previous, selectedMotion) => refineOutputPrompt(store, value, target, prompt, previous, selectedMotion) }) });
+    const response = await request(productionRefinement.app).post('/api/output-prompts').send({ project, target: 'motion', prompt: 'A quick wave', motion }).expect(200);
+    expect(response.body).toEqual(result);
+    expect(JSON.parse(JSON.parse(fetchMock.mock.calls[1][1].body).contents[0].parts[0].text)).toMatchObject({ duration: .5, objects: [{ id: motion.objectId }] });
+  });
+  it('rejects missing or unavailable motion targets before calling Gemini and validates the API context', async () => {
+    const project = makeProject(), box = makeObject('box');
+    project.objects.push(box, { ...makeObject('humanoid'), id: 'hidden-actor', hidden: true });
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(refineOutputPrompt(context.store, project, 'motion', 'A wave')).rejects.toMatchObject({ status: 400, code: 'MOTION_CONTEXT' });
+    for (const objectId of ['missing-actor', 'hidden-actor', box.id]) {
+      await expect(refineOutputPrompt(context.store, project, 'motion', 'A wave', undefined, { objectId, duration: 5 })).rejects.toMatchObject({ status: 400, code: 'MOTION_TARGET' });
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+    for (const motion of [undefined, { objectId: project.objects[0].id, duration: .49 }, { objectId: project.objects[0].id, duration: 10.1 }, { objectId: '../actor', duration: 5 }]) {
+      await request(context.app).post('/api/output-prompts').send({ project, target: 'motion', prompt: 'A wave', ...(motion ? { motion } : {}) }).expect(400);
+    }
   });
   it('analyzes intent with the local bank and actual first-frame bytes, returning a validated editable draft', async () => {
     const project = await prepared();
