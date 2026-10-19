@@ -79,7 +79,8 @@ export default function WorkflowNodeSettings({ node, project, disabled, change, 
     {node.type === 'reference-render' && settings(<>
       <div className="workflow-setting-row"><label className="field-label">Framing<select disabled={controlsDisabled} aria-label="Reference framing" value={node.config.aspectRatio} onChange={event => update({ aspectRatio: event.target.value })}><option value="16:9">16:9 · Landscape</option><option value="9:16">9:16 · Portrait</option></select></label><label className="field-label">Frame rate<select disabled={controlsDisabled} aria-label="Reference frame rate" value={node.config.fps} onChange={event => update({ fps: +event.target.value })}><option value={24}>24 FPS</option><option value={30}>30 FPS</option></select></label></div>
       {number('Reference duration', node.config.duration, 'duration', 1 / 30, MAX_COMPOSITION_DURATION, 1 / 30)}
-      <p className="workflow-node-note">720p MP4. Camera and animation follow saved timestamps.</p>
+      <label className="field-label">Resolution<select disabled={controlsDisabled} aria-label="Reference resolution" value={node.config.resolution} onChange={event => update({ resolution: event.target.value })}><option value="720p">720p · Faster</option><option value="1080p">1080p · More detail</option></select></label>
+      <p className="workflow-node-note">{node.config.resolution} MP4. Camera and animation follow saved timestamps.</p>
       {!videoDurationValid(DEFAULT_VIDEO_MODEL, node.config.duration) && <p className="workflow-node-note">AI video generation needs a reference lasting a whole 4–10 seconds. This shot can still be rendered and downloaded.</p>}
     </>)}
     {node.type === 'ai-generation' && <>

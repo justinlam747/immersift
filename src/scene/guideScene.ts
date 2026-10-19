@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { guideDimensions } from '../core/guideQuality';
 import { MAX_COMPOSITION_DURATION } from '../core/composition';
 import { CAMERA_ID, HUMANOID_DIMENSIONS, cameraLensAt, sample, toQuaternion, type Project, type Vec3 } from '../core/project';
 import { applyCameraLens, createCameraOpticsRenderer } from './cameraOptics';
@@ -63,7 +64,8 @@ export async function renderGuideSnapshot(source: Project, fallbackCamera: THREE
   if (!Number.isFinite(duration) || duration < 1 / 30 || duration > MAX_COMPOSITION_DURATION) throw new Error('Choose a render duration between one frame and 60 seconds.');
   options.signal?.throwIfAborted();
   const renderer = new THREE.WebGLRenderer({ antialias: !project.environment || project.environment.renderMode === 'mesh', preserveDrawingBuffer: true });
-  const portrait = options.aspectRatio === '9:16', outputWidth = portrait ? 720 : 1280, outputHeight = portrait ? 1280 : 720;
+  const portrait = options.aspectRatio === '9:16';
+  const { width: outputWidth, height: outputHeight } = guideDimensions(options.resolution, options.aspectRatio);
   renderer.setPixelRatio(1); renderer.setSize(outputWidth, outputHeight);
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.1;

@@ -1,6 +1,7 @@
 import type { Project } from '../core/project';
+import { guideBitrate, type GuideResolution } from '../core/guideQuality';
 export type GuideExportProgress = { stage: 'loading' | 'rendering' | 'encoding'; completed: number; total: number };
-export type GuideExportOptions = { project?: Project; duration?: number; startTime?: number; endTime?: number; fps?: 24 | 30; aspectRatio?: '16:9' | '9:16'; onProgress?: (progress: GuideExportProgress) => void; signal?: AbortSignal };
+export type GuideExportOptions = { project?: Project; duration?: number; startTime?: number; endTime?: number; fps?: 24 | 30; resolution?: GuideResolution; aspectRatio?: '16:9' | '9:16'; onProgress?: (progress: GuideExportProgress) => void; signal?: AbortSignal };
 type Exporter = (options?: GuideExportOptions) => Promise<{ blob: Blob; project: Project; viewSignature?: string }>;
 let exporter: Exporter | undefined;
 let exportView: (() => string | undefined) | undefined;
@@ -18,7 +19,7 @@ export function recordCanvas(canvas: HTMLCanvasElement, duration: number, draw: 
     if (!mimeType) { reject(new Error('This browser has no supported video recorder.')); return; }
     const stream = canvas.captureStream(options.fps ?? 30), chunks: Blob[] = [];
     let recorder: MediaRecorder;
-    try { recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 8_000_000 }); }
+    try { recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: guideBitrate(canvas.width, canvas.height) }); }
     catch (error) { stream.getTracks().forEach(t => t.stop()); reject(error); return; }
     let frame = 0, failed: Error | undefined, timer: ReturnType<typeof setTimeout>, startedAt = 0, hiddenAt = 0, hiddenMs = 0;
     function cleanup() { cancelAnimationFrame(frame); clearTimeout(timer); document.removeEventListener('visibilitychange', visibility); options.signal?.removeEventListener('abort', abort); stream.getTracks().forEach(t => t.stop()); }

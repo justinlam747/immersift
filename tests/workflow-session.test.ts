@@ -60,6 +60,18 @@ beforeEach(async () => {
 afterEach(() => { studio.persistNow(); vi.unstubAllGlobals(); });
 
 describe('saved reference-to-generation workflows', () => {
+  it('passes full HD framing to rendering and upload and invalidates the cached 720p render', async () => {
+    const { render } = branch(), fake = fakeServices();
+    await session.runWorkflowNode(render.id, { services: fake.services });
+    editGraph(graph => updateWorkflowNode(graph, render.id, { resolution: '1080p', aspectRatio: '9:16' }));
+    expect(nodes().render.status).toBe('stale');
+    fake.services.upload.mockImplementationOnce(async () => ({ id: 'full-hd', role: 'guide', mimeType: 'video/mp4', size: 9, createdAt: new Date().toISOString() }));
+    await session.runWorkflowNode(render.id, { services: fake.services });
+    expect(fake.services.render).toHaveBeenCalledTimes(2);
+    expect(fake.services.render.mock.calls[1][0]).toMatchObject({ resolution: '1080p', aspectRatio: '9:16' });
+    expect(fake.services.upload.mock.calls[1][3]).toMatchObject({ resolution: '1080p', aspectRatio: '9:16' });
+    expect(currentWorkflowRevision(nodes().render)!.outputs.find(output => output.type === 'render-metadata')).toMatchObject({ metadata: { width: 1080, height: 1920 } });
+  });
   it('imports individual blocks, renders only the chosen shot, then joins and reorders cached videos', async () => {
     let project = studio.get().project;
     for (const [name, duration, start] of [['Push in', 2.5, 1], ['Orbit cup', 4, 4]] as const) project = insertClip(project, {

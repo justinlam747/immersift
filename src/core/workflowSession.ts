@@ -1,3 +1,4 @@
+import { guideDimensions } from './guideQuality';
 import { api, ApiError, type Job, type MotionJob } from './api';
 import { compositionSnapshot, createCameraTakeFromClip, previewCameraTake, type CameraTake } from './cameraTakes';
 import { insertClip } from './clips';
@@ -308,9 +309,10 @@ export async function runWorkflowNode(targetId: string, options: { force?: boole
           const renderProject = referenceProject(project, graph, node); snapshot = workflowSceneSnapshot(renderProject);
           change(value => beginWorkflowNode(value, id)); studio.patch({ exporting: true, playing: false });
           try {
-            const rendered = await services.render({ project: renderProject, duration: node.config.duration, fps: node.config.fps, aspectRatio: node.config.aspectRatio });
+            const rendered = await services.render({ project: renderProject, duration: node.config.duration, fps: node.config.fps, aspectRatio: node.config.aspectRatio, resolution: node.config.resolution });
             const video = await services.upload(rendered.blob, 'guide', node.config.duration, node.config);
-            output = [{ portId: 'video', type: 'reference-video', assetId: video.id, format: 'mp4', duration: node.config.duration }, { portId: 'metadata', type: 'render-metadata', metadata: { fps: node.config.fps, aspectRatio: node.config.aspectRatio, width: video.width ?? 1280, height: video.height ?? 720 } }];
+            const dimensions = guideDimensions(node.config.resolution, node.config.aspectRatio);
+            output = [{ portId: 'video', type: 'reference-video', assetId: video.id, format: 'mp4', duration: node.config.duration }, { portId: 'metadata', type: 'render-metadata', metadata: { fps: node.config.fps, aspectRatio: node.config.aspectRatio, width: video.width ?? dimensions.width, height: video.height ?? dimensions.height } }];
             const cameraOutput = inputs.camera?.[0];
             try { const frame = await services.frame(video.id); current(); if (cameraOutput?.type === 'camera-trajectory') studio.editWorkflowProject(project => ({ ...project, cameraTakes: project.cameraTakes?.map(take => take.id === cameraOutput.takeId ? { ...take, thumbnailAssetId: frame.id, referenceAssetIds: [...new Set([...take.referenceAssetIds ?? [], video.id])] } : take) }), { history: false }); } catch { /* The saved video remains usable when thumbnail extraction is unavailable. */ }
           } finally { studio.patch({ exporting: false }); }

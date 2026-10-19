@@ -153,10 +153,12 @@ test('all rendering controls remain reachable and affect the viewport on mobile'
     expect(bounds.x + bounds.width).toBeLessThanOrEqual(editor.x + editor.width);
     expect(bounds.y).toBeGreaterThanOrEqual(editor.y);
     expect(bounds.y + bounds.height).toBeLessThanOrEqual(editor.y + editor.height);
-    expect(await control.evaluate(element => {
+    const hit = await control.evaluate(element => {
       const bounds = element.getBoundingClientRect();
-      return document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)?.closest('button') === element;
-    })).toBe(true);
+      const top = document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+      return { reachable: top?.closest('button') === element, name: element.getAttribute('aria-label'), top: top?.outerHTML.slice(0, 300), x: bounds.x, y: bounds.y };
+    });
+    expect(hit.reachable, JSON.stringify(hit)).toBe(true);
   }
   const original = await sceneState(page), renderedRed = await editorRedPixels(page);
   expect(renderedRed).toBeGreaterThan(100);

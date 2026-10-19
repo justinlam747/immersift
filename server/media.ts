@@ -1,3 +1,4 @@
+import { guideDimensions, type GuideResolution } from '../src/core/guideQuality';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { readFile, unlink, writeFile } from 'node:fs/promises';
@@ -42,11 +43,11 @@ export function imageMime(bytes: Buffer): string {
   if (bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
   throw new AppError(400, 'INVALID_IMAGE', 'Use a PNG, JPEG or WebP reference image.');
 }
-export async function saveGuide(store: FileStore, bytes: Buffer, duration: number, settings: { fps: number; aspectRatio: string } = { fps: 30, aspectRatio: '16:9' }) {
+export async function saveGuide(store: FileStore, bytes: Buffer, duration: number, settings: { fps: number; aspectRatio: string; resolution?: string } = { fps: 30, aspectRatio: '16:9' }) {
   if (!ffmpeg) throw new AppError(503, 'ENCODER_MISSING', 'The video encoder is unavailable. Reinstall server dependencies.');
   if (!Number.isFinite(duration) || duration < 1 / 30 || duration > MAX_COMPOSITION_DURATION) throw new AppError(400, 'INVALID_DURATION', 'Guide duration must be between one frame and 60 seconds.');
-  if (![24, 30].includes(settings.fps) || !['16:9', '9:16'].includes(settings.aspectRatio)) throw new AppError(400, 'INVALID_RENDER_SETTINGS', 'Choose 24 or 30 FPS and 16:9 or 9:16 framing.');
-  const width = settings.aspectRatio === '9:16' ? 720 : 1280, height = settings.aspectRatio === '9:16' ? 1280 : 720;
+  if (![24, 30].includes(settings.fps) || !['16:9', '9:16'].includes(settings.aspectRatio) || !['720p', '1080p'].includes(settings.resolution ?? '720p')) throw new AppError(400, 'INVALID_RENDER_SETTINGS', 'Choose 24 or 30 FPS, 16:9 or 9:16 framing, and 720p or 1080p resolution.');
+  const { width, height } = guideDimensions(settings.resolution as GuideResolution | undefined, settings.aspectRatio as '16:9' | '9:16');
   const format = bytes.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3])) ? 'matroska' : bytes.toString('ascii', 4, 8) === 'ftyp' ? 'mov' : null;
   if (!format) throw new AppError(400, 'INVALID_VIDEO', 'Upload a WebM or MP4 guide recording.');
   const id = uid(), input = store.file('tmp', id, 'input'), output = store.file('tmp', id, 'mp4');

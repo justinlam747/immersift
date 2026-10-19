@@ -19,7 +19,7 @@ export interface WorkflowConfigMap {
   'text-to-motion': { prompt: string; model: 'fal-ai/hunyuan-motion' | 'prepared-clips'; duration: number; fallbackClipId?: string };
   'video-to-motion': { videoAssetId?: string; objectId: string };
   'camera-take': { takeId: string; fieldOfView?: number; movementScale?: number };
-  'reference-render': { fps: 24 | 30; aspectRatio: '16:9' | '9:16'; resolution: '720p'; duration: number };
+  'reference-render': { fps: 24 | 30; aspectRatio: '16:9' | '9:16'; resolution: '720p' | '1080p'; duration: number };
   'ai-generation': { provider: string; model: string; prompt: string; resolution: '480p' | '720p'; duration: number; appearanceAssetIds: string[] };
   output: { selectedAssetId?: string };
   'video-output': { clipOrder: string[]; fps: 24 | 30; aspectRatio: '16:9' | '9:16'; fileName?: string; quality?: 'standard' | 'high'; format?: 'mp4' | 'webm' };
@@ -78,7 +78,7 @@ const configSchemas = {
   'text-to-motion': z.object({ prompt: z.string().max(4000), model: z.enum(['fal-ai/hunyuan-motion', 'prepared-clips']), duration: animationDuration, fallbackClipId: id.optional() }).strict(),
   'video-to-motion': z.object({ videoAssetId: id.optional(), objectId: id }).strict(),
   'camera-take': z.object({ takeId: id, fieldOfView: z.number().finite().min(1).max(179).optional(), movementScale: z.number().finite().positive().max(100).optional() }).strict(),
-  'reference-render': z.object({ fps: z.union([z.literal(24), z.literal(30)]), aspectRatio: z.enum(['16:9', '9:16']), resolution: z.literal('720p'), duration: duration.refine(value => Math.abs(value * 30 - Math.round(value * 30)) < 1e-5, 'Choose a reference duration aligned to 30 FPS.') }).strict(),
+  'reference-render': z.object({ fps: z.union([z.literal(24), z.literal(30)]), aspectRatio: z.enum(['16:9', '9:16']), resolution: z.enum(['720p', '1080p']), duration: duration.refine(value => Math.abs(value * 30 - Math.round(value * 30)) < 1e-5, 'Choose a reference duration aligned to 30 FPS.') }).strict(),
   'ai-generation': z.object({ provider: z.string().trim().min(1).max(80), model: z.string().trim().min(1).max(200), prompt: z.string().max(4000), resolution: z.enum(['480p', '720p']), duration: z.number().int().min(4).max(10), appearanceAssetIds: z.array(id).max(9) }).strict(),
   output: z.object({ selectedAssetId: id.optional() }).strict(),
   'video-output': z.object({ clipOrder: z.array(id).max(16).refine(values => new Set(values).size === values.length, 'Each clip must appear only once.'), fps: z.union([z.literal(24), z.literal(30)]), aspectRatio: z.enum(['16:9', '9:16']), fileName: z.string().trim().min(1).max(120).optional(), quality: z.enum(['standard', 'high']).optional(), format: z.enum(['mp4', 'webm']).optional() }).strict(),

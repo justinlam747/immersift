@@ -80,7 +80,7 @@ export const api = {
   directorAssessTake: (id: string, takeId: string, input: DirectorInput, signature: string, signal?: AbortSignal) => request<DirectorTurn>(`/director/projects/${encodeURIComponent(id)}/takes/${encodeURIComponent(takeId)}/assessment`, { ...json({ input, signature }), signal }),
   directorDecision: (proposal: DirectorProposal, decision: DirectorDecision, project: Project) => request<DirectorExecution>(`/director/proposals/${proposal.id}/decision`, json({ sessionId: proposal.sessionId, revision: proposal.revision, decision, project })),
   directorExecution: (id: string) => request<DirectorExecution>(`/director/executions/${id}`),
-  upload: (blob: Blob, role: 'reference' | 'guide' | 'skybox' | 'texture', duration?: number, render?: { fps: 24 | 30; aspectRatio: '16:9' | '9:16' }) => request<Asset>(`/assets?role=${role}${duration ? `&duration=${duration}` : ''}${render ? `&fps=${render.fps}&aspectRatio=${encodeURIComponent(render.aspectRatio)}` : ''}`, { method: 'POST', headers: { 'Content-Type': role === 'skybox' ? 'application/octet-stream' : blob.type }, body: blob }),
+  upload: (blob: Blob, role: 'reference' | 'guide' | 'skybox' | 'texture', duration?: number, render?: { fps: 24 | 30; aspectRatio: '16:9' | '9:16'; resolution?: '720p' | '1080p' }) => request<Asset>(`/assets?role=${role}${duration ? `&duration=${duration}` : ''}${render ? `&fps=${render.fps}&aspectRatio=${encodeURIComponent(render.aspectRatio)}&resolution=${render.resolution ?? '720p'}` : ''}`, { method: 'POST', headers: { 'Content-Type': role === 'skybox' ? 'application/octet-stream' : blob.type }, body: blob }),
   saveProject,
   projects: () => request<ProjectSummary[]>('/projects'),
   project: (id: string) => request<Project>(`/projects/${id}`),

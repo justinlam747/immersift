@@ -39,6 +39,15 @@ describe('MVP reference timing and optional motion', () => {
       catch (error) { probe = String((error as { stderr?: string }).stderr ?? ''); }
       expect(probe).toMatch(/720x1280[^\r\n]*24 fps/);
       expect(probe).toContain('Duration: 00:00:02.00');
+      const fullHd = await request(app).post('/api/assets?role=guide&duration=2&fps=24&aspectRatio=9%3A16&resolution=1080p')
+        .set('Content-Type', 'video/mp4').send(await readFile(fixture)).expect(201);
+      expect(fullHd.body).toMatchObject({ width: 1080, height: 1920, duration: 2 });
+      let fullHdProbe = '';
+      try { await execute(ffmpeg!, ['-hide_banner', '-i', store.file('assets', fullHd.body.id, 'bin')], { windowsHide: true, timeout: 10000 }); }
+      catch (error) { fullHdProbe = String((error as { stderr?: string }).stderr ?? ''); }
+      expect(fullHdProbe).toMatch(/1080x1920[^\r\n]*24 fps/);
+      await request(app).post('/api/assets?role=guide&duration=2&resolution=4k')
+        .set('Content-Type', 'video/mp4').send(await readFile(fixture)).expect(400);
       const bytes = await readFile(store.file('assets', result.body.id, 'bin'));
       expect(bytes.toString('ascii', 4, 8)).toBe('ftyp');
       await request(app).post('/api/assets?role=guide&duration=2&fps=25&aspectRatio=9%3A16')

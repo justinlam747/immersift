@@ -1,5 +1,6 @@
 import { Environments, worldProvider, type WorldProvider } from './environments';
 import { EnvironmentMeshes } from './environmentMeshes';
+import { MAX_GUIDE_UPLOAD_BYTES } from '../src/core/guideQuality';
 import { importEnvironment } from './environmentImports';
 import { importMeshEnvironment } from './meshEnvironmentImport';
 import { staticSet, type SavedSet } from '../src/core/sets';
@@ -85,12 +86,12 @@ export async function createApp(options: { dataDir?: string; providers?: (store:
     res.status(201).json(result.asset);
   });
   const assetUpload = express.raw({ type: ['image/*', 'video/*', 'application/octet-stream'], limit: '50mb' });
-  const guideUpload = express.raw({ type: ['video/*', 'application/octet-stream'], limit: '100mb' });
+  const guideUpload = express.raw({ type: ['video/*', 'application/octet-stream'], limit: MAX_GUIDE_UPLOAD_BYTES });
   app.post('/api/assets', (req, res, next) => (req.query.role === 'guide' ? guideUpload : assetUpload)(req, res, next), async (req, res) => {
     if (!Buffer.isBuffer(req.body) || !req.body.length) throw new AppError(400, 'EMPTY_ASSET', 'Upload an image or guide video.');
     if (req.query.role === 'texture') return res.status(201).json(await saveHumanoidTexture(store, req.body));
     if (req.query.role === 'skybox') return res.status(201).json(await saveSkybox(store, req.body));
-    if (req.query.role === 'guide') return res.status(201).json(await saveGuide(store, req.body, Number(req.query.duration), { fps: req.query.fps ? Number(req.query.fps) : 30, aspectRatio: req.query.aspectRatio ? String(req.query.aspectRatio) : '16:9' }));
+    if (req.query.role === 'guide') return res.status(201).json(await saveGuide(store, req.body, Number(req.query.duration), { fps: req.query.fps ? Number(req.query.fps) : 30, aspectRatio: req.query.aspectRatio ? String(req.query.aspectRatio) : '16:9', resolution: req.query.resolution ? String(req.query.resolution) : '720p' }));
     if (req.query.role !== 'reference' || req.body.length > 30_000_000) throw new AppError(400, 'INVALID_ASSET', 'Reference images must be under 30 MB.');
     res.status(201).json(await store.asset(req.body, imageMime(req.body), 'reference'));
   });

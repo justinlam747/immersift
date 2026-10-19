@@ -1,5 +1,6 @@
 import { BufferTarget, getFirstEncodableVideoCodec, Output, Quality, VideoSample, VideoSampleSource, WebMOutputFormat } from 'mediabunny';
 import type { GuideEncodingReply, GuideEncodingRequest } from './guideEncodingProtocol';
+import { guideBitrate } from '../core/guideQuality';
 
 // Each export has its own worker. The caller awaits every frame acknowledgement,
 // so decoded frames cannot accumulate while encoding is slower than rendering.
@@ -16,7 +17,7 @@ scope.onmessage = event => {
     try {
       if (message.command === 'start') {
         if (typeof VideoEncoder === 'undefined') { scope.postMessage({ id: message.id, available: false }); return; }
-        const quality = new Quality({ bitrate: 8_000_000 });
+        const quality = new Quality({ bitrate: guideBitrate(message.width, message.height) });
         const codec = await getFirstEncodableVideoCodec(['vp8', 'vp9'], { width: message.width, height: message.height, frameRate: message.fps, quality });
         if (!codec) { scope.postMessage({ id: message.id, available: false }); return; }
         output = new Output({ format: new WebMOutputFormat(), target: new BufferTarget() });

@@ -24,7 +24,7 @@ import { phoneMappings, registerPhonePovAnchor, registerPhoneHandPose, registerP
 import { createEnvironmentController } from './environment';
 import { createSkyboxController } from './skybox';
 import { createFrameScheduler } from './frameScheduler';
-import { editorPixelRatio } from './editorResolution';
+import { editorPixelRatio, type PreviewQuality } from './editorResolution';
 import { createLiveCameraSmoothing } from './liveCameraSmoothing';
 import { createLiveHandObjects, createLivePovSmoothing, readPovHandFrame } from './livePovSmoothing';
 import { createSceneSampler } from '../core/sceneSampler';
@@ -63,6 +63,8 @@ export default function Viewport({ active = true, toolsHost, workflowRequest = 0
   const wakeViewport = useRef<() => void>(() => {});
   const [renderMode, setRenderMode] = useState<RenderMode>('rendered');
   const renderModeRef = useRef<RenderMode>('rendered');
+  const [previewQuality, setPreviewQuality] = useState<PreviewQuality>('high');
+  const previewQualityRef = useRef<PreviewQuality>('high');
   const host = useRef<HTMLDivElement>(null);
   const matchCamera = useRef<() => void>(() => {});
   const [error, setError] = useState('');
@@ -147,7 +149,7 @@ export default function Viewport({ active = true, toolsHost, workflowRequest = 0
     try { renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true }); }
     catch { setError('This browser could not start WebGL. Enable hardware acceleration and reload.'); return; }
     const initialSize = container.getBoundingClientRect();
-    renderer.setPixelRatio(editorPixelRatio(initialSize.width, initialSize.height, devicePixelRatio));
+    renderer.setPixelRatio(editorPixelRatio(initialSize.width, initialSize.height, devicePixelRatio, false, previewQualityRef.current));
     renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.1;
     const optics = createCameraOpticsRenderer(renderer);
@@ -742,7 +744,7 @@ export default function Viewport({ active = true, toolsHost, workflowRequest = 0
       const { width, height } = container.getBoundingClientRect();
       if (!width || !height) return;
       camera.aspect = width / height; camera.updateProjectionMatrix();
-      renderer.setPixelRatio(editorPixelRatio(width, height, devicePixelRatio, environment.usesSplats(renderModeRef.current))); renderer.setSize(width, height);
+      renderer.setPixelRatio(editorPixelRatio(width, height, devicePixelRatio, environment.usesSplats(renderModeRef.current), previewQualityRef.current)); renderer.setSize(width, height);
       resizeEditorArea();
     }
     const resize = new ResizeObserver(resizeViewport); resize.observe(container);
@@ -811,10 +813,10 @@ export default function Viewport({ active = true, toolsHost, workflowRequest = 0
       if (piloting && (!canPilot() || pilotIsLive !== s.phoneControl || pilotIsPlayback !== s.playing)) blur();
       skybox.update(project.environment ? undefined : project.skybox);
       environment.update(project.environment);
-      // Only active splat draws need continuous sorting and CSS resolution.
+      // Active splat draws need continuous sorting; quality budgets cover the entire canvas.
       const hasSplats = environment.usesSplats(mode);
       const width = container.clientWidth, height = container.clientHeight;
-      const pixelRatio = editorPixelRatio(width, height, devicePixelRatio, hasSplats);
+      const pixelRatio = editorPixelRatio(width, height, devicePixelRatio, hasSplats, previewQualityRef.current);
       if (renderer.getPixelRatio() !== pixelRatio) renderer.setPixelRatio(pixelRatio);
       grid.visible = s.showGrid && !project.environment && (!project.skybox || project.skybox.showFloor);
       const controls = phoneMappings.get().filter(mapping => mapping.controller.get().aligned);
@@ -1336,6 +1338,10 @@ export default function Viewport({ active = true, toolsHost, workflowRequest = 0
       }}><span className="blender-shading-icon" aria-hidden="true" style={{ maskImage: `url(/icons/blender/${option.icon}.svg)` }} /></button>)}
     </div>
     </div>, toolsHost)}
+    {!allWorkflow && !state.preview && !state.exporting && !error && <select className="viewport-quality" aria-label="Preview quality" title="Preview quality" value={previewQuality} disabled={loading || !!error || state.exporting} onChange={event => {
+      const quality = event.target.value as PreviewQuality;
+      previewQualityRef.current = quality; setPreviewQuality(quality); wakeViewport.current();
+    }}><option value="high">High quality</option><option value="performance">Performance</option></select>}
     {!state.project.environment && !sceneCameras(state.project).length && !state.project.objects.some(o => !o.hidden) && <div className="empty-scene"><Box size={30} /><h2>Add a character</h2><button className="button primary" disabled={state.phoneControl} onClick={studio.add}>Add sample mannequin</button></div>}
     {!state.phoneControl && isSceneCamera(state.project, state.objectId) && state.selectionActive && state.camera === 'orbit' && <button className="button secondary camera-match" onClick={() => matchCamera.current()}>Set camera from this view</button>}
     {!allWorkflow && !inPov && !state.preview && !state.exporting && <div className="viewport-bottom" inert={state.phoneControl}>
