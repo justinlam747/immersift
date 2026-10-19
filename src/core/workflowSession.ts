@@ -36,7 +36,7 @@ export function synchronizeWorkflow(project: Project): Project {
     graph = addWorkflowNode(graph, scene);
   }
   if (!graph.nodes.some(node => node.execution)) {
-    for (const node of graph.nodes) if (node.type === 'scene' && node.config.sceneSignature !== signature) {
+    for (const node of graph.nodes) if ((node.type === 'scene' || node.type === 'splat-reference') && node.config.sceneSignature !== signature) {
       graph = updateWorkflowNode(graph, node.id, { environmentAssetId: project.environment?.assetId, sceneSignature: signature, projectSnapshot: snapshot });
     }
   }
@@ -270,7 +270,8 @@ export async function runWorkflowNode(targetId: string, options: { force?: boole
           if (!references.length) throw new Error('Add a reference image, describe the reference, or connect an earlier Reference node.');
           change(value => beginWorkflowNode(value, id));
           output = [{ portId: 'references', type: 'reference-context', references }];
-        } else if (node.type === 'scene') {
+        } else if (node.type === 'scene' || node.type === 'splat-reference') {
+          if (node.type === 'splat-reference' && !(node.config.projectSnapshot ?? project).environment) throw new Error('Generate a splat in Splat Reference before using its scene output.');
           snapshot = node.config.projectSnapshot ?? workflowSceneSnapshot(project);
           change(value => beginWorkflowNode(value, id));
           output = [{ portId: 'scene', type: 'scene', sceneId: projectId, projectSnapshot: snapshot }];

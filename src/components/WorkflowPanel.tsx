@@ -16,8 +16,10 @@ import { sceneKnowledgeSession } from '../core/sceneKnowledgeSession';
 import './workflow.css';
 
 const WorkflowCanvas = lazy(() => import('./WorkflowCanvas'));
+const SceneKnowledgePage = lazy(() => import('./SceneKnowledgePage'));
 export default function WorkflowPanel({ onClose, onReferenceCreated }: { onClose: () => void; onReferenceCreated?: () => void }) {
   const s = useStudioFields('project', 'phoneControl', 'exporting', 'preview', 'selectedClip'), graph = s.project.workflow;
+  const [splatEditor, setSplatEditor] = useState<'never' | 'open' | 'closed'>('never');
   const [selected, setSelected] = useState<string>(), [layout] = useState<'cards' | 'canvas'>('canvas');
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [capabilities, setCapabilities] = useState<Capabilities>();
   const [connection, setConnection] = useState('');
@@ -105,7 +107,7 @@ export default function WorkflowPanel({ onClose, onReferenceCreated }: { onClose
     setSelected(undefined);
     if (detailsId === id) setDetailsId(undefined);
   }
-  const actions: CreativeNodeActions = { project: s.project, disabled: editingLocked, busy: locked, capabilities, change, openScene: onClose, run: (id, force) => void run(id, force), create: (id, action) => void create(id, action), download: id => void download(id), report: setError, onConfigure: id => { setSelected(id); setDetailsId(id); setConnection(''); }, renderAdvanced: value => <WorkflowAdvancedNode node={value} project={s.project} disabled={editingLocked} busy={locked} capabilities={capabilities} previewSignature={previewSignature} change={change} onRun={(id, force) => void run(id, force)} onCreateReferenceScene={createReferenceScene} /> };
+  const actions: CreativeNodeActions = { project: s.project, disabled: editingLocked, busy: locked, capabilities, change, openScene: onClose, run: (id, force) => void run(id, force), create: (id, action) => void create(id, action), download: id => void download(id), report: setError, onConfigure: id => { setSelected(id); setDetailsId(id); setConnection(''); }, renderAdvanced: value => <WorkflowAdvancedNode node={value} project={s.project} disabled={editingLocked} busy={locked} capabilities={capabilities} previewSignature={previewSignature} change={change} onRun={(id, force) => void run(id, force)} onCreateReferenceScene={createReferenceScene} onEditSplatReference={() => { setDetailsId(undefined); setSplatEditor('open'); }} onOpenScene={onClose} /> };
   function add(type: WorkflowNodeType) {
     if (editingLocked) return;
     const newNode = createWorkflowNode(type, (type === 'character' || type === 'video-to-motion') ? { objectId: s.project.objects.find(object => object.kind === 'humanoid' && !object.hidden)?.id ?? 'humanoid' } : {}, { position: menu?.position ?? { x: 480 * ((graph?.nodes.length ?? 0) % 4), y: 860 * Math.floor((graph?.nodes.length ?? 0) / 4) } });
@@ -131,6 +133,7 @@ export default function WorkflowPanel({ onClose, onReferenceCreated }: { onClose
   const inputConnections = node ? graph!.connections.filter(edge => edge.toNodeId === node.id) : [];
   const candidates = node ? node.inputs.flatMap(port => graph!.nodes.filter(source => source.id !== node.id).flatMap(source => source.outputs.filter(output => workflowPortsCompatible(output.type, port.type)).map(output => ({ key: `${source.id}/${output.id}/${port.id}`, label: `${source.label} → ${port.label}`, value: { fromNodeId: source.id, fromPortId: output.id, toNodeId: node.id, toPortId: port.id } })))) : [];
   return <section ref={panelRef} className={`workflow-panel ${node ? 'has-detail' : ''}`} aria-label="Workflow editor">
+    {splatEditor !== 'never' && <section className="workflow-splat-workspace" aria-label="Splat Reference editor" hidden={splatEditor !== 'open'}><Suspense fallback={<p role="status">Opening Splat Reference…</p>}><SceneKnowledgePage title="Splat Reference" active={splatEditor === 'open'} onBack={() => setSplatEditor('closed')} onHome={() => setSplatEditor('closed')} onEditor={onClose} /></Suspense></section>}
     {menu && <div ref={menuRef} className="workflow-context-menu" role="dialog" aria-label="Add workflow node" tabIndex={-1} style={{ left: menu.x, top: menu.y, '--workflow-menu-height': `${menu.maxHeight}px` } as CSSProperties}>
       <div className="workflow-menu-content">
       <header><strong>Add node</strong><button className="icon-button" aria-label="Close node menu" onClick={() => setMenu(undefined)}><X size={16} /></button></header>

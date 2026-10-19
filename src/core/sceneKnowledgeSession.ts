@@ -16,6 +16,7 @@ let seed: { projectId: string; environmentId?: string; knowledge: SceneKnowledge
 let revision = 0;
 let polling: ReturnType<typeof setTimeout> | undefined;
 let active = false;
+const consumers = new Set<symbol>();
 let savedProject: ReturnType<typeof studio.get>['project'] | undefined;
 let pendingReferenceSave: { projectId: string; sourceId: string; workflowNodeId?: string; objectIds: string[] } | undefined;
 const listeners = new Set<() => void>();
@@ -233,6 +234,14 @@ export const sceneKnowledgeSession = {
       catch (error) { if (sameProject(id, token)) notify({ error: `${(error as Error).message} The saved request is retained; check it again.` }); return; }
     });
   },
+  retain() {
+    const owner = Symbol();
+    consumers.add(owner);
+    sceneKnowledgeSession.activate(true);
+    return () => {
+      if (consumers.delete(owner) && consumers.size === 0) sceneKnowledgeSession.activate(false);
+    };
+  },
   activate(value: boolean) {
     active = value;
     if (value) { const knowledge = currentKnowledge(); if (!knowledge.graph) write({ ...knowledge, graph: sceneGraph(knowledge) }); watch(); }
@@ -243,7 +252,7 @@ export const sceneKnowledgeSession = {
 export function useSceneKnowledge() {
   const { project } = useStudioFields('project');
   const transient = useSyncExternalStore(subscribe, getState, getState);
-  useEffect(() => { sceneKnowledgeSession.activate(true); return () => sceneKnowledgeSession.activate(false); }, [project.id]);
+  useEffect(() => sceneKnowledgeSession.retain(), [project.id]);
   return { ...transient, knowledge: currentKnowledge() };
 }
 import.meta.hot?.dispose(() => { unsubscribeStudio(); clearTimeout(polling); listeners.clear(); });

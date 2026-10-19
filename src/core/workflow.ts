@@ -5,7 +5,7 @@ import { validateProject, type AnimationAsset, type Project } from './project';
 import { DEFAULT_VIDEO_MODEL, DEFAULT_VIDEO_RESOLUTION, VIDEO_MODELS, videoModelConditioning } from './videoModels';
 import type { ImageProvider } from './imageProviders';
 
-export const WORKFLOW_NODE_TYPES = ['take', 'generated', 'object', 'scene', 'character', 'text-to-motion', 'video-to-motion', 'camera-take', 'reference-render', 'reference', 'ai-generation', 'output', 'video-output'] as const;
+export const WORKFLOW_NODE_TYPES = ['take', 'generated', 'object', 'scene', 'splat-reference', 'character', 'text-to-motion', 'video-to-motion', 'camera-take', 'reference-render', 'reference', 'ai-generation', 'output', 'video-output'] as const;
 export type WorkflowNodeType = typeof WORKFLOW_NODE_TYPES[number];
 export type WorkflowPortType = 'scene' | 'character' | 'motion' | 'camera-trajectory' | 'reference-video' | 'reference-context' | 'render-metadata' | 'generated-video' | 'generation-metadata' | 'comparison' | 'video' | 'video-sequence' | 'object';
 export interface WorkflowPort { id: string; label: string; type: WorkflowPortType; required?: boolean; multiple?: boolean }
@@ -14,6 +14,7 @@ export interface WorkflowConfigMap {
   generated: { assetId: string; duration: number; sourceTakeId: string };
   object: { prompt: string; imageProvider: ImageProvider; sourceAssetId?: string; modelAssetId?: string };
   reference: { assetIds: string[]; description: string };
+  'splat-reference': WorkflowConfigMap['scene'];
   scene: { environmentAssetId?: string; sceneSignature?: string; projectSnapshot?: WorkflowSceneSnapshot };
   character: { objectId: string; position?: [number, number, number]; rotation?: [number, number, number] };
   'text-to-motion': { prompt: string; model: 'fal-ai/hunyuan-motion' | 'prepared-clips'; duration: number; fallbackClipId?: string };
@@ -68,12 +69,14 @@ const workflowReferencesSchema = z.array(z.object({ sourceNodeId: id, label: z.s
 const duration = z.number().finite().min(1 / 30).max(MAX_COMPOSITION_DURATION);
 const animationDuration = z.number().finite().min(.5).max(10).refine(value => Math.abs(value * 30 - Math.round(value * 30)) < 1e-5, 'Choose a duration aligned to 30 FPS.');
 const vec = z.tuple([z.number().finite().min(-10000).max(10000), z.number().finite().min(-10000).max(10000), z.number().finite().min(-10000).max(10000)]);
+const sceneConfigSchema = z.object({ environmentAssetId: id.optional(), sceneSignature: z.string().max(100).optional(), projectSnapshot: z.custom<WorkflowSceneSnapshot>(value => { validateSnapshot(value); return true; }).optional() }).strict();
 const configSchemas = {
   take: z.object({ takeId: id, prompt: z.string().max(4000), imageProvider: z.enum(['gemini', 'flux']), firstFrameAssetId: id.optional(), videoModel: z.enum(['seedance-mini', 'seedance-fast', 'seedance']), resolution: z.enum(['480p', '720p']), aspectRatio: z.enum(['16:9', '9:16']) }).strict(),
   generated: z.object({ assetId: id, duration, sourceTakeId: id }).strict(),
   object: z.object({ prompt: z.string().max(4000), imageProvider: z.enum(['gemini', 'flux']), sourceAssetId: id.optional(), modelAssetId: id.optional() }).strict(),
   reference: z.object({ assetIds: z.array(id).max(9), description: z.string().max(1000) }).strict(),
-  scene: z.object({ environmentAssetId: id.optional(), sceneSignature: z.string().max(100).optional(), projectSnapshot: z.custom<WorkflowSceneSnapshot>(value => { validateSnapshot(value); return true; }).optional() }).strict(),
+  'splat-reference': sceneConfigSchema,
+  scene: sceneConfigSchema,
   character: z.object({ objectId: id, position: vec.optional(), rotation: vec.optional() }).strict(),
   'text-to-motion': z.object({ prompt: z.string().max(4000), model: z.enum(['fal-ai/hunyuan-motion', 'prepared-clips']), duration: animationDuration, fallbackClipId: id.optional() }).strict(),
   'video-to-motion': z.object({ videoAssetId: id.optional(), objectId: id }).strict(),
@@ -83,13 +86,13 @@ const configSchemas = {
   output: z.object({ selectedAssetId: id.optional() }).strict(),
   'video-output': z.object({ clipOrder: z.array(id).max(16).refine(values => new Set(values).size === values.length, 'Each clip must appear only once.'), fps: z.union([z.literal(24), z.literal(30)]), aspectRatio: z.enum(['16:9', '9:16']), fileName: z.string().trim().min(1).max(120).optional(), quality: z.enum(['standard', 'high']).optional(), format: z.enum(['mp4', 'webm']).optional() }).strict(),
 };
-export const WORKFLOW_NODE_LABELS: Record<WorkflowNodeType, string> = { take: 'Take', generated: 'Generated', object: 'Object', scene: 'Scene', character: 'Character', 'text-to-motion': 'Text to Motion', 'video-to-motion': 'Video to Motion', 'camera-take': 'Camera Take', 'reference-render': 'Reference Render', reference: 'Reference', 'ai-generation': 'Generate Video', output: 'Compare Outputs', 'video-output': 'Final Output' };
+export const WORKFLOW_NODE_LABELS: Record<WorkflowNodeType, string> = { take: 'Take', generated: 'Generated', object: 'Object', scene: 'Scene', 'splat-reference': 'Splat Reference', character: 'Character', 'text-to-motion': 'Text to Motion', 'video-to-motion': 'Video to Motion', 'camera-take': 'Camera Take', 'reference-render': 'Reference Render', reference: 'Reference', 'ai-generation': 'Generate Video', output: 'Compare Outputs', 'video-output': 'Final Output' };
 export const defaultWorkflowConfig = <T extends WorkflowNodeType>(type: T): WorkflowConfigMap[T] => ({
   take: { takeId: 'unassigned', prompt: '', imageProvider: 'gemini', videoModel: DEFAULT_VIDEO_MODEL, resolution: DEFAULT_VIDEO_RESOLUTION, aspectRatio: '16:9' },
   generated: { assetId: 'unassigned', duration: 5, sourceTakeId: 'unassigned' },
   object: { prompt: '', imageProvider: 'gemini' },
   reference: { assetIds: [], description: '' },
-  scene: {}, character: { objectId: 'humanoid' },
+  'splat-reference': {}, scene: {}, character: { objectId: 'humanoid' },
   'text-to-motion': { prompt: '', model: 'prepared-clips', duration: 5 },
   'video-to-motion': { objectId: 'humanoid' },
   'camera-take': { takeId: 'unassigned' },
@@ -106,6 +109,7 @@ export function workflowPorts(type: WorkflowNodeType): { inputs: WorkflowPort[];
     case 'generated': return { inputs: [port('source', 'Take', 'reference-video'), port('previous', 'Previous clip', 'video-sequence')], outputs: [port('video', 'This clip', 'generated-video'), port('sequence', 'Next clip / Output', 'video-sequence')] };
     case 'object': return { inputs: [], outputs: [port('object', '3D object', 'object')] };
     case 'reference': return { inputs: [port('references', 'References', 'reference-context', false, true)], outputs: [port('references', 'References + descriptions', 'reference-context')] };
+    case 'splat-reference':
     case 'scene': return { inputs: [], outputs: [port('scene', 'Scene', 'scene')] };
     case 'character': return { inputs: [port('motion', 'Motion', 'motion')], outputs: [port('character', 'Character', 'character')] };
     case 'text-to-motion': return { inputs: [], outputs: [port('motion', 'Motion', 'motion')] };

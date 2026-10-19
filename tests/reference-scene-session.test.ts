@@ -46,6 +46,22 @@ afterEach(() => {
 });
 
 describe('photo reference scene session', () => {
+  it('keeps polling until the last reference workspace releases its subscription', async () => {
+    const project = studio.get().project, knowledge = makeSceneKnowledge();
+    const request = { name: 'Office', prompt: 'An office', quality: 'standard' as const };
+    const job = { ...request, id: 'shared-job', projectId: project.id, createdAt: '', status: 'running' as const };
+    studio.setSceneKnowledge({ ...knowledge, run: { id: job.id, request, signature: '', job } });
+    const poll = vi.spyOn(api, 'environmentJob').mockResolvedValue(job);
+    const releaseFirst = sceneKnowledgeSession.retain(), releaseSecond = sceneKnowledgeSession.retain();
+    try {
+      releaseFirst();
+      await vi.advanceTimersByTimeAsync(1800);
+      expect(poll).toHaveBeenCalledTimes(1);
+      releaseSecond();
+      await vi.advanceTimersByTimeAsync(3600);
+      expect(poll).toHaveBeenCalledTimes(1);
+    } finally { releaseFirst(); releaseSecond(); }
+  });
   it('builds new surroundings around the current visible humanoid without moving it or changing its animation', async () => {
     const source = sourceProject(), hero = source.objects[0];
     hero.position = [4, 2, -3]; hero.globalPosition = [2, 0, 1]; hero.rotation = [0, 90, 0];

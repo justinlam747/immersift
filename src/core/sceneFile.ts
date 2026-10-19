@@ -74,7 +74,7 @@ export function sceneAssetReferences(project: Project): { id: string; role: Asse
     if (node.type === 'object') { add(node.config.sourceAssetId, 'reference'); add(node.config.modelAssetId, 'model'); }
     if (node.type === 'reference') node.config.assetIds.forEach(id => add(id, 'reference'));
     if (node.type === 'video-to-motion') add(node.config.videoAssetId, 'scene-video');
-    if (node.type === 'scene') snapshot(node.config.projectSnapshot);
+    if (node.type === 'scene' || node.type === 'splat-reference') snapshot(node.config.projectSnapshot);
     if (node.type === 'ai-generation') node.config.appearanceAssetIds.forEach(id => add(id, 'reference'));
     snapshot(node.execution?.projectSnapshot);
     add(node.execution?.guideAssetId, 'guide');
@@ -119,7 +119,7 @@ export function importedScene(project: Project): Project {
     copy.workflow.id = uid();
     const rebindOutput = (output: WorkflowOutput) => { if (output.type === 'scene') { output.sceneId = copy.id; rebindSnapshot(output.projectSnapshot); } };
     for (const node of copy.workflow.nodes) {
-      if (node.type === 'scene') { rebindSnapshot(node.config.projectSnapshot); if (node.config.projectSnapshot) node.config.sceneSignature = sceneSignature(node.config.projectSnapshot); }
+      if (node.type === 'scene' || node.type === 'splat-reference') { rebindSnapshot(node.config.projectSnapshot); if (node.config.projectSnapshot) node.config.sceneSignature = sceneSignature(node.config.projectSnapshot); }
       for (const revision of node.revisions) {
         rebindSnapshot(revision.projectSnapshot); revision.outputs.forEach(rebindOutput); Object.values(revision.inputOutputs ?? {}).flat().forEach(rebindOutput);
         if ('projectSnapshot' in revision.config) {

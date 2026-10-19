@@ -195,3 +195,6 @@
 .workflow-comparison-preview video { width: 100%; min-width: 0; height: 248px; object-fit: contain; }
 .workflow-take-image { height: 248px; display: grid; place-items: center; }
 .workflow-detail > .workflow-card-actions { margin-bottom: 16px; }
+
+.workflow-splat-workspace { position: absolute; inset: 56px 0 0; z-index: 6; background: var(--bg); }
+.workflow-splat-workspace .knowledge-page { height: 100%; min-height: 0; }

@@ -60,6 +60,25 @@ beforeEach(async () => {
 afterEach(() => { studio.persistNow(); vi.unstubAllGlobals(); });
 
 describe('saved reference-to-generation workflows', () => {
+  it('renders from a Splat Reference scene output and invalidates it when the environment changes', async () => {
+    const selected = branch(), fake = fakeServices();
+    const splat = createWorkflowNode('splat-reference');
+    const environment: NonNullable<Project['environment']> = { assetId: 'splat-one', name: 'Office', position: [0, 0, 0], rotation: [0, 0, 0], scale: 1, metricScale: 1, groundOffset: 0,
+      provenance: { name: 'Office', prompt: 'Reference office', quality: 'standard', worldId: 'world-one', model: 'marble-1.1' } };
+    studio.editWorkflowProject(project => {
+      let graph = addWorkflowNode(project.workflow!, splat);
+      graph = { ...graph, connections: graph.connections.filter(edge => edge.toNodeId !== selected.render.id || edge.toPortId !== 'scene') };
+      graph = connectWorkflow(graph, { fromNodeId: splat.id, fromPortId: 'scene', toNodeId: selected.render.id, toPortId: 'scene' });
+      return session.synchronizeWorkflow({ ...project, environment, workflow: graph });
+    });
+    await session.runWorkflowNode(selected.render.id, { services: fake.services });
+    expect(fake.services.render.mock.calls[0][0]!.project!.environment).toEqual(environment);
+    expect(currentWorkflowRevision(studio.get().project.workflow!.nodes.find(node => node.id === splat.id)!)!.outputs[0]).toMatchObject({ type: 'scene', projectSnapshot: { environment } });
+    studio.editWorkflowProject(project => session.synchronizeWorkflow({ ...project, environment: { ...environment, assetId: 'splat-two' } }));
+    expect(studio.get().project.workflow!.nodes.find(node => node.id === splat.id)!.status).toBe('stale');
+    expect(nodes().render.status).toBe('stale');
+    expect(parseProject(JSON.stringify(studio.get().project)).workflow!.nodes.find(node => node.id === splat.id)!.type).toBe('splat-reference');
+  });
   it('passes full HD framing to rendering and upload and invalidates the cached 720p render', async () => {
     const { render } = branch(), fake = fakeServices();
     await session.runWorkflowNode(render.id, { services: fake.services });

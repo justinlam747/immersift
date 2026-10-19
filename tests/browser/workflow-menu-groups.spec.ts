@@ -59,6 +59,8 @@ test('arrows navigate categories and actions, and Escape closes one level at a t
   await page.keyboard.press('ArrowUp'); await page.keyboard.press('ArrowRight');
   await expect(menu.getByRole('button', { name: 'Reference', exact: true })).toBeFocused();
   await page.keyboard.press('ArrowDown');
+  await expect(menu.getByRole('button', { name: 'Splat Reference', exact: true })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
   await expect(menu.getByRole('button', { name: 'Object', exact: true })).toBeFocused();
   await page.keyboard.press('ArrowLeft'); await expect(scene).toBeFocused();
   await expect(menu.locator('.workflow-node-flyout')).toHaveCount(0);

@@ -18,9 +18,11 @@ interface Props {
   onRun: (id: string, force?: boolean) => void;
   onCreateReferenceScene?: (assetId: string, nodeId: string) => Promise<void>;
   previewSignature?: string;
+  onEditSplatReference?: () => void;
+  onOpenScene?: () => void;
 }
 
-export default function WorkflowAdvancedNode({ node, project, disabled, busy = false, capabilities, change, onRun, onCreateReferenceScene, previewSignature }: Props) {
+export default function WorkflowAdvancedNode({ node, project, disabled, busy = false, capabilities, change, onRun, onCreateReferenceScene, previewSignature, onEditSplatReference, onOpenScene }: Props) {
   const revision = currentWorkflowRevision(node);
   const comparison = revision?.outputs.find(output => output.type === 'comparison');
   const hasVideo = revision?.outputs.some(output => output.type === 'reference-video' || output.type === 'generated-video') || node.type === 'camera-take' && project.cameraTakes?.some(take => take.id === node.config.takeId && take.referenceAssetIds?.length);
@@ -34,6 +36,12 @@ export default function WorkflowAdvancedNode({ node, project, disabled, busy = f
   const appearanceAsset = node.type === 'ai-generation' ? node.config.appearanceAssetIds[0] : undefined;
   const primaryAction = (locallyBusy: boolean) => <div className="workflow-node-actions"><button type="button" className="button primary" disabled={locallyBusy || busy || blockedVideo || blockedMotion} onClick={() => onRun(node.id, node.status === 'completed')}><Play size={16} />{label}</button></div>;
 
+  if (node.type === 'splat-reference') return <div className="workflow-inline-controls nodrag nopan nowheel" onKeyDown={event => event.stopPropagation()}>
+    <div className="workflow-node-preview">{project.environment?.thumbnailAssetId ? <img src={assetUrl(project.environment.thumbnailAssetId)} alt="Splat environment preview" /> : <WorkflowEmptyPreview icon={<Boxes size={24} />}>Build a splat from scene references</WorkflowEmptyPreview>}</div>
+    <p className="workflow-node-note">Uses this project's scene references. Add images or video, analyze the scene, and generate a Marble environment.</p>
+    <div className="workflow-node-actions"><button className="button primary" disabled={disabled || busy} onClick={onEditSplatReference}>Edit scene references</button>{project.environment && <button className="button secondary" disabled={disabled || busy} onClick={onOpenScene}>Open scene</button>}</div>
+    <p className="workflow-node-note">Connect Scene to a Reference Render. Video references use sampled frames.</p>
+  </div>;
   return <div className="workflow-inline-controls workflow-advanced-node nodrag nopan nowheel" onKeyDown={event => event.stopPropagation()}>
     {node.type !== 'reference' && <>
       {hasVideo ? <div className="workflow-node-preview"><WorkflowNodeMedia node={node} takes={project.cameraTakes} /></div> : take ? <div className="workflow-node-preview workflow-take-image"><CameraTakeThumbnail take={take} project={project} signature={previewSignature ?? project.id} /></div> : appearanceAsset ? <div className="workflow-node-preview"><img src={assetUrl(appearanceAsset)} alt={`${node.label} appearance reference`} loading="lazy" decoding="async" /></div> : comparison?.type === 'comparison' ? <div className="workflow-node-preview workflow-comparison-preview">{comparison.referenceAssetId && <WorkflowVideo preload="none" src={assetUrl(comparison.referenceAssetId)} aria-label={`${node.label} reference preview`} />}{(comparison.selectedAssetId ?? comparison.outputAssetIds[0]) && <WorkflowVideo preload="none" src={assetUrl(comparison.selectedAssetId ?? comparison.outputAssetIds[0])} aria-label={`${node.label} result preview`} />}</div> : <div className="workflow-node-preview"><WorkflowEmptyPreview icon={emptyIcon}>{emptyLabel}</WorkflowEmptyPreview></div>}

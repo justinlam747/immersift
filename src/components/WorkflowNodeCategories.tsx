@@ -4,7 +4,7 @@ import { ChevronLeft, ChevronRight, Plus, X } from 'lucide-react';
 import { WORKFLOW_NODE_LABELS, type WorkflowNodeType } from '../core/workflow';
 
 const groups = [
-  { label: 'Scene', types: ['reference', 'object', 'character'] },
+  { label: 'Scene', types: ['reference', 'splat-reference', 'object', 'character'] },
   { label: 'Motion', types: ['text-to-motion', 'video-to-motion'] },
   { label: 'Video', types: ['reference-render', 'ai-generation'] },
   { label: 'Output', types: ['video-output', 'output'] },
