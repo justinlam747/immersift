@@ -1350,7 +1350,7 @@ export default function Viewport({ active = true, toolsHost, workflowRequest = 0
       }}><span className="blender-shading-icon" aria-hidden="true" style={{ maskImage: `url(/icons/blender/${option.icon}.svg)` }} /></button>)}
     </div>
     </div>, toolsHost)}
-    {!allWorkflow && !state.preview && !state.exporting && !error && <select className="viewport-quality" aria-label="Preview quality" title="Preview quality" value={previewQuality} disabled={loading || !!error || state.exporting} onChange={event => {
+    {!allWorkflow && !state.preview && !state.exporting && !error && <select hidden className="viewport-quality" aria-label="Preview quality" title="Preview quality" value={previewQuality} disabled={loading || !!error || state.exporting} onChange={event => {
       const quality = event.target.value as PreviewQuality;
       previewQualityRef.current = quality; setPreviewQuality(quality); wakeViewport.current();
     }}><option value="high">High quality</option><option value="performance">Performance</option></select>}
