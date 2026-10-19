@@ -28,14 +28,20 @@ describe('Scene reference planning', () => {
   it('uses the uploaded photograph to return bounded editable templates without saving scene objects', async () => {
     const { app, store } = await context();
     const asset = await store.asset(referencePng, 'image/png', 'reference'); vi.stubEnv('GEMINI_API_KEY', 'test-key');
-    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => response(scene())); vi.stubGlobal('fetch', fetchMock);
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+      const objects = JSON.parse(init.body as string).generationConfig.responseJsonSchema.properties.objects;
+      // Matches the live Gemini rejection of the bounded object-list schema.
+      if ('minItems' in objects || 'maxItems' in objects) return Response.json({ error: { status: 'INVALID_ARGUMENT' } }, { status: 400 });
+      return response(scene());
+    }); vi.stubGlobal('fetch', fetchMock);
     const result = await request(app).post('/api/scene-references').send({ assetId: asset.id, description: 'A city with a bridge' }).expect(200);
     expect(result.body).toEqual({ ...scene(), layout: 'surround' });
     const init = fetchMock.mock.calls[0][1], body = JSON.parse(init.body as string);
     expect(body.contents[0].parts[1].inlineData).toEqual({ mimeType: 'image/png', data: referencePng.toString('base64') });
     expect(body.generationConfig).toMatchObject({ responseMimeType: 'application/json', responseJsonSchema: { type: 'object' } });
     const schema = body.generationConfig.responseJsonSchema.properties.objects;
-    expect(schema).toMatchObject({ minItems: 1, maxItems: 24 });
+    expect(schema).not.toHaveProperty('minItems');
+    expect(schema).not.toHaveProperty('maxItems');
     expect(schema.items.properties.dimensions).toEqual({ type: 'array', items: { type: 'number', minimum: .05, maximum: 20 }, minItems: 3, maxItems: 3 });
     expect(schema.items.properties.position.items).toMatchObject({ minimum: -50, maximum: 50 });
     expect(schema.items.properties.rotation.items).toMatchObject({ minimum: -180, maximum: 180 });

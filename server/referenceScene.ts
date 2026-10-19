@@ -4,8 +4,11 @@ import { referenceImage, validateReferenceImages } from './imageInputs';
 import { AppError, type FileStore } from './storage';
 import { compactDirectorSchema } from './directorSchema';
 
-// Reuse the provider's tuple normalization; the complete schema validates every returned bound below.
-const providerSchema = compactDirectorSchema(z.toJSONSchema(referenceScenePlanSchema), { preserveBounds: true });
+// Gemini rejects object-count bounds on this nested schema. Keep vector/numeric
+// constraints in generation; the full schema below still enforces 1–24 objects.
+const providerSchema = compactDirectorSchema(z.toJSONSchema(referenceScenePlanSchema.extend({
+  objects: z.array(referenceScenePlanSchema.shape.objects.element),
+})), { preserveBounds: true });
 
 /** Interpret a photo as a bounded arrangement of reusable shapes, without changing a saved scene. */
 export async function planReferenceScene(store: FileStore, assetId: string, description = ''): Promise<ReferenceScenePlan> {
