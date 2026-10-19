@@ -1,3 +1,4 @@
+import { trackedFetch } from './apiUsage';
 import { readFile } from 'node:fs/promises';
 import { imageSize } from 'image-size';
 import { inspectModel, MAX_MODEL_BYTES } from '../src/core/modelAsset';
@@ -20,7 +21,7 @@ export async function stableFast3d(store: FileStore, sourceAssetId: string) {
   const { bytes, mimeType } = await objectSource(store, sourceAssetId), body = new FormData();
   body.append('image', new Blob([new Uint8Array(bytes)], { type: mimeType }), `object.${mimeType.split('/')[1]}`);
   // Omit tuning fields to use the hosted model's documented defaults.
-  const response = await fetch('https://api.stability.ai/v2beta/3d/stable-fast-3d', {
+  const response = await trackedFetch('https://api.stability.ai/v2beta/3d/stable-fast-3d', {
     method: 'POST', headers: { Authorization: `Bearer ${key}` }, body, signal: AbortSignal.timeout(180_000), redirect: 'error',
   });
   if (!response.ok) {

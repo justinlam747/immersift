@@ -1,3 +1,4 @@
+import { falFetch, providerJson, trackedFetch } from './apiUsage';
 import { stableFast3d } from './stableFast3d';
 import { falCharacterProvider, type CharacterProvider } from './characterProvider';
 import { createFalClient } from '@fal-ai/client';
@@ -36,19 +37,19 @@ export interface Providers {
 }
 export function liveProviders(store: FileStore): Providers {
   const geminiKey = process.env.GEMINI_API_KEY, falKey = process.env.FAL_KEY;
-  const fal = createFalClient({ credentials: falKey, retry: { maxRetries: 0 }, fetch: (input, init) => fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(120_000)]) : AbortSignal.timeout(120_000) }) });
+  const fal = createFalClient({ credentials: falKey, retry: { maxRetries: 0 }, fetch: (input, init) => falFetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(120_000)]) : AbortSignal.timeout(120_000) }) });
   async function gemini(prompt: string, kind: ProposalKind | 'image', source?: { data: string; mimeType: string }, style?: { data: string; mimeType: string }, references: { data: string; mimeType: string }[] = []): Promise<{ text: string; image?: { data: string; mimeType: string } }> {
     const image = kind === 'image';
     if (!geminiKey) throw new AppError(503, 'GEMINI_NOT_CONFIGURED', 'Live AI is unavailable: configure GEMINI_API_KEY on the server.');
     const selectedModel = image ? process.env.GEMINI_IMAGE_MODEL || 'gemini-3.1-flash-image' : process.env.GEMINI_TEXT_MODEL || 'gemini-2.5-flash';
     const sourceSize = image && source ? imageSize(Buffer.from(source.data, 'base64')) : undefined;
     const sourceAspect = sourceSize && sourceSize.height > sourceSize.width ? '9:16' : '16:9';
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(selectedModel)}:generateContent`, {
+    const response = await trackedFetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(selectedModel)}:generateContent`, {
       method: 'POST', signal: AbortSignal.timeout(150_000), headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKey },
       body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }, ...(source ? [{ inlineData: source }] : []), ...(style ? [{ inlineData: style }] : []), ...references.map(inlineData => ({ inlineData }))] }], generationConfig: image ? { responseModalities: ['TEXT', 'IMAGE'], ...(source ? { imageConfig: { aspectRatio: sourceAspect } } : {}) } : { responseMimeType: 'application/json', responseJsonSchema: z.toJSONSchema(proposalContentSchema.options.find(schema => schema.shape.kind.value === kind)!), temperature: .4 } }),
     });
     if (!response.ok) throw new AppError(502, 'GEMINI_REQUEST_FAILED', `Gemini rejected the live request (HTTP ${response.status}). Check ${image ? 'the model reference-image and request-size limits, ' : ''}the server key, model access and quota.`);
-    const data = await response.json() as { candidates?: { finishReason?: string; content?: { parts?: { text?: string; thought?: boolean; inlineData?: { data: string; mimeType: string } }[] } }[] };
+    const data = await providerJson(response) as { candidates?: { finishReason?: string; content?: { parts?: { text?: string; thought?: boolean; inlineData?: { data: string; mimeType: string } }[] } }[] };
     const candidate = data.candidates?.[0];
     if (!candidate?.content?.parts || candidate.finishReason && candidate.finishReason !== 'STOP') throw new AppError(502, 'GEMINI_NO_RESULT', 'Gemini returned no complete suggestion. Try a different prompt.');
     return { text: candidate.content.parts.filter(p => !p.thought).map(p => p.text ?? '').join(''), image: candidate.content.parts.find(p => p.inlineData && !p.thought)?.inlineData };
@@ -100,7 +101,7 @@ Use generate_motion for body performances on ANY visible humanoid, including gen
       parts.push(...referenceParts.flat());
       if (input.image) parts.push({ text: 'Editor screenshot (scene context, not a generation reference)' });
       if (input.image) parts.push({ inlineData: { mimeType: 'image/jpeg', data: input.image.split(',')[1] } });
-      const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(selectedModel)}:generateContent`, {
+      const response = await trackedFetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(selectedModel)}:generateContent`, {
         method: 'POST', signal: AbortSignal.timeout(120_000), headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKey },
         body: JSON.stringify({ systemInstruction: { parts: [{ text: instruction }] }, contents: [{ role: 'user', parts }], generationConfig: { responseMimeType: 'application/json', responseJsonSchema: directorProviderSchema, temperature: .3 } }),
       });
@@ -112,7 +113,7 @@ Use generate_motion for body performances on ANY visible humanoid, including gen
           : 'Gemini rejected the Director request. Check the server configuration.';
         throw new AppError(502, 'DIRECTOR_PROVIDER_FAILED', `${reason} (HTTP ${response.status})`);
       }
-      const data = await response.json() as { candidates?: { finishReason?: string; content?: { parts?: { text?: string; thought?: boolean }[] } }[] };
+      const data = await providerJson(response) as { candidates?: { finishReason?: string; content?: { parts?: { text?: string; thought?: boolean }[] } }[] };
       const candidate = data.candidates?.[0];
       try {
         if (candidate?.finishReason && candidate.finishReason !== 'STOP') throw new Error('Incomplete response');
@@ -154,7 +155,7 @@ Use generate_motion for body performances on ANY visible humanoid, including gen
       if (!url) throw new AppError(502, 'HUNYUAN_MOTION_OUTPUT', 'Hunyuan Motion completed without an FBX animation.');
       const parsed = new URL(url);
       if (parsed.protocol !== 'https:' || !(parsed.hostname === 'fal.media' || parsed.hostname.endsWith('.fal.media') || parsed.hostname.endsWith('.fal.ai'))) throw new AppError(502, 'HUNYUAN_MOTION_URL', 'Hunyuan Motion returned an unsupported download location.');
-      const response = await fetch(parsed, { signal: AbortSignal.timeout(120_000) });
+      const response = await trackedFetch(parsed, { signal: AbortSignal.timeout(120_000) });
       if (!response.ok || !response.body) throw new AppError(502, 'HUNYUAN_MOTION_DOWNLOAD', 'The generated motion file could not be downloaded.');
       const bytes = Buffer.from(await response.arrayBuffer());
       if (!bytes.length || bytes.length > 60_000_000) throw new AppError(502, 'HUNYUAN_MOTION_SIZE', 'The generated motion file has an invalid size.');

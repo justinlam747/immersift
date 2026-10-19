@@ -1,3 +1,4 @@
+import { falFetch, trackedFetch } from './apiUsage';
 import { lookup } from 'node:dns/promises';
 import { BlockList, isIP } from 'node:net';
 import { z } from 'zod';
@@ -25,7 +26,7 @@ export interface CharacterProvider {
   download(url: string): Promise<Buffer>;
 }
 export function falCharacterProvider(): CharacterProvider {
-  const fal = createFalClient({ credentials: process.env.FAL_KEY, retry: { maxRetries: 0 }, fetch: (input, init) => fetch(input, { ...init, redirect: 'error', signal: init?.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(60_000)]) : AbortSignal.timeout(60_000) }) });
+  const fal = createFalClient({ credentials: process.env.FAL_KEY, retry: { maxRetries: 0 }, fetch: (input, init) => falFetch(input, { ...init, redirect: 'error', signal: init?.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(60_000)]) : AbortSignal.timeout(60_000) }) });
   const configured = () => { if (!process.env.FAL_KEY) throw new AppError(503, 'FAL_NOT_CONFIGURED', 'Add FAL_KEY to the server .env file and restart the server.'); };
   return {
     validateGeneration() { configured(); },
@@ -49,7 +50,7 @@ export function falCharacterProvider(): CharacterProvider {
       } : { model_url: z.string().url().parse(input), height_meters: 1.7, enable_animation: false };
       // The SDK's queue.submit overrides client retry settings. A paid POST must
       // be sent exactly once; an uncertain response requires manual recovery.
-      const response = await fetch(`https://queue.fal.run/${CHARACTER_MODELS[stage]}`, {
+      const response = await trackedFetch(`https://queue.fal.run/${CHARACTER_MODELS[stage]}`, {
         method: 'POST', redirect: 'error', signal: AbortSignal.timeout(60_000),
         headers: { Authorization: `Key ${process.env.FAL_KEY}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
       });
@@ -94,7 +95,7 @@ function requireTripoKey() {
 async function tripoRequest(path: string, init: RequestInit = {}) {
   requireTripoKey();
   // Do not retry a paid submission when its outcome is uncertain.
-  const response = await fetch(`https://openapi.tripo3d.ai/v3${path}`, {
+  const response = await trackedFetch(`https://openapi.tripo3d.ai/v3${path}`, {
     ...init, redirect: 'error', signal: AbortSignal.timeout(60_000),
     headers: { Authorization: `Bearer ${process.env.TRIPO_API_KEY}`, 'Content-Type': 'application/json' },
   });
@@ -118,7 +119,7 @@ export async function downloadCharacter(url: string) {
     if (target.protocol !== 'https:' || target.username || target.password || target.port && target.port !== '443') throw new AppError(502, 'INVALID_CHARACTER_URL', 'fal returned an unsupported download location.');
     const addresses = isIP(host) ? [{ address: host, family: isIP(host) }] : await lookup(host, { all: true });
     if (!addresses.length || addresses.some(item => item.family === 6 ? privateIPv6.check(item.address, 'ipv6') : privateNetworks.check(item.address, 'ipv4'))) throw new AppError(502, 'INVALID_CHARACTER_URL', 'fal returned a non-public download location.');
-    const response = await fetch(target, { redirect: 'manual', signal: AbortSignal.timeout(120_000) });
+    const response = await trackedFetch(target, { redirect: 'manual', signal: AbortSignal.timeout(120_000) }, { provider: 'fal', model: 'Character assets', operation: 'transfer' });
     if (response.status >= 300 && response.status < 400 && response.headers.get('location')) { await response.body?.cancel(); url = new URL(response.headers.get('location')!, target).href; continue; }
     if (!response.ok || !response.body) {
       await response.body?.cancel();

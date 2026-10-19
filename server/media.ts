@@ -1,3 +1,4 @@
+import { trackedFetch } from './apiUsage';
 import { guideDimensions, type GuideResolution } from '../src/core/guideQuality';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -72,7 +73,7 @@ export async function downloadOutput(url: string, geminiKey?: string, kind: 'vid
   for (let redirects = 0; redirects < 5; redirects++) {
     const parsed = new URL(url);
     if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port || !(geminiKey && parsed.hostname === 'generativelanguage.googleapis.com') && !['fal.media', 'fal.ai', 'storage.googleapis.com'].some(host => parsed.hostname === host || parsed.hostname.endsWith(`.${host}`))) throw new AppError(502, 'INVALID_OUTPUT_URL', 'The provider returned an unsupported output location.');
-    const response = await fetch(url, { signal: AbortSignal.timeout(120_000), redirect: 'manual', ...(geminiKey && parsed.hostname === 'generativelanguage.googleapis.com' ? { headers: { 'x-goog-api-key': geminiKey } } : {}) });
+    const response = await trackedFetch(url, { signal: AbortSignal.timeout(120_000), redirect: 'manual', ...(geminiKey && parsed.hostname === 'generativelanguage.googleapis.com' ? { headers: { 'x-goog-api-key': geminiKey } } : {}) }, { provider: geminiKey ? 'gemini' : 'fal', model: 'Generated assets', operation: 'transfer' });
     if (response.status >= 300 && response.status < 400 && response.headers.get('location')) { url = new URL(response.headers.get('location')!, url).href; continue; }
     if (!response.ok || !response.body) throw new AppError(502, 'OUTPUT_DOWNLOAD', 'Could not download the generated video. Check job status again to retry.');
     const reader = response.body.getReader(), chunks: Buffer[] = []; let size = 0;

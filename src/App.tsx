@@ -4,7 +4,8 @@ import { studio } from './core/store';
 import { OUTPUT_SIDEBAR_ENABLED } from './core/releaseFeatures';
 
 const Editor = lazy(() => import('./Editor'));
-const currentPage = () => location.hash === '#output' && OUTPUT_SIDEBAR_ENABLED ? 'output' : ['#editor', '#knowledge', '#output'].includes(location.hash) ? 'editor' : 'home';
+const AdminPage = lazy(() => import('./components/admin/AdminPage'));
+const currentPage = () => /^\/admin\/?$/.test(location.pathname) ? 'admin' : location.hash === '#output' && OUTPUT_SIDEBAR_ENABLED ? 'output' : ['#editor', '#knowledge', '#output'].includes(location.hash) ? 'editor' : 'home';
 
 export default function App() {
   const [page, setPage] = useState(currentPage);
@@ -22,6 +23,7 @@ export default function App() {
   }, []);
   const openEditor = () => { location.hash = 'editor'; };
   return <>
+    {page === 'admin' && <Suspense fallback={<p role="status">Loading admin dashboard…</p>}><AdminPage /></Suspense>}
     {page === 'home' && <HomePage onOpen={openEditor} onOutput={() => { location.hash = 'output'; }} />}
     {hasEditor && <div hidden={page === 'home'} inert={page === 'home'} aria-hidden={page === 'home' || undefined}>
       <Suspense fallback={<p role="status">Loading editor…</p>}>

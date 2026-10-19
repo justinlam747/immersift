@@ -4,6 +4,8 @@ These local studio routes share project-scoped persistent memory and take record
 
 | Method | Route | Purpose | Status |
 | --- | --- | --- | --- |
+| GET | `/api/admin/overview` | Local owner dashboard: API telemetry, provider configuration and exact waitlist KPIs | Ready |
+| GET | `/api/admin/signups` | Local owner-only paginated waitlist with exact counts and literal email search | Ready |
 | POST | `/api/scene-references` | Plan an approximate gray scene from one reference photo using reusable shape templates | Ready |
 | GET | `/api/director/projects/:id` | Read memory, conversation and saved takes | AF |
 | POST | `/api/director/projects/:id/memories` | Create or correct and lock a memory | AF |

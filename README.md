@@ -17,6 +17,18 @@ Open http://127.0.0.1:5173 in Chrome or Edge. Files persist in `data/studio/`; b
 
 Copy `.env.example` to `.env` to configure optional server providers. `FAL_KEY` enables existing Seedance video and Hunyuan motion integrations. Credentials stay on the server. Manual scenes, saved take playback, reference export and bundled animation clips work without AI credentials. Do not enable production mock providers.
 
+## Admin dashboard
+
+Open **Admin dashboard** in the project sidebar, or visit `http://127.0.0.1:5173/admin` during development (`http://127.0.0.1:3001/admin` with `npm start`). The dashboard shows all-time waitlist signups, new signups in the selected period, a searchable paginated signup table, request volume, HTTP success rate, response time, Gemini token usage when reported, and a provider/model/operation breakdown. Today, 7-day and 30-day periods use UTC calendar days, including today. Signup table search covers all registration dates.
+
+Gemini, fal.ai (including Seedance, Flux, Hunyuan, Tripo and Meshy), World Labs, Stability AI, direct Tripo character mesh optimization and dashboard Supabase reads are instrumented. Generation requests, status checks, transfers, database reads and voice connection attempts are separate operations. Voice request counts track upstream connections, not individual messages; reported Live input/output/total tokens are aggregated separately without inflating request counts. HTTP success does not establish that a generation job ultimately succeeded. Provider console links expose account usage and billing; this dashboard does not estimate costs, credit balances or account-wide quotas.
+
+Tracking starts when the updated server first runs. Aggregates persist for 90 days in `data/studio/api-usage/summary.json` (under `DATA_DIR` when overridden); the latest 50 metadata-only events are retained. Keys, prompts, signup emails and response bodies are not stored in usage records. Calls from other applications or the separately hosted landing site are outside this server's telemetry. The dashboard's own database queries count as Supabase requests. Refresh explicitly to retrieve current data.
+
+Waitlist queries use server-only `SUPABASE_URL` and `SUPABASE_SECRET_KEY` from the studio environment, falling back to those two values in `landing-page/.env.local`. The existing private `public.users` table needs SELECT access for the server role. Counts use exact database counts, independently of the 25-row table pages. Missing credentials or query failures display **unavailable**, not zero. The page cannot edit or delete signups.
+
+Admin APIs require a loopback connection and a localhost Host header and reject cross-site browser requests. Optionally set `ADMIN_TOKEN` in the studio's ignored `.env` and restart to require an access token as well. The browser holds that token only in memory. Keep the server bound to loopback; this is a private local dashboard, not a hosted multi-user administration service.
+
 ## Make a reference
 
 1. Open or create a project. In **Objects → Environment**, import a World Labs SPZ, Gaussian PLY/SPLAT, or self-contained static GLB exported in meters with Y up. Director can also generate an environment when its provider is configured. Place optional humanoid proxies and boxes using the existing scene controls.

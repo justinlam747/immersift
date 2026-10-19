@@ -40,19 +40,23 @@ import { directorInputSchema } from '../src/core/director';
 import { referenceScenePlanSchema } from '../src/core/referenceScene';
 import { planReferenceScene } from './referenceScene';
 import { validateReferenceImages } from './imageInputs';
+import { ApiUsageStore } from './apiUsage';
+import { attachAdmin, adminProviders, createAdminWaitlist, type AdminWaitlist } from './admin';
 
-export async function createApp(options: { dataDir?: string; providers?: (store: FileStore) => Providers; phone?: PhoneRelay; worlds?: WorldProvider; sceneAnalyzer?: typeof analyzeSceneKnowledge; referenceScenePlanner?: typeof planReferenceScene } = {}) {
+export async function createApp(options: { dataDir?: string; providers?: (store: FileStore) => Providers; phone?: PhoneRelay; worlds?: WorldProvider; sceneAnalyzer?: typeof analyzeSceneKnowledge; referenceScenePlanner?: typeof planReferenceScene; adminWaitlist?: AdminWaitlist } = {}) {
   const store = new FileStore(path.resolve(options.dataDir ?? process.env.DATA_DIR ?? 'data/studio')); await store.init();
-  const providers = options.providers?.(store) ?? liveProviders(store), jobs = new Jobs(store, providers); await jobs.recover();
-  const objectJobs = new ObjectJobs(store, providers); await objectJobs.recover();
-  const characterJobs = new CharacterJobs(store, providers.characters); await characterJobs.recover();
-  const imageJobs = new ImageJobs(store, providers); await imageJobs.recover();
-  const motionJobs = new MotionJobs(store, providers); await motionJobs.recover();
+  const usage = new ApiUsageStore(store); await usage.init();
+  const providers = options.providers?.(store) ?? liveProviders(store), jobs = new Jobs(store, providers); await usage.run(() => jobs.recover());
+  const objectJobs = new ObjectJobs(store, providers); await usage.run(() => objectJobs.recover());
+  const characterJobs = new CharacterJobs(store, providers.characters); await usage.run(() => characterJobs.recover());
+  const imageJobs = new ImageJobs(store, providers); await usage.run(() => imageJobs.recover());
+  const motionJobs = new MotionJobs(store, providers); await usage.run(() => motionJobs.recover());
   const worlds = options.worlds ?? worldProvider(store);
-  const environments = new Environments(store, worlds); await environments.recover();
-  const environmentMeshes = new EnvironmentMeshes(store, worlds); await environmentMeshes.recover();
-  const director = new Director(store, providers, motionJobs, new DirectorAssets(store, objectJobs, characterJobs, 1200, environments)); await director.recover();
+  const environments = new Environments(store, worlds); await usage.run(() => environments.recover());
+  const environmentMeshes = new EnvironmentMeshes(store, worlds); await usage.run(() => environmentMeshes.recover());
+  const director = new Director(store, providers, motionJobs, new DirectorAssets(store, objectJobs, characterJobs, 1200, environments)); await usage.run(() => director.recover());
   const app = express(); app.disable('x-powered-by');
+  app.use('/api', (_req, _res, next) => usage.run(next));
   app.use('/api', (req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Cache-Control', 'no-store');
     const origin = req.get('origin');
@@ -60,6 +64,8 @@ export async function createApp(options: { dataDir?: string; providers?: (store:
     if (origin && !allowed.has(origin)) return next(new AppError(403, 'ORIGIN_REJECTED', 'This origin is not allowed to access the local studio server.'));
     next();
   });
+  const admin = options.adminWaitlist ? { waitlist: options.adminWaitlist, configured: true } : await createAdminWaitlist();
+  attachAdmin(app, usage, admin.waitlist, adminProviders(admin.configured));
   app.get('/api/capabilities', (_req, res) => {
     res.json({ ...providers.configured, director: providers.configured.gemini, directorVoice: Boolean(process.env.GEMINI_API_KEY), videoExport: videoExportAvailable });
   });
@@ -255,6 +261,7 @@ export async function createApp(options: { dataDir?: string; providers?: (store:
   app.get('/api/motion-jobs/:id', async (req, res) => res.json(await motionJobs.get(req.params.id)));
   app.use('/api', (_req, _res, next) => next(new AppError(404, 'NOT_FOUND', 'Unknown API endpoint.')));
   app.use(express.static(path.resolve('dist')));
+  app.get(['/admin', '/admin/'], (_req, res) => res.sendFile(path.resolve('dist/index.html')));
   app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     if (error instanceof AppError) return res.status(error.status).json({ error: { code: error.code, message: error.message } });
     if (error instanceof z.ZodError) return res.status(400).json({ error: { code: 'INVALID_INPUT', message: 'Invalid request values. Check the input and try again.', details: error.issues.map(i => ({ path: i.path, message: i.message })) } });
@@ -262,5 +269,5 @@ export async function createApp(options: { dataDir?: string; providers?: (store:
     if ((error as { status?: number }).status === 413) return res.status(413).json({ error: { code: 'TOO_LARGE', message: 'This upload exceeds the size limit.' } });
     res.status(500).json({ error: { code: 'SERVER_ERROR', message: 'The server could not complete this request. Your scene has not changed.' } });
   });
-  return { app, store, jobs, motionJobs, director };
+  return { app, store, jobs, motionJobs, director, usage };
 }

@@ -408,6 +408,10 @@ summary { font-size: 11px; color: var(--muted); cursor: pointer; padding: 6px 0;
 .home-navigation button[aria-current=page] { background: var(--accent-soft); color: var(--accent); font-weight: 650; }
 .home-navigation button[aria-current=page] small { color: var(--muted); }
 .sidebar-storage { display: flex; align-items: center; gap: 10px; margin-top: auto; padding: 22px 8px 0; }
+.home-admin-link { color: inherit; text-decoration: none; }
+.home-admin-link:hover { color: var(--accent); }
+.home-admin-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
+.home-admin-link + .sidebar-storage { margin-top: 0; padding-top: 18px; }
 .storage-icon { display: grid; place-items: center; width: 33px; height: 33px; flex-shrink: 0; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; color: var(--muted); }
 .sidebar-storage > div { display: flex; flex-direction: column; gap: 4px; }
 .sidebar-storage strong { font-size: 10px; font-weight: 600; }

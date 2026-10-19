@@ -3,14 +3,15 @@ import { createServer, type Server } from 'node:http';
 import { once } from 'node:events';
 import { WebSocket, WebSocketServer } from 'ws';
 import { attachDirectorLive, directorLiveSetup, liveClientMessageSchema } from '../server/directorLive';
+import type { ApiUsageStore } from '../server/apiUsage';
 
 describe('director voice relay', () => {
   const cleanup: (() => Promise<unknown> | void)[] = [];
   afterEach(async () => { for (const close of cleanup.reverse()) await close(); cleanup.length = 0; vi.unstubAllEnvs(); });
-  async function setup() {
+  async function setup(usage?: ApiUsageStore) {
     const upstream = new WebSocketServer({ port: 0 }); await once(upstream, 'listening');
     cleanup.push(async () => { upstream.clients.forEach(client => client.terminate()); await new Promise<void>(resolve => upstream.close(() => resolve())); });
-    const server: Server = createServer(); const closeRelay = attachDirectorLive(server, { connect: () => new WebSocket(`ws://127.0.0.1:${(upstream.address() as { port: number }).port}`) });
+    const server: Server = createServer(); const closeRelay = attachDirectorLive(server, { usage, connect: () => new WebSocket(`ws://127.0.0.1:${(upstream.address() as { port: number }).port}`) });
     server.listen(0, '127.0.0.1'); await once(server, 'listening');
     cleanup.push(async () => { closeRelay(); await new Promise<void>(resolve => server.close(() => resolve())); });
     const incoming: Record<string, any>[] = [], remoteMessages: Record<string, any>[] = []; let remote!: WebSocket;
@@ -21,6 +22,16 @@ describe('director voice relay', () => {
     await vi.waitFor(() => expect(incoming.some(message => message.type === 'ready')).toBe(true));
     return { client, incoming, remoteMessages, remote: () => remote };
   }
+  it('records Live token metadata independently from upstream connection counts', async () => {
+    const record = vi.fn().mockResolvedValue(undefined), recordTokens = vi.fn().mockResolvedValue(undefined);
+    const relay = await setup({ record, recordTokens } as unknown as ApiUsageStore);
+    relay.remote().send(JSON.stringify({ usageMetadata: { promptTokenCount: 25, responseTokenCount: 30, totalTokenCount: 55 } }));
+    await vi.waitFor(() => expect(recordTokens).toHaveBeenCalledWith(expect.objectContaining({ provider: 'gemini', operation: 'session' }), { input: 25, output: 30, total: 55 }));
+    expect(record).toHaveBeenCalledTimes(1);
+    relay.remote().send(JSON.stringify({ usageMetadata: { totalTokenCount: -1 } }));
+    await new Promise(resolve => setTimeout(resolve, 30));
+    expect(recordTokens).toHaveBeenCalledTimes(1);
+  });
   it('completes a user query with a visible fallback when Gemini returns no output', async () => {
     const relay = await setup();
     relay.client.send(JSON.stringify({ type: 'text', text: 'Suggest a shot' }));

@@ -73,6 +73,7 @@ export default function HomePage({ onOpen, onOutput }: { onOpen: () => void; onO
       }} />
       <nav className="home-navigation" aria-label="Project collections"><span className="sidebar-label">WORKSPACE</span>{collections.map(item => <button key={item.id} aria-label={item.label} title={item.label} aria-current={collection === item.id ? 'page' : undefined} onClick={() => { setCollection(item.id); setQuery(''); }}><item.icon size={17} strokeWidth={1.6} /><span>{item.label}</span>{!loading && <small>{item.count}</small>}</button>)}</nav>
       {quickProjects.length > 0 && <nav className="sidebar-project-links" aria-label="Quick access projects">{quickProjects.map(project => <a key={project.id} href="#editor" title={project.name} aria-disabled={!!opening} onClick={event => { event.preventDefault(); if (!opening) void open(project.id); }}>{project.name}</a>)}</nav>}
+      <a href="/admin" className="sidebar-storage home-admin-link" aria-label="Admin dashboard"><span className="storage-icon"><LayoutGrid size={17} /></span><div><strong>Admin dashboard</strong><span>API usage & signups</span></div></a>
       <div className="sidebar-storage"><span className="storage-icon"><HardDrive size={17} /></span><div><strong>Local workspace</strong><span>Saved on this computer</span></div><span className="saved-dot" /></div>
     </aside>
     <main className="home-main">

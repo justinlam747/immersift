@@ -1,3 +1,4 @@
+import { recordProviderTokens, trackedFetch } from './apiUsage';
 import { z } from 'zod';
 import { applySceneThemeArgsSchema, directorSceneContext, directorActionSchema, directorResponseSchema, matchCharacterLightingArgsSchema, probeSceneSurfaceArgsSchema, type DirectorInput, type DirectorResponse } from '../src/core/director';
 import { directorAssessmentSchema, directorViewSchema, type DirectorAgentContext, type DirectorView } from '../src/core/directorAgent';
@@ -108,7 +109,7 @@ export async function runDirectorAgent(store: FileStore, input: DirectorInput, c
   for (let round = 0; round < MAX_ROUNDS; round++) {
     let response: Response;
     try {
-      response = await abortable(fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(selectedModel)}:generateContent`, {
+      response = await abortable(trackedFetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(selectedModel)}:generateContent`, {
         method: 'POST', signal: turnSignal, headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
         body: JSON.stringify({ systemInstruction: { parts: [{ text: instruction(context) }] }, contents, tools: [{ functionDeclarations: directorAgentToolDeclarations }],
           toolConfig: { functionCallingConfig: { mode: 'ANY' } }, generationConfig: { temperature: .3, maxOutputTokens: 8192 } }),
@@ -129,7 +130,9 @@ export async function runDirectorAgent(store: FileStore, input: DirectorInput, c
     try {
       const text = await abortable(response.text(), turnSignal);
       if (text.length > 2_000_000) throw invalidResponse();
-      candidate = (JSON.parse(text) as { candidates?: { finishReason?: string; content?: GeminiContent }[] }).candidates?.[0];
+      const parsed = JSON.parse(text) as { candidates?: { finishReason?: string; content?: GeminiContent }[] };
+      await recordProviderTokens(response, parsed);
+      candidate = parsed.candidates?.[0];
     } catch (error) { if (turnSignal.aborted) throw cancellation(turnSignal); if (error instanceof AppError) throw error; throw invalidResponse(); }
     if (!candidate?.content || !Array.isArray(candidate.content.parts) || !candidate.content.parts.length || candidate.finishReason && candidate.finishReason !== 'STOP') throw invalidResponse();
     const rawCalls = candidate.content.parts.filter(part => part && typeof part === 'object' && 'functionCall' in part).map(part => part.functionCall);

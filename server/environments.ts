@@ -1,3 +1,4 @@
+import { trackedFetch } from './apiUsage';
 import { referenceImage, validateReferenceImages } from './imageInputs';
 import { gunzipSync } from 'node:zlib';
 import { MAX_ENVIRONMENT_SPLATS, environmentCost, environmentSchema, environmentRequestSchema, environmentSourceIds, validateEnvironmentInput, type EnvironmentJob, type EnvironmentRequest } from '../src/core/environment';
@@ -27,7 +28,7 @@ export function worldProvider(store: FileStore): WorldProvider {
   async function request(route: string, body?: unknown) {
     const key = process.env.WORLDLABS_API_KEY;
     if (!key) throw new AppError(503, 'WORLDLABS_NOT_CONFIGURED', 'Configure WORLDLABS_API_KEY to generate environments.');
-    const response = await fetch(`https://api.worldlabs.ai/marble/v1/${route}`, { method: body ? 'POST' : 'GET',
+    const response = await trackedFetch(`https://api.worldlabs.ai/marble/v1/${route}`, { method: body ? 'POST' : 'GET',
       headers: { 'Content-Type': 'application/json', 'WLT-Api-Key': key }, signal: AbortSignal.timeout(120_000),
       ...(body ? { body: JSON.stringify(body) } : {}) });
     if (!response.ok) {
@@ -60,7 +61,7 @@ export function worldProvider(store: FileStore): WorldProvider {
         if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port ||
           !['worldlabs.ai', 'worldlabs-cdn.com', 'wlt-ai-cdn.art', 'storage.googleapis.com'].some(host => parsed.hostname === host || parsed.hostname.endsWith(`.${host}`)))
           throw new AppError(502, 'WORLD_ASSET_URL', 'World Labs returned an unsupported asset location.');
-        const response = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(120_000) });
+        const response = await trackedFetch(url, { redirect: 'manual', signal: AbortSignal.timeout(120_000) }, { provider: 'worldlabs', model: 'Marble assets', operation: 'transfer' });
         if (response.status >= 300 && response.status < 400 && response.headers.get('location')) { url = new URL(response.headers.get('location')!, url).href; continue; }
         if (!response.ok || !response.body) throw new Error('Environment download failed. Retry preparation to download the same world.');
         const reader = response.body.getReader(), chunks: Buffer[] = []; let size = 0;

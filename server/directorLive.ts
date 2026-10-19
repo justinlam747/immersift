@@ -2,6 +2,7 @@ import { WebSocket, WebSocketServer, type RawData } from 'ws';
 import type { Server } from 'node:http';
 import { z } from 'zod';
 import { directorMessageSchema } from '../src/core/director';
+import { geminiTokens, type ApiUsageStore } from './apiUsage';
 
 export const liveClientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('start'), sessionId: z.string().regex(/^[\w-]{1,80}$/), messages: z.array(directorMessageSchema).max(30), context: z.string().max(100000), image: z.string().max(1_400_000).optional() }).strict(),
@@ -34,7 +35,7 @@ export function allowedDirectorOrigin(origin: string | undefined) {
 }
 
 /** A bounded relay. Application tools still go through the same approved HTTP commands. */
-export function attachDirectorLive(server: Server, options: { key?: string; connect?: () => WebSocket } = {}) {
+export function attachDirectorLive(server: Server, options: { key?: string; connect?: () => WebSocket; usage?: ApiUsageStore } = {}) {
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 1_600_000, perMessageDeflate: false });
   const upgrade = (req: import('node:http').IncomingMessage, socket: import('node:stream').Duplex, head: Buffer) => {
     if (new URL(req.url ?? '/', 'http://localhost').pathname !== '/api/director/live') return;
@@ -121,12 +122,23 @@ export function attachDirectorLive(server: Server, options: { key?: string; conn
       ready = false;
       const socket = options.connect?.() ?? new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent', { headers: { 'x-goog-api-key': key! }, handshakeTimeout: 15000, maxPayload: 4_000_000 });
       upstream = socket;
+      const connectedAt = performance.now();
+      let recorded = false;
+      const record = (status: number) => {
+        if (recorded) return; recorded = true;
+        void options.usage?.record({ provider: 'gemini', model: process.env.GEMINI_LIVE_MODEL || 'gemini-3.8-live', operation: 'session' }, status, performance.now() - connectedAt);
+      };
+      socket.once('open', () => record(200));
+      socket.once('error', () => record(0));
+      socket.once('close', () => record(0));
       const startup = later(() => stop('Gemini voice did not connect. Try again or continue typing.'), 20000);
       socket.on('open', () => socket.send(JSON.stringify(directorLiveSetup(context, resume))));
       socket.on('message', raw => {
         if (closed || socket !== upstream) return;
         try {
           const data = JSON.parse(raw.toString());
+          const tokens = geminiTokens(data.usageMetadata, true);
+          if (tokens) void options.usage?.recordTokens({ provider: 'gemini', model: process.env.GEMINI_LIVE_MODEL || 'gemini-3.8-live', operation: 'session' }, tokens);
           if (data.setupComplete) {
             cancelTimer(startup); ready = true; send({ type: 'ready' });
             if (!resume && messages.length) forward({ clientContent: { turns: messages.map(message => ({ role: message.role === 'assistant' ? 'model' : 'user', parts: [{ text: message.text }] })), turnComplete: false } });

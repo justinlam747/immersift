@@ -1,5 +1,7 @@
 # immersift
 
+- Admin dashboard: `/admin` uses the studio's Manrope and semantic white/neutral/orange tokens. Use a narrow white navigation sidebar, four compact metric cards, an API volume chart, provider cards, and readable tables with horizontal overflow confined to their containers. On phones, collapse navigation and keep two metric/provider columns. Show unavailable counts as a dash; never imply that a failed query returned zero. Explain measured coverage, UTC reporting days and when usage tracking began. Provider configuration labels indicate credential presence, not a successful health check.
+
 - Landing site: use Caros for the standalone `landing-page` website, per user direction. Keep white surfaces and monochrome controls. The separate Features page uses a sticky, unnumbered left rail beside scrolling product screenshots, a slim active marker, and locally served GSAP/ScrollTrigger for reveals. Respect reduced motion for scroll navigation, marker movement and image reveals. Keep the editor's typography conventions separate.
 
 A mobile-first videography editor. Use the user's direction: white surfaces throughout, including the home sidebar, rounded corners, one font and minimal persistent controls. Use orange as the only interface accent; do not use its logo.
