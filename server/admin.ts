@@ -6,6 +6,7 @@ import type { Express, Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import type { AdminOverview, AdminProvider, SignupPage, SignupSummary } from '../src/core/admin';
 import { ApiUsageStore, periodStart, trackedFetch } from './apiUsage';
+import { usageHistory } from './usageHistory';
 
 export interface AdminWaitlist {
   summary(from: string): Promise<SignupSummary>;
@@ -85,8 +86,8 @@ export function attachAdmin(app: Express, usage: ApiUsageStore, waitlist: AdminW
     const input = z.object({ days: z.enum(['1', '7', '30']).default('7') }).strict().safeParse(req.query);
     if (!input.success) return fail(res, 400, 'INVALID_ADMIN_QUERY', 'Choose Today, 7 days or 30 days.', 'Use days=1, 7 or 30.');
     const days = Number(input.data.days);
-    const signups = await waitlist.summary(periodStart(days));
-    const body: AdminOverview = { generatedAt: new Date().toISOString(), days, signups, providers, usage: usage.snapshot(days), constraints, nextActions: ['refresh', 'list_signups'] };
+    const [signups, history] = await Promise.all([waitlist.summary(periodStart(days)), usageHistory(usage.storage, days)]);
+    const body: AdminOverview = { generatedAt: new Date().toISOString(), days, signups, history, providers, usage: usage.snapshot(days), constraints, nextActions: ['refresh', 'list_signups'] };
     res.json(body);
   });
   app.get('/api/admin/signups', async (req, res) => {

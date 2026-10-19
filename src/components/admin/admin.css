@@ -39,6 +39,11 @@
 .admin-kpi svg { color: var(--faint); }
 .admin-kpi > strong { display: block; margin: 15px 0 7px; font-size: 32px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; letter-spacing: -1px; }
 .admin-kpi p { font-size: 9px; color: var(--muted); line-height: 1.6; }
+.admin-history-total { display: grid; gap: 5px; text-align: right; white-space: nowrap; }
+.admin-history-total strong { font-size: 30px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.admin-history-total span { font-size: 8px; color: var(--muted); }
+.admin-history .admin-traffic-chart { max-width: 1000px; margin-inline: auto; }
+.admin-history td:last-child { min-width: 260px; max-width: 550px; font-size: 9px; }
 .admin-overview-grid { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 22px; }
 .admin-panel { min-width: 0; border: 1px solid var(--line); border-radius: 15px; box-shadow: var(--admin-shadow); margin-bottom: 22px; scroll-margin-top: 24px; }
 .admin-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 23px 25px; }

@@ -39,6 +39,7 @@ export class ApiUsageStore {
     }
   }
   run<T>(action: () => T): T { return context.run(this, action); }
+  get storage() { return this.store; }
   record(descriptor: Descriptor, status: number, durationMs: number, tokens?: Tokens) {
     const duration = Math.max(0, Math.round(durationMs));
     return this.accumulate(descriptor, { requests: 1, failures: status < 200 || status >= 400 ? 1 : 0, durationMs: duration, inputTokens: tokens?.input ?? 0, outputTokens: tokens?.output ?? 0, totalTokens: tokens?.total ?? 0, tokenReports: tokens ? 1 : 0 }, { ...descriptor, at: this.now().toISOString(), status, durationMs: duration });

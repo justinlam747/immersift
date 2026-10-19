@@ -2,23 +2,16 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Activity, ArrowLeft, ArrowUpRight, BarChart3, Check, ChevronRight, Clock3, KeyRound, LayoutDashboard, LockKeyhole, RefreshCw, Server, Users, Zap } from 'lucide-react';
 import type { AdminOverview } from '../../core/admin';
 import AdminSignups from './AdminSignups';
+import AdminHistory from './AdminHistory';
+import TrafficChart from './AdminTrafficChart';
 import { adminRequest, AdminRequestError, latency, number, timestamp } from './adminApi';
 import './admin.css';
 
 function Kpi({ label, value, detail, icon }: { label: string; value: string; detail: string; icon: ReactNode }) {
   return <article className="admin-kpi"><div><span>{label}</span>{icon}</div><strong>{value}</strong><p>{detail}</p></article>;
 }
-function TrafficChart({ daily }: { daily: AdminOverview['usage']['daily'] }) {
-  const max = Math.max(1, ...daily.map(day => day.requests));
-  const width = 700, plot = 640, slot = plot / daily.length, bar = Math.min(27, slot * .6);
-  return <div className="admin-traffic-chart"><svg viewBox={`0 0 ${width} 200`} role="img" aria-label={`Daily API requests in UTC: ${daily.map(day => `${day.date}: ${day.requests} requests, ${day.failures} failed`).join('; ')}`}>
-    {[0, .5, 1].map(fraction => <g key={fraction}><line x1="40" x2="688" y1={160 - fraction * 140} y2={160 - fraction * 140} className="admin-chart-grid" /><text x="0" y={164 - fraction * 140}>{Math.round(max * fraction)}</text></g>)}
-    {daily.map((day, index) => { const x = 40 + slot * index + (slot - bar) / 2; return <g key={day.date}><title>{day.date}: {day.requests} requests · {day.failures} failed</title><rect x={x} y={160 - day.requests / max * 140} width={bar} height={day.requests / max * 140} rx="3" className="admin-chart-requests" /><rect x={x} y={160 - day.failures / max * 140} width={bar} height={day.failures / max * 140} rx="3" className="admin-chart-errors" />{(daily.length <= 7 || index % 5 === 0 || index === daily.length - 1) && <text x={x + bar / 2} y="185" textAnchor="middle">{new Date(`${day.date}T00:00:00Z`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' })}</text>}</g>; })}
-  </svg>{!daily.some(day => day.requests) && <p className="admin-chart-empty">Your first API request will appear here.</p>}</div>;
-}
-
 export default function AdminPage() {
-  const [days, setDays] = useState(7), [refresh, setRefresh] = useState(0);
+  const [days, setDays] = useState(30), [refresh, setRefresh] = useState(0);
   const [overview, setOverview] = useState<AdminOverview | null>(null), [loading, setLoading] = useState(true), [error, setError] = useState('');
   const [token, setToken] = useState(''), [draftToken, setDraftToken] = useState(''), [locked, setLocked] = useState(false);
   const [providerFilter, setProviderFilter] = useState('all');
@@ -53,6 +46,7 @@ export default function AdminPage() {
           <Kpi label="HTTP success rate" value={totals?.requests ? `${((totals.requests - totals.failures) / totals.requests * 100).toFixed(1)}%` : '—'} detail={totals ? `${number(totals.failures)} failed requests` : 'Waiting for usage data'} icon={<Check size={17} />} />
           <Kpi label="Gemini tokens" value={totals?.tokenReports ? number(totals.totalTokens) : '—'} detail={totals?.tokenReports ? `${number(totals.tokenReports)} API usage reports` : 'Shown when the API reports tokens'} icon={<BarChart3 size={17} />} />
         </div>
+        {data?.history && <AdminHistory history={data.history} providers={data.providers} />}
         {data?.signups.status === 'unavailable' && <p className="admin-notice" role="status">{data.signups.message}</p>}
         {data?.usage.persistence === 'degraded' && <p className="admin-notice" role="alert">Usage is visible for this session, but could not be saved. Check disk permissions before restarting.</p>}
         <div className="admin-overview-grid"><section className="admin-panel"><div className="admin-section-heading"><div><h2>API activity</h2><p>Request volume by day · UTC</p></div><span className="admin-badge">{days === 1 ? 'Today' : `${days} days`}</span></div>{data ? <TrafficChart daily={data.usage.daily} /> : <p className="admin-empty" role="status">{loading ? 'Loading API activity…' : 'API activity unavailable'}</p>}<div className="admin-chart-footer"><span><i />Requests</span><span><i />Failed</span><small>Includes status checks and transfers</small></div></section>

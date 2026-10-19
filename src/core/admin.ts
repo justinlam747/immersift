@@ -10,6 +10,12 @@ export type UsageSnapshot = {
 };
 export type AdminProvider = { id: ApiProvider; name: string; description: string; configured: boolean; consoleUrl: string };
 export type SignupSummary = { status: 'ok'; total: number; inPeriod: number; verified: number } | { status: 'unavailable'; message: string };
-export type AdminOverview = { generatedAt: string; days: number; usage: UsageSnapshot; providers: AdminProvider[]; signups: SignupSummary; constraints: { readOnly: true }; nextActions: string[] };
+export type HistoryRow = { date: string; provider: ApiProvider; model: string; requests: number; source: 'provider' | 'saved-jobs' };
+export type UsageHistory = {
+  importedAt: string; from: string; until: string; requests: number;
+  rows: HistoryRow[]; daily: { date: string; requests: number }[];
+  sources: { provider: ApiProvider; source: 'provider' | 'saved-jobs' | 'unavailable'; note: string }[];
+};
+export type AdminOverview = { generatedAt: string; days: number; usage: UsageSnapshot; history?: UsageHistory; providers: AdminProvider[]; signups: SignupSummary; constraints: { readOnly: true }; nextActions: string[] };
 export type SignupRow = { id: string; user_email: string; display_name: string | null; user_registered: string; verified_at: string | null; consent_version: string };
 export type SignupPage = { data: SignupRow[]; total: number; page: number; pageSize: number; constraints: { readOnly: true }; nextActions: string[] };
