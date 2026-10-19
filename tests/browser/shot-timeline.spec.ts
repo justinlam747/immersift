@@ -87,6 +87,41 @@ test('cuts between cameras, opens independent precomps, trims and reorders the s
   expect(errors).toEqual([]);
 });
 
+test('splits the shot under the playhead with the labeled button or shortcut, preserving trimmed sources', async ({ page }) => {
+  await ready(page);
+  await page.getByRole('button', { name: 'Add shot', exact: true }).click();
+  await page.getByLabel('Shot source in', { exact: true }).fill('2');
+  await page.getByLabel('Shot source in', { exact: true }).press('Enter');
+  await page.getByLabel('Shot source out', { exact: true }).fill('5');
+  await page.getByLabel('Shot source out', { exact: true }).press('Enter');
+  const original = (await state(page)).project;
+  const first = page.getByRole('button', { name: 'Shot 1 shot', exact: true });
+  await first.click();
+  const playhead = page.getByRole('slider', { name: 'Timeline playhead', exact: true });
+  await playhead.fill('7');
+  await expect(first).toHaveAttribute('aria-pressed', 'true');
+  const split = page.getByRole('button', { name: 'Split shot', exact: true });
+  await expect(split).toHaveText('Split shot');
+  await expect(split).toBeEnabled(); await split.click();
+  let project = (await state(page)).project;
+  expect(project.shots[0]).toEqual(original.shots[0]);
+  expect(project.shots.slice(1).map((shot: { sourceStart: number; sourceEnd: number }) => [shot.sourceStart, shot.sourceEnd])).toEqual([[2, 3], [3, 5]]);
+  expect(project.duration).toBe(9);
+  await expect(split).toBeDisabled();
+  await playhead.fill('8'); await playhead.press('Control+k');
+  project = (await state(page)).project;
+  expect(project.shots.map((shot: { duration: number }) => shot.duration)).toEqual([6, 1, 1, 1]);
+  expect(project.shots.slice(1).map((shot: { sourceStart: number; sourceEnd: number }) => [shot.sourceStart, shot.sourceEnd])).toEqual([[2, 3], [3, 4], [4, 5]]);
+  await playhead.press('Control+k');
+  expect((await state(page)).project.shots).toHaveLength(4);
+  await playhead.fill('0'); await expect(split).toBeDisabled();
+  await playhead.fill('8.5'); await expect(split).toBeEnabled();
+  await page.getByLabel('Shot name', { exact: true }).press('Control+k');
+  expect((await state(page)).project.shots).toHaveLength(4);
+  await page.evaluate(async () => { const path = '/src/core/store.ts'; (await import(path)).studio.undo(); });
+  expect((await state(page)).project.shots).toHaveLength(3);
+});
+
 test('trims with a drag as one undo step, drags to reorder, and deletes only the selected shot', async ({ page }) => {
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   await ready(page);

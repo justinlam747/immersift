@@ -2,8 +2,8 @@ import { useRef, type CSSProperties, type KeyboardEvent, type PointerEvent } fro
 import { ArrowLeft, ArrowRight, Camera, Clapperboard, Layers, Plus, Scissors, Trash2 } from 'lucide-react';
 import { compositionRulerTicks } from '../core/composition';
 import { sceneCameras, type Project, type ShotClip } from '../core/project';
-import { appendShot, createShotSequence, deleteShot, moveShot, setShotCamera, splitShot, trimShot } from '../core/shots';
-import { studio, useStudio, useStudioFields } from '../core/store';
+import { appendShot, createShotSequence, deleteShot, moveShot, setShotCamera, shotAt, splitShot, trimShot } from '../core/shots';
+import { studio, useStudio, useStudioFields, type EditorState } from '../core/store';
 import { TimelinePlayhead } from './TimelineClock';
 import TimelineTransport from './TimelineTransport';
 import './shot-timeline.css';
@@ -16,9 +16,15 @@ function perform(action: () => void) {
 }
 const editSequence = (edit: (project: Project) => Project) => perform(() => studio.editShots(edit));
 
-function SplitShotButton({ shot, start, onSplit }: { shot?: ShotClip; start: number; onSplit: () => void }) {
-  const enabled = useStudio(value => !!shot && !value.playing && !value.exporting && !value.phoneControl && !value.preview && !value.project.workflow?.nodes.some(node => node.execution || node.status === 'running') && value.time - start >= FRAME - 1e-6 && start + shot.duration - value.time >= FRAME - 1e-6);
-  return <button className="button secondary timeline-icon-action" aria-label="Split shot" title="Split selected shot at the playhead" disabled={!enabled} onClick={onSplit}><Scissors size={16} /></button>;
+function splitTarget(state: EditorState) {
+  if (state.playing || state.exporting || state.phoneControl || state.preview || state.project.workflow?.nodes.some(node => node.execution || node.status === 'running')) return;
+  const target = shotAt(state.project, state.time);
+  return target && state.time - target.start >= FRAME - 1e-6 && target.start + target.shot.duration - state.time >= FRAME - 1e-6 ? target : undefined;
+}
+
+function SplitShotButton({ onSplit }: { onSplit: () => void }) {
+  const enabled = useStudio(value => !!splitTarget(value));
+  return <button className="button secondary shot-action" aria-label="Split shot" aria-keyshortcuts="Control+k Meta+k" title="Split shot at playhead (Ctrl/Cmd+K)" disabled={!enabled} onClick={onSplit}><Scissors size={16} />Split shot</button>;
 }
 
 function ShotBlock({ shot, start, duration, selected, disabled, onSelect, onDrop }: {
@@ -87,7 +93,6 @@ export default function ShotTimeline({ selectedId, onSelect: setSelectedId }: { 
   const sequence = shots.map(shot => { const start = cursor; cursor += shot.duration; return { shot, start }; });
   const duration = cursor || s.project.duration;
   const selectedIndex = shots.findIndex(shot => shot.id === selected?.id);
-  const selectedStart = sequence[selectedIndex]?.start ?? 0;
   const cameras = sceneCameras(selected?.composition ?? s.project);
   function add() {
     editSequence(project => {
@@ -97,11 +102,11 @@ export default function ShotTimeline({ selectedId, onSelect: setSelectedId }: { 
     });
   }
   function split() {
-    if (!selected) return;
-    const time = studio.get().time;
+    const current = studio.get(), target = splitTarget(current);
+    if (!target) return;
     editSequence(project => {
-      const next = splitShot(project, selected.id, time);
-      setSelectedId(next.shots?.[selectedIndex + 1]?.id);
+      const next = splitShot(project, target.shot.id, current.time);
+      setSelectedId(next.shots?.[target.index + 1]?.id);
       return next;
     });
   }
@@ -118,10 +123,14 @@ export default function ShotTimeline({ selectedId, onSelect: setSelectedId }: { 
   if (!shots.length) return <section className="timeline shot-timeline" aria-label="Main edit timeline">
     <div className="shot-empty"><Layers size={24} /><div><strong>Build your main edit from shots</strong><p>Cut between camera shots in this environment. Open each shot to edit its camera and motion.</p></div><button className="button" onClick={() => editSequence(createShotSequence)} disabled={locked}><Plus size={15} />Create shot sequence</button></div>
   </section>;
-  return <section className="timeline shot-timeline" aria-label="Main edit timeline" style={{ '--timeline-duration': duration } as CSSProperties}>
+  return <section className="timeline shot-timeline" aria-label="Main edit timeline" tabIndex={0} style={{ '--timeline-duration': duration } as CSSProperties} onKeyDown={event => {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'k' || (event.target as HTMLElement).closest('input:not([type="range"]), textarea, select, [contenteditable="true"]')) return;
+    event.preventDefault(); event.stopPropagation();
+    if (!event.repeat) split();
+  }}>
     <div className="timeline-toolbar">
       <TimelineTransport keyTimes={sequence.map(item => item.start)} duration={duration} offset={0} />
-      <div className="timeline-actions"><SplitShotButton shot={selected} start={selectedStart} onSplit={split} /><button className="button secondary shot-add" onClick={add} disabled={locked}><Plus size={15} />Add shot</button></div>
+      <div className="timeline-actions"><SplitShotButton onSplit={split} /><button className="button secondary shot-action" onClick={add} disabled={locked}><Plus size={15} />Add shot</button></div>
     </div>
     <div className="timeline-content"><div className="timeline-tracks">
       <div className="timeline-ruler"><div className="ruler-label">Main edit</div><div className="ruler-ticks">{compositionRulerTicks(duration).map(time => <span key={time} style={{ left: `${time / duration * 100}%` }}>{Number(time.toFixed(2))}<small>s</small></span>)}</div></div>
