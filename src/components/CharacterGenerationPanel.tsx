@@ -73,6 +73,7 @@ export default function CharacterGenerationPanel({ previewTarget }: { previewTar
         studio.spawn({ ...object, id: current.project.objects.some(item => item.id === HUMANOID_ID) ? uid() : HUMANOID_ID, name: job.name, modelAssetId: job.modelAssetId,
           dimensions: [...HUMANOID_DIMENSIONS], position: current.directorPlacement ? [...current.directorPlacement] as Vec3 : [current.project.objects.filter(item => item.kind === 'humanoid').length * 1.2, 0, 0] });
       }
+      studio.notifySceneApplied(current.project);
     } catch (reason) { setError((reason as Error).message); }
   }
   return <section className="panel-section object-generation" aria-label="Generate character">

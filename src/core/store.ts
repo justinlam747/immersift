@@ -33,6 +33,7 @@ export interface EditorState {
   selectedKey: string | null; mode: 'translate' | 'rotate' | 'scale'; space: 'world' | 'local';
   showRig: boolean; showGrid: boolean; renderDistance: number; selectionActive: boolean; camera: 'orbit' | 'shot'; frameRequest: number;
   status: string; undoCount: number; redoCount: number;
+  sceneApplication: { id: string; expiresAt: number } | null;
   selectedClip: string | null; editingClip: string | null;
   phoneControl: boolean;
   directorPlacement: Vec3 | null; directorPreviewPlacement: Vec3 | null; directorPicking: boolean;
@@ -47,7 +48,7 @@ let state: EditorState = {
   editingShotId: null,
   project: restoredProject, preview: null, exporting: false, objectId: primaryTarget(restoredProject), time: 0, playing: false, loop: true, selected: 'model', channel: 'position', selectedKey: null,
   mode: 'translate', space: 'world', showRig: false, showGrid: true, renderDistance: restoreRenderDistance(), selectionActive: false, camera: 'orbit', frameRequest: 0,
-  status: 'Ready. Start with a pose.', undoCount: 0, redoCount: 0,
+  status: 'Ready. Start with a pose.', undoCount: 0, redoCount: 0, sceneApplication: null,
   selectedClip: null, editingClip: null, phoneControl: false,
   directorPlacement: null, directorPreviewPlacement: null, directorPicking: false,
   timelineMode: 'keys', selectedVelocityKey: null,
@@ -60,12 +61,23 @@ let saveTimer: ReturnType<typeof setTimeout> | undefined;
 let transaction: Project | null = null;
 let shotSession: { project: Project; document: Project; shotId: string; returnTime: number; past: Project[]; future: Project[] } | undefined;
 let arrangingShots = false;
+type ApplicationHistory = { before: Project; projectId: string; shotId: string | null };
+let latestApplicationCommit: ApplicationHistory | undefined;
+let applicationUndo: ApplicationHistory | undefined;
+function invalidateApplicationNotice() {
+  latestApplicationCommit = undefined; applicationUndo = undefined;
+}
 function blocksMainMotionEdit(project: Project) {
   return !shotSession && !arrangingShots && !!state.project.shots?.length && !!project.shots?.length && project.id === state.project.id
     && (['objects', 'tracks', 'clips', 'velocities', 'camera', 'cameras'] as const).some(key => JSON.stringify(project[key]) !== JSON.stringify(state.project[key]));
 }
 function emit(patch: Partial<EditorState>) {
   if (patch.project && blocksMainMotionEdit(patch.project)) patch = { ...patch, project: state.project, status: 'Open a shot precomp to edit its camera or motion.' };
+  if ((patch.project && patch.project.id !== state.project.id) || (patch.editingShotId !== undefined && patch.editingShotId !== state.editingShotId)
+    || (state.sceneApplication && patch.project && sceneSignature(patch.project) !== sceneSignature(state.project))) {
+    invalidateApplicationNotice(); patch = { ...patch, sceneApplication: null };
+  }
+  if (patch.sceneApplication === null) applicationUndo = undefined;
   if (patch.project && shotSession && patch.project.id === shotSession.project.id) {
     const draft = patch.project, session = shotSession;
     bindProjectDocument(draft, () => replaceShotComposition({ ...session.document, workflow: draft.workflow, generation: draft.generation,
@@ -98,8 +110,11 @@ if (typeof window !== 'undefined') {
 }
 function commit(project: Project, message?: string, selection?: Partial<Pick<EditorState, 'selectedKey' | 'selectedVelocityKey' | 'time'>>) {
   if (blocksMainMotionEdit(project)) { emit({ status: 'Open a shot precomp to edit its camera or motion.' }); return; }
+  const before = state.project;
+  invalidateApplicationNotice();
   if (!transaction) { past.push(state.project); if (past.length > 60) past.shift(); future.length = 0; }
-  emit({ project, preview: null, playing: false, selectedKey: null, selectedVelocityKey: null, undoCount: past.length, redoCount: future.length, ...(message ? { status: message } : {}), ...selection });
+  emit({ project, preview: null, playing: false, selectedKey: null, selectedVelocityKey: null, sceneApplication: null, undoCount: past.length, redoCount: future.length, ...(message ? { status: message } : {}), ...selection });
+  if (!transaction) latestApplicationCommit = { before, projectId: state.project.id, shotId: state.editingShotId };
   persist();
 }
 function restoreHistory(snapshot: Project): Project {
@@ -337,8 +352,10 @@ export const studio = {
   applyCameraTake: (id: string) => {
     if (state.project.shots?.length) throw new Error('Open a shot precomp before applying a camera take.');
     if (state.exporting || state.phoneControl || transaction) throw new Error('Finish recording or rendering before applying a take.');
+    const previous = state.project;
     commit(previewCameraTake(state.project, id), 'Camera take applied. The saved recording is preserved.');
     emit({ camera: 'shot', objectId: CAMERA_ID, time: 0 });
+    studio.notifySceneApplied(previous);
   },
   deleteCameraTake: (id: string, confirmed = false) => {
     const take = state.project.cameraTakes?.find(value => value.id === id);
@@ -357,7 +374,9 @@ export const studio = {
     if (!actions.length || actions.some(action => action.kind !== 'set_scene_theme' && action.kind !== 'set_character_lighting')) throw new Error('Choose a theme or lighting adjustment.');
     const project = prepareDirectorActions(state.project, actions).project;
     if (sceneSignature(project) === sceneSignature(state.project)) return;
+    const previous = state.project;
     commit(project, 'Scene look updated. Geometry and animation preserved.');
+    studio.notifySceneApplied(previous);
   },
   setSceneKnowledge: (knowledge: SceneKnowledge) => {
     const parsed = sceneKnowledgeSchema.parse(knowledge);
@@ -366,7 +385,9 @@ export const studio = {
   },
   applyKnowledgeEnvironment: (knowledge: SceneKnowledge, environment: NonNullable<Project['environment']>) => {
     if (studio.directorBusy() || state.preview) throw new Error('Finish the current capture or preview, then apply the generated scene.');
+    const previous = state.project;
     commit(validateProject({ ...state.project, environment, sceneKnowledge: sceneKnowledgeSchema.parse(knowledge) }), 'Generated scene applied.');
+    studio.notifySceneApplied(previous);
   },
   addReferenceScene: (plan: ReferenceScenePlan, sourceAssetId: string) => {
     if (studio.directorBusy() || state.preview || state.playing) throw new Error('Finish capture, playback or the current edit before creating a reference scene.');
@@ -388,8 +409,10 @@ export const studio = {
     const needsCamera = !state.project.camera;
     const camera = state.project.camera ?? referenceSceneCamera(objects, plan.layout === 'surround' ? anchor : undefined);
     const project = validateProject({ ...state.project, objects: [...state.project.objects, ...objects], camera });
+    const previous = state.project;
     commit(project, `${objects.length} editable gray reference objects added. Undo is available.`);
     emit({ objectId: objects[0].id, selectionActive: false, ...(needsCamera ? { camera: 'shot' as const } : {}) });
+    studio.notifySceneApplied(previous);
     return objects;
   },
   previewDirector: (id: string, project: Project) => {
@@ -412,14 +435,43 @@ export const studio = {
       const run = project.sceneKnowledge.run;
       project.sceneKnowledge = { ...project.sceneKnowledge, run: { ...run, applied: !!run.job?.environment && environment?.assetId === run.job.environment.assetId && environment?.provenance.worldId === run.job.environment.provenance.worldId } };
     }
+    const previous = state.project;
     commit(validateProject(project), environment ? 'Environment updated.' : 'Environment removed.');
+    if (environment && environment.assetId !== previous.environment?.assetId) studio.notifySceneApplied(previous);
   },
   setSkybox: (skybox: Project['skybox']) => {
     if (state.exporting) throw new Error('Wait for capture to finish before changing the skybox.');
     const project = { ...state.project }; if (skybox) project.skybox = skybox; else delete project.skybox;
+    const previous = state.project;
     commit(validateProject(project), skybox ? 'Skybox updated.' : 'Skybox removed.');
+    if (skybox && skybox.assetId !== previous.skybox?.assetId) studio.notifySceneApplied(previous);
   },
   get: () => state,
+  /** Announce only an actual scene application and its own undo entry. */
+  notifySceneApplied: (previousProject: Project): boolean => {
+    const checkpoint = latestApplicationCommit;
+    if (!checkpoint || transaction || checkpoint.before !== previousProject || past.at(-1) !== previousProject
+      || checkpoint.projectId !== state.project.id || checkpoint.shotId !== state.editingShotId
+      || sceneSignature(previousProject) === sceneSignature(state.project)) return false;
+    applicationUndo = checkpoint; latestApplicationCommit = undefined;
+    emit({ sceneApplication: { id: uid(), expiresAt: Date.now() + 3000 } });
+    return true;
+  },
+  dismissSceneApplication: (id: string) => {
+    if (state.sceneApplication?.id === id) emit({ sceneApplication: null });
+  },
+  canUndoSceneApplication: (id: string): boolean => {
+    const notice = state.sceneApplication, checkpoint = applicationUndo;
+    return !!notice && notice.id === id && notice.expiresAt > Date.now() && !!checkpoint
+      && checkpoint.projectId === state.project.id && checkpoint.shotId === state.editingShotId && checkpoint.before === past.at(-1)
+      && !transaction && !state.exporting && !state.phoneControl && !state.preview
+      && !state.project.workflow?.nodes.some(node => node.execution || node.status === 'running');
+  },
+  undoSceneApplication: (id: string): boolean => {
+    if (!studio.canUndoSceneApplication(id)) return false;
+    studio.undo();
+    return true;
+  },
   subscribe: (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
   patch: emit,
   setRenderDistance: (distance: number) => {
@@ -449,12 +501,14 @@ export const studio = {
       project = { ...project, sceneKnowledge: { ...knowledge, run: { id: execution.id, request, signature: sceneKnowledgeSignature(submittedKnowledge), applied: true,
         job: { ...request, id: execution.id, projectId: project.id, createdAt: new Date().toISOString(), status: 'completed', environment: project.environment } } } };
     }
+    const previous = state.project;
     directorStage = undefined;
     if (execution.proposal.actions.some(action => action.kind !== 'set_placement')) commit(project);
     if (placement) emit({ directorPlacement: placement, directorPicking: false, preview: null, status: 'Placement point set by Director.' });
     const created = [...execution.proposal.actions].reverse().find(a => a.kind === 'generate_character' || a.kind === 'generate_object')
       ?? execution.proposal.actions.find(a => a.kind === 'create_object');
     if (created) studio.selectObject(created.objectId);
+    studio.notifySceneApplied(previous);
   },
   persistNow: () => { hasDraft = true; return flushPersistence(); },
   getDraft: () => hasDraft ? projectDocument(state.project) : undefined,
@@ -467,16 +521,16 @@ export const studio = {
   },
   openProject: (input: Project) => {
     const project = validateProject(input);
-    shotSession = undefined;
+    shotSession = undefined; invalidateApplicationNotice();
     directorStage = undefined; past.length = 0; future.length = 0; transaction = null; hasDraft = true;
     arrangingShots = true;
     try { emit({ project, editingShotId: null, editingShotName: undefined, preview: null, playing: false, time: 0, objectId: primaryTarget(project), selected: 'model',
       channel: 'position', mode: 'translate', space: 'world', selectedKey: null, selectedClip: null, editingClip: null, positionMode: 'global',
-      selectionActive: false, cameraTargetEditing: false, camera: 'orbit', undoCount: 0, redoCount: 0, directorPlacement: null, directorPicking: false, status: 'Project opened.' }); } finally { arrangingShots = false; }
+      selectionActive: false, cameraTargetEditing: false, camera: 'orbit', undoCount: 0, redoCount: 0, sceneApplication: null, directorPlacement: null, directorPicking: false, status: 'Project opened.' }); } finally { arrangingShots = false; }
     emit({ timelineMode: 'keys', selectedVelocityKey: null });
     flushPersistence();
   },
-  begin: () => { if (!transaction) transaction = state.project; },
+  begin: () => { if (!transaction) { invalidateApplicationNotice(); transaction = state.project; emit({ sceneApplication: null }); } },
   end: () => {
     if (transaction && transaction !== state.project) {
       if (state.channel === 'rotation' && state.timelineMode !== 'velocity') {
@@ -867,8 +921,10 @@ export const studio = {
   },
   applyProposal: (proposal: Proposal) => {
     const project = applyProposal(state.project, proposal);
+    const previous = state.project;
     commit(project, 'AI suggestion applied. Undo is available.');
     if (proposal.content.kind === 'object') studio.selectObject(project.objects.at(-1)!.id);
+    studio.notifySceneApplied(previous);
   },
   generation: (generation: Generation) => { hasDraft = true; emit({ project: { ...state.project, generation } }); flushPersistence(); },
   videoInstructions: (instructions: string) => {
@@ -890,17 +946,19 @@ export const studio = {
   undo: () => {
     if (state.project.workflow?.nodes.some(node => node.execution || node.status === 'running')) { emit({ status: 'Finish or resume the workflow request before undoing changes.' }); return; }
     const snapshot = past.pop(); if (!snapshot) return; const project = restoreHistory(snapshot);
+    invalidateApplicationNotice();
     future.push(state.project);
     arrangingShots = true;
-    try { emit({ project, preview: null, playing: false, time: Math.min(state.time, project.duration), selectedKey: null, selectedVelocityKey: null, undoCount: past.length, redoCount: future.length, status: 'Change undone.' }); } finally { arrangingShots = false; }
+    try { emit({ project, preview: null, playing: false, time: Math.min(state.time, project.duration), selectedKey: null, selectedVelocityKey: null, sceneApplication: null, undoCount: past.length, redoCount: future.length, status: 'Change undone.' }); } finally { arrangingShots = false; }
     persist();
   },
   redo: () => {
     if (state.project.workflow?.nodes.some(node => node.execution || node.status === 'running')) { emit({ status: 'Finish or resume the workflow request before redoing changes.' }); return; }
     const snapshot = future.pop(); if (!snapshot) return; const project = restoreHistory(snapshot);
+    invalidateApplicationNotice();
     past.push(state.project);
     arrangingShots = true;
-    try { emit({ project, preview: null, playing: false, time: Math.min(state.time, project.duration), selectedKey: null, selectedVelocityKey: null, undoCount: past.length, redoCount: future.length, status: 'Change restored.' }); } finally { arrangingShots = false; }
+    try { emit({ project, preview: null, playing: false, time: Math.min(state.time, project.duration), selectedKey: null, selectedVelocityKey: null, sceneApplication: null, undoCount: past.length, redoCount: future.length, status: 'Change restored.' }); } finally { arrangingShots = false; }
     persist();
   },
 };

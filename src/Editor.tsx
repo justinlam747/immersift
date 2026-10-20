@@ -3,6 +3,7 @@ import { Bone, Check, Diamond, Download, Eye, Film, FolderOpen, HelpCircle, Mic,
 import { openSceneFile, saveSceneFile, openSavedProject, saveCurrentProject } from './core/projectSession';
 import { SCENE_FILE_ACCEPT } from './core/sceneFile';
 import ProjectNameDialog from './components/ProjectNameDialog';
+import SceneApplicationNotice from './components/SceneApplicationNotice';
 import { hasTarget, sceneCameras } from './core/project';
 import ObjectsPanel from './components/ObjectsPanel';
 import ProjectsPanel from './components/ProjectsPanel';
@@ -201,6 +202,7 @@ export default function Editor({ onHome, onOutput, onOutputClose, outputOpen = f
     {saving && <div className="project-saving" role="status">Saving project…</div>}
     {naming && <ProjectNameDialog name={s.project.name} title="Rename project" action="Save name" onClose={() => setNaming(false)} onSubmit={async name => { studio.rename(name); await saveCurrentProject(); }} />}
     <span className="status-message sr-only" role="status" aria-live="polite">{s.status}</span>
+    <SceneApplicationNotice active={active} />
     {dialogOpen && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setHelp(false); }}>
       <section className="modal" role="dialog" aria-modal="true" aria-labelledby="modal-heading">
         <button ref={modalClose} className="modal-close icon-button" aria-label="Close dialog" onClick={() => setHelp(false)}><X size={20} /></button>

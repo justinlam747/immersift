@@ -192,6 +192,7 @@ export function applyWorkflowTextMotion(nodeId: string): string {
       return { ...shot, composition };
     }) };
   });
+  studio.notifySceneApplied(project);
   return clipId;
 }
 
@@ -213,7 +214,9 @@ export function addWorkflowVideoMotion(nodeId: string): string {
   if (node?.type !== 'video-to-motion' || node.status !== 'completed' || output?.type !== 'motion') throw new Error('Extract this video motion first.');
   if (!project.objects.some(object => object.id === node.config.objectId && object.kind === 'humanoid' && !object.hidden)) throw new Error('Choose an available humanoid.');
   const start = Math.max(editor.time, ...project.clips?.filter(clip => clip.objectId === node.config.objectId).map(clip => clip.start + clip.duration) ?? []);
-  return studio.recordPhoneTake(inPlaceVideoMotion(output.animation, project, node.config.objectId, start), start, project, node.config.objectId);
+  const clipId = studio.recordPhoneTake(inPlaceVideoMotion(output.animation, project, node.config.objectId, start), start, project, node.config.objectId);
+  studio.notifySceneApplied(project);
+  return clipId;
 }
 
 export function referenceProject(project: Project, graph: WorkflowGraph, node: Extract<WorkflowNode, { type: 'reference-render' }>): Project {

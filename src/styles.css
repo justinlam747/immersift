@@ -60,6 +60,12 @@ kbd { font: inherit; font-size: 11px; padding: 3px 6px; border: 1px solid var(--
 .app-shell { --sidebar-width: 300px; position: relative; height: 100dvh; min-height: 540px; display: flex; flex-direction: column; overflow: hidden; }
 .app-header { position: absolute; top: 10px; left: 16px; right: 16px; z-index: 10; height: 34px; display: flex; align-items: center; gap: 10px; padding: 0; background: transparent; pointer-events: none; }
 .app-header > * { pointer-events: auto; }
+.scene-application-notice { position: fixed; z-index: 55; right: max(16px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 10px; width: max-content; max-width: calc(100vw - 32px); padding: 10px 12px 10px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); box-shadow: 0 6px 28px oklch(25% .01 90 / .12); color: var(--text); font-size: 12px; }
+.scene-application-notice > span { min-width: 0; line-height: 1.4; }
+.scene-application-check, .scene-application-undo { color: var(--accent); }
+.scene-application-undo { padding: 6px 4px; font-weight: 650; }
+.scene-application-undo:disabled { color: var(--muted); }
+.scene-application-notice .icon-button { width: 28px; height: 28px; border-radius: 8px; }
 .brand { display: flex; align-items: center; gap: 7px; height: 34px; letter-spacing: -.6px; font-size: 16px; font-weight: 700; color: var(--accent); }
 .header-actions { display: flex; align-items: center; gap: 5px; margin-left: auto; }
 .app-header .icon-button { width: 32px; height: 32px; border-radius: 9px; }

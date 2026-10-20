@@ -89,6 +89,7 @@ export default function ObjectGenerationPanel({ previewTarget }: { previewTarget
       const current = studio.get(); if (current.project.id !== projectId) return;
       const object = objectFromSpec({ kind: 'box', name: name.trim(), dimensions, modelAssetId: job.modelAssetId, referenceAssetIds: [job.sourceAssetId!] }, current.project);
       studio.spawn({ ...object, ...(current.directorPlacement ? { position: [...current.directorPlacement] as Vec3 } : {}) });
+      studio.notifySceneApplied(current.project);
     } catch (reason) { setError((reason as Error).message); }
   }
   return <section className="panel-section object-generation" aria-label="Generate object">
