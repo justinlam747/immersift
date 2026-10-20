@@ -4,7 +4,7 @@ import { ChevronLeft, ChevronRight, Plus, X } from 'lucide-react';
 import { WORKFLOW_NODE_LABELS, type WorkflowNodeType } from '../core/workflow';
 
 const groups = [
-  { label: 'Scene', types: ['reference', 'splat-reference', 'object', 'character'] },
+  { label: 'Scene', types: ['scene', 'reference', 'splat-reference', 'object', 'character'] },
   { label: 'Motion', types: ['text-to-motion', 'video-to-motion'] },
   { label: 'Video', types: ['reference-render', 'ai-generation'] },
   { label: 'Output', types: ['video-output', 'output'] },
@@ -92,7 +92,7 @@ export default function WorkflowNodeCategories({ disabled, onAdd }: {
       <header>{placement.inline ? <button type="button" className="workflow-flyout-back" aria-label="Back to node categories" onClick={close}><ChevronLeft size={15} />{group.label}</button>
         : <><h3>{group.label}</h3><button type="button" className="icon-button" aria-label={`Close ${group.label} nodes`} onClick={close}><X size={15} /></button></>}</header>
       <div className="workflow-flyout-actions">
-        {group.types.map(type => <button type="button" key={type} className="button secondary" disabled={disabled} onClick={() => onAdd(type)}><Plus size={14} />{WORKFLOW_NODE_LABELS[type]}</button>)}
+        {group.types.map(type => <button type="button" key={type} className="button secondary" disabled={disabled} onClick={() => onAdd(type)}><Plus size={14} />{type === 'scene' ? 'Current Scene' : WORKFLOW_NODE_LABELS[type]}</button>)}
       </div>
     </section>, host)}
   </div>;

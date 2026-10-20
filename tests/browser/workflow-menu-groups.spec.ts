@@ -8,13 +8,41 @@ async function openWorkflow(page: Page) {
   return page.getByRole('region', { name: 'Workflow editor', exact: true });
 }
 
+test('current scene is visible, connects to a render, and the menu reuses it', async ({ page }) => {
+  const panel = await openWorkflow(page);
+  await expect(panel.locator('.workflow-type-scene')).toHaveCount(1);
+  await expect(panel.getByLabel('Scene Scene output', { exact: true })).toBeVisible();
+  let menu = await workflowMenu(panel, false, 'Video');
+  await menu.getByRole('button', { name: 'Reference Render', exact: true }).click();
+  await panel.getByRole('button', { name: 'Fit View', exact: true }).click();
+  const source = panel.getByLabel('Scene Scene output', { exact: true });
+  const target = panel.getByLabel('Reference Render Scene input', { exact: true });
+  await source.dragTo(target);
+  await expect(panel.locator('.react-flow__edge')).toHaveCount(1);
+  const sceneState = () => page.evaluate(async () => {
+    const path = '/src/core/store.ts', { studio } = await import(path);
+    const graph = studio.get().project.workflow;
+    return { scene: graph.nodes.find((node: any) => node.type === 'scene'), connections: graph.connections };
+  });
+  const before = await sceneState();
+  expect(before.connections[0]).toMatchObject({ fromNodeId: before.scene.id, fromPortId: 'scene', toPortId: 'scene' });
+  menu = await workflowMenu(panel, false, 'Scene');
+  await menu.getByRole('button', { name: 'Current Scene', exact: true }).click();
+  await expect(panel.locator('.workflow-type-scene')).toHaveCount(1);
+  const after = await sceneState();
+  expect(after.scene.id).toBe(before.scene.id);
+  expect(after.scene.position).not.toEqual(before.scene.position);
+  expect(after.scene.config).toEqual(before.scene.config);
+  expect(after.connections).toEqual(before.connections);
+});
+
 test('hovering categories opens one adjacent list and lets the pointer enter it', async ({ page }, info) => {
   const panel = await openWorkflow(page), menu = await workflowMenu(panel);
   await expect(menu.getByRole('button', { name: 'Workflow tools', exact: true })).toHaveCount(0);
   await expect(menu.getByRole('button', { name: 'Record take', exact: true })).toHaveCount(0);
   await expect(menu.locator('.workflow-node-flyout')).toHaveCount(0);
   for (const [name, actions] of [
-    ['Scene', ['Reference', 'Object', 'Character']],
+    ['Scene', ['Current Scene', 'Reference', 'Splat Reference', 'Object', 'Character']],
     ['Motion', ['Text to Motion', 'Video to Motion']],
     ['Video', ['Reference Render', 'Generate Video']],
     ['Output', ['Final Output', 'Compare Outputs']],
@@ -57,6 +85,8 @@ test('arrows navigate categories and actions, and Escape closes one level at a t
   await scene.focus(); await scene.press('ArrowDown');
   await expect(menu.getByRole('button', { name: 'Motion', exact: true })).toBeFocused();
   await page.keyboard.press('ArrowUp'); await page.keyboard.press('ArrowRight');
+  await expect(menu.getByRole('button', { name: 'Current Scene', exact: true })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
   await expect(menu.getByRole('button', { name: 'Reference', exact: true })).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(menu.getByRole('button', { name: 'Splat Reference', exact: true })).toBeFocused();

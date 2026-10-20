@@ -165,7 +165,13 @@ export default function WorkflowPanel({ onClose, onReferenceCreated }: { onClose
   const actions: CreativeNodeActions = { project: s.project, disabled: editingLocked, busy: locked, capabilities, change, openScene: onClose, run: (id, force) => void run(id, force), create: (id, action) => void create(id, action), download: id => void download(id), report: setError, onConfigure: id => { setSelected(id); setDetailsId(id); setConnection(''); }, renderAdvanced: value => <WorkflowAdvancedNode node={value} project={s.project} disabled={editingLocked} busy={locked} capabilities={capabilities} previewSignature={previewSignature} change={change} onRun={(id, force) => void run(id, force)} onCreateReferenceScene={createReferenceScene} onEditSplatReference={() => { setDetailsId(undefined); setSplatEditor('open'); }} onOpenScene={onClose} /> };
   function add(type: WorkflowNodeType) {
     if (editingLocked) return;
-    const newNode = createWorkflowNode(type, (type === 'character' || type === 'text-to-motion' || type === 'video-to-motion') ? { objectId: s.project.objects.find(object => object.kind === 'humanoid' && !object.hidden)?.id ?? 'humanoid' } : {}, { position: menu?.position ?? { x: 480 * ((graph?.nodes.length ?? 0) % 4), y: 860 * Math.floor((graph?.nodes.length ?? 0) / 4) } });
+    const position = menu?.position ?? { x: 480 * ((graph?.nodes.length ?? 0) % 4), y: 860 * Math.floor((graph?.nodes.length ?? 0) / 4) };
+    const scene = type === 'scene' ? graph?.nodes.find(node => node.type === 'scene') : undefined;
+    if (scene) {
+      if (change(graph => ({ ...graph, nodes: graph.nodes.map(node => node.id === scene.id ? { ...node, position } : node) }))) { setSelected(scene.id); setMenu(undefined); }
+      return;
+    }
+    const newNode = createWorkflowNode(type, (type === 'character' || type === 'text-to-motion' || type === 'video-to-motion') ? { objectId: s.project.objects.find(object => object.kind === 'humanoid' && !object.hidden)?.id ?? 'humanoid' } : {}, { position });
     if (change(graph => addWorkflowNode(graph, newNode))) { setSelected(newNode.id); setMenu(undefined); }
   }
   function branch(id: string) {
@@ -199,7 +205,7 @@ export default function WorkflowPanel({ onClose, onReferenceCreated }: { onClose
     {error && <p className="workflow-error inline-error" role="alert">{error}</p>}
     {s.phoneControl && <p className="workflow-error">Stop phone control to render the saved trajectory.</p>}
     <div className="workflow-body"><div className="workflow-main">
-      {layout === 'canvas' && !graph?.nodes.some(node => node.type !== 'scene') && <div className="workflow-canvas-empty"><Workflow size={28} /><h3>Start with a take</h3><p>Right-click the canvas to add a node.</p></div>}
+      {layout === 'canvas' && !graph?.nodes.length && <div className="workflow-canvas-empty"><Workflow size={28} /><h3>Start with a take</h3><p>Right-click the canvas to add a node.</p></div>}
       {layout === 'canvas' && graph ? <Suspense fallback={<p>Loading canvas…</p>}><WorkflowCanvas onAddMenu={openMenu} graph={graph} takes={s.project.cameraTakes} selected={selected} disabled={editingLocked} actions={actions} onDelete={remove} onDisconnect={id => change(graph => disconnectWorkflow(graph, id))} onSelect={setSelected} onConnect={value => change(graph => connectWorkflow(graph, value))} onMove={(id, position) => change(graph => ({ ...graph, nodes: graph.nodes.map(node => node.id === id ? { ...node, position } : node) }))} /></Suspense> : <div className="workflow-cards" tabIndex={0} aria-label="Workflow list" onContextMenu={event => { if (!(event.target as HTMLElement).closest('input, textarea')) { event.preventDefault(); openMenu({ x: event.clientX, y: event.clientY, position: { x: 0, y: 0 } }); } }} onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) { event.preventDefault(); const bounds = event.currentTarget.getBoundingClientRect(); openMenu({ x: bounds.x + 20, y: bounds.y + 20, position: { x: 0, y: 0 } }); } }}>
         {!s.project.cameraTakes?.length && <div className="workflow-empty"><Camera size={30} /><h3>Start with a camera take</h3><p>Record handheld or POV movement using Phone mapping, or save your current scene camera. Create a reference branch to reuse it for different video styles.</p><button className="button secondary" onClick={onClose}>Compose and record a shot</button></div>}
     {graph?.nodes.map(value => {
