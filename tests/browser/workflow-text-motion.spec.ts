@@ -43,6 +43,18 @@ async function motionState(page: Page) {
   });
 }
 
+async function respondToMotionReplacement(page: Page, action: () => Promise<void>, accept = true) {
+  const dialog = page.waitForEvent('dialog'), pending = action();
+  const confirmation = await dialog;
+  expect(confirmation.type()).toBe('confirm');
+  expect(confirmation.message()).toMatch(/^Replace current motion\?/);
+  const message = confirmation.message();
+  if (accept) await confirmation.accept();
+  else await confirmation.dismiss();
+  await pending;
+  return message;
+}
+
 test('Text to Motion exposes its prompt and character, optimizes for that character, and saves the settings', async ({ page }, info) => {
   const requests: any[] = [];
   await page.route('**/api/output-prompts', async route => {
@@ -130,7 +142,7 @@ test('preparing motion applies it to the selected humanoid and Apply reuses it u
   expect(prepared.clips[0].tracks.every((track: any) => track.objectId === 'motion-support')).toBe(true);
   expect(prepared.preview).toBe(false);
   expect(prepared.status).toBe('completed');
-  await apply.click();
+  await respondToMotionReplacement(page, () => apply.click());
   await expect(apply).toBeEnabled();
   const reapplied = await motionState(page);
   expect(reapplied.clips).toHaveLength(1);
@@ -152,7 +164,7 @@ test('preparing motion applies it to the selected humanoid and Apply reuses it u
   await expect(prepare).toBeEnabled();
   await expect(apply).toHaveCount(0);
   expect((await motionState(page)).clips).toHaveLength(1);
-  await prepare.click();
+  await respondToMotionReplacement(page, () => prepare.click());
   await expect(apply).toBeEnabled();
   const regenerated = await motionState(page);
   expect(regenerated.clips).toHaveLength(1);
@@ -213,7 +225,7 @@ test('generated motion applies after completion and Apply does not generate it a
   const applied = await motionState(page);
   expect(applied.clips).toHaveLength(1);
   expect(applied.clips[0]).toMatchObject({ objectId: 'motion-support', duration: .5 });
-  await apply.click();
+  await respondToMotionReplacement(page, () => apply.click());
   await expect(apply).toBeEnabled();
   const reapplied = await motionState(page);
   expect(reapplied.clips).toHaveLength(1);
@@ -281,7 +293,7 @@ test('motion applies across split shots after the playhead changes, preserving c
   });
   expect(after).toEqual(before.shots);
   const ready = await motionState(page);
-  await apply.click();
+  await respondToMotionReplacement(page, () => apply.click());
   await expect(apply).toBeEnabled();
   const applied = await shotClips();
   expect(applied[0]).toHaveLength(1);
@@ -442,7 +454,7 @@ test('motion scope reuses a ready result, applies only the playhead shot, and pe
   expect((await motionState(page)).revisionIds).toEqual(ready.revisionIds);
   await page.evaluate(async () => { const path = '/src/core/store.ts'; (await import(path)).studio.seek(2.25); });
   await expect(node.getByText(`This shot: ${cuts[1].name}.`, { exact: true })).toBeVisible();
-  await apply.click();
+  await respondToMotionReplacement(page, () => apply.click());
   await expect(apply).toBeEnabled();
   const applied = await motionShotState(page);
   expect(applied.scope).toBe('shot');
@@ -512,4 +524,89 @@ test('changing the target shot during generation keeps the result ready without 
   expect(applied.shots).toEqual(cuts);
   expect((await motionState(page)).revisionIds).toEqual(ready.revisionIds);
   expect(submissions).toBe(1);
+});
+
+test('cancelling motion replacement keeps the current animation and prepared result, while confirmed replacement can be undone', async ({ page }) => {
+  const requests: string[] = [];
+  page.on('request', request => { if (request.url().includes('/api/motion-jobs')) requests.push(request.url()); });
+  const { node } = await openMotionNode(page);
+  await node.getByRole('combobox', { name: 'Motion character', exact: true }).selectOption('motion-support');
+  await node.getByRole('combobox', { name: 'Existing clip', exact: true }).selectOption('run');
+  const original = await page.evaluate(async () => {
+    const storePath = '/src/core/store.ts', clipsPath = '/src/core/clips.ts', motionPath = '/src/core/preparedMotion.ts';
+    const { studio } = await import(storePath), { insertClip } = await import(clipsPath), { preparedMotion } = await import(motionPath);
+    studio.editWorkflowProject((project: any) => insertClip(insertClip(project, preparedMotion('walk', 5), 'motion-support', 0), preparedMotion('idle', 5), 'motion-lead', 0));
+    return studio.get().project.clips;
+  });
+  const notice = page.getByRole('status', { name: 'Scene application notification', exact: true });
+  const firstMessage = await respondToMotionReplacement(page, () => node.getByRole('button', { name: 'Prepare motion', exact: true }).click(), false);
+  expect(firstMessage).toContain('across the whole scene');
+  const apply = node.getByRole('button', { name: 'Apply motion', exact: true });
+  await expect(apply).toBeEnabled();
+  const ready = await motionState(page);
+  expect(ready.clips).toEqual(original);
+  expect(ready.revisionIds).toHaveLength(1);
+  expect(ready.status).toBe('completed');
+  await expect(notice).toHaveCount(0);
+  const document = () => page.evaluate(async () => { const path = '/src/core/store.ts'; return (await import(path)).studio.projectDocument(); });
+  const preparedDocument = await document();
+
+  await respondToMotionReplacement(page, () => apply.click(), false);
+  await expect(apply).toBeEnabled();
+  expect(await document()).toEqual(preparedDocument);
+  await expect(notice).toHaveCount(0);
+  await respondToMotionReplacement(page, () => apply.click());
+  await expect(apply).toBeEnabled();
+  const replaced = await motionState(page);
+  expect(replaced.revisionIds).toEqual(ready.revisionIds);
+  expect(replaced.clips.filter((clip: any) => clip.objectId === 'motion-lead')).toEqual(original.filter((clip: any) => clip.objectId === 'motion-lead'));
+  expect(replaced.clips.find((clip: any) => clip.objectId === 'motion-support').id).not.toBe(original.find((clip: any) => clip.objectId === 'motion-support').id);
+  await expect(notice).toBeVisible();
+  await notice.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(notice).toHaveCount(0);
+  expect(await motionState(page)).toEqual(ready);
+  await expect(apply).toBeEnabled();
+  expect(requests).toHaveLength(0);
+});
+
+test('replacement confirmation follows the selected character and shot scope', async ({ page }) => {
+  const { node } = await openMotionNode(page);
+  const cuts = await splitMotionShots(page);
+  await page.evaluate(async () => {
+    const storePath = '/src/core/store.ts', clipsPath = '/src/core/clips.ts', motionPath = '/src/core/preparedMotion.ts';
+    const { studio } = await import(storePath), { insertClip } = await import(clipsPath), { preparedMotion } = await import(motionPath);
+    studio.editShots((project: any) => ({ ...project, shots: project.shots.map((shot: any, index: number) => ({ ...shot,
+      composition: insertClip(shot.composition, preparedMotion('idle', 5), index === 0 ? 'motion-lead' : 'motion-support', 0),
+    })) }));
+    studio.seek(2.25);
+  });
+  const original = await motionShotState(page);
+  const scope = node.getByRole('combobox', { name: 'Motion application scope', exact: true });
+  await scope.selectOption('shot');
+  await expect(node.getByText(`This shot: ${cuts[1].name}.`, { exact: true })).toBeVisible();
+  await node.getByRole('combobox', { name: 'Existing clip', exact: true }).selectOption('walk');
+  const unexpected: string[] = [];
+  const dismissUnexpected = async (dialog: import('@playwright/test').Dialog) => { unexpected.push(dialog.message()); await dialog.dismiss(); };
+  page.on('dialog', dismissUnexpected);
+  await node.getByRole('button', { name: 'Prepare motion', exact: true }).click();
+  const apply = node.getByRole('button', { name: 'Apply motion', exact: true });
+  await expect(apply).toBeEnabled();
+  page.off('dialog', dismissUnexpected);
+  expect(unexpected).toEqual([]);
+  const first = await motionShotState(page);
+  expect(first.clips[0]).toEqual(original.clips[0]);
+  expect(first.clips[1].filter((clip: any) => clip.objectId === 'motion-support')).toEqual(original.clips[1]);
+  expect(first.clips[1].filter((clip: any) => clip.objectId === 'motion-lead')).toHaveLength(1);
+
+  const shotMessage = await respondToMotionReplacement(page, () => apply.click());
+  expect(shotMessage).toContain('in this shot');
+  await expect(apply).toBeEnabled();
+  expect((await motionShotState(page)).clips[0]).toEqual(original.clips[0]);
+  await scope.selectOption('scene');
+  const sceneMessage = await respondToMotionReplacement(page, () => apply.click());
+  expect(sceneMessage).toContain('across the whole scene');
+  await expect(apply).toBeEnabled();
+  const replaced = await motionShotState(page);
+  expect(replaced.clips[0][0].id).not.toBe(original.clips[0][0].id);
+  expect(replaced.clips[1].filter((clip: any) => clip.objectId === 'motion-support')).toEqual(original.clips[1]);
 });

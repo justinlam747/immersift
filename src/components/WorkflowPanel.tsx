@@ -4,7 +4,7 @@ import { api, assetUrl, type Capabilities } from '../core/api';
 import { studio, useStudioFields } from '../core/store';
 import { sceneSignature } from '../core/proposals';
 import { saveCurrentProject } from '../core/projectSession';
-import { addTakeBranch, applyWorkflowTextMotion, previewWorkflowMotion, resolveMotionApplicationTarget, runWorkflowNode, synchronizeWorkflow, workflowTextMotionTargets } from '../core/workflowSession';
+import { addTakeBranch, applyWorkflowTextMotion, previewWorkflowMotion, resolveMotionApplicationTarget, runWorkflowNode, synchronizeWorkflow, workflowTextMotionHasExistingMotion, workflowTextMotionTargets } from '../core/workflowSession';
 import { addWorkflowNode, branchWorkflowNode, connectWorkflow, createWorkflowNode, currentWorkflowRevision, deleteWorkflowNode, disconnectWorkflow, renameWorkflowNode, updateWorkflowNode, workflowPortsCompatible, type WorkflowGraph, type WorkflowNodeType } from '../core/workflow';
 import WorkflowAdvancedNode from './WorkflowAdvancedNode';
 import WorkflowNodeIdentity from './WorkflowNodeIdentity';
@@ -78,6 +78,8 @@ export default function WorkflowPanel({ onClose, onReferenceCreated }: { onClose
           || latest.project.workflow?.nodes.find(node => node.id === id)?.configRevision !== source.configRevision) throw new Error('The scene or motion settings changed. Prepare the current motion before applying it.');
         const currentApplication = resolveMotionApplicationTarget(latest);
         if (currentApplication.scope !== application.scope || application.scope === 'shot' && currentApplication.shotId !== application.shotId) throw new Error('The motion target changed. Apply the prepared motion to the intended shot.');
+        if (workflowTextMotionHasExistingMotion(latest.project, id, application)
+          && !window.confirm(`Replace current motion? This will replace the selected humanoid’s animation ${application.scope === 'shot' ? 'in this shot' : 'across the whole scene'}. You can undo this change.`)) return;
         applyWorkflowTextMotion(id, application);
         await saveCurrentProject();
       }

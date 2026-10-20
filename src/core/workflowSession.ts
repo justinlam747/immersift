@@ -181,6 +181,17 @@ export function workflowTextMotionTargets(project: Project, nodeId: string, appl
   return { document, objectId, application };
 }
 
+/** Check exactly the performer's authored motion that applying this result will replace. */
+export function workflowTextMotionHasExistingMotion(project: Project, nodeId: string, application: MotionApplicationTarget = { scope: 'scene' }): boolean {
+  const { document, objectId } = workflowTextMotionTargets(project, nodeId, application);
+  const compositions = document.shots?.length
+    ? document.shots.filter(shot => (application.scope === 'scene' || shot.id === application.shotId) && hasMotionCharacter(shot.composition, objectId)).map(shot => shot.composition)
+    : [document];
+  return compositions.some(composition => composition.clips?.some(clip => clip.objectId === objectId)
+    || composition.tracks.some(track => track.objectId === objectId && track.keys.length > 0)
+    || composition.velocities?.some(track => track.objectId === objectId && track.keys.length > 0));
+}
+
 /** Fit a performance's edit-time window into a precomp's unchanged source window. */
 function replaceShotCharacterMotion(shot: ShotClip, animation: AnimationAsset, objectId: string, offset: number) {
   const length = animation.range?.duration ?? animation.duration, end = animation.range?.end ?? animation.duration;

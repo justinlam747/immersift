@@ -45,6 +45,69 @@ beforeEach(async () => {
 });
 afterEach(() => { studio.end(); studio.openProject(makeProject()); vi.unstubAllGlobals(); });
 
+describe('detecting existing motion before Text to Motion replacement', () => {
+  function withoutActorMotion(project: Project): Project {
+    return { ...project, clips: project.clips?.filter(clip => clip.objectId !== actorId),
+      tracks: project.tracks.filter(track => track.objectId !== actorId),
+      velocities: project.velocities?.filter(track => track.objectId !== actorId) };
+  }
+
+  it.each(['clip', 'keyframes', 'velocity'] as const)('detects authored %s motion on the selected humanoid', source => {
+    const { project, nodeId } = readyMotion(), clean = withoutActorMotion(project);
+    if (source === 'clip') clean.clips = project.clips;
+    if (source === 'keyframes') clean.tracks = project.tracks;
+    if (source === 'velocity') clean.velocities = project.velocities;
+    expect(session.workflowTextMotionHasExistingMotion(clean, nodeId)).toBe(true);
+  });
+
+  it('ignores static placement, empty animation tracks, and another humanoid motion', () => {
+    const { project, nodeId } = readyMotion(), clean = withoutActorMotion(project);
+    clean.tracks.push({ ...project.tracks.find(track => track.objectId === actorId)!, keys: [] });
+    clean.velocities!.push({ objectId: actorId, keys: [] });
+    expect(clean.clips!.some(clip => clip.objectId === 'humanoid')).toBe(true);
+    expect(clean.objects.find(object => object.id === actorId)!.rotation).toEqual([0, 45, 0]);
+    expect(session.workflowTextMotionHasExistingMotion(clean, nodeId)).toBe(false);
+  });
+
+  it('checks the selected shot independently and ignores unused main-composition motion', () => {
+    const { project, nodeId } = readyMotion(), sequence = appendShot(createShotSequence(project));
+    sequence.shots![0].composition = withoutActorMotion(sequence.shots![0].composition);
+    const first = { scope: 'shot' as const, shotId: sequence.shots![0].id }, second = { scope: 'shot' as const, shotId: sequence.shots![1].id };
+    expect(session.workflowTextMotionHasExistingMotion(sequence, nodeId, first)).toBe(false);
+    expect(session.workflowTextMotionHasExistingMotion(sequence, nodeId, second)).toBe(true);
+    expect(session.workflowTextMotionHasExistingMotion(sequence, nodeId, { scope: 'scene' })).toBe(true);
+    sequence.shots![1].composition = withoutActorMotion(sequence.shots![1].composition);
+    expect(sequence.clips!.some(clip => clip.objectId === actorId)).toBe(true);
+    expect(session.workflowTextMotionHasExistingMotion(sequence, nodeId, { scope: 'scene' })).toBe(false);
+  });
+
+  it('ignores hidden and missing performers in shots that application skips', () => {
+    const { project, nodeId } = readyMotion(), sequence = appendShot(appendShot(createShotSequence(project)));
+    sequence.shots![0].composition = withoutActorMotion(sequence.shots![0].composition);
+    sequence.shots![1].composition.objects.find(object => object.id === actorId)!.hidden = true;
+    sequence.shots![1].composition.clips = sequence.shots![1].composition.clips!.filter(clip => clip.objectId !== actorId);
+    sequence.shots![2].composition.objects = sequence.shots![2].composition.objects.filter(object => object.id !== actorId);
+    expect(session.workflowTextMotionHasExistingMotion(sequence, nodeId)).toBe(false);
+  });
+
+  it('checks the canonical scene from a clean open precomp without including sibling motion in This shot', () => {
+    const { project, nodeId } = readyMotion(), sequence = appendShot(createShotSequence(project));
+    sequence.shots![0].composition = withoutActorMotion(sequence.shots![0].composition);
+    studio.openProject(sequence); studio.openShot(sequence.shots![0].id);
+    const draft = studio.get().project;
+    expect(session.workflowTextMotionHasExistingMotion(draft, nodeId)).toBe(true);
+    expect(session.workflowTextMotionHasExistingMotion(draft, nodeId, { scope: 'shot', shotId: sequence.shots![0].id })).toBe(false);
+  });
+
+  it('retains target validation instead of offering replacement for an unavailable shot or humanoid', () => {
+    const { project, nodeId } = readyMotion(), sequence = createShotSequence(project);
+    expect(() => session.workflowTextMotionHasExistingMotion(sequence, nodeId, { scope: 'shot', shotId: 'deleted-shot' })).toThrow('Choose an available shot');
+    sequence.shots![0].composition.objects.find(object => object.id === actorId)!.hidden = true;
+    expect(() => session.workflowTextMotionHasExistingMotion(sequence, nodeId, { scope: 'shot', shotId: sequence.shots![0].id })).toThrow('visible in the selected shot');
+    expect(() => session.workflowTextMotionHasExistingMotion(sequence, nodeId)).toThrow('appears in at least one shot');
+  });
+});
+
 describe('applying a saved Text to Motion result', () => {
   it('replaces only the selected performer, persists it, and supports undo and redo without losing the saved output', () => {
     const { project, nodeId } = readyMotion(); studio.openProject(project);
