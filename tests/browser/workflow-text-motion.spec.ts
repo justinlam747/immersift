@@ -44,14 +44,12 @@ async function motionState(page: Page) {
 }
 
 async function respondToMotionReplacement(page: Page, action: () => Promise<void>, accept = true) {
-  const dialog = page.waitForEvent('dialog'), pending = action();
-  const confirmation = await dialog;
-  expect(confirmation.type()).toBe('confirm');
-  expect(confirmation.message()).toMatch(/^Replace current motion\?/);
-  const message = confirmation.message();
-  if (accept) await confirmation.accept();
-  else await confirmation.dismiss();
-  await pending;
+  await action();
+  const confirmation = page.getByRole('alertdialog', { name: 'Replace current motion?', exact: true });
+  await expect(confirmation).toBeVisible();
+  const message = await confirmation.innerText();
+  await confirmation.getByRole('button', { name: accept ? 'Replace motion' : 'Cancel', exact: true }).click();
+  await expect(confirmation).toHaveCount(0);
   return message;
 }
 
@@ -526,16 +524,22 @@ test('changing the target shot during generation keeps the result ready without 
   expect(submissions).toBe(1);
 });
 
-test('cancelling motion replacement keeps the current animation and prepared result, while confirmed replacement can be undone', async ({ page }) => {
+test('the in-app replacement alert preserves prepared motion on Cancel, Escape, and close, while confirmed replacement can be undone', async ({ page }, info) => {
   const requests: string[] = [];
+  const nativeDialogs: string[] = [];
   page.on('request', request => { if (request.url().includes('/api/motion-jobs')) requests.push(request.url()); });
+  page.on('dialog', async dialog => { nativeDialogs.push(dialog.message()); await dialog.dismiss(); });
   const { node } = await openMotionNode(page);
   await node.getByRole('combobox', { name: 'Motion character', exact: true }).selectOption('motion-support');
   await node.getByRole('combobox', { name: 'Existing clip', exact: true }).selectOption('run');
+  await nodeSettings(node);
+  await node.getByRole('spinbutton', { name: 'Motion duration', exact: true }).fill('0.5');
+  await node.getByRole('spinbutton', { name: 'Motion duration', exact: true }).press('Enter');
+  await nodeSettings(node, false);
   const original = await page.evaluate(async () => {
     const storePath = '/src/core/store.ts', clipsPath = '/src/core/clips.ts', motionPath = '/src/core/preparedMotion.ts';
     const { studio } = await import(storePath), { insertClip } = await import(clipsPath), { preparedMotion } = await import(motionPath);
-    studio.editWorkflowProject((project: any) => insertClip(insertClip(project, preparedMotion('walk', 5), 'motion-support', 0), preparedMotion('idle', 5), 'motion-lead', 0));
+    studio.editWorkflowProject((project: any) => insertClip(insertClip(project, preparedMotion('walk', .5), 'motion-support', 0), preparedMotion('idle', .5), 'motion-lead', 0));
     return studio.get().project.clips;
   });
   const notice = page.getByRole('status', { name: 'Scene application notification', exact: true });
@@ -548,25 +552,45 @@ test('cancelling motion replacement keeps the current animation and prepared res
   expect(ready.revisionIds).toHaveLength(1);
   expect(ready.status).toBe('completed');
   await expect(notice).toHaveCount(0);
+  const preview = node.getByRole('region', { name: 'Motion preview', exact: true });
+  await expect(preview.getByRole('button', { name: 'Pause motion preview', exact: true })).toBeEnabled();
   const document = () => page.evaluate(async () => { const path = '/src/core/store.ts'; return (await import(path)).studio.projectDocument(); });
   const preparedDocument = await document();
 
   await respondToMotionReplacement(page, () => apply.click(), false);
   await expect(apply).toBeEnabled();
+  await expect(apply).toBeFocused();
   expect(await document()).toEqual(preparedDocument);
   await expect(notice).toHaveCount(0);
+  const alert = page.getByRole('alertdialog', { name: 'Replace current motion?', exact: true });
+  for (const dismiss of ['escape', 'close'] as const) {
+    await apply.click();
+    await expect(alert).toBeVisible();
+    expect(await alert.evaluate(element => element.matches(':modal'))).toBe(true);
+    await expect(alert.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
+    await page.keyboard.press('Delete');
+    await page.keyboard.press('Control+z');
+    expect(await document()).toEqual(preparedDocument);
+    if (dismiss === 'close') await page.screenshot({ path: info.outputPath('text-to-motion-replacement-alert.png') });
+    if (dismiss === 'escape') await page.keyboard.press('Escape');
+    else await alert.getByRole('button', { name: 'Close replacement alert', exact: true }).click();
+    await expect(alert).toHaveCount(0);
+    await expect(apply).toBeFocused();
+    expect(await document()).toEqual(preparedDocument);
+    await expect(notice).toHaveCount(0);
+  }
   await respondToMotionReplacement(page, () => apply.click());
-  await expect(apply).toBeEnabled();
+  await expect(notice).toBeVisible();
   const replaced = await motionState(page);
   expect(replaced.revisionIds).toEqual(ready.revisionIds);
   expect(replaced.clips.filter((clip: any) => clip.objectId === 'motion-lead')).toEqual(original.filter((clip: any) => clip.objectId === 'motion-lead'));
   expect(replaced.clips.find((clip: any) => clip.objectId === 'motion-support').id).not.toBe(original.find((clip: any) => clip.objectId === 'motion-support').id);
-  await expect(notice).toBeVisible();
   await notice.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(notice).toHaveCount(0);
   expect(await motionState(page)).toEqual(ready);
-  await expect(apply).toBeEnabled();
+  await expect(apply).toBeEnabled({ timeout: 15000 });
   expect(requests).toHaveLength(0);
+  expect(nativeDialogs).toEqual([]);
 });
 
 test('replacement confirmation follows the selected character and shot scope', async ({ page }) => {
@@ -609,4 +633,72 @@ test('replacement confirmation follows the selected character and shot scope', a
   const replaced = await motionShotState(page);
   expect(replaced.clips[0][0].id).not.toBe(original.clips[0][0].id);
   expect(replaced.clips[1].filter((clip: any) => clip.objectId === 'motion-support')).toEqual(original.clips[1]);
+});
+
+test('the motion preview animates the selected humanoid locally and pauses without changing the scene timeline', async ({ page }, info) => {
+  const requests: string[] = [];
+  page.on('request', request => { if (request.url().includes('/api/motion-jobs')) requests.push(request.url()); });
+  const { node } = await openMotionNode(page);
+  await node.getByRole('combobox', { name: 'Motion character', exact: true }).selectOption('motion-support');
+  await node.getByRole('combobox', { name: 'Existing clip', exact: true }).selectOption('walk');
+  await node.getByRole('button', { name: 'Prepare motion', exact: true }).click();
+  await expect(node.getByRole('button', { name: 'Apply motion', exact: true })).toBeEnabled();
+  const preview = node.getByRole('region', { name: 'Motion preview', exact: true });
+  const canvas = preview.locator('canvas');
+  const pause = preview.getByRole('button', { name: 'Pause motion preview', exact: true });
+  const play = preview.getByRole('button', { name: 'Play motion preview', exact: true });
+  const time = preview.getByLabel('Motion preview time', { exact: true });
+  await expect(canvas).toBeVisible();
+  await expect(pause).toBeEnabled();
+  await pause.click();
+  await expect(play).toBeEnabled();
+  const scene = () => page.evaluate(async () => {
+    const path = '/src/core/store.ts', { studio } = await import(path), state = studio.get();
+    return { project: studio.projectDocument(), time: state.time, playing: state.playing, preview: state.preview };
+  });
+  const original = await scene(), pausedTime = await time.innerText();
+  const still = await canvas.screenshot();
+  await play.click();
+  await expect.poll(async () => parseFloat(await time.innerText())).toBeGreaterThan(parseFloat(pausedTime) + .25);
+  await pause.click();
+  await expect(play).toBeEnabled();
+  const movedTime = await time.innerText();
+  const moved = await canvas.screenshot({ path: info.outputPath('text-to-motion-animated-preview.png') });
+  expect(moved.equals(still)).toBe(false);
+  expect(movedTime).not.toBe(pausedTime);
+  expect(await scene()).toEqual(original);
+  await preview.getByRole('button', { name: 'Replay motion preview', exact: true }).click();
+  await expect(pause).toBeEnabled();
+  await expect.poll(async () => parseFloat(await time.innerText())).toBeLessThan(parseFloat(movedTime));
+  await pause.click();
+  const replayPausedTime = await time.innerText();
+  await page.evaluate(() => new Promise<void>(resolve => {
+    let frames = 0;
+    const next = () => { if (++frames === 6) resolve(); else requestAnimationFrame(next); };
+    requestAnimationFrame(next);
+  }));
+  await expect.poll(scene).toEqual(original);
+  await expect(time).toHaveText(replayPausedTime);
+  expect(requests).toEqual([]);
+});
+
+test('confirming an alert after its target shot changes preserves both shots for review', async ({ page }) => {
+  const { panel, node } = await openMotionNode(page);
+  await splitMotionShots(page);
+  await node.getByRole('combobox', { name: 'Motion application scope', exact: true }).selectOption('shot');
+  await node.getByRole('combobox', { name: 'Existing clip', exact: true }).selectOption('walk');
+  await node.getByRole('button', { name: 'Prepare motion', exact: true }).click();
+  const apply = node.getByRole('button', { name: 'Apply motion', exact: true });
+  await expect(apply).toBeEnabled();
+  const original = await motionShotState(page), ready = await motionState(page);
+  await apply.click();
+  const alert = page.getByRole('alertdialog', { name: 'Replace current motion?', exact: true });
+  await expect(alert).toBeVisible();
+  await page.evaluate(async () => { const path = '/src/core/store.ts'; (await import(path)).studio.seek(2.25); });
+  await alert.getByRole('button', { name: 'Replace motion', exact: true }).click();
+  await expect(alert).toHaveCount(0);
+  await expect(panel.getByText('The motion target changed. Apply the prepared motion to the intended shot.', { exact: true }).first()).toBeVisible();
+  await expect(apply).toBeEnabled();
+  expect(await motionShotState(page)).toEqual(original);
+  expect((await motionState(page)).revisionIds).toEqual(ready.revisionIds);
 });

@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ArrowUpLeft, Camera, Copy, Download, GitBranch, MoreHorizontal, Play, Trash2, Unplug, Workflow, X } from 'lucide-react';
 import { api, assetUrl, type Capabilities } from '../core/api';
-import { studio, useStudioFields } from '../core/store';
+import { studio, useStudioFields, type MotionApplyScope } from '../core/store';
 import { sceneSignature } from '../core/proposals';
 import { saveCurrentProject } from '../core/projectSession';
 import { addTakeBranch, applyWorkflowTextMotion, previewWorkflowMotion, resolveMotionApplicationTarget, runWorkflowNode, synchronizeWorkflow, workflowTextMotionHasExistingMotion, workflowTextMotionTargets } from '../core/workflowSession';
@@ -10,6 +10,7 @@ import WorkflowAdvancedNode from './WorkflowAdvancedNode';
 import WorkflowNodeIdentity from './WorkflowNodeIdentity';
 import WorkflowNodeCategories from './WorkflowNodeCategories';
 import WorkflowVideo from './WorkflowVideo';
+import MotionReplacementDialog from './MotionReplacementDialog';
 import { createWorkflowMedia, downloadWorkflowOutput, type CreationAction } from '../core/workflowCreation';
 import WorkflowCreativeNode, { type CreativeNodeActions } from './WorkflowCreativeNode';
 import { sceneKnowledgeSession } from '../core/sceneKnowledgeSession';
@@ -24,8 +25,24 @@ export default function WorkflowPanel({ onClose, onReferenceCreated }: { onClose
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [capabilities, setCapabilities] = useState<Capabilities>();
   const [connection, setConnection] = useState('');
   const [detailsId, setDetailsId] = useState<string>();
+  const [replacementScope, setReplacementScope] = useState<MotionApplyScope>();
+  const replacementDecision = useRef<((replace: boolean) => void) | null>(null);
+  const replacementFocus = useRef<HTMLElement | null>(null);
+  const mounted = useRef(true);
   const [menu, setMenu] = useState<{ x: number; y: number; position: { x: number; y: number }; maxHeight?: number }>();
   const panelRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; replacementDecision.current?.(false); replacementDecision.current = null; };
+  }, []);
+  function decideReplacement(replace: boolean) {
+    const resolve = replacementDecision.current;
+    replacementDecision.current = null; resolve?.(replace);
+  }
+  function confirmReplacement(scope: MotionApplyScope) {
+    if (!mounted.current) return Promise.resolve(false);
+    return new Promise<boolean>(resolve => { replacementDecision.current = resolve; setReplacementScope(scope); });
+  }
   function openMenu(value: NonNullable<typeof menu>) {
     const bounds = panelRef.current?.getBoundingClientRect();
     if (bounds) {
@@ -65,27 +82,48 @@ export default function WorkflowPanel({ onClose, onReferenceCreated }: { onClose
   }
   async function run(id: string, force = false) {
     if (locked) return;
+    replacementFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const started = studio.get(), source = started.project.workflow?.nodes.find(node => node.id === id);
     const application = resolveMotionApplicationTarget(started);
     if (source?.type === 'text-to-motion') studio.patch({ playing: false });
     setBusy(true); setError('');
+    let confirmedReplacement = false;
     try {
       if (source?.type === 'text-to-motion') workflowTextMotionTargets(started.project, id, application);
       if (source?.type !== 'text-to-motion' || source.status !== 'completed') await runWorkflowNode(id, { force });
+      if (!mounted.current) return;
       if (source?.type === 'text-to-motion') {
-        const latest = studio.get();
-        if (latest.project.id !== started.project.id || latest.project.workflow?.id !== started.project.workflow?.id || latest.editingShotId !== started.editingShotId
-          || latest.project.workflow?.nodes.find(node => node.id === id)?.configRevision !== source.configRevision) throw new Error('The scene or motion settings changed. Prepare the current motion before applying it.');
-        const currentApplication = resolveMotionApplicationTarget(latest);
-        if (currentApplication.scope !== application.scope || application.scope === 'shot' && currentApplication.shotId !== application.shotId) throw new Error('The motion target changed. Apply the prepared motion to the intended shot.');
-        if (workflowTextMotionHasExistingMotion(latest.project, id, application)
-          && !window.confirm(`Replace current motion? This will replace the selected humanoid’s animation ${application.scope === 'shot' ? 'in this shot' : 'across the whole scene'}. You can undo this change.`)) return;
+        function currentApplicationState() {
+          const latest = studio.get();
+          if (latest.project.id !== started.project.id || latest.project.workflow?.id !== started.project.workflow?.id || latest.editingShotId !== started.editingShotId
+            || latest.project.workflow?.nodes.find(node => node.id === id)?.configRevision !== source!.configRevision) throw new Error('The scene or motion settings changed. Prepare the current motion before applying it.');
+          const currentApplication = resolveMotionApplicationTarget(latest);
+          if (currentApplication.scope !== application.scope || application.scope === 'shot' && currentApplication.shotId !== application.shotId) throw new Error('The motion target changed. Apply the prepared motion to the intended shot.');
+          return latest;
+        }
+        const latest = currentApplicationState();
+        if (workflowTextMotionHasExistingMotion(latest.project, id, application)) {
+          const signature = sceneSignature(studio.projectDocument());
+          const revisionId = currentWorkflowRevision(latest.project.workflow!.nodes.find(node => node.id === id)!)?.id;
+          if (!await confirmReplacement(application.scope)) return;
+          confirmedReplacement = true;
+          const current = currentApplicationState();
+          if (sceneSignature(studio.projectDocument()) !== signature || currentWorkflowRevision(current.project.workflow!.nodes.find(node => node.id === id)!)?.id !== revisionId) throw new Error('The scene or prepared motion changed. Review it before replacing motion.');
+        }
         applyWorkflowTextMotion(id, application);
+        setReplacementScope(undefined);
         await saveCurrentProject();
       }
     }
-    catch (error) { setError((error as Error).message); }
-    finally { setBusy(false); }
+    catch (error) { if (mounted.current) setError((error as Error).message); }
+    finally {
+      if (mounted.current) {
+        setBusy(false); setReplacementScope(undefined);
+        if (confirmedReplacement) requestAnimationFrame(() => {
+          if (document.activeElement === document.body && replacementFocus.current?.isConnected) replacementFocus.current.focus();
+        });
+      }
+    }
   }
   async function create(id: string, action: CreationAction) {
     if (locked) return;
@@ -150,6 +188,7 @@ export default function WorkflowPanel({ onClose, onReferenceCreated }: { onClose
   const inputConnections = node ? graph!.connections.filter(edge => edge.toNodeId === node.id) : [];
   const candidates = node ? node.inputs.flatMap(port => graph!.nodes.filter(source => source.id !== node.id).flatMap(source => source.outputs.filter(output => workflowPortsCompatible(output.type, port.type)).map(output => ({ key: `${source.id}/${output.id}/${port.id}`, label: `${source.label} → ${port.label}`, value: { fromNodeId: source.id, fromPortId: output.id, toNodeId: node.id, toPortId: port.id } })))) : [];
   return <section ref={panelRef} className={`workflow-panel ${node ? 'has-detail' : ''}`} aria-label="Workflow editor">
+    {replacementScope && <MotionReplacementDialog scope={replacementScope} returnFocus={replacementFocus.current} onDecision={decideReplacement} />}
     {splatEditor !== 'never' && <section className="workflow-splat-workspace" aria-label="Splat Reference editor" hidden={splatEditor !== 'open'}><Suspense fallback={<p role="status">Opening Splat Reference…</p>}><SceneKnowledgePage title="Splat Reference" active={splatEditor === 'open'} onBack={() => setSplatEditor('closed')} onHome={() => setSplatEditor('closed')} onEditor={onClose} /></Suspense></section>}
     {menu && <div ref={menuRef} className="workflow-context-menu" role="dialog" aria-label="Add workflow node" tabIndex={-1} style={{ left: menu.x, top: menu.y, '--workflow-menu-height': `${menu.maxHeight}px` } as CSSProperties}>
       <div className="workflow-menu-content">

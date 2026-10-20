@@ -1,0 +1,8 @@
+.workflow-motion-preview { position: relative; height: 248px; color: #ecebe8; }
+.workflow-motion-preview .object-model-preview,
+.workflow-motion-preview .object-model-preview > div { height: 100%; aspect-ratio: auto; min-height: 0; }
+.workflow-motion-preview-controls { position: absolute; inset: auto 10px 10px; display: flex; align-items: center; gap: 5px; padding: 5px 7px; border-radius: 9px; background: #24231fe8; font-size: 10px; }
+.workflow-panel .workflow-motion-preview-controls button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; color: inherit; background: transparent; }
+.workflow-panel .workflow-motion-preview-controls button:hover { background: #ffffff18; }
+.workflow-motion-preview-controls output { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.workflow-motion-preview-controls > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: auto; padding-left: 7px; color: #c9c6be; }
