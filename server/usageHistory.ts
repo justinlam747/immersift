@@ -96,7 +96,7 @@ export async function backfillUsageHistory(store: FileStore, options: { now?: Da
   })) };
   // A separate replaceable snapshot makes reruns idempotent and preserves all measured telemetry.
   await store.put('api-usage', 'history', history);
-  return history;
+  return { ...history, falModels: local.falModels };
 }
 
 export async function usageHistory(store: FileStore, days: number, now = new Date()): Promise<UsageHistory | undefined> {

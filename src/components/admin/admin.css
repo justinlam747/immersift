@@ -33,12 +33,23 @@
 .admin-square { padding: 8px; min-height: 31px; }
 .admin-primary { background: var(--accent); color: var(--panel); border-color: var(--accent); }
 .admin-primary:hover:not(:disabled) { background: var(--accent-hover); }
-.admin-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-bottom: 22px; }
+.admin-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-bottom: 22px; }
 .admin-kpi { padding: 21px 23px; border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--admin-shadow); }
 .admin-kpi > div { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 11px; font-weight: 600; }
 .admin-kpi svg { color: var(--faint); }
 .admin-kpi > strong { display: block; margin: 15px 0 7px; font-size: 32px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; letter-spacing: -1px; }
 .admin-kpi p { font-size: 9px; color: var(--muted); line-height: 1.6; }
+.admin-kpi > .admin-value-missing { font-size: 20px; letter-spacing: -.5px; min-height: 38px; display: flex; align-items: center; }
+.admin-cost-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 15px; padding: 0 25px; }
+.admin-cost-summary > div { border-left: 2px solid var(--line); padding-left: 14px; min-width: 0; }
+.admin-cost-summary span { color: var(--muted); font-size: 9px; }
+.admin-cost-summary strong { display: block; margin-top: 8px; font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.admin-cost-summary .admin-value-missing { font-size: 13px; }
+.admin-costs td:last-child { min-width: 240px; max-width: 500px; font-size: 9px; }
+.admin-costs a:hover { text-decoration: underline; }
+.admin-provider-cost { display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px; margin-top: 8px; font-variant-numeric: tabular-nums; }
+.admin-provider-cost strong { font-size: 18px; font-weight: 600; }
+.admin-provider-cost span { color: var(--muted); font-size: 8px; }
 .admin-history-total { display: grid; gap: 5px; text-align: right; white-space: nowrap; }
 .admin-history-total strong { font-size: 30px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .admin-history-total span { font-size: 8px; color: var(--muted); }

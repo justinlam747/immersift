@@ -1,28 +1,30 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import type { ApiOperation, ApiProvider, UsageEvent, UsageModel, UsageSnapshot, UsageTotals } from '../src/core/admin';
+import type { ApiOperation, ApiProvider, CostRow, UsageEvent, UsageModel, UsageSnapshot, UsageTotals } from '../src/core/admin';
 import { AppError, FileStore } from './storage';
+import { geminiCost } from './apiPricing';
 
 const context = new AsyncLocalStorage<ApiUsageStore>();
 const jsonUsage = new WeakMap<Response, { usage: ApiUsageStore; descriptor: Descriptor }>();
-export const emptyUsage = (): UsageTotals => ({ requests: 0, failures: 0, durationMs: 0, inputTokens: 0, outputTokens: 0, totalTokens: 0, tokenReports: 0 });
+export const emptyUsage = (): UsageTotals => ({ requests: 0, failures: 0, durationMs: 0, inputTokens: 0, outputTokens: 0, totalTokens: 0, tokenReports: 0, estimatedCostUsd: 0, pricedTokenReports: 0 });
 type Descriptor = { provider: ApiProvider; model: string; operation: ApiOperation };
-type Tokens = { input: number; output: number; total: number };
+type Tokens = { input: number; output: number; total: number; estimatedCostUsd?: number };
 type UsageState = { version: 1; startedAt: string; days: { date: string; models: UsageModel[] }[]; recent: UsageEvent[] };
 
-export function geminiTokens(metadata: unknown, live = false): Tokens | undefined {
+export function geminiTokens(metadata: unknown, live = false, model?: string): Tokens | undefined {
   if (!metadata || typeof metadata !== 'object') return;
   const values = metadata as Record<string, unknown>;
   const valid = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
   if (!valid(values.totalTokenCount)) return;
   const output = values[live ? 'responseTokenCount' : 'candidatesTokenCount'];
-  return { input: valid(values.promptTokenCount) ? values.promptTokenCount : 0, output: valid(output) ? output : 0, total: values.totalTokenCount };
+  const cost = model ? geminiCost(model, metadata, live) : undefined;
+  return { input: valid(values.promptTokenCount) ? values.promptTokenCount : 0, output: valid(output) ? output : 0, total: values.totalTokenCount, ...(cost === undefined ? {} : { estimatedCostUsd: cost }) };
 }
 
 export function periodStart(days: number, now = new Date()) {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - days + 1)).toISOString();
 }
 function add(target: UsageTotals, source: UsageTotals) {
-  for (const key of Object.keys(emptyUsage()) as (keyof UsageTotals)[]) target[key] += source[key];
+  for (const key of Object.keys(emptyUsage()) as (keyof UsageTotals)[]) target[key] = (target[key] ?? 0) + (source[key] ?? 0);
 }
 
 /** Aggregate metadata only: never persist URLs, credentials, prompts or response bodies. */
@@ -45,7 +47,7 @@ export class ApiUsageStore {
     return this.accumulate(descriptor, { requests: 1, failures: status < 200 || status >= 400 ? 1 : 0, durationMs: duration, inputTokens: tokens?.input ?? 0, outputTokens: tokens?.output ?? 0, totalTokens: tokens?.total ?? 0, tokenReports: tokens ? 1 : 0 }, { ...descriptor, at: this.now().toISOString(), status, durationMs: duration });
   }
   recordTokens(descriptor: Descriptor, tokens: Tokens) {
-    return this.accumulate(descriptor, { ...emptyUsage(), inputTokens: tokens.input, outputTokens: tokens.output, totalTokens: tokens.total, tokenReports: 1 });
+    return this.accumulate(descriptor, { ...emptyUsage(), inputTokens: tokens.input, outputTokens: tokens.output, totalTokens: tokens.total, tokenReports: 1, estimatedCostUsd: tokens.estimatedCostUsd ?? 0, pricedTokenReports: tokens.estimatedCostUsd === undefined ? 0 : 1 });
   }
   private async accumulate(descriptor: Descriptor, delta: UsageTotals, event?: UsageEvent) {
     const at = this.now().toISOString(), date = at.slice(0, 10);
@@ -59,6 +61,10 @@ export class ApiUsageStore {
     this.state.recent = this.state.recent.slice(0, 50);
     try { await this.store.put('api-usage', 'summary', this.state); this.persistence = 'ok'; }
     catch { this.persistence = 'degraded'; } // Telemetry must not fail or repeat a paid request.
+  }
+  costRows(days: number): CostRow[] {
+    const from = periodStart(days, this.now()).slice(0, 10);
+    return this.state.days.filter(day => day.date >= from).flatMap(day => day.models.filter(model => (model.pricedTokenReports ?? 0) > 0).map(model => ({ date: day.date, provider: model.provider, model: model.model, usd: model.estimatedCostUsd ?? 0, requests: model.pricedTokenReports!, basis: 'estimated' as const, unit: 'token-report' as const })));
   }
   snapshot(days: number): UsageSnapshot {
     const from = periodStart(days, this.now()), models = new Map<string, UsageModel>(), totals = emptyUsage();
@@ -113,7 +119,7 @@ export async function providerJson(response: Response) {
 
 export async function recordProviderTokens(response: Response, body: unknown) {
   const tracking = jsonUsage.get(response); jsonUsage.delete(response);
-  const tokens = geminiTokens(body && typeof body === 'object' ? (body as Record<string, unknown>).usageMetadata : undefined);
+  const tokens = geminiTokens(body && typeof body === 'object' ? (body as Record<string, unknown>).usageMetadata : undefined, false, tracking?.descriptor.model);
   if (tracking && tokens) await tracking.usage.recordTokens(tracking.descriptor, tokens);
 }
 

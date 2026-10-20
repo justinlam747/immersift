@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { AdminOverview, SignupPage } from '../../src/core/admin';
 import { emptyUsage } from '../../server/apiUsage';
+import { costTotals } from '../../server/usageCosts';
 
 const providers: AdminOverview['providers'] = [
   ['gemini', 'Google Gemini'], ['fal', 'fal.ai'], ['worldlabs', 'World Labs'], ['stability', 'Stability AI'], ['tripo', 'Tripo'], ['supabase', 'Supabase'],
@@ -9,6 +10,27 @@ function overview(days = 30): AdminOverview {
   const totals = { ...emptyUsage(), requests: 120, failures: 3, durationMs: 60000, totalTokens: 8500, inputTokens: 5000, outputTokens: 3500, tokenReports: 50 };
   return { generatedAt: '2026-10-19T12:00:00Z', days, providers, signups: { status: 'ok', total: 31, inPeriod: 4, verified: 0 }, constraints: { readOnly: true }, nextActions: [], usage: { startedAt: '2026-10-19T00:00:00Z', from: '2026-10-13T00:00:00Z', persistence: 'ok', totals, daily: [{ date: '2026-10-19', ...totals }], recent: [], models: [{ provider: 'gemini', model: 'gemini-2.5-flash', operation: 'generation', ...totals }] } };
 }
+
+test('shows USD amounts, partial coverage and unknown costs without pricing HTTP polls', async ({ page }) => {
+  const rows: NonNullable<AdminOverview['costs']>['rows'] = [{ date: '2026-10-19', provider: 'fal', model: 'fal-ai/flux-2', usd: 12.50, requests: 5, basis: 'estimated', unit: 'generation' }, { date: '2026-10-19', provider: 'worldlabs', model: 'Marble', usd: 1.28, requests: 1, basis: 'estimated', unit: 'generation' }];
+  const costs: NonNullable<AdminOverview['costs']> = { currency: 'USD', from: '2026-09-20T00:00:00Z', rows, ...costTotals(rows), providers: providers.map(provider => ({ provider: provider.id, ...costTotals(rows.filter(row => row.provider === provider.id)), note: provider.id === 'supabase' ? 'Plan charges are unallocated.' : 'Partial cost coverage.', pricingUrl: 'https://example.com/pricing' })), falBilling: { status: 'unavailable', note: 'Billing import unavailable.' } };
+  const data = overview();
+  data.usage.models.push(...(['generation', 'status'] as const).map(operation => ({ ...emptyUsage(), requests: operation === 'status' ? 100 : 1, provider: 'worldlabs' as const, model: 'Marble', operation })));
+  await page.route('**/api/admin/overview?*', route => route.fulfill({ json: { ...data, costs } }));
+  await page.goto('/admin');
+  await expect(page.locator('.admin-kpi').filter({ hasText: 'Known API cost' })).toContainText('$13.78');
+  await expect(page.locator('.admin-kpi').filter({ hasText: 'Avg. generation cost' })).toContainText('$2.30');
+  const panel = page.locator('.admin-costs');
+  await expect(panel.getByRole('row').filter({ hasText: 'fal.ai' })).toContainText('$12.50');
+  await expect(panel.getByRole('row').filter({ hasText: 'Google Gemini' })).toContainText('Unavailable');
+  await expect(panel.getByRole('row').filter({ hasText: 'Supabase' })).toContainText('Plan costs unallocated');
+  await expect(page.locator('.admin-provider').filter({ hasText: 'fal.ai' })).toContainText('$12.50');
+  const worldRows = page.locator('#api-usage tbody tr').filter({ hasText: 'Marble' });
+  await expect(worldRows.filter({ hasNotText: 'Status check' })).toContainText('$1.28');
+  await expect(worldRows.filter({ hasText: 'Status check' })).toContainText('In generation cost');
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
 test.beforeEach(async ({ page }) => {
   await page.route('**/api/admin/overview?*', route => route.fulfill({ json: overview(Number(new URL(route.request().url()).searchParams.get('days'))) }));
   await page.route('**/api/admin/signups?*', route => {

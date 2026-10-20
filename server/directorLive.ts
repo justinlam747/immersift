@@ -137,7 +137,7 @@ export function attachDirectorLive(server: Server, options: { key?: string; conn
         if (closed || socket !== upstream) return;
         try {
           const data = JSON.parse(raw.toString());
-          const tokens = geminiTokens(data.usageMetadata, true);
+          const tokens = geminiTokens(data.usageMetadata, true, process.env.GEMINI_LIVE_MODEL || 'gemini-3.8-live');
           if (tokens) void options.usage?.recordTokens({ provider: 'gemini', model: process.env.GEMINI_LIVE_MODEL || 'gemini-3.8-live', operation: 'session' }, tokens);
           if (data.setupComplete) {
             cancelTimer(startup); ready = true; send({ type: 'ready' });
