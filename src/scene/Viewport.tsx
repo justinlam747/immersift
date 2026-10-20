@@ -1335,7 +1335,7 @@ export default function Viewport({ active = true, toolsHost, workflowRequest = 0
     {skyboxStatus && <DismissibleNotice className="skybox-status" message={skyboxStatus} />}
     {propStatus && <DismissibleNotice className="viewport-notice" message={propStatus} />}
     {state.directorPicking && <div className="director-placement-hint" role="status">Click the floor to place your marker <button onClick={() => studio.patch({ directorPicking: false })}>Cancel</button></div>}
-    {toolsHost && !state.preview && !state.exporting && !error && createPortal(<div className="viewport-tools">
+    {toolsHost && visibleFeeds.includes('editor') && !state.preview && !state.exporting && !error && createPortal(<div className="viewport-tools">
       <button title="Move model (G)" aria-label="Move model" disabled={state.phoneControl} className={state.mode === 'translate' ? 'active' : ''} onClick={() => studio.setMode('translate')}><Move size={18} /></button>
       <button title="Rotate selected joint or model (R)" aria-label="Rotate selection" disabled={state.phoneControl} className={state.mode === 'rotate' ? 'active' : ''} onClick={() => studio.setMode('rotate')}><Rotate3D size={19} /></button>
       {!isSceneCamera(state.project, state.objectId) && <button title="Scale model (S)" aria-label="Scale model" disabled={state.phoneControl} className={state.mode === 'scale' ? 'active' : ''} onClick={() => studio.setMode('scale')}><Maximize size={17} /></button>}

@@ -18,22 +18,23 @@ export default function ViewportFeeds({ layout, cameras, onLayout, disabled, onP
   disabled: boolean; onPovTarget: (id: string) => void; characters: { id: string; name: string }[]; targetId: string; povTargetLocked?: boolean;
 }) {
   const host = useRef<HTMLDivElement>(null);
+  const { panes, dividers } = layoutGeometry(layout);
+  const hasEditor = panes.some(pane => pane.id === 'editor');
   useLayoutEffect(() => {
     const surface = host.current;
     if (!surface || !toolsHost) return;
     const align = () => {
       const bounds = surface.getBoundingClientRect(), toolbar = toolsHost.getBoundingClientRect();
-      surface.style.setProperty('--view-toolbar-top', `${toolbar.top - bounds.top}px`);
-      surface.style.setProperty('--view-toolbar-end', `${toolbar.right - bounds.left + 8}px`);
+      surface.style.setProperty('--view-toolbar-top', `${hasEditor ? toolbar.top - bounds.top : 8}px`);
+      surface.style.setProperty('--view-toolbar-end', `${hasEditor ? toolbar.right - bounds.left + 8 : 8}px`);
     };
     const observer = new ResizeObserver(align);
     observer.observe(toolsHost); observer.observe(surface); align();
     return () => observer.disconnect();
-  }, [toolsHost]);
+  }, [toolsHost, hasEditor]);
   type Bounds = { x: number; y: number; width: number; height: number };
   const drag = useRef<{ key: string; x: number; y: number; kind: 'corner' | 'divider'; axis?: 'x' | 'y'; bounds: Bounds } | null>(null);
   const [preview, setPreview] = useState<(Bounds & { axis: 'x' | 'y'; ratio: number }) | null>(null);
-  const { panes, dividers } = layoutGeometry(layout);
   const choices = [{ id: 'editor', name: 'Editor' }, { id: 'pov', name: 'POV' }, ...(cameras.length ? cameras.map(camera => ({ id: `camera:${camera.id}`, name: camera.name })) : [{ id: 'new-camera', name: 'Camera' }]), { id: 'phone', name: 'Phone feed' }, { id: 'video', name: 'Video' }, { id: 'workflows', name: 'Workflows' }];
   function selectView(key: string, value: string) {
     if (value === 'new-camera') { studio.addCamera(); value = `camera:${CAMERA_ID}`; }
@@ -74,7 +75,7 @@ export default function ViewportFeeds({ layout, cameras, onLayout, disabled, onP
       {pane.id === 'phone' && <PhoneFeed controller={phoneController} />}
       {pane.id === 'video' && <div className="viewport-video-background" role="img" aria-label="Blank video view" />}
       {pane.id === 'workflows' && <WorkflowPanel onClose={() => selectView(pane.key, 'editor')} onReferenceCreated={() => selectView(pane.key, studio.get().project.camera ? `camera:${CAMERA_ID}` : 'editor')} />}
-      <div className={`composition-view-header${pane.y === 0 ? ' is-top-row' : ''}${pane.y === 0 && pane.x === 0 ? ' is-toolbar-adjacent' : ''}`}>
+      <div className={`composition-view-header${pane.y === 0 ? ' is-top-row' : ''}${hasEditor && pane.y === 0 && pane.x === 0 ? ' is-toolbar-adjacent' : ''}`}>
         <select aria-label={`View ${index + 1} type`} value={choices.some(choice => choice.id === pane.id) ? pane.id : 'editor'} disabled={disabled} onChange={event => selectView(pane.key, event.target.value)}>
           {choices.map(choice => <option key={choice.id} value={choice.id} disabled={choice.id === 'pov' && !characters.length}>{choice.name}</option>)}
         </select>
