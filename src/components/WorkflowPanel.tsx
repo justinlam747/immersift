@@ -59,7 +59,7 @@ export default function WorkflowPanel({ onClose, onReferenceCreated }: { onClose
     document.addEventListener('pointerdown', dismiss); document.addEventListener('keydown', escape);
     return () => { document.removeEventListener('pointerdown', dismiss); document.removeEventListener('keydown', escape); };
   }, [menu]);
-  useEffect(() => { studio.editWorkflowProject(synchronizeWorkflow, { history: false }); }, [s.project.id, s.project.cameraTakes, s.project.objects, s.project.environment, s.project.tracks, s.project.clips, s.project.duration, s.project.camera, s.project.cameras, s.project.sceneTheme, s.project.skybox]);
+  useEffect(() => { studio.editWorkflowProject(synchronizeWorkflow, { history: false }); }, [s.project.id, s.project.cameraTakes, s.project.objects, s.project.environment, s.project.tracks, s.project.clips, s.project.velocities, s.project.duration, s.project.camera, s.project.cameras, s.project.shots, s.project.sceneTheme, s.project.characterLighting, s.project.skybox]);
   useEffect(() => { let live = true; api.capabilities().then(value => { if (live) setCapabilities(value); }).catch(error => { if (live) setError(error.message); }); return () => { live = false; }; }, []);
   useEffect(() => {
     let active = true;
@@ -171,8 +171,12 @@ export default function WorkflowPanel({ onClose, onReferenceCreated }: { onClose
       if (change(graph => ({ ...graph, nodes: graph.nodes.map(node => node.id === scene.id ? { ...node, position } : node) }))) { setSelected(scene.id); setMenu(undefined); }
       return;
     }
-    const newNode = createWorkflowNode(type, (type === 'character' || type === 'text-to-motion' || type === 'video-to-motion') ? { objectId: s.project.objects.find(object => object.kind === 'humanoid' && !object.hidden)?.id ?? 'humanoid' } : {}, { position });
-    if (change(graph => addWorkflowNode(graph, newNode))) { setSelected(newNode.id); setMenu(undefined); }
+    const newNode = createWorkflowNode(type, type === 'reference-render' ? { duration: s.project.duration } : (type === 'character' || type === 'text-to-motion' || type === 'video-to-motion') ? { objectId: s.project.objects.find(object => object.kind === 'humanoid' && !object.hidden)?.id ?? 'humanoid' } : {}, { position });
+    if (change(graph => {
+      const next = addWorkflowNode(graph, newNode);
+      const scene = next.nodes.find(node => node.type === 'scene');
+      return type === 'reference-render' && scene ? connectWorkflow(next, { fromNodeId: scene.id, fromPortId: 'scene', toNodeId: newNode.id, toPortId: 'scene' }) : next;
+    })) { setSelected(newNode.id); setMenu(undefined); }
   }
   function branch(id: string) {
     let created = '';
@@ -203,11 +207,11 @@ export default function WorkflowPanel({ onClose, onReferenceCreated }: { onClose
       </div>
     </div>}
     {error && <p className="workflow-error inline-error" role="alert">{error}</p>}
-    {s.phoneControl && <p className="workflow-error">Stop phone control to render the saved trajectory.</p>}
+    {s.phoneControl && <p className="workflow-error">Stop phone control to render the scene.</p>}
     <div className="workflow-body"><div className="workflow-main">
       {layout === 'canvas' && !graph?.nodes.length && <div className="workflow-canvas-empty"><Workflow size={28} /><h3>Start with a take</h3><p>Right-click the canvas to add a node.</p></div>}
       {layout === 'canvas' && graph ? <Suspense fallback={<p>Loading canvas…</p>}><WorkflowCanvas onAddMenu={openMenu} graph={graph} takes={s.project.cameraTakes} selected={selected} disabled={editingLocked} actions={actions} onDelete={remove} onDisconnect={id => change(graph => disconnectWorkflow(graph, id))} onSelect={setSelected} onConnect={value => change(graph => connectWorkflow(graph, value))} onMove={(id, position) => change(graph => ({ ...graph, nodes: graph.nodes.map(node => node.id === id ? { ...node, position } : node) }))} /></Suspense> : <div className="workflow-cards" tabIndex={0} aria-label="Workflow list" onContextMenu={event => { if (!(event.target as HTMLElement).closest('input, textarea')) { event.preventDefault(); openMenu({ x: event.clientX, y: event.clientY, position: { x: 0, y: 0 } }); } }} onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) { event.preventDefault(); const bounds = event.currentTarget.getBoundingClientRect(); openMenu({ x: bounds.x + 20, y: bounds.y + 20, position: { x: 0, y: 0 } }); } }}>
-        {!s.project.cameraTakes?.length && <div className="workflow-empty"><Camera size={30} /><h3>Start with a camera take</h3><p>Record handheld or POV movement using Phone mapping, or save your current scene camera. Create a reference branch to reuse it for different video styles.</p><button className="button secondary" onClick={onClose}>Compose and record a shot</button></div>}
+        {!s.project.cameraTakes?.length && <div className="workflow-empty"><Camera size={30} /><h3>Render your scene</h3><p>Add a Reference Render to capture your scene’s cameras, shots and animation. A separate camera take is optional.</p><button className="button secondary" onClick={onClose}>Compose your scene</button></div>}
     {graph?.nodes.map(value => {
           return <article className={`workflow-card workflow-type-${value.type} ${selected === value.id ? 'selected' : ''}`} key={value.id}>
             <header className="workflow-card-heading-row"><button className="workflow-card-heading" aria-label={`Edit ${value.label}`} onClick={() => setSelected(value.id)}><WorkflowNodeIdentity node={value} /></button><button className="icon-button" aria-label={`More ${value.label} options`} onClick={() => { setSelected(value.id); setDetailsId(value.id); setConnection(''); }}><MoreHorizontal size={16} /></button><button className="icon-button" aria-label={`Delete ${value.label}`} disabled={editingLocked} onClick={() => remove(value.id)}><Trash2 size={16} /></button></header>

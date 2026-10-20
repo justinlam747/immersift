@@ -4,7 +4,8 @@ import { compositionSnapshot, createCameraTakeFromClip, previewCameraTake, type 
 import { insertClip } from './clips';
 import { preparedMotion, type PreparedMotion } from './preparedMotion';
 import { MAX_COMPOSITION_DURATION } from './composition';
-import { CAMERA_ID, clipTimelineTime, isSceneCamera, relativePosition, sample, sampleTrack, translateObject, uid, validateProject, type AnimationAsset, type Project, type ShotClip, type Vec3 } from './project';
+import { CAMERA_ID, clipTimelineTime, isSceneCamera, makeCamera, relativePosition, sample, sampleTrack, translateObject, uid, validateProject, type AnimationAsset, type Project, type ShotClip, type Vec3 } from './project';
+import { cameraPoseAt } from './cameraPose';
 import { sceneSignature } from './proposals';
 import { studio } from './store';
 import { projectDocument } from './projectDocument';
@@ -20,27 +21,22 @@ export function workflowSceneSnapshot(project: Project): WorkflowSceneSnapshot {
   return { ...compositionSnapshot(project), ...(project.shots?.length ? { shots: structuredClone(project.shots) } : {}) };
 }
 
-function sceneInputSnapshot(project: Project): WorkflowSceneSnapshot {
-  const scene = workflowSceneSnapshot(project);
-  // A take supplies camera movement; recording a sibling does not change the scene.
-  scene.tracks = scene.tracks.filter(track => !isSceneCamera(project, track.objectId));
-  scene.clips = scene.clips?.filter(clip => !isSceneCamera(project, clip.objectId));
-  scene.velocities = scene.velocities?.filter(track => !isSceneCamera(project, track.objectId));
-  delete scene.camera; delete scene.cameras;
-  return scene;
-}
-
 export function synchronizeWorkflow(project: Project): Project {
   let graph = project.workflow ?? createWorkflow();
   let scene = graph.nodes.find(node => node.type === 'scene');
-  const snapshot = sceneInputSnapshot(project), signature = sceneSignature(snapshot);
+  const snapshot = workflowSceneSnapshot(project), signature = sceneSignature(snapshot);
   if (!scene) {
     scene = createWorkflowNode('scene', { environmentAssetId: project.environment?.assetId, sceneSignature: signature, projectSnapshot: snapshot }, { position: { x: 0, y: 0 } });
     graph = addWorkflowNode(graph, scene);
   }
-  if (!graph.nodes.some(node => node.execution)) {
+  if (!graph.nodes.some(node => node.execution || node.status === 'running')) {
     for (const node of graph.nodes) if ((node.type === 'scene' || node.type === 'splat-reference') && node.config.sceneSignature !== signature) {
       graph = updateWorkflowNode(graph, node.id, { environmentAssetId: project.environment?.assetId, sceneSignature: signature, projectSnapshot: snapshot });
+    }
+    // Scene is the complete render source. Keep an explicit dependency so even
+    // older unconnected renders become stale when its camera or motion changes.
+    for (const node of graph.nodes) if (node.type === 'reference-render' && !graph.connections.some(edge => edge.toNodeId === node.id && edge.toPortId === 'scene')) {
+      graph = connectWorkflow(graph, { fromNodeId: scene.id, fromPortId: 'scene', toNodeId: node.id, toPortId: 'scene' });
     }
   }
   for (const take of project.cameraTakes ?? []) if (!graph.nodes.some(node => (node.type === 'camera-take' || node.type === 'take') && node.config.takeId === take.id)) {
@@ -112,7 +108,8 @@ export function compositionTakeSource(project: Project, take: CameraTake): { pro
 const defaults: WorkflowServices = { videoMotion: extractVideoMotion, render: exportGuide, upload: api.upload, frame: api.guideFrame, generate: api.generate, job: api.job, motion: api.generateMotion, motionJob: api.motionJob, save: api.saveProject, assemble: api.assembleWorkflowVideo, wait: () => new Promise(resolve => setTimeout(resolve, 2000)) };
 const running = new Set<string>();
 
-function sceneFromInput(inputs: Record<string, WorkflowOutput[]>): WorkflowSceneSnapshot {
+function sceneFromInput(inputs: Record<string, WorkflowOutput[]>, project: Project): WorkflowSceneSnapshot {
+  if (!inputs.scene?.length) return workflowSceneSnapshot(project);
   const scene = inputs.scene?.find(output => output.type === 'scene');
   if (scene?.type !== 'scene' || !scene.projectSnapshot) throw new Error('Run the Scene node before rendering.');
   return scene.projectSnapshot;
@@ -270,42 +267,24 @@ export function addWorkflowVideoMotion(nodeId: string): string {
   return clipId;
 }
 
-export function referenceProject(project: Project, graph: WorkflowGraph, node: Extract<WorkflowNode, { type: 'reference-render' }>): Project {
-  const inputs = workflowInputs(graph, node.id), camera = inputs.camera?.find(output => output.type === 'camera-trajectory');
-  if (camera?.type !== 'camera-trajectory') throw new Error('Connect a Camera Take before rendering.');
-  const source = sceneFromInput(inputs);
-  let result = previewCameraTake({ ...source, cameraTakes: project.cameraTakes }, camera.takeId);
-  const cameraNodeId = graph.connections.find(edge => edge.toNodeId === node.id && edge.toPortId === 'camera')?.fromNodeId;
-  const cameraNode = graph.nodes.find(node => node.id === cameraNodeId), take = project.cameraTakes!.find(take => take.id === camera.takeId)!;
-  if (cameraNode?.type === 'camera-take') {
-    const scale = cameraNode.config.movementScale;
-    if (scale !== undefined && scale !== take.movementScale) {
-      const ratio = scale / take.movementScale, origin = take.startingTransform.position;
-      result.clips = result.clips?.map(clip => clip.objectId === CAMERA_ID ? { ...clip, tracks: clip.tracks.map(track => track.channel === 'position' ? { ...track, keys: track.keys.map(key => ({ ...key, value: key.value.map((value, axis) => origin[axis] + (value - origin[axis]) * ratio) as [number, number, number] })) } : track) } : clip);
-    }
-    if (cameraNode.config.fieldOfView !== undefined && result.camera) {
-      const focalLength = 35 / (16 / 9) / (2 * Math.tan(cameraNode.config.fieldOfView * Math.PI / 360));
-      result.camera.lens = { ...take.lens ?? { focalLength: 35, focusDistance: 3, aperture: 8, exposure: 0 }, focalLength };
-      result.clips = result.clips?.map(clip => clip.objectId === CAMERA_ID ? { ...clip, lens: result.camera!.lens } : clip);
-    }
-  }
-  // Character nodes opt actors into this branch; environment-only shots remain valid.
+/** Optional Character connections select and override performers; Scene alone keeps all actors. */
+function referenceCharacters(source: Project, graph: WorkflowGraph, nodeId: string, inputs: Record<string, WorkflowOutput[]>): Project {
+  if (!inputs.characters?.length) return source;
+  let result = { ...source };
   const characterIds = new Set((inputs.characters ?? []).flatMap(output => output.type === 'character' ? [output.objectId] : []));
   result.objects = result.objects.filter(object => object.kind !== 'humanoid' || characterIds.has(object.id));
-  const visibleIds = new Set([...result.objects.map(object => object.id), CAMERA_ID]);
+  const visibleIds = new Set([...result.objects.map(object => object.id), CAMERA_ID, ...result.cameras?.map(camera => camera.id) ?? []]);
   result.tracks = result.tracks.filter(track => visibleIds.has(track.objectId));
   result.clips = result.clips?.filter(clip => visibleIds.has(clip.objectId));
   result.velocities = result.velocities?.filter(track => visibleIds.has(track.objectId));
-  for (const edge of graph.connections.filter(edge => edge.toNodeId === node.id && edge.toPortId === 'characters')) {
+  for (const edge of graph.connections.filter(edge => edge.toNodeId === nodeId && edge.toPortId === 'characters')) {
     const character = graph.nodes.find(value => value.id === edge.fromNodeId);
-    if (character?.type !== 'character') continue;
+    if (character?.type !== 'character' || !result.objects.some(object => object.id === character.config.objectId && !object.hidden)) continue;
     let motion = motionForCharacter(graph, character.id);
     if (motion) {
       const motionSource = graph.connections.find(edge => edge.toNodeId === character.id && edge.toPortId === 'motion')?.fromNodeId;
       if (graph.nodes.find(node => node.id === motionSource)?.type === 'video-to-motion') motion = inPlaceVideoMotion(motion, result, character.config.objectId, 0);
-      result.tracks = result.tracks.filter(track => track.objectId !== character.config.objectId);
-      result.clips = result.clips?.filter(clip => clip.objectId !== character.config.objectId);
-      result = insertClip(result, motion, character.config.objectId, 0);
+      result = replaceCharacterMotion(result, motion, character.config.objectId, 0);
     }
     if (character.config.position) {
       const origin = sample(result, 'model', 'position', 0, character.config.objectId);
@@ -321,6 +300,69 @@ export function referenceProject(project: Project, graph: WorkflowGraph, node: E
       result.clips = result.clips?.map(clip => ({ ...clip, tracks: tracks(clip.tracks) }));
     }
   }
+  return result;
+}
+
+/** A padded sequence holds its exact final camera and pose, without retiming the edit. */
+function referenceHold(source: Project, time: number, duration: number): Project {
+  const tracks = new Map<string, Project['tracks'][number]>();
+  for (const track of [...source.tracks, ...source.clips?.flatMap(clip => clip.tracks) ?? []]) {
+    const value = isSceneCamera(source, track.objectId) && track.target === 'model' && track.channel !== 'scale'
+      ? cameraPoseAt(source, time, track.objectId)![track.channel]
+      : sample(source, track.target, track.channel, time, track.objectId);
+    tracks.set(`${track.objectId}:${track.target}:${track.channel}`, { objectId: track.objectId, target: track.target, channel: track.channel,
+      keys: [{ id: uid(), time: 0, value: track.target === 'model' && track.channel === 'position' ? relativePosition(source, track.objectId, value) : value, ease: 'linear' }] });
+  }
+  return { ...compositionSnapshot(source), duration: Math.max(2, duration), tracks: [...tracks.values()], clips: undefined, velocities: undefined,
+    camera: cameraPoseAt(source, time) ?? makeCamera(),
+    cameras: source.cameras?.map(camera => ({ id: camera.id, name: camera.name, ...cameraPoseAt(source, time, camera.id)! })) };
+}
+
+/** Cut the visible edit only; original source windows, easing and velocity stay intact. */
+function referenceSequence(source: Project, duration: number): Project {
+  const shots: ShotClip[] = [];
+  let elapsed = 0;
+  for (const shot of source.shots!) {
+    const length = Math.min(shot.duration, duration - elapsed);
+    if (length < 1 / 30 - 1e-8) break;
+    shots.push({ ...shot, duration: length, sourceEnd: shot.sourceStart + length });
+    elapsed += length;
+  }
+  if (elapsed < duration - 1e-8) {
+    const final = shots.at(-1)!, length = duration - elapsed;
+    shots.push({ id: uid(), name: 'Final pose', duration: length, sourceStart: 0, sourceEnd: length,
+      composition: compositionSnapshot(referenceHold(final.composition, final.sourceEnd, length)), cameraId: CAMERA_ID });
+  }
+  return validateProject({ ...source, shots, duration });
+}
+
+export function referenceProject(project: Project, graph: WorkflowGraph, node: Extract<WorkflowNode, { type: 'reference-render' }>): Project {
+  const inputs = workflowInputs(graph, node.id), camera = inputs.camera?.find(output => output.type === 'camera-trajectory');
+  const source = sceneFromInput(inputs, project);
+  let result: Project = structuredClone(source);
+  if (camera?.type === 'camera-trajectory') {
+    result = previewCameraTake({ ...source, cameraTakes: project.cameraTakes }, camera.takeId);
+    const cameraNodeId = graph.connections.find(edge => edge.toNodeId === node.id && edge.toPortId === 'camera')?.fromNodeId;
+    const cameraNode = graph.nodes.find(node => node.id === cameraNodeId), take = project.cameraTakes!.find(take => take.id === camera.takeId)!;
+    if (cameraNode?.type === 'camera-take') {
+      const scale = cameraNode.config.movementScale;
+      if (scale !== undefined && scale !== take.movementScale) {
+        const ratio = scale / take.movementScale, origin = take.startingTransform.position;
+        result.clips = result.clips?.map(clip => clip.objectId === CAMERA_ID ? { ...clip, tracks: clip.tracks.map(track => track.channel === 'position' ? { ...track, keys: track.keys.map(key => ({ ...key, value: key.value.map((value, axis) => origin[axis] + (value - origin[axis]) * ratio) as [number, number, number] })) } : track) } : clip);
+      }
+      if (cameraNode.config.fieldOfView !== undefined && result.camera) {
+        const focalLength = 35 / (16 / 9) / (2 * Math.tan(cameraNode.config.fieldOfView * Math.PI / 360));
+        result.camera.lens = { ...take.lens ?? { focalLength: 35, focusDistance: 3, aperture: 8, exposure: 0 }, focalLength };
+        result.clips = result.clips?.map(clip => clip.objectId === CAMERA_ID ? { ...clip, lens: result.camera!.lens } : clip);
+      }
+    }
+  }
+  result.camera ??= makeCamera();
+  if (result.shots?.length) {
+    if (inputs.characters?.length) result.shots = result.shots.map(shot => ({ ...shot, composition: compositionSnapshot(referenceCharacters(shot.composition, graph, node.id, inputs)) }));
+    return referenceSequence(result, node.config.duration);
+  }
+  result = referenceCharacters(result, graph, node.id, inputs);
   // Preserve easing toward future keys and the original velocity integral when
   // shortening a shot. Its visible clip keeps the complete source animation.
   for (const objectId of new Set(result.tracks.map(track => track.objectId))) {

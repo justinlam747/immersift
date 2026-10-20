@@ -63,7 +63,7 @@ export default function WorkflowNodeSettings({ node, project, disabled, change, 
       <div className="workflow-reference-scene-actions workflow-node-actions">{uploadControl(node.config.assetIds.length ? 'Add reference image' : 'Upload reference image', 'Workflow reference image', node.config.assetIds.length >= 9)}{onCreateReferenceScene && node.config.assetIds.map((id, index) => <button type="button" disabled={controlsDisabled} key={id} className="button primary" onClick={() => void createReference(id)}><Box size={16} />{creatingReference ? 'Creating reference scene…' : `Create reference scene${node.config.assetIds.length > 1 ? ` · Image ${index + 1}` : ''}`}</button>)}</div>
       {settings(<>{connectedReferences}<p className="workflow-node-note">Connect references to pass their images and description to the next node. Reference scenes surround your humanoid with an editable gray 3D set; unseen sides are approximated.</p></>)}
     </>}
-    {node.type === 'scene' && <><p className="workflow-node-note">Uses your current scene and environment. Completed renders keep their original scene.</p>{action}</>}
+    {node.type === 'scene' && <><p className="workflow-node-note">Includes your environment, objects, cameras, shots and animation. Completed renders keep their original scene.</p>{action}</>}
     {node.type === 'camera-take' && <>
       <label className="field-label">Camera take<select disabled={controlsDisabled} aria-label="Camera take" value={node.config.takeId} onChange={event => update({ takeId: event.target.value })}><option value="unassigned">Choose a take</option>{project.cameraTakes?.map(take => <option key={take.id} value={take.id}>{take.name} · {take.duration.toFixed(1)}s</option>)}</select></label>
       {settings(number('Movement scale', node.config.movementScale ?? project.cameraTakes?.find(take => take.id === node.config.takeId)?.movementScale ?? 1, 'movementScale', .5, 10, .1))}
@@ -73,13 +73,16 @@ export default function WorkflowNodeSettings({ node, project, disabled, change, 
       {settings(<p className="workflow-node-note">Connect a Motion node to animate this character independently.</p>)}
     </>}
     {node.type === 'text-to-motion' && <WorkflowTextMotionSettings node={node} project={project} disabled={controlsDisabled} canOptimize={canOptimize} onChange={update} primaryAction={primaryAction} />}
-    {node.type === 'reference-render' && settings(<>
+    {node.type === 'reference-render' && <>
+      <p className="workflow-node-note">Uses the scene’s cameras, shots and character motion. Camera Take and Character inputs are optional.</p>
+      {settings(<>
       <div className="workflow-setting-row"><label className="field-label">Framing<select disabled={controlsDisabled} aria-label="Reference framing" value={node.config.aspectRatio} onChange={event => update({ aspectRatio: event.target.value })}><option value="16:9">16:9 · Landscape</option><option value="9:16">9:16 · Portrait</option></select></label><label className="field-label">Frame rate<select disabled={controlsDisabled} aria-label="Reference frame rate" value={node.config.fps} onChange={event => update({ fps: +event.target.value })}><option value={24}>24 FPS</option><option value={30}>30 FPS</option></select></label></div>
       {number('Reference duration', node.config.duration, 'duration', 1 / 30, MAX_COMPOSITION_DURATION, 1 / 30)}
       <label className="field-label">Resolution<select disabled={controlsDisabled} aria-label="Reference resolution" value={node.config.resolution} onChange={event => update({ resolution: event.target.value })}><option value="720p">720p · Faster</option><option value="1080p">1080p · More detail</option></select></label>
       <p className="workflow-node-note">{node.config.resolution} MP4. Camera and animation follow saved timestamps.</p>
       {!videoDurationValid(DEFAULT_VIDEO_MODEL, node.config.duration) && <p className="workflow-node-note">AI video generation needs a reference lasting a whole 4–10 seconds. This shot can still be rendered and downloaded.</p>}
-    </>)}
+      </>)}
+    </>}
     {node.type === 'ai-generation' && <>
       <label className="field-label workflow-node-prompt">Video prompt<WorkflowPromptInput key={`${project.id}:${node.id}`} disabled={controlsDisabled} aria-label="Workflow video prompt" maxLength={4000} value={node.config.prompt} onCommit={prompt => update({ prompt })} placeholder="Describe the appearance and style of the video." /></label>
       <p className="workflow-node-note">Estimated cost: {formatVideoCost(estimateVideoCost(node.config.model as typeof VIDEO_MODELS[number]['id'], node.config.resolution, node.config.duration))}.</p>

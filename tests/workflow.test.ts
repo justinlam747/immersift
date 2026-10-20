@@ -57,6 +57,30 @@ describe('typed reusable workflow graph', () => {
     expect(createWorkflowNode('reference-render', { duration: 1 / 30 }).config.duration).toBe(1 / 30);
     expect(() => createWorkflowNode('reference-render', { duration: 2.51 })).toThrow('aligned to 30 FPS');
   });
+  it('renders with the current scene or a connected scene without requiring a camera take', () => {
+    const bare = createWorkflowWithRender();
+    expect(workflowInputs(bare, 'render')).toEqual({});
+    expect(beginWorkflowNode(bare, 'render').nodes[0].status).toBe('running');
+    let graph = addWorkflowNode(bare, createWorkflowNode('scene', {}, { id: 'scene' }));
+    graph = connectWorkflow(graph, { fromNodeId: 'scene', fromPortId: 'scene', toNodeId: 'render', toPortId: 'scene' });
+    graph = completeWorkflowNode(graph, 'scene', [{ portId: 'scene', type: 'scene', sceneId: 'project' }]);
+    expect(workflowInputs(graph, 'render')).toEqual({ scene: [{ portId: 'scene', type: 'scene', sceneId: 'project' }] });
+    expect(beginWorkflowNode(graph, 'render').nodes.find(node => node.id === 'render')?.status).toBe('running');
+  });
+  it('migrates saved camera and reference ports without losing connections or completed revisions', () => {
+    const graph = completeBranches();
+    const saved = structuredClone(graph);
+    saved.nodes.find(node => node.id === 'render')!.inputs = [
+      { id: 'scene', label: 'Scene', type: 'scene', required: true },
+      { id: 'characters', label: 'Characters', type: 'character', multiple: true },
+      { id: 'camera', label: 'Camera trajectory', type: 'camera-trajectory', required: true },
+    ];
+    saved.nodes.find(node => node.id === 'take')!.outputs = [{ id: 'trajectory', label: 'Camera trajectory', type: 'camera-trajectory' }];
+    expect(validateWorkflow(saved)).toEqual(graph);
+    expect(parseProject(JSON.stringify({ ...makeProject(), workflow: saved })).workflow).toEqual(graph);
+    saved.nodes.find(node => node.id === 'render')!.inputs[2].type = 'motion';
+    expect(() => validateWorkflow(saved)).toThrow('ports do not match');
+  });
   it('rejects incompatible media, occupied ports and forged port declarations', () => {
     const graph = graphFixture();
     expect(() => connectWorkflow(graph, { fromNodeId: 'take', fromPortId: 'trajectory', toNodeId: 'character', toPortId: 'motion' })).toThrow('not compatible');
@@ -140,7 +164,6 @@ describe('typed reusable workflow graph', () => {
   it('requires cached inputs and protects results from an outdated config', () => {
     const graph = graphFixture();
     expect(() => beginWorkflowNode(graph, 'render')).toThrow('needs to run first');
-    expect(() => beginWorkflowNode(createWorkflowWithRender(), 'render')).toThrow('needs a scene');
     const completed = completeBranches();
     expect(workflowInputs(completed, 'generation').reference[0]).toMatchObject({ assetId: 'reference-one' });
     const updated = updateWorkflowNode(completed, 'generation', { prompt: 'Changed' });

@@ -191,7 +191,7 @@ describe('saved reference-to-generation workflows', () => {
     await session.runWorkflowNode(first.output.id, { services: fake.services });
     expect(fake.services.render).toHaveBeenCalledOnce();
     expect(fake.services.generate).toHaveBeenCalledTimes(2);
-    expect(fake.services.render.mock.calls[0][0]!.project!.objects).toEqual([]);
+    expect(fake.services.render.mock.calls[0][0]!.project!.objects).toEqual(studio.get().project.objects);
     expect(fake.services.motion).not.toHaveBeenCalled();
     expect(fake.services.motionJob).not.toHaveBeenCalled();
     const reference = nodes().render.revisions[0], initialStyle = nodes().generation.revisions[0];

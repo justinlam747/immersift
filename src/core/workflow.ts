@@ -114,8 +114,8 @@ export function workflowPorts(type: WorkflowNodeType): { inputs: WorkflowPort[];
     case 'character': return { inputs: [port('motion', 'Motion', 'motion')], outputs: [port('character', 'Character', 'character')] };
     case 'text-to-motion': return { inputs: [], outputs: [port('motion', 'Motion', 'motion')] };
     case 'video-to-motion': return { inputs: [], outputs: [port('motion', 'Motion', 'motion')] };
-    case 'camera-take': return { inputs: [], outputs: [port('trajectory', 'Camera trajectory', 'camera-trajectory')] };
-    case 'reference-render': return { inputs: [port('scene', 'Scene', 'scene', true), port('characters', 'Characters', 'character', false, true), port('camera', 'Camera trajectory', 'camera-trajectory', true)], outputs: [port('video', 'Reference video', 'reference-video'), port('metadata', 'Render metadata', 'render-metadata')] };
+    case 'camera-take': return { inputs: [], outputs: [port('trajectory', 'Camera movement', 'camera-trajectory')] };
+    case 'reference-render': return { inputs: [port('scene', 'Scene', 'scene'), port('characters', 'Characters (optional)', 'character', false, true), port('camera', 'Camera take (optional)', 'camera-trajectory')], outputs: [port('video', 'Reference video', 'reference-video'), port('metadata', 'Render metadata', 'render-metadata')] };
     case 'ai-generation': return { inputs: [port('reference', 'Reference video', 'reference-video'), port('appearance', 'References + descriptions', 'reference-context', false, true)], outputs: [port('video', 'Generated video', 'generated-video'), port('metadata', 'Generation metadata', 'generation-metadata')] };
     case 'output': return { inputs: [port('reference', 'Reference video', 'reference-video'), port('generated', 'Generated outputs', 'generated-video', true, true)], outputs: [port('comparison', 'Comparison', 'comparison')] };
     case 'video-output': return { inputs: [port('clips', 'Videos', 'video', true, true)], outputs: [port('video', 'Joined video', 'generated-video')] };
@@ -327,6 +327,15 @@ export function validateWorkflow(input: unknown, capabilities = workflowProvider
     const expectedPorts = workflowPorts(node.type);
     // Older generation nodes predate reusable appearance-reference inputs.
     if (node.type === 'ai-generation' && JSON.stringify(node.inputs) === JSON.stringify(expectedPorts.inputs.slice(0, 1))) node.inputs = expectedPorts.inputs;
+    // Saved workflows used to require a separate camera take, even for a complete scene.
+    if (node.type === 'reference-render' && JSON.stringify(node.inputs) === JSON.stringify([
+      { id: 'scene', label: 'Scene', type: 'scene', required: true },
+      { id: 'characters', label: 'Characters', type: 'character', multiple: true },
+      { id: 'camera', label: 'Camera trajectory', type: 'camera-trajectory', required: true },
+    ])) node.inputs = expectedPorts.inputs;
+    if (node.type === 'camera-take' && JSON.stringify(node.outputs) === JSON.stringify([
+      { id: 'trajectory', label: 'Camera trajectory', type: 'camera-trajectory' },
+    ])) node.outputs = expectedPorts.outputs;
     if (JSON.stringify(node.inputs) !== JSON.stringify(expectedPorts.inputs) || JSON.stringify(node.outputs) !== JSON.stringify(expectedPorts.outputs)) fail('INVALID_PORTS', 'Node ports do not match its declared type.');
     if (!Array.isArray(node.dependencies) || !node.dependencies.every(dependency => id.safeParse(dependency).success)) fail('INVALID_DEPENDENCIES', 'Invalid workflow dependency references.');
     if (node.position !== undefined) z.object({ x: z.number().finite(), y: z.number().finite() }).strict().parse(node.position);
