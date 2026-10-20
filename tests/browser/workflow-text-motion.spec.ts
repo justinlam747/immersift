@@ -221,22 +221,28 @@ test('generated motion applies after completion and Apply does not generate it a
   expect(requests).toHaveLength(1);
 });
 
-test('a completed motion waits for explicit Apply after the playhead changes to another shot', async ({ page }) => {
+test('motion applies across split shots after the playhead changes, preserving cuts and continuous source timing', async ({ page }) => {
   let release!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });
   let submissions = 0;
   await page.route('**/api/motion-jobs/**', route => route.fulfill({ status: 404, json: { error: { code: 'NOT_FOUND', message: 'No saved motion job.' } } }));
-  const { panel, node } = await openMotionNode(page);
-  const animation = await page.evaluate(async () => {
+  const { node } = await openMotionNode(page);
+  const before = await page.evaluate(async () => {
     const storePath = '/src/core/store.ts', shotsPath = '/src/core/shots.ts', motionPath = '/src/core/preparedMotion.ts';
-    const { studio } = await import(storePath), { appendShot } = await import(shotsPath);
-    studio.editShots((project: any) => appendShot(project));
-    return (await import(motionPath)).preparedMotion('walk', .5);
+    const { studio } = await import(storePath), { createShotSequence, splitShot } = await import(shotsPath);
+    studio.editShots((project: any) => {
+      const sequence = createShotSequence(project), split = splitShot(sequence, sequence.shots[0].id, 2);
+      return { ...split, shots: split.shots.map((shot: any, index: number) => ({ ...shot, composition: {
+        ...shot.composition, camera: { ...shot.composition.camera, position: [index * 4, 3, 8] },
+      } })) };
+    });
+    return { animation: (await import(motionPath)).preparedMotion('walk', 5),
+      shots: studio.projectDocument().shots.map(({ composition, ...shot }: any) => ({ ...shot, camera: composition.camera })) };
   });
   await page.route('**/api/motion-jobs', async route => {
     const input = route.request().postDataJSON(); submissions++;
     await held;
-    await route.fulfill({ json: { ...input, projectId: input.project.id, status: 'completed', animation } });
+    await route.fulfill({ json: { ...input, projectId: input.project.id, status: 'completed', animation: before.animation } });
   });
   await node.getByRole('combobox', { name: 'Motion character', exact: true }).selectOption('motion-support');
   await node.getByRole('combobox', { name: 'Motion source', exact: true }).selectOption('fal-ai/hunyuan-motion');
@@ -251,28 +257,50 @@ test('a completed motion waits for explicit Apply after the playhead changes to 
   release();
   const apply = node.getByRole('button', { name: 'Apply motion', exact: true });
   await expect(apply).toBeEnabled();
-  await expect(panel.getByText('The scene or motion settings changed. Prepare the current motion before applying it.', { exact: true })).toBeVisible();
   const shotClips = () => page.evaluate(async () => {
     const path = '/src/core/store.ts';
-    return (await import(path)).studio.get().project.shots.map((shot: any) => shot.composition.clips ?? []);
+    return (await import(path)).studio.projectDocument().shots.map((shot: any) => shot.composition.clips ?? []);
   });
-  expect(await shotClips()).toEqual([[], []]);
+  const automatic = await shotClips();
+  expect(automatic.map((clips: any[]) => clips.length)).toEqual([1, 1]);
+  expect(automatic.every((clips: any[]) => clips[0].objectId === 'motion-support' && clips[0].start === 0)).toBe(true);
+  const continuity = await page.evaluate(async (animation) => {
+    const storePath = '/src/core/store.ts', projectPath = '/src/core/project.ts', shotsPath = '/src/core/shots.ts';
+    const { studio } = await import(storePath), { sampleHumanoidPose, sampleTrack } = await import(projectPath), { shotPlayback } = await import(shotsPath), project = studio.projectDocument();
+    return [1.75, 2.25].map(time => {
+      const playback = shotPlayback(project, time), pose = sampleHumanoidPose(playback.project, playback.time, 'motion-support');
+      return animation.tracks.filter((track: any) => track.channel === 'rotation').every((track: any) =>
+        pose[track.target].every((value: number, index: number) => Math.abs(value - sampleTrack(track, time, [0, 0, 0])[index]) < 1e-6));
+    });
+  }, before.animation);
+  expect(continuity).toEqual([true, true]);
+  const after = await page.evaluate(async () => {
+    const path = '/src/core/store.ts';
+    return (await import(path)).studio.projectDocument().shots.map(({ composition, ...shot }: any) => ({ ...shot, camera: composition.camera }));
+  });
+  expect(after).toEqual(before.shots);
   const ready = await motionState(page);
   await apply.click();
   await expect(apply).toBeEnabled();
   const applied = await shotClips();
-  expect(applied[0]).toHaveLength(0);
+  expect(applied[0]).toHaveLength(1);
   expect(applied[1]).toHaveLength(1);
+  expect(applied[0][0].objectId).toBe('motion-support');
   expect(applied[1][0].objectId).toBe('motion-support');
   expect((await motionState(page)).revisionIds).toEqual(ready.revisionIds);
   expect(submissions).toBe(1);
 });
 
-for (const problem of ['missing actor', 'source duration limit'] as const) {
-  test(`motion preparation validates the active shot's ${problem} before generation`, async ({ page }) => {
-    const motionRequests: string[] = [];
-    page.on('request', request => { if (request.url().includes('/api/motion-jobs')) motionRequests.push(request.url()); });
-    const { panel, node } = await openMotionNode(page);
+for (const context of ['actor in another shot', 'trimmed source near the duration limit'] as const) {
+  test(`motion applies across shots with ${context}`, async ({ page }) => {
+    let submissions = 0;
+    await page.route('**/api/motion-jobs/**', route => route.fulfill({ status: 404, json: { error: { code: 'NOT_FOUND', message: 'No saved motion job.' } } }));
+    const { node } = await openMotionNode(page);
+    const animation = await page.evaluate(async () => { const path = '/src/core/preparedMotion.ts'; return (await import(path)).preparedMotion('walk', 10); });
+    await page.route('**/api/motion-jobs', async route => {
+      const input = route.request().postDataJSON(); submissions++;
+      await route.fulfill({ json: { ...input, projectId: input.project.id, status: 'completed', animation } });
+    });
     await node.getByRole('combobox', { name: 'Motion character', exact: true }).selectOption('motion-support');
     await node.getByRole('combobox', { name: 'Motion source', exact: true }).selectOption('fal-ai/hunyuan-motion');
     await node.getByRole('textbox', { name: 'Motion prompt', exact: true }).fill('Walk steadily');
@@ -280,27 +308,90 @@ for (const problem of ['missing actor', 'source duration limit'] as const) {
     await node.getByRole('spinbutton', { name: 'Motion duration', exact: true }).fill('10');
     await node.getByRole('spinbutton', { name: 'Motion duration', exact: true }).press('Enter');
     await nodeSettings(node, false);
-    await page.evaluate(async (problem) => {
+    const before = await page.evaluate(async (context) => {
       const storePath = '/src/core/store.ts', shotsPath = '/src/core/shots.ts';
-      const { studio } = await import(storePath), { createShotSequence, trimShot } = await import(shotsPath);
+      const { studio } = await import(storePath), { createShotSequence, appendShot, trimShot } = await import(shotsPath);
       studio.editShots((project: any) => {
-        const sequence = createShotSequence(problem === 'source duration limit' ? { ...project, duration: 60 } : project);
-        if (problem === 'source duration limit') return trimShot(sequence, sequence.shots[0].id, 55, 60);
-        const shot = sequence.shots[0];
-        return { ...sequence, shots: [{ ...shot, composition: { ...shot.composition, objects: shot.composition.objects.filter((object: any) => object.id !== 'motion-support') } }] };
+        const sequence = createShotSequence(context === 'trimmed source near the duration limit' ? { ...project, duration: 60 } : project);
+        if (context === 'trimmed source near the duration limit') return trimShot(sequence, sequence.shots[0].id, 55, 60);
+        const appended = appendShot(sequence);
+        return { ...appended, shots: appended.shots.map((shot: any, index: number) => index ? shot : { ...shot, composition: {
+          ...shot.composition, objects: shot.composition.objects.filter((object: any) => object.id !== 'motion-support'),
+        } }) };
       });
-    }, problem);
+      return studio.projectDocument().shots.map(({ composition, ...shot }: any) => ({ ...shot, camera: composition.camera }));
+    }, context);
     const prepare = node.getByRole('button', { name: 'Prepare motion', exact: true });
     await prepare.click();
-    const error = problem === 'missing actor' ? 'Choose an available humanoid in the current shot before preparing motion.' : 'This shot supports 60 seconds of source motion. Shorten the motion or choose an earlier source window.';
-    await expect(panel.getByText(error, { exact: true })).toBeVisible();
-    await expect(prepare).toBeEnabled();
-    await expect(node.getByRole('button', { name: 'Apply motion', exact: true })).toHaveCount(0);
-    expect(motionRequests).toHaveLength(0);
-    const unchanged = await motionState(page);
-    expect(unchanged.clips).toHaveLength(0);
-    expect(unchanged.revisionIds).toHaveLength(0);
-    const clips = await page.evaluate(async () => { const path = '/src/core/store.ts'; return (await import(path)).studio.get().project.shots.flatMap((shot: any) => shot.composition.clips ?? []); });
-    expect(clips).toHaveLength(0);
+    await expect(node.getByRole('button', { name: 'Apply motion', exact: true })).toBeEnabled();
+    expect(submissions).toBe(1);
+    const applied = await page.evaluate(async () => {
+      const path = '/src/core/store.ts', project = (await import(path)).studio.projectDocument();
+      return { counts: project.shots.map((shot: any) => (shot.composition.clips ?? []).length),
+        starts: project.shots.flatMap((shot: any) => (shot.composition.clips ?? []).map((clip: any) => clip.start)),
+        shots: project.shots.map(({ composition, ...shot }: any) => ({ ...shot, camera: composition.camera })) };
+    });
+    expect(applied.counts).toEqual(context === 'actor in another shot' ? [0, 1] : [1]);
+    expect(applied.starts).toEqual([0]);
+    expect(applied.shots).toEqual(before);
   });
 }
+
+test('motion preparation rejects a character absent from every shot before generation', async ({ page }) => {
+  const requests: string[] = [];
+  page.on('request', request => { if (request.url().includes('/api/motion-jobs')) requests.push(request.url()); });
+  const { panel, node } = await openMotionNode(page);
+  await node.getByRole('combobox', { name: 'Motion character', exact: true }).selectOption('motion-support');
+  await node.getByRole('combobox', { name: 'Motion source', exact: true }).selectOption('fal-ai/hunyuan-motion');
+  await node.getByRole('textbox', { name: 'Motion prompt', exact: true }).fill('Walk steadily');
+  await page.evaluate(async () => {
+    const storePath = '/src/core/store.ts', shotsPath = '/src/core/shots.ts';
+    const { studio } = await import(storePath), { createShotSequence } = await import(shotsPath);
+    studio.editShots((project: any) => {
+      const sequence = createShotSequence(project);
+      return { ...sequence, shots: sequence.shots.map((shot: any) => ({ ...shot, composition: {
+        ...shot.composition, objects: shot.composition.objects.filter((object: any) => object.id !== 'motion-support'),
+      } })) };
+    });
+  });
+  const prepare = node.getByRole('button', { name: 'Prepare motion', exact: true });
+  await prepare.click();
+  await expect(panel.getByText('Choose an available humanoid that appears in at least one shot before preparing motion.', { exact: true }).first()).toBeVisible();
+  await expect(prepare).toBeEnabled();
+  await expect(node.getByRole('button', { name: 'Apply motion', exact: true })).toHaveCount(0);
+  expect(requests).toHaveLength(0);
+  expect((await motionState(page)).revisionIds).toHaveLength(0);
+});
+
+test('applying within a precomp updates every shot atomically and persists after reload', async ({ page }) => {
+  const { panel, node } = await openMotionNode(page);
+  const opened = await page.evaluate(async () => {
+    const storePath = '/src/core/store.ts', shotsPath = '/src/core/shots.ts';
+    const { studio } = await import(storePath), { createShotSequence, splitShot } = await import(shotsPath);
+    studio.editShots((project: any) => { const sequence = createShotSequence(project); return splitShot(sequence, sequence.shots[0].id, 2); });
+    const shotId = studio.get().project.shots[0].id;
+    studio.openShot(shotId);
+    return shotId;
+  });
+  await node.getByRole('combobox', { name: 'Motion character', exact: true }).selectOption('motion-support');
+  await node.getByRole('combobox', { name: 'Existing clip', exact: true }).selectOption('walk');
+  await node.getByRole('button', { name: 'Prepare motion', exact: true }).click();
+  const apply = node.getByRole('button', { name: 'Apply motion', exact: true });
+  await expect(apply).toBeEnabled();
+  const snapshot = () => page.evaluate(async () => {
+    const path = '/src/core/store.ts', { studio } = await import(path), state = studio.get(), project = studio.projectDocument();
+    return { editingShotId: state.editingShotId, shots: project.shots.map((shot: any) => (shot.composition.clips ?? []).length),
+      rawClips: (project.clips ?? []).length, activeClips: (state.project.clips ?? []).length };
+  });
+  expect(await snapshot()).toEqual({ editingShotId: opened, shots: [1, 1], rawClips: 0, activeClips: 1 });
+  await page.evaluate(async () => { const path = '/src/core/store.ts'; (await import(path)).studio.undo(); });
+  expect(await snapshot()).toEqual({ editingShotId: opened, shots: [0, 0], rawClips: 0, activeClips: 0 });
+  await page.evaluate(async () => { const path = '/src/core/store.ts'; (await import(path)).studio.redo(); });
+  expect(await snapshot()).toEqual({ editingShotId: opened, shots: [1, 1], rawClips: 0, activeClips: 1 });
+  await page.evaluate(async () => { const path = '/src/core/store.ts'; await (await import(path)).studio.persistNow(); });
+  await page.reload();
+  await page.getByLabel('View 1 type', { exact: true }).selectOption('workflows');
+  await panel.getByRole('button', { name: 'Fit View', exact: true }).click();
+  await expect(apply).toBeEnabled();
+  expect(await snapshot()).toEqual({ editingShotId: null, shots: [1, 1], rawClips: 0, activeClips: 0 });
+});

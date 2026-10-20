@@ -71,7 +71,7 @@ export default function WorkflowTextMotionSettings({ node, project, disabled, ca
     {node.config.model === 'prepared-clips' && <><label className="field-label">Existing clip<select disabled={controlsDisabled} aria-label="Existing clip" value={node.config.fallbackClipId ?? 'idle'} onChange={event => onChange({ fallbackClipId: event.target.value })}>{PREPARED_MOTIONS.map(clip => <option key={clip} value={clip}>{clip}</option>)}</select></label><p className="workflow-node-note">Existing clips use the selected animation. Choose Hunyuan Motion to generate movement from your prompt.</p></>}
     {!character && <p className="workflow-node-note">Choose an available character to prepare this motion.</p>}
     {primaryAction?.(optimizing || !character || node.config.model === 'fal-ai/hunyuan-motion' && !promptText.trim(), promptChanged)}
-    {character && <p className="workflow-node-note">Preparing motion applies it to {character.name} automatically. Apply motion reuses the prepared result.</p>}
+    {character && <p className="workflow-node-note">Preparing motion applies it to {character.name} across all shots. Apply motion reuses the prepared result.</p>}
     <WorkflowNodeSettingsDisclosure><label className="field-label">Motion duration<input disabled={controlsDisabled} aria-label="Motion duration" type="number" key={`${node.id}:${node.config.duration}`} defaultValue={node.config.duration} min={.5} max={10} step={.5} onBlur={event => { const duration = event.currentTarget.valueAsNumber; if (Number.isFinite(duration) && duration >= .5 && duration <= 10) onChange({ duration }); }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }} /></label></WorkflowNodeSettingsDisclosure>
   </>;
 }

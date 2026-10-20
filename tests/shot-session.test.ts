@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../src/core/api';
-import { CAMERA_ID, makeCamera, makeProject, parseProject } from '../src/core/project';
+import { CAMERA_ID, makeCamera, makeProject, parseProject, type Project } from '../src/core/project';
 import { saveCurrentProject } from '../src/core/projectSession';
 import { appendShot, createShotSequence, deleteShot, moveShot, splitShot, trimShot } from '../src/core/shots';
 import { studio } from '../src/core/store';
@@ -13,6 +13,11 @@ beforeEach(() => {
   studio.openProject(createShotSequence({ ...makeProject(), camera: makeCamera() }));
 });
 afterEach(() => { studio.end(); studio.openProject(makeProject()); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+function movePerformers(project: Project): Project {
+  const objects = (source: Project) => source.objects.map(object => object.kind === 'humanoid' ? { ...object, position: [4, 0, 0] as [number, number, number] } : object);
+  return { ...project, objects: objects(project), shots: project.shots?.map(shot => ({ ...shot, composition: { ...shot.composition, objects: objects(shot.composition) } })) };
+}
 
 describe('nested shot editing', () => {
   it('allows loading a newer revision of the same sequence document', () => {
@@ -107,5 +112,78 @@ describe('nested shot editing', () => {
     await api.saveProject(studio.get().project);
     expect(JSON.parse(fetch.mock.calls[0][1]!.body as string).shots).toHaveLength(1);
     expect(cameraPoseAt(JSON.parse(fetch.mock.calls[0][1]!.body as string).shots[0].composition, studio.get().time)?.position).toEqual([6, 2, 4]);
+  });
+
+  it('saves a document-wide scene edit from an open precomp and restores it through both histories', () => {
+    studio.editShots(appendShot);
+    const initial = studio.get().project, second = initial.shots![1];
+    const returnTime = initial.shots![0].duration + 3;
+    studio.seek(returnTime); studio.openShot(second.id); studio.selectObject(CAMERA_ID);
+    studio.editProjectDocument(movePerformers);
+    expect(studio.get().editingShotId).toBe(second.id);
+    expect(studio.get().project.shots).toBeUndefined();
+    expect(studio.get().time).toBe(3); expect(studio.get().objectId).toBe(CAMERA_ID);
+    expect(studio.get().undoCount).toBe(1);
+    const applied = studio.projectDocument();
+    expect(applied).toEqual(movePerformers(initial));
+    studio.persistNow();
+    expect(JSON.parse(vi.mocked(localStorage.setItem).mock.calls.at(-1)![1])).toEqual(applied);
+
+    studio.setTransformValue([9, 2, 1]);
+    const locallyEdited = studio.projectDocument();
+    expect(locallyEdited.shots![0]).toEqual(applied.shots![0]);
+    studio.undo(); expect(studio.projectDocument()).toEqual(applied);
+    studio.undo(); expect(studio.projectDocument()).toEqual(initial);
+    studio.redo(); expect(studio.projectDocument()).toEqual(applied);
+    studio.redo(); expect(studio.projectDocument()).toEqual(locallyEdited);
+    studio.closeShot();
+    expect(studio.get().project).toEqual(locallyEdited); expect(studio.get().time).toBe(returnTime);
+    studio.undo(); expect(studio.get().project).toEqual(initial);
+    studio.redo(); expect(studio.get().project).toEqual(locallyEdited);
+  });
+
+  it('does not resurrect sibling changes after undoing a document-wide edit and making a local edit', () => {
+    studio.editShots(appendShot);
+    const initial = studio.get().project, second = initial.shots![1];
+    studio.openShot(second.id);
+    studio.editProjectDocument(movePerformers); studio.projectDocument();
+    studio.undo();
+    studio.selectObject(CAMERA_ID); studio.setTransformValue([8, 2, 1]);
+    const edited = studio.projectDocument();
+    expect(edited.shots![0]).toEqual(initial.shots![0]);
+    expect(edited.objects).toEqual(initial.objects);
+    expect(edited.shots![1].composition.objects).toEqual(second.composition.objects);
+    expect(studio.get().redoCount).toBe(0);
+    studio.closeShot(); expect(studio.get().project).toEqual(edited);
+    studio.undo(); expect(studio.get().project).toEqual(initial);
+  });
+
+  it('validates document-wide edits before changing the open precomp or its history', () => {
+    studio.editShots(appendShot);
+    studio.openShot(studio.get().project.shots![1].id);
+    const draft = studio.get().project, document = studio.projectDocument(), history = studio.get().undoCount;
+    expect(() => studio.editProjectDocument(project => ({ ...movePerformers(project), duration: NaN }))).toThrow();
+    expect(() => studio.editProjectDocument(project => splitShot(project, project.shots![0].id, 2))).toThrow('shot layout');
+    expect(() => studio.editProjectDocument(project => ({ ...project, id: makeProject().id }))).toThrow('current project');
+    expect(studio.get().project).toBe(draft); expect(studio.projectDocument()).toBe(document);
+    expect(studio.get().undoCount).toBe(history); expect(studio.get().redoCount).toBe(0);
+    studio.editProjectDocument(movePerformers); studio.undo();
+    expect(studio.projectDocument()).toEqual(document);
+  });
+
+  it('applies document-wide edits from the main timeline and standalone scene with normal capture locks', () => {
+    studio.editShots(appendShot);
+    const initial = studio.get().project;
+    studio.editProjectDocument(movePerformers);
+    expect(studio.get().project).toEqual(movePerformers(initial));
+    studio.undo(); expect(studio.get().project).toEqual(initial);
+    studio.openProject(makeProject());
+    const standalone = studio.get().project;
+    studio.patch({ phoneControl: true });
+    const change = vi.fn(movePerformers);
+    expect(() => studio.editProjectDocument(change)).toThrow('capture'); expect(change).not.toHaveBeenCalled();
+    studio.patch({ phoneControl: false }); studio.editProjectDocument(movePerformers);
+    expect(studio.get().project).toEqual(movePerformers(standalone));
+    studio.undo(); expect(studio.get().project).toEqual(standalone);
   });
 });

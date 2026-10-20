@@ -58,7 +58,7 @@ const past: Project[] = [], future: Project[] = [];
 let directorStage: { id: string; signature: string; project: Project } | undefined;
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 let transaction: Project | null = null;
-let shotSession: { project: Project; shotId: string; returnTime: number; past: Project[]; future: Project[] } | undefined;
+let shotSession: { project: Project; document: Project; shotId: string; returnTime: number; past: Project[]; future: Project[] } | undefined;
 let arrangingShots = false;
 function blocksMainMotionEdit(project: Project) {
   return !shotSession && !arrangingShots && !!state.project.shots?.length && !!project.shots?.length && project.id === state.project.id
@@ -68,7 +68,7 @@ function emit(patch: Partial<EditorState>) {
   if (patch.project && blocksMainMotionEdit(patch.project)) patch = { ...patch, project: state.project, status: 'Open a shot precomp to edit its camera or motion.' };
   if (patch.project && shotSession && patch.project.id === shotSession.project.id) {
     const draft = patch.project, session = shotSession;
-    bindProjectDocument(draft, () => replaceShotComposition({ ...session.project, workflow: draft.workflow, generation: draft.generation,
+    bindProjectDocument(draft, () => replaceShotComposition({ ...session.document, workflow: draft.workflow, generation: draft.generation,
       cameraTakes: draft.cameraTakes, selectedCameraTakeId: draft.selectedCameraTakeId, sceneTheme: draft.sceneTheme, sceneKnowledge: draft.sceneKnowledge,
       environment: draft.environment, skybox: draft.skybox, name: draft.name }, session.shotId, draft));
   }
@@ -155,6 +155,9 @@ function restoreHistory(snapshot: Project): Project {
       run: { ...run, applied: !!run.job?.environment && restored.environment?.assetId === run.job.environment.assetId && restored.environment?.provenance.worldId === run.job.environment.provenance.worldId },
     } : {}) };
   }
+  // An isolated history entry also owns the sibling shots visible when it was
+  // created. Restore that background before binding the next editable draft.
+  if (shotSession) shotSession = { ...shotSession, document: projectDocument(snapshot) };
   return restored;
 }
 function keyScope() {
@@ -222,8 +225,34 @@ function withCameraTransform(project: Project, cameraId: string, channel: 'posit
     time: clip ? clipSourceTime(clip, state.time) : motionTime(project, state.time, cameraId), value });
   return clip ? replaceClipTracks(project, clip.id, edited.tracks) : { ...edited, velocities: project.velocities };
 }
+function isolatedShotProject(document: Project, id: string): Project {
+  const shot = document.shots?.find(shot => shot.id === id);
+  if (!shot) throw new Error('Choose an available shot.');
+  return validateProject(structuredClone({ ...shot.composition, environment: document.environment, skybox: document.skybox,
+    sceneTheme: document.sceneTheme, sceneKnowledge: document.sceneKnowledge, workflow: document.workflow, generation: document.generation,
+    cameraTakes: document.cameraTakes, selectedCameraTakeId: document.selectedCameraTakeId }));
+}
 export const studio = {
   projectDocument: () => projectDocument(state.project),
+  /** Apply one scene change throughout the document while retaining an open precomp. */
+  editProjectDocument: (operation: (document: Project) => Project) => {
+    if (transaction || state.exporting || state.phoneControl || state.preview || state.playing || state.project.workflow?.nodes.some(node => node.execution || node.status === 'running')) throw new Error('Finish the current edit, playback or capture before updating the scene.');
+    const document = projectDocument(state.project), changed = operation(document);
+    if (changed === document) return;
+    const layout = (value: Project) => value.shots?.map(({ composition: _composition, ...shot }) => shot);
+    if (changed.id !== document.id || JSON.stringify(layout(changed)) !== JSON.stringify(layout(document))) throw new Error('Keep the current project and shot layout when updating the scene.');
+    const project = validateProject(changed);
+    if (!shotSession) {
+      if (project.shots?.length) studio.editShots(() => project);
+      else studio.editWorkflowProject(() => project);
+      return;
+    }
+    const draft = isolatedShotProject(project, shotSession.shotId);
+    // Keep the original main edit for closing/undo, and freeze each draft's own
+    // background document so sibling changes participate in local history.
+    shotSession = { ...shotSession, document: project };
+    commit(draft, 'Scene updated across shots.', { time: Math.min(state.time, draft.duration) });
+  },
   editShots: (operation: (project: Project) => Project) => {
     if (shotSession || state.exporting || state.phoneControl || state.preview || state.project.workflow?.nodes.some(node => node.execution || node.status === 'running')) throw new Error('Finish the current edit or capture before arranging shots.');
     const changed = operation(state.project);
@@ -238,10 +267,8 @@ export const studio = {
     const shot = state.project.shots?.find(shot => shot.id === id);
     if (!shot) throw new Error('Choose an available shot.');
     const active = shotAt(state.project, state.time);
-    const project = validateProject(structuredClone({ ...shot.composition, environment: state.project.environment, skybox: state.project.skybox,
-      sceneTheme: state.project.sceneTheme, sceneKnowledge: state.project.sceneKnowledge, workflow: state.project.workflow, generation: state.project.generation,
-      cameraTakes: state.project.cameraTakes, selectedCameraTakeId: state.project.selectedCameraTakeId }));
-    shotSession = { project: state.project, shotId: id, returnTime: state.time, past: [...past], future: [...future] };
+    const project = isolatedShotProject(state.project, id);
+    shotSession = { project: state.project, document: state.project, shotId: id, returnTime: state.time, past: [...past], future: [...future] };
     past.length = 0; future.length = 0;
     emit({ project, editingShotId: id, editingShotName: shot.name, preview: null, time: active?.shot.id === id ? active.time : shot.sourceStart, playing: false, camera: 'shot',
       objectId: CAMERA_ID, selectedClip: null, editingClip: null, selectedKey: null, selectedVelocityKey: null, selectionActive: false, timelineMode: 'keys', positionMode: 'global', undoCount: 0, redoCount: 0 });
@@ -863,12 +890,18 @@ export const studio = {
   undo: () => {
     if (state.project.workflow?.nodes.some(node => node.execution || node.status === 'running')) { emit({ status: 'Finish or resume the workflow request before undoing changes.' }); return; }
     const snapshot = past.pop(); if (!snapshot) return; const project = restoreHistory(snapshot);
-    future.push(state.project); emit({ project, preview: null, playing: false, time: Math.min(state.time, project.duration), selectedKey: null, selectedVelocityKey: null, undoCount: past.length, redoCount: future.length, status: 'Change undone.' }); persist();
+    future.push(state.project);
+    arrangingShots = true;
+    try { emit({ project, preview: null, playing: false, time: Math.min(state.time, project.duration), selectedKey: null, selectedVelocityKey: null, undoCount: past.length, redoCount: future.length, status: 'Change undone.' }); } finally { arrangingShots = false; }
+    persist();
   },
   redo: () => {
     if (state.project.workflow?.nodes.some(node => node.execution || node.status === 'running')) { emit({ status: 'Finish or resume the workflow request before redoing changes.' }); return; }
     const snapshot = future.pop(); if (!snapshot) return; const project = restoreHistory(snapshot);
-    past.push(state.project); emit({ project, preview: null, playing: false, time: Math.min(state.time, project.duration), selectedKey: null, selectedVelocityKey: null, undoCount: past.length, redoCount: future.length, status: 'Change restored.' }); persist();
+    past.push(state.project);
+    arrangingShots = true;
+    try { emit({ project, preview: null, playing: false, time: Math.min(state.time, project.duration), selectedKey: null, selectedVelocityKey: null, undoCount: past.length, redoCount: future.length, status: 'Change restored.' }); } finally { arrangingShots = false; }
+    persist();
   },
 };
 const selectState = (value: EditorState) => value;

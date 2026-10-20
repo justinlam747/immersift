@@ -7,7 +7,7 @@ import { MAX_COMPOSITION_DURATION } from './composition';
 import { CAMERA_ID, clipTimelineTime, isSceneCamera, relativePosition, sample, translateObject, uid, validateProject, type Project, type Vec3 } from './project';
 import { sceneSignature } from './proposals';
 import { studio } from './store';
-import { replaceShotComposition, shotAt } from './shots';
+import { projectDocument } from './projectDocument';
 import { exportGuide } from '../scene/guideExport';
 import { extractVideoMotion } from '../scene/videoMotion';
 import { addWorkflowNode, beginWorkflowNode, completeWorkflowNode, connectWorkflow, createWorkflow, createWorkflowNode, currentWorkflowRevision, failWorkflowNode, mergeWorkflowReferences, updateWorkflowNode, workflowExecutionOrder, workflowGenerationReferences, workflowInputs, type WorkflowGraph, type WorkflowNode, type WorkflowOutput, type WorkflowSceneSnapshot } from './workflow';
@@ -155,14 +155,15 @@ function replaceCharacterMotion(project: Project, animation: import('./project')
   return insertClip({ ...project, duration, tracks, clips, velocities }, animation, objectId, start);
 }
 
-/** Resolve the actual edit destination before preparing a result that will auto-apply. */
-export function workflowTextMotionTarget(project: Project, nodeId: string, time: number) {
-  const active = shotAt(project, time), source = active ? { ...active.shot.composition, workflow: project.workflow } : project;
-  const objectId = requireWorkflowMotionCharacter(project, nodeId), node = project.workflow?.nodes.find(node => node.id === nodeId);
-  if (!source.objects.some(object => object.id === objectId && object.kind === 'humanoid' && !object.hidden)) throw new Error('Choose an available humanoid in the current shot before preparing motion.');
-  const start = active?.shot.sourceStart ?? 0;
-  if (node?.type === 'text-to-motion' && start + node.config.duration > MAX_COMPOSITION_DURATION) throw new Error('This shot supports 60 seconds of source motion. Shorten the motion or choose an earlier source window.');
-  return { source, objectId, start, shotId: active?.shot.id };
+function hasMotionCharacter(project: Project, objectId: string) {
+  return project.objects.some(object => object.id === objectId && object.kind === 'humanoid' && !object.hidden);
+}
+
+/** Resolve the full edit even when the workflow is opened inside one precomp. */
+export function workflowTextMotionTargets(project: Project, nodeId: string) {
+  const objectId = requireWorkflowMotionCharacter(project, nodeId), document = projectDocument(project);
+  if (document.shots?.length && !document.shots.some(shot => hasMotionCharacter(shot.composition, objectId))) throw new Error('Choose an available humanoid that appears in at least one shot before preparing motion.');
+  return { document, objectId };
 }
 
 /** Apply a saved result without another provider request; replacing one performer is one undo step. */
@@ -174,13 +175,23 @@ export function applyWorkflowTextMotion(nodeId: string): string {
   const output = revision?.outputs.find(output => output.type === 'motion');
   if (node?.type !== 'text-to-motion' || node.status !== 'completed' || !revision || revision.configRevision !== node.configRevision
     || JSON.stringify(revision.config) !== JSON.stringify(node.config) || output?.type !== 'motion') throw new Error('Prepare this motion with the current settings before applying it.');
-  const { source, objectId, start, shotId } = workflowTextMotionTarget(project, nodeId, editor.time);
-  // The main edit's trimmed source window stays intact. Start the replacement at
-  // its visible beginning, extending only the underlying precomp when necessary.
-  const applied = replaceCharacterMotion(source, output.animation, objectId, start);
-  const clipId = applied.clips!.find(clip => clip.objectId === objectId)!.id;
-  if (shotId) studio.editShots(latest => replaceShotComposition(latest, shotId, applied));
-  else studio.editWorkflowProject(() => applied);
+  const { objectId } = workflowTextMotionTargets(project, nodeId);
+  let clipId = '';
+  studio.editProjectDocument(document => {
+    if (!document.shots?.length) {
+      const applied = replaceCharacterMotion(document, output.animation, objectId, 0);
+      clipId = applied.clips!.find(clip => clip.objectId === objectId)!.id;
+      return applied;
+    }
+    // All precomps sample the same motion source; cut windows and cameras stay intact.
+    return { ...document, shots: document.shots.map(shot => {
+      if (!hasMotionCharacter(shot.composition, objectId)) return shot;
+      const composition = compositionSnapshot(replaceCharacterMotion(shot.composition, output.animation, objectId, 0));
+      const appliedId = composition.clips!.find(clip => clip.objectId === objectId)!.id;
+      if (!clipId || shot.id === editor.editingShotId) clipId = appliedId;
+      return { ...shot, composition };
+    }) };
+  });
   return clipId;
 }
 
