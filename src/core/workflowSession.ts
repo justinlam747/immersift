@@ -7,6 +7,7 @@ import { MAX_COMPOSITION_DURATION } from './composition';
 import { CAMERA_ID, clipTimelineTime, isSceneCamera, relativePosition, sample, translateObject, uid, validateProject, type Project, type Vec3 } from './project';
 import { sceneSignature } from './proposals';
 import { studio } from './store';
+import { replaceShotComposition, shotAt } from './shots';
 import { exportGuide } from '../scene/guideExport';
 import { extractVideoMotion } from '../scene/videoMotion';
 import { addWorkflowNode, beginWorkflowNode, completeWorkflowNode, connectWorkflow, createWorkflow, createWorkflowNode, currentWorkflowRevision, failWorkflowNode, mergeWorkflowReferences, updateWorkflowNode, workflowExecutionOrder, workflowGenerationReferences, workflowInputs, type WorkflowGraph, type WorkflowNode, type WorkflowOutput, type WorkflowSceneSnapshot } from './workflow';
@@ -143,11 +144,44 @@ export function previewWorkflowMotion(project: Project, nodeId: string): Project
   const objectId = requireWorkflowMotionCharacter(project, nodeId);
   // A standalone motion preview must not be masked by the main edit's shots.
   const { shots: _shots, ...base } = project;
-  const tracks = project.tracks.filter(track => track.objectId !== objectId), clips = project.clips?.filter(clip => clip.objectId !== objectId), velocities = project.velocities?.filter(track => track.objectId !== objectId);
-  const duration = Math.max(2, project.duration, output.animation.duration, ...tracks.flatMap(track => track.keys.map(key => key.time)),
+  return replaceCharacterMotion(base, node?.type === 'video-to-motion' ? inPlaceVideoMotion(output.animation, project, objectId, 0) : output.animation, objectId, 0);
+}
+
+function replaceCharacterMotion(project: Project, animation: import('./project').AnimationAsset, objectId: string, start: number): Project {
+  const tracks = project.tracks.filter(track => track.objectId !== objectId), clips = project.clips?.filter(clip => clip.objectId !== objectId);
+  const velocities = project.velocities?.filter(track => track.objectId !== objectId).map(track => ({ ...track, duration: track.duration ?? project.duration }));
+  const duration = Math.max(2, project.duration, start + animation.duration, ...tracks.flatMap(track => track.keys.map(key => key.time)),
     ...clips?.map(clip => clip.start + clip.duration) ?? [], ...velocities?.flatMap(track => [track.duration ?? 0, ...track.keys.map(key => key.time)]) ?? []);
-  const source = { ...base, duration, tracks, clips, velocities };
-  return insertClip(source, node?.type === 'video-to-motion' ? inPlaceVideoMotion(output.animation, project, objectId, 0) : output.animation, objectId, 0);
+  return insertClip({ ...project, duration, tracks, clips, velocities }, animation, objectId, start);
+}
+
+/** Resolve the actual edit destination before preparing a result that will auto-apply. */
+export function workflowTextMotionTarget(project: Project, nodeId: string, time: number) {
+  const active = shotAt(project, time), source = active ? { ...active.shot.composition, workflow: project.workflow } : project;
+  const objectId = requireWorkflowMotionCharacter(project, nodeId), node = project.workflow?.nodes.find(node => node.id === nodeId);
+  if (!source.objects.some(object => object.id === objectId && object.kind === 'humanoid' && !object.hidden)) throw new Error('Choose an available humanoid in the current shot before preparing motion.');
+  const start = active?.shot.sourceStart ?? 0;
+  if (node?.type === 'text-to-motion' && start + node.config.duration > MAX_COMPOSITION_DURATION) throw new Error('This shot supports 60 seconds of source motion. Shorten the motion or choose an earlier source window.');
+  return { source, objectId, start, shotId: active?.shot.id };
+}
+
+/** Apply a saved result without another provider request; replacing one performer is one undo step. */
+export function applyWorkflowTextMotion(nodeId: string): string {
+  const editor = studio.get(), project = editor.project, graph = project.workflow;
+  if (editor.phoneControl || editor.preview || editor.exporting || editor.playing) throw new Error('Finish playback or capture before applying motion.');
+  if (running.has(project.id) || graph?.nodes.some(node => node.execution || node.status === 'running')) throw new Error('Wait for this workflow run to finish before applying motion.');
+  const node = graph?.nodes.find(node => node.id === nodeId), revision = node && currentWorkflowRevision(node);
+  const output = revision?.outputs.find(output => output.type === 'motion');
+  if (node?.type !== 'text-to-motion' || node.status !== 'completed' || !revision || revision.configRevision !== node.configRevision
+    || JSON.stringify(revision.config) !== JSON.stringify(node.config) || output?.type !== 'motion') throw new Error('Prepare this motion with the current settings before applying it.');
+  const { source, objectId, start, shotId } = workflowTextMotionTarget(project, nodeId, editor.time);
+  // The main edit's trimmed source window stays intact. Start the replacement at
+  // its visible beginning, extending only the underlying precomp when necessary.
+  const applied = replaceCharacterMotion(source, output.animation, objectId, start);
+  const clipId = applied.clips!.find(clip => clip.objectId === objectId)!.id;
+  if (shotId) studio.editShots(latest => replaceShotComposition(latest, shotId, applied));
+  else studio.editWorkflowProject(() => applied);
+  return clipId;
 }
 
 /** Freeze placement at insertion time; video landmarks supply rotation, never scene translation. */

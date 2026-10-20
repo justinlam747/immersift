@@ -4,7 +4,8 @@ import { api, assetUrl, type Capabilities } from '../core/api';
 import { studio, useStudioFields } from '../core/store';
 import { sceneSignature } from '../core/proposals';
 import { saveCurrentProject } from '../core/projectSession';
-import { addTakeBranch, previewWorkflowMotion, runWorkflowNode, synchronizeWorkflow } from '../core/workflowSession';
+import { shotAt } from '../core/shots';
+import { addTakeBranch, applyWorkflowTextMotion, previewWorkflowMotion, runWorkflowNode, synchronizeWorkflow, workflowTextMotionTarget } from '../core/workflowSession';
 import { addWorkflowNode, branchWorkflowNode, connectWorkflow, createWorkflowNode, currentWorkflowRevision, deleteWorkflowNode, disconnectWorkflow, renameWorkflowNode, updateWorkflowNode, workflowPortsCompatible, type WorkflowGraph, type WorkflowNodeType } from '../core/workflow';
 import WorkflowAdvancedNode from './WorkflowAdvancedNode';
 import WorkflowNodeIdentity from './WorkflowNodeIdentity';
@@ -65,8 +66,20 @@ export default function WorkflowPanel({ onClose, onReferenceCreated }: { onClose
   }
   async function run(id: string, force = false) {
     if (locked) return;
+    const started = studio.get(), source = started.project.workflow?.nodes.find(node => node.id === id), shotId = shotAt(started.project, started.time)?.shot.id;
+    if (source?.type === 'text-to-motion') studio.patch({ playing: false });
     setBusy(true); setError('');
-    try { await runWorkflowNode(id, { force }); }
+    try {
+      if (source?.type === 'text-to-motion') workflowTextMotionTarget(started.project, id, started.time);
+      if (source?.type !== 'text-to-motion' || source.status !== 'completed') await runWorkflowNode(id, { force });
+      if (source?.type === 'text-to-motion') {
+        const latest = studio.get();
+        if (latest.project.id !== started.project.id || latest.project.workflow?.id !== started.project.workflow?.id || latest.editingShotId !== started.editingShotId || shotAt(latest.project, latest.time)?.shot.id !== shotId
+          || latest.project.workflow?.nodes.find(node => node.id === id)?.configRevision !== source.configRevision) throw new Error('The scene or motion settings changed. Prepare the current motion before applying it.');
+        applyWorkflowTextMotion(id);
+        await saveCurrentProject();
+      }
+    }
     catch (error) { setError((error as Error).message); }
     finally { setBusy(false); }
   }
@@ -162,9 +175,9 @@ export default function WorkflowPanel({ onClose, onReferenceCreated }: { onClose
       <section className="workflow-connections"><h4>Inputs</h4>{inputConnections.map(edge => <div key={edge.id}><span>{graph!.nodes.find(node => node.id === edge.fromNodeId)?.label} → {node.inputs.find(port => port.id === edge.toPortId)?.label}</span><button aria-label="Disconnect input" title="Disconnect input" className="icon-button workflow-utility-action" disabled={editingLocked} onClick={() => change(graph => disconnectWorkflow(graph, edge.id))}><Unplug size={16} aria-hidden="true" /></button></div>)}{node.inputs.length > 0 && <><select aria-label="Connect workflow input" value={connection} disabled={editingLocked} onChange={event => setConnection(event.target.value)}><option value="">Choose a compatible node</option>{candidates.map(candidate => <option key={candidate.key} value={candidate.key}>{candidate.label}</option>)}</select><button className="button secondary" disabled={editingLocked || !connection} onClick={() => { const candidate = candidates.find(candidate => candidate.key === connection); if (candidate) change(graph => connectWorkflow(graph, candidate.value)); setConnection(''); }}>Connect input</button></>}</section>
       <div className="workflow-run"><button className="button secondary" disabled={editingLocked} onClick={() => branch(node.id)}><GitBranch size={16} />Branch</button><button className="button secondary" disabled={editingLocked} onClick={() => remove(node.id)}><Trash2 size={16} />Delete node</button></div>
       {pending && <p className="workflow-error">A saved generation is awaiting recovery. Resume its run to keep the same provider request.</p>}
-      {node.type === 'text-to-motion' && revision?.outputs.some(output => output.type === 'motion') && <button className="button secondary" disabled={editingLocked} onClick={() => { try { const preview = previewWorkflowMotion(studio.get().project, node.id); studio.patch({ preview, time: 0, playing: true, loop: true }); onClose(); } catch (error) { setError((error as Error).message); } }}>Preview on humanoid</button>}
+      {node.type === 'text-to-motion' && node.status === 'completed' && revision?.outputs.some(output => output.type === 'motion') && <button className="button secondary" disabled={editingLocked} onClick={() => { try { const preview = previewWorkflowMotion(studio.get().project, node.id); studio.patch({ preview, time: 0, playing: true, loop: true }); onClose(); } catch (error) { setError((error as Error).message); } }}>Preview on humanoid</button>}
       {node.type === 'ai-generation' && capabilities && !capabilities.fal && <p className="inline-error">Configure fal on the server to generate video.</p>}
-      {node.type === 'text-to-motion' && node.config.model === 'fal-ai/hunyuan-motion' && capabilities && !capabilities.hunyuanMotion && <p className="inline-error">Choose an existing clip or configure Hunyuan Motion on the server.</p>}
+      {node.type === 'text-to-motion' && node.status !== 'completed' && node.config.model === 'fal-ai/hunyuan-motion' && capabilities && !capabilities.hunyuanMotion && <p className="inline-error">Choose an existing clip or configure Hunyuan Motion on the server.</p>}
       {node.error && <p role="alert" className="inline-error">{node.error.message} {node.error.remediation}</p>}
       {revision?.outputs.map(output => output.type === 'comparison' ? <div className="workflow-comparison" key={output.portId}>{output.referenceAssetId && <figure><figcaption>Reference</figcaption><WorkflowVideo src={assetUrl(output.referenceAssetId)} /></figure>}{output.outputAssetIds.map(id => <figure key={id}><figcaption>Generated result</figcaption><WorkflowVideo src={assetUrl(id)} /><button className="button secondary" disabled={editingLocked} onClick={() => { if (change(graph => updateWorkflowNode(graph, node.id, { selectedAssetId: id }))) void run(node.id); }}>{output.selectedAssetId === id ? 'Selected result' : 'Select result'}</button></figure>)}</div> : null)}
       {node.revisions.length > 0 && <details className="workflow-history"><summary>{node.revisions.length} saved revision{node.revisions.length === 1 ? '' : 's'}</summary>{[...node.revisions].reverse().map(revision => <article key={revision.id}><p>{new Date(revision.createdAt).toLocaleString()}</p>{'prompt' in revision.config && <p>{revision.config.prompt}</p>}{revision.outputs.map(output => output.type === 'reference-video' || output.type === 'generated-video' ? <div className="workflow-history-media" key={output.portId}><WorkflowVideo preload="none" src={assetUrl(output.assetId)} /><a className="icon-button workflow-media-download" href={assetUrl(output.assetId, true)} download aria-label="Download MP4" title="Download MP4"><Download size={16} aria-hidden="true" /></a></div> : output.type === 'generation-metadata' ? <p key={output.portId}>{String(output.metadata.model)} · {output.metadata.costUsd !== null ? `$${output.metadata.costUsd}` : 'Cost unavailable'}</p> : null)}</article>)}</details>}

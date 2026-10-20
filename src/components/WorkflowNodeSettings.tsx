@@ -17,7 +17,7 @@ interface Props {
   disabled: boolean;
   change: (operation: (graph: WorkflowGraph) => WorkflowGraph) => void;
   onCreateReferenceScene?: (assetId: string, nodeId: string) => Promise<void>;
-  primaryAction?: (locallyBusy: boolean) => ReactNode;
+  primaryAction?: (locallyBusy: boolean, promptChanged?: boolean) => ReactNode;
   canOptimize?: boolean;
 }
 
