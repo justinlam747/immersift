@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { insertClip } from '../src/core/clips';
 import { CAMERA_ID, makeCamera, makeObject, makeProject, motionTime, parseProject, putKey, sample, type AnimationAsset, type Project } from '../src/core/project';
-import { appendShot, createShotSequence, shotPlayback, splitShot, trimShot } from '../src/core/shots';
+import { appendShot, createShotSequence, moveShot, shotPlayback, splitShot, trimShot } from '../src/core/shots';
 import { addWorkflowNode, beginWorkflowNode, completeWorkflowNode, createWorkflow, createWorkflowNode, updateWorkflowNode } from '../src/core/workflow';
 
 let studio: typeof import('../src/core/store')['studio'];
@@ -30,6 +30,11 @@ function readyMotion(duration = 3) {
   project = insertClip(insertClip(project, animation('Idle', 5), 'humanoid', 0), animation('Idle', 5), actorId, 0);
   project.velocities = ['humanoid', actorId].map(objectId => ({ objectId, duration: 5, keys: [{ id: `${objectId}-speed`, time: 0, speed: 1 }] }));
   return { project, nodeId: node.id };
+}
+
+function rotation(project: Project, time: number) {
+  const source = shotPlayback(project, time);
+  return sample(source.project, 'head', 'rotation', source.time, actorId)[0];
 }
 
 beforeEach(async () => {
@@ -136,13 +141,15 @@ describe('applying a saved Text to Motion result', () => {
     for (const [index, shot] of applied.shots!.entries()) {
       const original = initial.shots![index];
       expect({ ...shot, composition: undefined }).toEqual({ ...original, composition: undefined });
-      expect(shot.composition.duration).toBe(10);
-      expect(shot.composition.clips!.filter(clip => clip.objectId === actorId)).toMatchObject([{ objectId: actorId, start: 0, duration: 10, name: 'Walk' }]);
+      expect(shot.composition.duration).toBe(original.composition.duration);
+      expect(shot.composition.clips!.filter(clip => clip.objectId === actorId)).toMatchObject([{ objectId: actorId, start: shot.sourceStart, duration: 1, sourceStart: index, sourceEnd: index + 1, name: 'Walk' }]);
       expect(shot.composition.clips!.filter(clip => clip.objectId !== actorId)).toEqual(original.composition.clips!.filter(clip => clip.objectId !== actorId));
       expect(shot.composition.camera).toEqual(original.composition.camera);
       expect(shot.composition.objects).toEqual(original.composition.objects);
     }
     for (const key of ['objects', 'tracks', 'clips', 'velocities', 'camera', 'environment', 'workflow'] as const) expect(applied[key]).toEqual(initial[key]);
+    expect(rotation(applied, .5)).toBeCloseTo(1);
+    expect(rotation(applied, 1.5)).toBeCloseTo(3);
     expect(studio.get().undoCount).toBe(1);
     studio.undo(); expect(studio.get().project).toEqual(initial);
     studio.redo(); expect(studio.get().project).toEqual(applied);
@@ -152,10 +159,10 @@ describe('applying a saved Text to Motion result', () => {
     const { project, nodeId } = readyMotion(10), sequence = appendShot(createShotSequence(project));
     studio.openProject(sequence); studio.openShot(sequence.shots![1].id);
     const initial = studio.get().project, id = session.applyWorkflowTextMotion(nodeId), draft = studio.get().project;
-    expect(draft.clips!.find(clip => clip.id === id)).toMatchObject({ objectId: actorId, start: 0, duration: 10 });
+    expect(draft.clips!.find(clip => clip.id === id)).toMatchObject({ objectId: actorId, start: 0, duration: 5, sourceStart: 5, sourceEnd: 10 });
     const document = studio.projectDocument();
     expect(studio.get().editingShotId).toBe(sequence.shots![1].id);
-    expect(document.shots![0].composition.clips!.filter(clip => clip.objectId === actorId)).toMatchObject([{ duration: 10, start: 0, name: 'Walk' }]);
+    expect(document.shots![0].composition.clips!.filter(clip => clip.objectId === actorId)).toMatchObject([{ duration: 5, start: 0, sourceStart: 0, sourceEnd: 5, name: 'Walk' }]);
     expect(document.shots![1].composition.clips!.some(clip => clip.id === id)).toBe(true);
     expect(document.shots![1].duration).toBe(sequence.shots![1].duration);
     studio.persistNow(); expect(JSON.stringify(parseProject(vi.mocked(localStorage.setItem).mock.calls.at(-1)![1]))).toBe(JSON.stringify(document));
@@ -178,7 +185,8 @@ describe('applying a saved Text to Motion result', () => {
     const applied = studio.get().project;
     expect(applied.shots![0]).toEqual(shot);
     expect(applied.shots![1]).toEqual(sequence.shots![1]);
-    expect(applied.shots![2].composition.clips!.filter(clip => clip.objectId === actorId)).toMatchObject([{ name: 'Walk', start: 0, duration: 3 }]);
+    expect(applied.shots![2].composition.clips!.filter(clip => clip.objectId === actorId)).toMatchObject([{ name: 'Walk', start: 0, duration: 5 }]);
+    expect(rotation(applied, 11)).toBe(20);
   });
 
   it('retains late source windows without offsetting a shared motion beyond source bounds', () => {
@@ -189,7 +197,8 @@ describe('applying a saved Text to Motion result', () => {
     const applied = studio.get().project;
     expect(applied.duration).toBe(1);
     expect(applied.shots![0]).toMatchObject({ sourceStart: 55, sourceEnd: 56, duration: 1, composition: { duration: 60 } });
-    expect(applied.shots![0].composition.clips!.filter(clip => clip.objectId === actorId)).toMatchObject([{ start: 0, duration: 10 }]);
+    expect(applied.shots![0].composition.clips!.filter(clip => clip.objectId === actorId)).toMatchObject([{ start: 55, duration: 1, sourceStart: 0, sourceEnd: 1 }]);
+    expect(rotation(applied, .5)).toBeCloseTo(1);
   });
 
   it('keeps one performance continuous across a cut and replaces it without duplicate clips', () => {
@@ -215,5 +224,136 @@ describe('applying a saved Text to Motion result', () => {
     expect(() => session.workflowTextMotionTargets(before.project, nodeId)).toThrow('appears in at least one shot');
     expect(() => session.applyWorkflowTextMotion(nodeId)).toThrow('appears in at least one shot');
     expect(studio.get()).toBe(before);
+  });
+
+  it('captures the shot at the playhead or open precomp, and uses the scene when there is no edit', () => {
+    const { project } = readyMotion(), sequence = appendShot(createShotSequence(project));
+    const editor = { project: sequence, time: 5, editingShotId: null, motionApplyScope: 'shot' as const };
+    expect(session.resolveMotionApplicationTarget(editor)).toEqual({ scope: 'shot', shotId: sequence.shots![1].id });
+    expect(session.resolveMotionApplicationTarget({ ...editor, motionApplyScope: 'scene' })).toEqual({ scope: 'scene' });
+    expect(session.resolveMotionApplicationTarget({ ...editor, project })).toEqual({ scope: 'scene' });
+    studio.openProject(sequence); studio.openShot(sequence.shots![1].id); studio.seek(0);
+    expect(session.resolveMotionApplicationTarget({ ...studio.get(), motionApplyScope: 'shot' })).toEqual({ scope: 'shot', shotId: sequence.shots![1].id });
+  });
+
+  it('applies only to a captured shot after the playhead moves, retaining the cached output and one undo step', () => {
+    const { project, nodeId } = readyMotion(10), sequence = appendShot(createShotSequence(project));
+    studio.openProject(sequence);
+    const target = session.resolveMotionApplicationTarget({ ...studio.get(), motionApplyScope: 'shot' });
+    studio.seek(6);
+    const before = studio.get().project, fetch = vi.fn(); vi.stubGlobal('fetch', fetch);
+    const id = session.applyWorkflowTextMotion(nodeId, target), applied = studio.get().project;
+    expect(applied.shots![0].composition.clips!.find(clip => clip.id === id)).toMatchObject({ objectId: actorId, sourceStart: 0, sourceEnd: 5, duration: 5 });
+    expect(applied.shots![1]).toEqual(before.shots![1]);
+    expect(applied.workflow).toEqual(before.workflow);
+    expect(studio.get().undoCount).toBe(1);
+    studio.undo(); expect(studio.get().project).toEqual(before);
+    studio.redo(); expect(studio.get().project).toEqual(applied);
+    session.applyWorkflowTextMotion(nodeId, { scope: 'scene' });
+    expect(rotation(studio.get().project, 6)).toBeCloseTo(12);
+    expect(studio.get().project.workflow).toEqual(before.workflow);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('applies only to the open precomp and persists that isolated change without touching siblings', () => {
+    const { project, nodeId } = readyMotion(3), sequence = appendShot(createShotSequence(project));
+    studio.openProject(sequence); studio.openShot(sequence.shots![1].id);
+    const initial = studio.get().project, target = session.resolveMotionApplicationTarget({ ...studio.get(), motionApplyScope: 'shot' });
+    session.applyWorkflowTextMotion(nodeId, target);
+    const document = studio.projectDocument();
+    expect(document.shots![0]).toEqual(sequence.shots![0]);
+    expect(document.shots![1].composition.clips!.filter(clip => clip.objectId === actorId)).toMatchObject([{ name: 'Walk', start: 0, duration: 3 }]);
+    expect(rotation(document, 6.5)).toBeCloseTo(10);
+    studio.persistNow(); expect(parseProject(vi.mocked(localStorage.setItem).mock.calls.at(-1)![1])).toEqual(document);
+    studio.undo(); expect(studio.get().project).toEqual(initial); expect(studio.projectDocument()).toEqual(sequence);
+    studio.redo(); expect(studio.projectDocument()).toEqual(document);
+  });
+
+  it('starts individual shot motion at a late visible source window without extending its source or edit', () => {
+    const { project, nodeId } = readyMotion(10), sequence = createShotSequence({ ...project, duration: 60 });
+    const source = trimShot(sequence, sequence.shots![0].id, 55, 60);
+    studio.openProject(source);
+    session.applyWorkflowTextMotion(nodeId, { scope: 'shot', shotId: source.shots![0].id });
+    const applied = studio.get().project;
+    expect(applied.duration).toBe(5);
+    expect(applied.shots![0]).toMatchObject({ sourceStart: 55, sourceEnd: 60, duration: 5, composition: { duration: 60 } });
+    expect(applied.shots![0].composition.clips!.filter(clip => clip.objectId === actorId)).toMatchObject([{ start: 55, duration: 5, sourceStart: 0, sourceEnd: 5 }]);
+    expect(rotation(applied, 2)).toBeCloseTo(4);
+  });
+
+  it.each(['missing', 'hidden', 'deleted'] as const)('rejects an unavailable individual target (%s) before preparation or application', kind => {
+    const { project, nodeId } = readyMotion(), sequence = appendShot(createShotSequence(project));
+    const target = { scope: 'shot' as const, shotId: sequence.shots![1].id };
+    if (kind === 'deleted') { target.shotId = 'deleted-shot'; }
+    else {
+      const source = sequence.shots![1].composition;
+      if (kind === 'hidden') {
+        source.objects = source.objects.map(object => object.id === actorId ? { ...object, hidden: true } : object);
+        source.clips = source.clips?.filter(clip => clip.objectId !== actorId);
+      }
+      else {
+        source.objects = source.objects.filter(object => object.id !== actorId);
+        source.tracks = source.tracks.filter(track => track.objectId !== actorId);
+        source.clips = source.clips?.filter(clip => clip.objectId !== actorId);
+        source.velocities = source.velocities?.filter(track => track.objectId !== actorId);
+      }
+    }
+    studio.openProject(sequence); const before = studio.get(), fetch = vi.fn(); vi.stubGlobal('fetch', fetch);
+    expect(() => session.workflowTextMotionTargets(before.project, nodeId, target)).toThrow(kind === 'deleted' ? 'Choose an available shot' : 'visible in the selected shot');
+    expect(() => session.applyWorkflowTextMotion(nodeId, target)).toThrow();
+    expect(studio.get()).toBe(before); expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('maps independent appended and reordered shots onto one continuous edit-time performance', () => {
+    const { project, nodeId } = readyMotion(10);
+    let sequence = appendShot(createShotSequence(project));
+    sequence = trimShot(sequence, sequence.shots![0].id, 3, 5);
+    sequence = trimShot(sequence, sequence.shots![1].id, 0, 3);
+    sequence = moveShot(sequence, sequence.shots![1].id, -1);
+    studio.openProject(sequence); session.applyWorkflowTextMotion(nodeId, { scope: 'scene' });
+    const applied = studio.get().project;
+    expect(applied.shots!.map(shot => [shot.sourceStart, shot.sourceEnd])).toEqual([[0, 3], [3, 5]]);
+    for (const time of [.5, 2.5, 3, 3.5, 4.5]) expect(rotation(applied, time)).toBeCloseTo(time * 2);
+    const sources = applied.shots!.map(shot => shot.composition.clips!.find(clip => clip.objectId === actorId)!);
+    expect(sources.map(clip => [clip.sourceStart, clip.sourceEnd])).toEqual([[0, 3], [3, 5]]);
+  });
+
+  it('holds the exact final pose in and after the shot where motion ends instead of restarting', () => {
+    const { project, nodeId } = readyMotion(7), sequence = appendShot(appendShot(createShotSequence(project)));
+    studio.openProject(sequence); session.applyWorkflowTextMotion(nodeId, { scope: 'scene' });
+    const applied = studio.get().project;
+    for (const time of [7, 9.5, 10, 12.5, 15]) expect(rotation(applied, time)).toBeCloseTo(20);
+    expect(rotation(applied, 6)).toBeCloseTo(120 / 7);
+    expect(applied.shots![2].composition.clips!.filter(clip => clip.objectId === actorId)).toHaveLength(1);
+    expect(applied.shots![2].composition.clips!.find(clip => clip.objectId === actorId)!.tracks[0].keys).toHaveLength(1);
+  });
+
+  it('preserves a trimmed motion range and its velocity timing, including the exact held endpoint', () => {
+    const { project, nodeId } = readyMotion(3);
+    const motion = { ...animation('Retimed', 10), range: { start: 2, end: 8, duration: 3 },
+      velocityKeys: [{ id: 'slow', time: 0, speed: 0 }, { id: 'fast', time: 10, speed: 2 }] };
+    project.workflow!.nodes.find(node => node.id === nodeId)!.revisions[0].outputs = [{ portId: 'motion', type: 'motion', animation: motion }];
+    const sequence = appendShot(createShotSequence(project));
+    studio.openProject(sequence); session.applyWorkflowTextMotion(nodeId, { scope: 'scene' });
+    const applied = studio.get().project;
+    expect(rotation(applied, 1.5)).toBeCloseTo(5);
+    for (const time of [3, 4, 5, 7.5, 10]) expect(rotation(applied, time)).toBeCloseTo(12.8);
+    expect(applied.workflow).toEqual(project.workflow);
+  });
+
+  it('uses the shared scope preference without invalidating the prepared motion or adding an undo entry', () => {
+    const { project, nodeId } = readyMotion(10), sequence = appendShot(createShotSequence(project));
+    studio.openProject(sequence); studio.seek(6);
+    const before = studio.get().project;
+    studio.setMotionApplyScope('shot');
+    expect(studio.get().project).toBe(before); expect(studio.get().undoCount).toBe(0);
+    session.applyWorkflowTextMotion(nodeId);
+    expect(studio.get().project.shots![0]).toEqual(before.shots![0]);
+    expect(rotation(studio.get().project, 6)).toBeCloseTo(2);
+    studio.setMotionApplyScope('scene');
+    expect(studio.get().project.workflow).toEqual(before.workflow); expect(studio.get().undoCount).toBe(1);
+    session.applyWorkflowTextMotion(nodeId);
+    expect(rotation(studio.get().project, 6)).toBeCloseTo(12);
+    expect(studio.get().project.workflow).toEqual(before.workflow);
   });
 });

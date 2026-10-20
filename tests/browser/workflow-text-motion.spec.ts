@@ -263,7 +263,8 @@ test('motion applies across split shots after the playhead changes, preserving c
   });
   const automatic = await shotClips();
   expect(automatic.map((clips: any[]) => clips.length)).toEqual([1, 1]);
-  expect(automatic.every((clips: any[]) => clips[0].objectId === 'motion-support' && clips[0].start === 0)).toBe(true);
+  expect(automatic.every((clips: any[]) => clips[0].objectId === 'motion-support')).toBe(true);
+  expect(automatic.map((clips: any[]) => clips[0].start)).toEqual(before.shots.map((shot: any) => shot.sourceStart));
   const continuity = await page.evaluate(async (animation) => {
     const storePath = '/src/core/store.ts', projectPath = '/src/core/project.ts', shotsPath = '/src/core/shots.ts';
     const { studio } = await import(storePath), { sampleHumanoidPose, sampleTrack } = await import(projectPath), { shotPlayback } = await import(shotsPath), project = studio.projectDocument();
@@ -332,7 +333,7 @@ for (const context of ['actor in another shot', 'trimmed source near the duratio
         shots: project.shots.map(({ composition, ...shot }: any) => ({ ...shot, camera: composition.camera })) };
     });
     expect(applied.counts).toEqual(context === 'actor in another shot' ? [0, 1] : [1]);
-    expect(applied.starts).toEqual([0]);
+    expect(applied.starts).toEqual([context === 'trimmed source near the duration limit' ? 55 : 0]);
     expect(applied.shots).toEqual(before);
   });
 }
@@ -394,4 +395,121 @@ test('applying within a precomp updates every shot atomically and persists after
   await panel.getByRole('button', { name: 'Fit View', exact: true }).click();
   await expect(apply).toBeEnabled();
   expect(await snapshot()).toEqual({ editingShotId: null, shots: [1, 1], rawClips: 0, activeClips: 0 });
+});
+
+async function splitMotionShots(page: Page, openSecond = false) {
+  return page.evaluate(async (openSecond) => {
+    const storePath = '/src/core/store.ts', shotsPath = '/src/core/shots.ts';
+    const { studio } = await import(storePath), { createShotSequence, splitShot } = await import(shotsPath);
+    studio.editShots((project: any) => {
+      const sequence = createShotSequence(project);
+      return splitShot(sequence, sequence.shots[0].id, 2);
+    });
+    const shots = studio.projectDocument().shots.map(({ composition, ...shot }: any) => ({ ...shot, camera: composition.camera }));
+    if (openSecond) studio.openShot(shots[1].id);
+    return shots;
+  }, openSecond);
+}
+
+async function motionShotState(page: Page) {
+  return page.evaluate(async () => {
+    const storePath = '/src/core/store.ts', { studio } = await import(storePath), document = studio.projectDocument();
+    return {
+      scope: studio.get().motionApplyScope,
+      shots: document.shots.map(({ composition, ...shot }: any) => ({ ...shot, camera: composition.camera })),
+      clips: document.shots.map((shot: any) => shot.composition.clips ?? []),
+    };
+  });
+}
+
+test('motion scope reuses a ready result, applies only the playhead shot, and persists independently of generation settings', async ({ page }) => {
+  const requests: string[] = [];
+  page.on('request', request => { if (request.url().includes('/api/motion-jobs')) requests.push(request.url()); });
+  const { panel, node } = await openMotionNode(page);
+  const scope = node.getByRole('combobox', { name: 'Motion application scope', exact: true });
+  await expect(scope).toHaveValue('scene');
+  await expect(scope.locator('option[value="shot"]')).toHaveAttribute('disabled', '');
+  const cuts = await splitMotionShots(page);
+  await expect(scope.locator('option[value="shot"]')).not.toHaveAttribute('disabled', '');
+  await node.getByRole('combobox', { name: 'Existing clip', exact: true }).selectOption('walk');
+  await node.getByRole('button', { name: 'Prepare motion', exact: true }).click();
+  const apply = node.getByRole('button', { name: 'Apply motion', exact: true });
+  await expect(apply).toBeEnabled();
+  const ready = await motionState(page), before = await motionShotState(page);
+  expect(before.clips.map((clips: any[]) => clips.length)).toEqual([1, 1]);
+  await scope.selectOption('shot');
+  await expect(apply).toBeEnabled();
+  expect((await motionState(page)).revisionIds).toEqual(ready.revisionIds);
+  await page.evaluate(async () => { const path = '/src/core/store.ts'; (await import(path)).studio.seek(2.25); });
+  await expect(node.getByText(`This shot: ${cuts[1].name}.`, { exact: true })).toBeVisible();
+  await apply.click();
+  await expect(apply).toBeEnabled();
+  const applied = await motionShotState(page);
+  expect(applied.scope).toBe('shot');
+  expect(applied.shots).toEqual(cuts);
+  expect(applied.clips[0]).toEqual(before.clips[0]);
+  expect(applied.clips[1]).toHaveLength(1);
+  expect(applied.clips[1][0].id).not.toBe(before.clips[1][0].id);
+  expect(applied.clips[1][0].start).toBe(cuts[1].sourceStart);
+  expect((await motionState(page)).revisionIds).toEqual(ready.revisionIds);
+  expect(requests).toHaveLength(0);
+  await page.evaluate(async () => { const path = '/src/core/store.ts'; await (await import(path)).studio.persistNow(); });
+  await page.reload();
+  await page.getByLabel('View 1 type', { exact: true }).selectOption('workflows');
+  await panel.getByRole('button', { name: 'Fit View', exact: true }).click();
+  await expect(scope).toHaveValue('shot');
+  await expect(apply).toBeEnabled();
+  expect((await motionState(page)).revisionIds).toEqual(ready.revisionIds);
+});
+
+test('This shot applies within the open precomp and leaves the other shot unchanged', async ({ page }, info) => {
+  const { node } = await openMotionNode(page);
+  const cuts = await splitMotionShots(page, true);
+  const scope = node.getByRole('combobox', { name: 'Motion application scope', exact: true });
+  await scope.selectOption('shot');
+  await expect(node.getByText(`This shot: ${cuts[1].name}.`, { exact: true })).toBeVisible();
+  await node.getByRole('combobox', { name: 'Motion character', exact: true }).selectOption('motion-support');
+  await node.getByRole('combobox', { name: 'Existing clip', exact: true }).selectOption('walk');
+  await node.getByRole('button', { name: 'Prepare motion', exact: true }).click();
+  await expect(node.getByRole('button', { name: 'Apply motion', exact: true })).toBeEnabled();
+  const applied = await motionShotState(page);
+  expect(applied.shots).toEqual(cuts);
+  expect(applied.clips.map((clips: any[]) => clips.length)).toEqual([0, 1]);
+  expect(applied.clips[1][0]).toMatchObject({ objectId: 'motion-support', start: cuts[1].sourceStart });
+  await page.screenshot({ path: info.outputPath('text-to-motion-this-shot.png') });
+});
+
+test('changing the target shot during generation keeps the result ready without applying to the wrong shot', async ({ page }) => {
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  let submissions = 0;
+  await page.route('**/api/motion-jobs/**', route => route.fulfill({ status: 404, json: { error: { code: 'NOT_FOUND', message: 'No saved motion job.' } } }));
+  const { node } = await openMotionNode(page);
+  const cuts = await splitMotionShots(page);
+  const animation = await page.evaluate(async () => { const path = '/src/core/preparedMotion.ts'; return (await import(path)).preparedMotion('walk', 5); });
+  await page.route('**/api/motion-jobs', async route => {
+    const input = route.request().postDataJSON(); submissions++;
+    await held;
+    await route.fulfill({ json: { ...input, projectId: input.project.id, status: 'completed', animation } });
+  });
+  await node.getByRole('combobox', { name: 'Motion application scope', exact: true }).selectOption('shot');
+  await node.getByRole('combobox', { name: 'Motion source', exact: true }).selectOption('fal-ai/hunyuan-motion');
+  await node.getByRole('textbox', { name: 'Motion prompt', exact: true }).fill('Walk steadily');
+  const submitted = page.waitForRequest(request => request.url().endsWith('/api/motion-jobs') && request.method() === 'POST');
+  await node.getByRole('button', { name: 'Prepare motion', exact: true }).click();
+  await submitted;
+  await page.evaluate(async () => { const path = '/src/core/store.ts'; (await import(path)).studio.seek(2.25); });
+  release();
+  const apply = node.getByRole('button', { name: 'Apply motion', exact: true });
+  await expect(apply).toBeEnabled();
+  const ready = await motionState(page), unapplied = await motionShotState(page);
+  expect(unapplied.clips).toEqual([[], []]);
+  expect(unapplied.shots).toEqual(cuts);
+  await apply.click();
+  await expect(apply).toBeEnabled();
+  const applied = await motionShotState(page);
+  expect(applied.clips.map((clips: any[]) => clips.length)).toEqual([0, 1]);
+  expect(applied.shots).toEqual(cuts);
+  expect((await motionState(page)).revisionIds).toEqual(ready.revisionIds);
+  expect(submissions).toBe(1);
 });

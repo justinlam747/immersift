@@ -9,6 +9,7 @@ import type { WorkflowNode } from '../core/workflow';
 import { workflowMotionCharacterId } from '../core/workflowSession';
 import WorkflowPromptInput from './WorkflowPromptInput';
 import { WorkflowNodeSettingsDisclosure } from './WorkflowNodePrimitives';
+import MotionApplicationControls from './MotionApplicationControls';
 
 interface Props {
   node: Extract<WorkflowNode, { type: 'text-to-motion' }>;
@@ -61,6 +62,7 @@ export default function WorkflowTextMotionSettings({ node, project, disabled, ca
       {!character && <option value={objectId ?? ''}>{objectId ? 'Selected character unavailable' : 'Add a character first'}</option>}
       {characters.map(object => <option key={object.id} value={object.id}>{object.name}</option>)}
     </select></label>
+    <MotionApplicationControls disabled={controlsDisabled} />
     <div className="workflow-node-prompt">
       <div className="workflow-node-prompt-heading"><label className="field-label" htmlFor={promptId}>Motion prompt</label><button type="button" className="icon-button prompt-icon-action" aria-label="Optimize motion prompt" title={canOptimize ? 'Optimize motion prompt' : 'Connect Gemini to optimize motion prompts'} aria-busy={optimizing} disabled={controlsDisabled || !canOptimize || !character || !promptText.trim()} onClick={() => void optimize()}>{optimizing ? <LoaderCircle size={16} className="prompt-action-spinner" aria-hidden="true" /> : <Sparkles size={16} aria-hidden="true" />}</button></div>
       <WorkflowPromptInput key={`${project.id}:${node.id}`} id={promptId} aria-label="Motion prompt" rows={4} maxLength={4000} value={node.config.prompt} disabled={controlsDisabled} onInput={event => setPromptDraft(event.currentTarget.value)} onCommit={prompt => { onChange({ prompt }); setPromptDraft(null); }} placeholder="Describe the movement, direction and pace—for example, walk forward, stop, then wave with the right hand." />
@@ -71,7 +73,7 @@ export default function WorkflowTextMotionSettings({ node, project, disabled, ca
     {node.config.model === 'prepared-clips' && <><label className="field-label">Existing clip<select disabled={controlsDisabled} aria-label="Existing clip" value={node.config.fallbackClipId ?? 'idle'} onChange={event => onChange({ fallbackClipId: event.target.value })}>{PREPARED_MOTIONS.map(clip => <option key={clip} value={clip}>{clip}</option>)}</select></label><p className="workflow-node-note">Existing clips use the selected animation. Choose Hunyuan Motion to generate movement from your prompt.</p></>}
     {!character && <p className="workflow-node-note">Choose an available character to prepare this motion.</p>}
     {primaryAction?.(optimizing || !character || node.config.model === 'fal-ai/hunyuan-motion' && !promptText.trim(), promptChanged)}
-    {character && <p className="workflow-node-note">Preparing motion applies it to {character.name} across all shots. Apply motion reuses the prepared result.</p>}
+    {character && <p className="workflow-node-note">Preparing motion applies it automatically. Apply motion reuses the prepared result.</p>}
     <WorkflowNodeSettingsDisclosure><label className="field-label">Motion duration<input disabled={controlsDisabled} aria-label="Motion duration" type="number" key={`${node.id}:${node.config.duration}`} defaultValue={node.config.duration} min={.5} max={10} step={.5} onBlur={event => { const duration = event.currentTarget.valueAsNumber; if (Number.isFinite(duration) && duration >= .5 && duration <= 10) onChange({ duration }); }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }} /></label></WorkflowNodeSettingsDisclosure>
   </>;
 }

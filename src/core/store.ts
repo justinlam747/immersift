@@ -25,6 +25,9 @@ import { replaceShotComposition, shotAt } from './shots';
 import { bindProjectDocument, projectDocument } from './projectDocument';
 
 const STORAGE = 'take-one-scene-v1';
+const MOTION_APPLY_SCOPE_STORAGE = 'immersift-motion-apply-scope';
+export type MotionApplyScope = 'scene' | 'shot';
+function restoreMotionApplyScope(): MotionApplyScope { try { return localStorage.getItem(MOTION_APPLY_SCOPE_STORAGE) === 'shot' ? 'shot' : 'scene'; } catch { return 'scene'; } }
 function restore(): Project | undefined { try { const raw = localStorage.getItem(STORAGE); return raw ? parseProject(raw) : undefined; } catch { return undefined; } }
 export interface EditorState {
   editingShotId: string | null; editingShotName?: string;
@@ -34,6 +37,7 @@ export interface EditorState {
   showRig: boolean; showGrid: boolean; renderDistance: number; selectionActive: boolean; camera: 'orbit' | 'shot'; frameRequest: number;
   status: string; undoCount: number; redoCount: number;
   sceneApplication: { id: string; expiresAt: number } | null;
+  motionApplyScope: MotionApplyScope;
   selectedClip: string | null; editingClip: string | null;
   phoneControl: boolean;
   directorPlacement: Vec3 | null; directorPreviewPlacement: Vec3 | null; directorPicking: boolean;
@@ -48,7 +52,7 @@ let state: EditorState = {
   editingShotId: null,
   project: restoredProject, preview: null, exporting: false, objectId: primaryTarget(restoredProject), time: 0, playing: false, loop: true, selected: 'model', channel: 'position', selectedKey: null,
   mode: 'translate', space: 'world', showRig: false, showGrid: true, renderDistance: restoreRenderDistance(), selectionActive: false, camera: 'orbit', frameRequest: 0,
-  status: 'Ready. Start with a pose.', undoCount: 0, redoCount: 0, sceneApplication: null,
+  status: 'Ready. Start with a pose.', undoCount: 0, redoCount: 0, sceneApplication: null, motionApplyScope: restoreMotionApplyScope(),
   selectedClip: null, editingClip: null, phoneControl: false,
   directorPlacement: null, directorPreviewPlacement: null, directorPicking: false,
   timelineMode: 'keys', selectedVelocityKey: null,
@@ -249,6 +253,12 @@ function isolatedShotProject(document: Project, id: string): Project {
 }
 export const studio = {
   projectDocument: () => projectDocument(state.project),
+  setMotionApplyScope: (scope: MotionApplyScope) => {
+    if (scope !== 'scene' && scope !== 'shot' || scope === state.motionApplyScope || transaction || state.phoneControl || state.exporting || state.preview
+      || state.project.workflow?.nodes.some(node => node.execution || node.status === 'running')) return;
+    emit({ motionApplyScope: scope });
+    try { localStorage.setItem(MOTION_APPLY_SCOPE_STORAGE, scope); } catch { /* Keep the scope for this session when storage is unavailable. */ }
+  },
   /** Apply one scene change throughout the document while retaining an open precomp. */
   editProjectDocument: (operation: (document: Project) => Project) => {
     if (transaction || state.exporting || state.phoneControl || state.preview || state.playing || state.project.workflow?.nodes.some(node => node.execution || node.status === 'running')) throw new Error('Finish the current edit, playback or capture before updating the scene.');

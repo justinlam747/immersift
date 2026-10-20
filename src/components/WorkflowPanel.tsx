@@ -4,7 +4,7 @@ import { api, assetUrl, type Capabilities } from '../core/api';
 import { studio, useStudioFields } from '../core/store';
 import { sceneSignature } from '../core/proposals';
 import { saveCurrentProject } from '../core/projectSession';
-import { addTakeBranch, applyWorkflowTextMotion, previewWorkflowMotion, runWorkflowNode, synchronizeWorkflow, workflowTextMotionTargets } from '../core/workflowSession';
+import { addTakeBranch, applyWorkflowTextMotion, previewWorkflowMotion, resolveMotionApplicationTarget, runWorkflowNode, synchronizeWorkflow, workflowTextMotionTargets } from '../core/workflowSession';
 import { addWorkflowNode, branchWorkflowNode, connectWorkflow, createWorkflowNode, currentWorkflowRevision, deleteWorkflowNode, disconnectWorkflow, renameWorkflowNode, updateWorkflowNode, workflowPortsCompatible, type WorkflowGraph, type WorkflowNodeType } from '../core/workflow';
 import WorkflowAdvancedNode from './WorkflowAdvancedNode';
 import WorkflowNodeIdentity from './WorkflowNodeIdentity';
@@ -66,16 +66,19 @@ export default function WorkflowPanel({ onClose, onReferenceCreated }: { onClose
   async function run(id: string, force = false) {
     if (locked) return;
     const started = studio.get(), source = started.project.workflow?.nodes.find(node => node.id === id);
+    const application = resolveMotionApplicationTarget(started);
     if (source?.type === 'text-to-motion') studio.patch({ playing: false });
     setBusy(true); setError('');
     try {
-      if (source?.type === 'text-to-motion') workflowTextMotionTargets(started.project, id);
+      if (source?.type === 'text-to-motion') workflowTextMotionTargets(started.project, id, application);
       if (source?.type !== 'text-to-motion' || source.status !== 'completed') await runWorkflowNode(id, { force });
       if (source?.type === 'text-to-motion') {
         const latest = studio.get();
         if (latest.project.id !== started.project.id || latest.project.workflow?.id !== started.project.workflow?.id || latest.editingShotId !== started.editingShotId
           || latest.project.workflow?.nodes.find(node => node.id === id)?.configRevision !== source.configRevision) throw new Error('The scene or motion settings changed. Prepare the current motion before applying it.');
-        applyWorkflowTextMotion(id);
+        const currentApplication = resolveMotionApplicationTarget(latest);
+        if (currentApplication.scope !== application.scope || application.scope === 'shot' && currentApplication.shotId !== application.shotId) throw new Error('The motion target changed. Apply the prepared motion to the intended shot.');
+        applyWorkflowTextMotion(id, application);
         await saveCurrentProject();
       }
     }

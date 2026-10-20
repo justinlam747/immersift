@@ -4,10 +4,12 @@ import { compositionSnapshot, createCameraTakeFromClip, previewCameraTake, type 
 import { insertClip } from './clips';
 import { preparedMotion, type PreparedMotion } from './preparedMotion';
 import { MAX_COMPOSITION_DURATION } from './composition';
-import { CAMERA_ID, clipTimelineTime, isSceneCamera, relativePosition, sample, translateObject, uid, validateProject, type Project, type Vec3 } from './project';
+import { CAMERA_ID, clipTimelineTime, isSceneCamera, relativePosition, sample, sampleTrack, translateObject, uid, validateProject, type AnimationAsset, type Project, type ShotClip, type Vec3 } from './project';
 import { sceneSignature } from './proposals';
 import { studio } from './store';
 import { projectDocument } from './projectDocument';
+import { shotAt } from './shots';
+import { velocityTime } from './velocity';
 import { exportGuide } from '../scene/guideExport';
 import { extractVideoMotion } from '../scene/videoMotion';
 import { addWorkflowNode, beginWorkflowNode, completeWorkflowNode, connectWorkflow, createWorkflow, createWorkflowNode, currentWorkflowRevision, failWorkflowNode, mergeWorkflowReferences, updateWorkflowNode, workflowExecutionOrder, workflowGenerationReferences, workflowInputs, type WorkflowGraph, type WorkflowNode, type WorkflowOutput, type WorkflowSceneSnapshot } from './workflow';
@@ -150,7 +152,7 @@ export function previewWorkflowMotion(project: Project, nodeId: string): Project
 function replaceCharacterMotion(project: Project, animation: import('./project').AnimationAsset, objectId: string, start: number): Project {
   const tracks = project.tracks.filter(track => track.objectId !== objectId), clips = project.clips?.filter(clip => clip.objectId !== objectId);
   const velocities = project.velocities?.filter(track => track.objectId !== objectId).map(track => ({ ...track, duration: track.duration ?? project.duration }));
-  const duration = Math.max(2, project.duration, start + animation.duration, ...tracks.flatMap(track => track.keys.map(key => key.time)),
+  const duration = Math.max(2, project.duration, start + (animation.range?.duration ?? animation.duration), ...tracks.flatMap(track => track.keys.map(key => key.time)),
     ...clips?.map(clip => clip.start + clip.duration) ?? [], ...velocities?.flatMap(track => [track.duration ?? 0, ...track.keys.map(key => key.time)]) ?? []);
   return insertClip({ ...project, duration, tracks, clips, velocities }, animation, objectId, start);
 }
@@ -159,15 +161,50 @@ function hasMotionCharacter(project: Project, objectId: string) {
   return project.objects.some(object => object.id === objectId && object.kind === 'humanoid' && !object.hidden);
 }
 
+export type MotionApplicationTarget = { scope: 'scene' | 'shot'; shotId?: string };
+
+/** Capture the intended shot before asynchronous preparation can move the playhead. */
+export function resolveMotionApplicationTarget(editor: { project: Project; time: number; editingShotId: string | null; motionApplyScope: 'scene' | 'shot' }): MotionApplicationTarget {
+  const document = projectDocument(editor.project);
+  if (editor.motionApplyScope !== 'shot' || !document.shots?.length) return { scope: 'scene' };
+  return { scope: 'shot', shotId: editor.editingShotId ?? shotAt(document, editor.time)?.shot.id };
+}
+
 /** Resolve the full edit even when the workflow is opened inside one precomp. */
-export function workflowTextMotionTargets(project: Project, nodeId: string) {
+export function workflowTextMotionTargets(project: Project, nodeId: string, application: MotionApplicationTarget = { scope: 'scene' }) {
   const objectId = requireWorkflowMotionCharacter(project, nodeId), document = projectDocument(project);
-  if (document.shots?.length && !document.shots.some(shot => hasMotionCharacter(shot.composition, objectId))) throw new Error('Choose an available humanoid that appears in at least one shot before preparing motion.');
-  return { document, objectId };
+  if (application.scope === 'shot') {
+    const shot = document.shots?.find(shot => shot.id === application.shotId);
+    if (!shot) throw new Error('Choose an available shot before preparing motion.');
+    if (!hasMotionCharacter(shot.composition, objectId)) throw new Error('Choose a humanoid that is visible in the selected shot before preparing motion.');
+  } else if (document.shots?.length && !document.shots.some(shot => hasMotionCharacter(shot.composition, objectId))) throw new Error('Choose an available humanoid that appears in at least one shot before preparing motion.');
+  return { document, objectId, application };
+}
+
+/** Fit a performance's edit-time window into a precomp's unchanged source window. */
+function replaceShotCharacterMotion(shot: ShotClip, animation: AnimationAsset, objectId: string, offset: number) {
+  const length = animation.range?.duration ?? animation.duration, end = animation.range?.end ?? animation.duration;
+  let motion: AnimationAsset;
+  if (offset >= length - 1e-8) {
+    // A later shot still needs a block: its final pose must not fall back to the
+    // old animation or restart the performance after the generated motion ends.
+    const time = velocityTime(animation.velocityKeys, end, animation.duration, animation.velocityWindow);
+    motion = { ...animation, duration: shot.duration, range: undefined, velocityKeys: undefined, velocityWindow: undefined,
+      tracks: animation.tracks.filter(track => track.keys.length).map(track => ({ ...track,
+        keys: [{ id: uid(), time: 0, value: sampleTrack(track, time, [0, 0, 0]), ease: 'linear' }] })) };
+  } else {
+    const start = animation.range?.start ?? 0, sourcePerSecond = (end - start) / length;
+    const duration = Math.min(shot.duration, length - offset);
+    motion = { ...animation, range: { start: start + offset * sourcePerSecond, end: start + (offset + duration) * sourcePerSecond, duration } };
+  }
+  const applied = replaceCharacterMotion(shot.composition, motion, objectId, shot.sourceStart);
+  // insertClip normally grows the scene to an integer second. A source precomp
+  // already has enough room for its visible window and must retain its timing.
+  return compositionSnapshot(validateProject({ ...applied, duration: shot.composition.duration }));
 }
 
 /** Apply a saved result without another provider request; replacing one performer is one undo step. */
-export function applyWorkflowTextMotion(nodeId: string): string {
+export function applyWorkflowTextMotion(nodeId: string, application?: MotionApplicationTarget): string {
   const editor = studio.get(), project = editor.project, graph = project.workflow;
   if (editor.phoneControl || editor.preview || editor.exporting || editor.playing) throw new Error('Finish playback or capture before applying motion.');
   if (running.has(project.id) || graph?.nodes.some(node => node.execution || node.status === 'running')) throw new Error('Wait for this workflow run to finish before applying motion.');
@@ -175,7 +212,8 @@ export function applyWorkflowTextMotion(nodeId: string): string {
   const output = revision?.outputs.find(output => output.type === 'motion');
   if (node?.type !== 'text-to-motion' || node.status !== 'completed' || !revision || revision.configRevision !== node.configRevision
     || JSON.stringify(revision.config) !== JSON.stringify(node.config) || output?.type !== 'motion') throw new Error('Prepare this motion with the current settings before applying it.');
-  const { objectId } = workflowTextMotionTargets(project, nodeId);
+  const { objectId, application: target, document: source } = workflowTextMotionTargets(project, nodeId, application ?? resolveMotionApplicationTarget(editor));
+  const preferredShotId = target.shotId ?? editor.editingShotId ?? shotAt(source, editor.time)?.shot.id;
   let clipId = '';
   studio.editProjectDocument(document => {
     if (!document.shots?.length) {
@@ -183,12 +221,14 @@ export function applyWorkflowTextMotion(nodeId: string): string {
       clipId = applied.clips!.find(clip => clip.objectId === objectId)!.id;
       return applied;
     }
-    // All precomps sample the same motion source; cut windows and cameras stay intact.
+    let elapsed = 0;
     return { ...document, shots: document.shots.map(shot => {
-      if (!hasMotionCharacter(shot.composition, objectId)) return shot;
-      const composition = compositionSnapshot(replaceCharacterMotion(shot.composition, output.animation, objectId, 0));
+      const offset = target.scope === 'scene' ? elapsed : 0;
+      elapsed += shot.duration;
+      if ((target.scope === 'shot' && target.shotId !== shot.id) || !hasMotionCharacter(shot.composition, objectId)) return shot;
+      const composition = replaceShotCharacterMotion(shot, output.animation, objectId, offset);
       const appliedId = composition.clips!.find(clip => clip.objectId === objectId)!.id;
-      if (!clipId || shot.id === editor.editingShotId) clipId = appliedId;
+      if (!clipId || shot.id === preferredShotId) clipId = appliedId;
       return { ...shot, composition };
     }) };
   });
