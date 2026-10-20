@@ -54,6 +54,8 @@ Unit tests exercise signup validation, the Supabase request contract, failure ha
 
 ## Edit the page
 
+The browser tab title is simply Immersive. The email field offers provider domains after `@`, and `.com`/`.ca`/other common suffixes for custom domains. Suggestions are optional, support pointer/touch and Arrow/Enter/Tab/Escape controls, and never replace typed addresses without a selection. `public/email-validation.js` is shared by the form and server to validate format consistently; it does not verify mailbox existence or ownership.
+
 The home hero mounts React Bits' JavaScript/CSS `DitherVeil` as an isolated React layer behind the static signup. Its source and license are in `components/`; `components/hero.jsx` sets the Bayer pattern, 2px cells, white/gray palette and reveal settings. The user-provided mannequin image is served locally as `public/dither-veil.png` and contained within the hero without cropping, so visitors do not contact an image provider. `npm run build` bundles only the browser entry with esbuild and publishes its CSS and license. React and OGL are pinned in this folder's lockfile.
 
 The veil tracks pointer events on the hero without preventing form interactions. It pauses offscreen and when the tab is hidden, releases GPU resources on unmount, and uses the static background if WebGL 2 is unavailable or its context is lost. Reduced motion disables the canvas and uses a grayscale still. A white center veil keeps signup text readable. Source: [React Bits DitherVeil](https://github.com/DavidHDev/react-bits/tree/main/src/content/Animations/DitherVeil).

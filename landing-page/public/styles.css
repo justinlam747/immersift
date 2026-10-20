@@ -35,6 +35,10 @@ h1 { font-size: clamp(40px, 6.7vw, 88px); font-weight: 500; letter-spacing: -.05
 .signup-panel > [hidden] { display: block !important; visibility: hidden; }
 .email-row { display: flex; align-items: stretch; gap: 8px; }
 .email-field { position: relative; flex: 1; min-width: 0; border: 1px solid #e5e7eb; border-radius: 9px; background: #fff; box-shadow: inset 0 1px 2px #20202003; }
+.email-suggestions { position: absolute; z-index: 5; top: calc(100% + 6px); left: 0; width: max-content; min-width: 100%; max-width: min(360px, calc(100vw - 2 * var(--page-gutter, 24px))); max-height: min(248px, 40svh); margin: 0; padding: 4px; overflow-y: auto; list-style: none; border: 1px solid oklch(.91 0 0); border-radius: 9px; background: oklch(1 0 0); box-shadow: 0 10px 28px oklch(0 0 0 / .09); text-align: left; }
+.email-suggestions[data-placement='above'] { top: auto; bottom: calc(100% + 6px); }
+.email-suggestions [role='option'] { min-height: 40px; padding: 10px; border-radius: 5px; font-size: 14px; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.email-suggestions [role='option']:hover, .email-suggestions [aria-selected='true'] { background: oklch(.95 0 0); }
 #email { min-width: 0; width: 100%; height: 46px; padding: 10px 14px; border: 0; border-radius: 9px; background: transparent; color: #202020; font-size: 16px; }
 #email:focus-visible { outline: none; }
 #email:autofill { box-shadow: 0 0 0 100px #fff inset; -webkit-text-fill-color: #202020; }

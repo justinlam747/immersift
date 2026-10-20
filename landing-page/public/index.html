@@ -10,7 +10,7 @@
   <link rel="preload" href="/fonts/caros-medium.woff" as="font" type="font/woff" crossorigin>
   <link rel="preload" href="/fonts/caros-bold.woff" as="font" type="font/woff" crossorigin>
   <link rel="preload" href="/dither-veil.png" as="image">
-  <title>Immersive — Join the waitlist.</title>
+  <title>Immersive</title>
   <meta name="description" content="Bringing control to AI Video. Join the Immersive waitlist.">
   <meta property="og:title" content="Immersive — Bringing control to AI Video.">
   <meta property="og:description" content="Compose in 3D. Bring your vision to life. Join the demo waitlist.">
@@ -23,7 +23,7 @@
   <link rel="stylesheet" href="/dither-hero.css">
   <script src="/dither-hero.js" type="module"></script>
   <script src="/vendor/gsap.min.js" defer></script>
-  <script src="/app.js" defer></script>
+  <script src="/app.js" type="module"></script>
 </head>
 <body class="home-page">
   <div class="page-loader" role="status" aria-label="Loading Immersive">Immersive</div>
@@ -39,7 +39,11 @@
         <form id="waitlist-form" action="/api/waitlist" method="post" novalidate>
           <label class="sr-only" for="email">Your email address</label>
           <div class="email-row">
-            <div class="email-field"><input id="email" name="email" type="email" placeholder="Enter your email" autocomplete="email" inputmode="email" maxlength="254" required aria-describedby="form-status"><span class="field-error" id="form-status" role="status" aria-live="polite" aria-atomic="true"></span></div>
+            <div class="email-field">
+              <input id="email" name="email" type="email" placeholder="Enter your email" autocomplete="email" autocapitalize="none" spellcheck="false" inputmode="email" maxlength="254" required aria-describedby="form-status" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="email-suggestions" aria-haspopup="listbox">
+              <span class="field-error" id="form-status" role="status" aria-live="polite" aria-atomic="true"></span>
+              <ul class="email-suggestions" id="email-suggestions" role="listbox" aria-label="Email domain suggestions" hidden></ul>
+            </div>
             <button type="submit"><span id="submit-label">Join waitlist</span></button>
           </div>
           <p class="signup-notice">By clicking “Join waitlist,” you request a demo invitation by email.</p>

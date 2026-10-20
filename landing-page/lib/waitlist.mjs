@@ -1,3 +1,5 @@
+import { normalizeEmail, isValidEmail } from '../public/email-validation.js';
+
 export const CONSENT_VERSION = 'demo-waitlist-submit-v4';
 
 const error = (status, code, message) => ({ status, body: { ok: false, error: { code, message } } });
@@ -11,11 +13,8 @@ export function createSignup({ save, now = () => new Date() }) {
     if (typeof input.website === 'string' && input.website.trim()) {
       return error(400, 'INVALID_INPUT', 'Please refresh the page and try again.');
     }
-    const email = typeof input.email === 'string' ? input.email.trim().toLowerCase() : '';
-    const localPart = email.split('@')[0];
-    if (email.length > 254 || !/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/i.test(email)
-      || localPart.length > 64 || localPart.startsWith('.')
-      || localPart.endsWith('.') || localPart.includes('..')) {
+    const email = normalizeEmail(input.email);
+    if (!isValidEmail(email)) {
       return error(400, 'INVALID_EMAIL', 'Enter a valid email address.');
     }
     if (input.consent !== true) {

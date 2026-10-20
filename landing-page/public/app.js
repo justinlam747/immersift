@@ -1,9 +1,13 @@
+import { isValidEmail, normalizeEmail } from './email-validation.js';
+import { setupEmailSuggestions } from './email-suggestions.js';
+
 const form = document.querySelector('#waitlist-form');
 const status = document.querySelector('#form-status');
 const submit = form.querySelector('button[type=submit]');
 const submitLabel = document.querySelector('#submit-label');
 const success = document.querySelector('#signup-success');
 const email = document.querySelector('#email');
+const emailSuggestions = setupEmailSuggestions(email, document.querySelector('#email-suggestions'));
 function clearError() {
   email.removeAttribute('aria-invalid');
   email.placeholder = 'Enter your email';
@@ -11,6 +15,7 @@ function clearError() {
 }
 function showError(message) {
   email.focus();
+  emailSuggestions.close();
   email.setAttribute('aria-invalid', 'true');
   email.placeholder = message;
   status.textContent = message;
@@ -55,7 +60,9 @@ motion?.add('(prefers-reduced-motion: no-preference)', context => {
 form.addEventListener('submit', async event => {
   event.preventDefault();
   if (submit.disabled) return;
-  if (!email.validity.valid) {
+  emailSuggestions.close();
+  email.value = normalizeEmail(email.value);
+  if (!isValidEmail(email.value)) {
     showError('Check your email.');
     return;
   }

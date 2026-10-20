@@ -33,10 +33,21 @@ test('validation, consent and bot rejection never write storage', async () => {
   let writes = 0;
   const signup = createSignup({ save: async () => { writes++; } });
   for (const input of [null, [], {}, { ...valid, consent: false }, { ...valid, consent: 'true' }, { ...valid, consentVersion: undefined }, { ...valid, consentVersion: 'demo-waitlist-submit-v2' }, { ...valid, consentVersion: 'demo-waitlist-checkbox-v3' }, { ...valid, website: 'spam' },
-    ...['invalid', 'a@b', '.a@example.com', 'a..b@example.com', 'a.@example.com', 'a@-example.com', 'a@example-.com', `${'a'.repeat(65)}@example.com`].map(email => ({ ...valid, email }))]) {
+    ...['invalid', 'a@b', '.a@example.com', 'a..b@example.com', 'a.@example.com', 'a@-example.com', 'a@example-.com',
+      'a@example.123', 'a@@example.com', 'a@example.com\r\nBcc:b@example.com',
+      `${'a'.repeat(65)}@example.com`, `a@${'b'.repeat(64)}.com`].map(email => ({ ...valid, email }))]) {
     assert.equal((await signup(input)).status, 400, JSON.stringify(input));
   }
   assert.equal(writes, 0);
+});
+
+test('accepts custom domains and plus addressing without restricting email providers', async () => {
+  const writes = [];
+  const signup = createSignup({ save: async record => writes.push(record) });
+  for (const email of ['Creator+Demo@My-Studio.CA', 'creator@video.custom.studio']) {
+    assert.equal((await signup({ ...valid, email })).status, 200);
+  }
+  assert.deepEqual(writes.map(record => record.email), ['creator+demo@my-studio.ca', 'creator@video.custom.studio']);
 });
 test('unconfigured or failing storage cannot report success or expose provider details', async () => {
   const signup = createSignup({ save: createSaveSignup(() => { throw new Error('secret token provider detail'); }) });
